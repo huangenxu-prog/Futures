@@ -29,6 +29,15 @@ import Foundation
         precondition(TradeQuotePolicy.premium(price: nil, multiplier: 10, quantity: 3) == nil)
         precondition(TradeQuotePolicy.premium(price: 18, multiplier: 10, quantity: 0) == nil)
         precondition(TradeQuotePolicy.premium(price: Double.greatestFiniteMagnitude, multiplier: 10, quantity: 3) == nil)
+        precondition(TradeQuotePolicy.totalCloseCapacity(held: 5, frozen: 2) == 3)
+        precondition(TradeQuotePolicy.totalCloseCapacity(held: 5, frozen: 6) == 0)
+        precondition(TradeQuotePolicy.totalCloseCapacity(held: 5, frozen: -1) == nil)
+        precondition(TradeQuotePolicy.closeCapacity(total: 5, requiresSplit: true, splitSupported: true, bucket: 2) == 2)
+        precondition(TradeQuotePolicy.closeCapacity(total: 5, requiresSplit: true, splitSupported: true, bucket: 9) == 5)
+        precondition(TradeQuotePolicy.closeCapacity(total: 5, requiresSplit: true, splitSupported: true, bucket: nil) == nil)
+        precondition(TradeQuotePolicy.closeCapacity(total: 5, requiresSplit: true, splitSupported: false, bucket: nil) == 5)
+        precondition(TradeQuotePolicy.closeCapacity(total: 5, requiresSplit: false, splitSupported: false, bucket: nil) == 5)
+        precondition(TradeQuotePolicy.closeCapacity(total: nil, requiresSplit: true, splitSupported: true, bucket: 2) == nil)
         print("Trade quote policy passed")
     }
 }

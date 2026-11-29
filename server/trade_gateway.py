@@ -194,6 +194,14 @@ def snapshot(account, positions, orders=None, fills=None):
                          "market_value_short": number(getattr(pos, "market_value_short", None)),
                          "frozen_long": number(getattr(pos, "volume_long_frozen", None)),
                          "frozen_short": number(getattr(pos, "volume_short_frozen", None))})
+            if symbol.split(".")[0] in ("SHFE", "INE"):
+                rows[-1].update(
+                    split_close_capacity_supported=True,
+                    close_long_today=close_capacity(positions, symbol, "SELL", "CLOSETODAY"),
+                    close_long_his=close_capacity(positions, symbol, "SELL", "CLOSE"),
+                    close_short_today=close_capacity(positions, symbol, "BUY", "CLOSETODAY"),
+                    close_short_his=close_capacity(positions, symbol, "BUY", "CLOSE"),
+                )
     return {"account": data, "positions": sorted(rows, key=lambda x: x["symbol"]),
             "orders": sorted([order_row(k, v) for k, v in (orders or {}).items() if v.instrument_id and v.volume_orign > 0], key=lambda x: (x["time_ns"], x["id"]), reverse=True),
             "fills": [fill_row(k, v) for k, v in (fills or {}).items() if v.instrument_id and v.volume > 0],

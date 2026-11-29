@@ -58,6 +58,8 @@ private struct CloudSnapshot: Decodable {
         let float_profit: Double?
         let open_price_long, open_price_short, float_profit_long, float_profit_short: Double?
         let frozen_long, frozen_short: Int?
+        let split_close_capacity_supported: Bool?
+        let close_long_today, close_long_his, close_short_today, close_short_his: Int?
         let margin_long, margin_short, market_value_long, market_value_short: Double?
         var id: String { symbol }
     }
@@ -144,6 +146,7 @@ private final class CloudTradeSession: ObservableObject {
     private var accessKey = ""
     private var endpoint: URL?
     private var generation = UUID()
+    private var refreshRequest = UUID()
     private var activeAddress = ""
     private var recovering = false
     private var retryAfter = Date.distantPast
@@ -328,14 +331,18 @@ private final class CloudTradeSession: ObservableObject {
     func refresh() async {
         guard let url = endpoint, let token, signedIn else { return }
         let current = generation
+        let requestID = UUID()
+        refreshRequest = requestID
+        let started = ProcessInfo.processInfo.systemUptime
         do {
             let reply = try await request(base: url, action: "snapshot", key: accessKey, token: token, body: nil)
-            guard current == generation, !Task.isCancelled else { return }
+            guard current == generation, refreshRequest == requestID, !Task.isCancelled else { return }
             guard let data = reply.snapshot, accepts(data, mode: expectedMode) else { throw CloudTradeError.rejected }
             snapshot = data; error = nil
+            latencyMS = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
             reconcile(data)
         } catch {
-            guard current == generation, !Task.isCancelled else { return }
+            guard current == generation, refreshRequest == requestID, !Task.isCancelled else { return }
             snapshot = nil; latencyMS = nil
             if let failure = error as? CloudTradeError, case .expired = failure {
                 generation = UUID()
@@ -379,11 +386,7 @@ private final class CloudTradeSession: ObservableObject {
                 req.httpBody = try JSONSerialization.data(withJSONObject: payload)
             } else { req.httpBody = try JSONEncoder().encode(body) }
         }
-        let started = ProcessInfo.processInfo.systemUptime
         let (data, response) = try await http.data(for: req)
-        if action == "snapshot", (response as? HTTPURLResponse)?.statusCode == 200 {
-            latencyMS = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
-        }
         guard let status = (response as? HTTPURLResponse)?.statusCode else { throw CloudTradeError.unavailable }
         switch status {
         case 200: return try JSONDecoder().decode(CloudReply.self, from: data)
@@ -1540,8 +1543,8 @@ struct TradingCenterView: View {
         IndicatorKeyboard.dismiss()
         if selected?.symbol != p.symbol { selectHolding(p.symbol) }
         closePrice = effectivePrice(buy: !long).map { priceText($0) } ?? ""
-        closeQuantity = min(max(1, selectedQuantity), availableToClose(long) ?? 0)
         closeToday = false
+        closeQuantity = min(max(1, selectedQuantity), availableForCloseOffset(long) ?? 0)
         closeConfirm = false
         closingSide = long
     }
@@ -1549,12 +1552,25 @@ struct TradingCenterView: View {
         guard let symbol = selected?.symbol,
               let p = session.snapshot?.positions.first(where: { $0.symbol == symbol }),
               let frozen = long ? p.frozen_long : p.frozen_short else { return nil }
-        return max(0, (long ? p.long : p.short) - frozen)
+        return TradeQuotePolicy.totalCloseCapacity(held: long ? p.long : p.short, frozen: frozen)
+    }
+    private var selectedPosition: CloudSnapshot.Position? {
+        session.snapshot?.positions.first(where: { $0.symbol == selected?.symbol })
+    }
+    private func reportedCloseCapacity(_ long: Bool, today: Bool) -> Int? {
+        guard let p = selectedPosition else { return nil }
+        return long ? (today ? p.close_long_today : p.close_long_his)
+                    : (today ? p.close_short_today : p.close_short_his)
+    }
+    private func availableForCloseOffset(_ long: Bool) -> Int? {
+        TradeQuotePolicy.closeCapacity(total: availableToClose(long), requiresSplit: requiresSplit,
+            splitSupported: selectedPosition?.split_close_capacity_supported == true,
+            bucket: reportedCloseCapacity(long, today: closeToday))
     }
     private func validClose(_ long: Bool) -> Bool {
         guard (!quickOnly || selected?.option != nil), closingSide == long, session.canTrade,
               tradeMetadataReady, selected?.hasMetadata == true,
-              let available = availableToClose(long), closingQuantityAllowed(closeQuantity),
+              let available = availableForCloseOffset(long), closingQuantityAllowed(closeQuantity),
               closeQuantity <= available, let tick = selected?.tick, tick.isFinite, tick > 0,
               let price = Double(closePrice), price.isFinite, price > 0 else { return false }
         let steps = price / tick
@@ -1600,12 +1616,12 @@ struct TradingCenterView: View {
     }
 
     private func closingBar(_ long: Bool) -> some View {
-        let available = availableToClose(long)
+        let available = availableForCloseOffset(long)
         let title = long ? "卖出平多" : "买入平空"
         return confirmationPanel("确认平仓") {
             confirmationCard {
                 confirmationRow("合约") { Text(selected.map { contractName($0.symbol) } ?? "--") }
-                confirmationRow("持仓") { Text((long ? "多头" : "空头") + " · 可平 " + (available.map { String($0) } ?? "--") + " 手") }
+                confirmationRow("持仓") { Text((long ? "多头" : "空头") + " · 总可平 " + (availableToClose(long).map { String($0) } ?? "--") + " 手") }
                 Divider()
                 HStack {
                     Button("买一 " + (selected?.bid.map { $0.formatted() } ?? "--")) {
@@ -1627,7 +1643,7 @@ struct TradingCenterView: View {
                                 let digits = value.filter { $0.isASCII && $0.isNumber }
                                 if digits != value { closeQuantityText = digits }
                             }
-                        Button("最多") { closeQuantity = available ?? 0 }.buttonStyle(.borderless).disabled((available ?? 0) <= 0)
+                        Button("最多") { closeQuantity = available ?? 0 }.buttonStyle(.borderless).disabled((available ?? 0) <= 0 || (requiresSplit && selectedPosition?.split_close_capacity_supported != true))
                     }
                 }
                 if requiresSplit {
@@ -1635,7 +1651,17 @@ struct TradingCenterView: View {
                         Text("平昨").tag(false)
                         Text("平今").tag(true)
                     }.pickerStyle(.segmented)
-                    Text("平今/平昨具体可平量以柜台回报为准").font(.caption2).foregroundStyle(.secondary)
+                    if selectedPosition?.split_close_capacity_supported == true {
+                        confirmationRow("分类可平") {
+                            Text("平昨 " + (reportedCloseCapacity(long, today: false).map { String($0) } ?? "--")
+                                 + " · 平今 " + (reportedCloseCapacity(long, today: true).map { String($0) } ?? "--"))
+                        }
+                        if available == nil {
+                            Text("所选平仓类型可用数量未知，暂不能确认").font(.caption2).foregroundStyle(Color.yellow)
+                        }
+                    } else {
+                        Text("旧网关未提供分类可平量，请手动输入并以柜台校验为准").font(.caption2).foregroundStyle(Color.yellow)
+                    }
                 }
 
             }

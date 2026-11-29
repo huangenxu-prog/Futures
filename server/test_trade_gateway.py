@@ -33,6 +33,30 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(result["positions"][0]["symbol"], "DCE.m2701")
         self.assertEqual(result["positions"][0]["long"], 2)
         self.assertIsNone(result["positions"][0]["open_price_long"])
+    def test_split_close_snapshot_matches_order_guard(self):
+        from trade_gateway import close_capacity
+        account = Obj(balance=10000, available=9000)
+        symbol = "SHFE.rb2701"
+        pos = Obj(pos_long=8, volume_long_frozen=3, pos_long_today=5,
+                  pos_long_his=3, volume_long_frozen_today=2, volume_long_frozen_his=1,
+                  pos_short=4, volume_short_frozen=1, pos_short_today=1,
+                  pos_short_his=3, volume_short_frozen_today=0, volume_short_frozen_his=1)
+        positions = {symbol: pos}
+        row = snapshot(account, positions)["positions"][0]
+        self.assertTrue(row["split_close_capacity_supported"])
+        for field, direction, offset, expected in (
+            ("close_long_today", "SELL", "CLOSETODAY", 3),
+            ("close_long_his", "SELL", "CLOSE", 2),
+            ("close_short_today", "BUY", "CLOSETODAY", 1),
+            ("close_short_his", "BUY", "CLOSE", 2),
+        ):
+            self.assertEqual(row[field], expected)
+            self.assertEqual(row[field], close_capacity(positions, symbol, direction, offset))
+        del pos.volume_long_frozen_today
+        row = snapshot(account, positions)["positions"][0]
+        self.assertIsNone(row["close_long_today"])
+        self.assertEqual(row["close_long_his"], 2)
+
     def test_invalid_data(self):
         self.assertIsNone(snapshot(Obj(balance=float("nan"), available=0), {}))
         self.assertIsNone(number(float("inf")))

@@ -44,6 +44,16 @@ enum TradeQuotePolicy {
         let amount = price * multiplier * Double(quantity)
         return amount.isFinite && amount > 0 ? amount : nil
     }
+    static func totalCloseCapacity(held: Int, frozen: Int) -> Int? {
+        guard held >= 0, frozen >= 0 else { return nil }
+        return max(0, held - frozen)
+    }
+    static func closeCapacity(total: Int?, requiresSplit: Bool, splitSupported: Bool, bucket: Int?) -> Int? {
+        guard let total, total >= 0 else { return nil }
+        if !requiresSplit || !splitSupported { return total }
+        guard let bucket, bucket >= 0 else { return nil }
+        return min(total, bucket)
+    }
     static func isFresh(_ stamp: Stamp?, now: Date = Date()) -> Bool {
         guard let stamp else { return false }
         let age = now.timeIntervalSince(stamp.date)
