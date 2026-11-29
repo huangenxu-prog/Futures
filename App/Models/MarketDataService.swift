@@ -471,16 +471,19 @@ enum MarketDataService {
             throw MarketDataError.invalidResponse
         }
         let result = try JSONDecoder().decode(KlineResponse.self, from: data)
-        guard result.symbol == symbol else { throw MarketDataError.invalidResponse }
+        guard result.symbol == symbol, result.period == period else { throw MarketDataError.invalidResponse }
         return (result.bars.filter { $0.time < before }.sorted { $0.time < $1.time }, result.retry_after_seconds)
     }
 
-    /// Read-only archive-first backtest paging, independent of the live chart.
+    /// Read-only backtest: seed with the gateway SDK snapshot, then page the archive.
     /// The SDK depth is a per-query bound, not a total archive limit.
     static func backtestHistory(symbol: String, period: Int, count: Int) async throws -> [MarketBar] {
         let wanted = max(1, count)
         var indexed: [Int64:MarketBar] = [:]
-        var before = Int64(Date().timeIntervalSince1970) + 1
+        // Do not treat an archived tail as the latest market snapshot.
+        let recent = try await fetch(symbol:symbol,period:period,count:min(500,max(5,wanted)),mergeCached:false)
+        for bar in recent { indexed[bar.time] = bar }
+        guard var before = indexed.keys.min() else { throw MarketDataError.noData }
         var depth = min(8964, max(1200, min(wanted, 8964)))
         while indexed.count < wanted {
             try Task.checkCancellation()

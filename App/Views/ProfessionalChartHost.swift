@@ -67,6 +67,7 @@ struct ProfessionalChartHost: View {
     @State private var sessionAxis = TradingSessionAxis()
     @State private var drawingsRestored = false
     @State private var historyDepth = 0
+    @State private var exhaustedHistoryBefore: Int64?
     @State private var historyTask: Task<Void, Never>?
 
     private var interval: ChartInterval {
@@ -488,7 +489,7 @@ struct ProfessionalChartHost: View {
                             scroll: earlierCandleChanged ? .preserve : .automatic)
             model.currentPrice = incoming.last?.close
             // A shorter first live page still supports older K-line paging.
-            model.hasMoreHistory = !isReplay
+            model.hasMoreHistory = !isReplay && ChartHistoryBudget.remainingInteractive(loaded: model.series.count) > 0 && exhaustedHistoryBefore != model.series.firstTime.flatMap { sessionAxis.actualTime(for: $0) }
         } else if let last = incoming.last, last != previous.last {
             model.update(chartCandle(last), interval: interval)
             model.currentPrice = last.close
@@ -558,7 +559,8 @@ struct ProfessionalChartHost: View {
             // TqSdk's rolling serial has a bounded depth. Expand the lookback
             // only when needed; the chart keeps the user's historical anchor.
             while !Task.isCancelled {
-                let requested = KlineStartupMerge.historyPageCount
+                let requested = min(KlineStartupMerge.historyPageCount, ChartHistoryBudget.remainingInteractive(loaded: model.series.count))
+                guard requested > 0 else { model.hasMoreHistory = false; return }
                 // The SDK rolling window is bounded; the archive is not.
                 let depthLimit = 8964
                 historyDepth = min(depthLimit, max(historyDepth, min(model.series.count, depthLimit) + requested))
@@ -567,21 +569,24 @@ struct ProfessionalChartHost: View {
                     count: max(5, requested), depth: historyDepth
                 )
                 try Task.checkCancellation()
-                let older = page.bars
+                let older = Array(page.bars.suffix(ChartHistoryBudget.remainingInteractive(loaded: model.series.count)))
                 if !older.isEmpty {
                     sessionAxis.register(older.map(\.time), period: period)
                     model.prependHistory(ChartSeries(candles: older.map(chartCandle),
                                                      interval: interval))
                     historyDepth = min(depthLimit, historyDepth + 300)
+                    if ChartHistoryBudget.remainingInteractive(loaded: model.series.count) == 0 { model.hasMoreHistory = false }
                     return
                 }
                 if page.retryAfter != nil {
+                    exhaustedHistoryBefore = before
                     // No older bars at two depths; stop this chart's search.
                     // Reopening the chart can retry a transient upstream gap.
                     model.hasMoreHistory = false
                     return
                 }
                 if historyDepth >= depthLimit {
+                    exhaustedHistoryBefore = before
                     model.hasMoreHistory = false
                     model.isLoadingHistory = false
                     return

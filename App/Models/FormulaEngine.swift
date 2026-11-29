@@ -102,6 +102,7 @@ struct FormulaSignalChoice: Identifiable, Sendable {
 
 struct FormulaProgram: Sendable {
     private let statements: [FormulaStatement]
+    static let maximumBars = 20_000
 
     init(_ source: String) throws {
         var parser = try FormulaParser(source)
@@ -128,7 +129,7 @@ struct FormulaProgram: Sendable {
     }
 
     func evaluate(_ bars: [FormulaBar], signalConditions: Bool = false) throws -> [FormulaOutput] {
-        guard bars.count <= 20_000 else { throw FormulaFailure("K线数量超出公式计算上限") }
+        guard bars.count <= Self.maximumBars else { throw FormulaFailure("K线数量超出公式计算上限") }
         let n = bars.count
         var env: [String: [Double?]] = [
             "OPEN": bars.map { $0.open }, "HIGH": bars.map { $0.high },
@@ -155,6 +156,7 @@ struct FormulaProgram: Sendable {
         var results: [FormulaOutput] = []
         var constants: [String: Double] = [:]
         for (statementIndex,statement) in statements.enumerated() {
+            try Task.checkCancellation()
             do {
             let expr = Self.substitute(statement.expr, constants)
             if statement.drawing {

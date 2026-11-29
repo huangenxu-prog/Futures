@@ -334,8 +334,8 @@ struct StrategyBacktestView: View {
         parameters.reverseOnSignal = reverse
         let p = parameters
         let requested = historyCount, warmup = warmupCount
-        guard p.valid, requested > 0, requested <= Int.max - warmup - 1 else {
-            error = "回测参数或历史数量无效"; return
+        guard p.valid, requested >= 50, requested <= FormulaProgram.maximumBars - warmup else {
+            error = "回测参数无效，样本须为50～\(FormulaProgram.maximumBars - warmup)根（另留指标预热数据）"; return
         }
         persistParameters(for: strategyID)
         let code = source, executionPeriod = period, executionSymbol = symbol
@@ -354,10 +354,11 @@ struct StrategyBacktestView: View {
                 // returns less history than requested; never invent data.
                 let startIndex = max(0, closed.count-requested)
                 let testCount = closed.count-startIndex
+                guard testCount >= 50 else { throw FormulaFailure("有效回测样本不足50根") }
                 let bars = closed.map { FormulaBar(open:$0.open,high:$0.high,low:$0.low,close:$0.close,
                     volume:Double($0.volume),openInterest:$0.openInterest,closeInterest:$0.closeInterest) }
                 phase = "计算信号与模拟成交"
-                let calculation = Task.detached(priority:.userInitiated) {
+                let calculation = Task.detached(priority:.utility) {
                     let signals = try useMapping ? FuturesBacktest.mappedSignals(code,bars:bars,long:useCross ? "":long,short:useCross ? "":short,stop:stop,crossA:useCross ? a:"",crossB:useCross ? b:"",reverseCross:direction) : FuturesBacktest.formulaSignals(code,bars:bars)
                     return (try FuturesBacktest.run(bars:bars,signals:signals,p:p,startIndex:startIndex),"")
                 }

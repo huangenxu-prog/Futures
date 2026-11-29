@@ -142,6 +142,7 @@ enum FuturesBacktest {
         }
 
         for i in startIndex..<bars.count {
+            if i % 256 == 0 { try Task.checkCancellation() }
             let bar = bars[i]
             guard [bar.open,bar.high,bar.low,bar.close].allSatisfy(\.isFinite),
                   bar.high >= max(bar.open,bar.close),bar.low <= min(bar.open,bar.close) else { throw FormulaFailure("历史K线含无效价格") }

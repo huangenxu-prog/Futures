@@ -34,6 +34,11 @@ enum KlineStartupMerge {
 
 /// Limits discretionary chart paging, not the backtest endpoint or indicator warm-up.
 enum ChartHistoryBudget {
+    // Provisional interactive loading budget; not an archive or formula limit.
+    static let interactiveLimit = 5000
+    static func remainingInteractive(loaded: Int) -> Int {
+        max(0, interactiveLimit - max(0, loaded))
+    }
     static func limit(period: Int) -> (days: Int, bars: Int) {
         switch period {
         case 60: return (7,1500)

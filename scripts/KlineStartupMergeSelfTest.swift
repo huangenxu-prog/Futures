@@ -56,6 +56,9 @@ struct KlineStartupMergeSelfTest {
         precondition(page.count == 200 && warmed.count == 500 && warmed.first?.time == 151 && warmed.last == live,
                      "first page preserves cached history and newest live bar")
 
+        precondition(ChartHistoryBudget.remainingInteractive(loaded: 4800) == 200)
+        precondition(ChartHistoryBudget.remainingInteractive(loaded: 5000) == 0)
+        precondition(ChartHistoryBudget.remainingInteractive(loaded: 5100) == 0)
         print("K-line parallel startup merge checks OK")
     }
 }
