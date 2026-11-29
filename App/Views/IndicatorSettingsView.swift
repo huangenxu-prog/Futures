@@ -1,327 +1,117 @@
 import SwiftUI
-import TradingChart
 
-/// Edit visibility and period independently for every moving average.
 struct IndicatorSettingsView: View {
     @Environment(\.dismiss) private var dismiss
-    @FocusState private var focusedField: String?
-    @State private var draft: ChartDisplaySettings
-    @State private var editingFormula: FormulaDefinition?
-    @State private var composingFormula: FormulaDefinition?
-    let previewBars: [FormulaBar]
-    let onSave: (ChartDisplaySettings) -> Void
-
-    init(settings: ChartDisplaySettings, previewBars: [FormulaBar] = [],
-         onSave: @escaping (ChartDisplaySettings) -> Void) {
-        _draft = State(initialValue: settings)
-        self.previewBars = previewBars
-        self.onSave = onSave
+    @Environment(\.qihuiInPageStack) private var inPageStack
+    @State private var draft:ChartDisplaySettings
+    @State private var main=true
+    @State private var route:Route?
+    private var backgroundStyle=MarketBackgroundStyle()
+    let previewBars:[FormulaBar]
+    let onSave:(ChartDisplaySettings)->Void
+    var onExit:(()->Void)?=nil
+    private enum Route:Hashable {
+        case average(MovingAverageType)
+        case builtIn(ChartIndicatorKind)
+        case formula(UUID)
+        case newFormula
     }
-
-    var body: some View {
-        NavigationStack {
-            Form {
+    init(settings:ChartDisplaySettings,previewBars:[FormulaBar]=[],onExit:(()->Void)?=nil,onSave:@escaping(ChartDisplaySettings)->Void) {
+        _draft=State(initialValue:settings)
+        self.previewBars=previewBars
+        self.onExit=onExit
+        self.onSave=onSave
+    }
+    var body:some View {
+        // Explicitly owned child path. The settings parent controls its own presentation.
+        if inPageStack { workspace }
+        else { NavigationStack { workspace } }
+    }
+    private var workspace:some View {
+        VStack(spacing:12) {
+            HStack(spacing:4) { tab("主图指标",true);tab("副图指标",false) }
+                .padding(4).background(Color.primary.opacity(0.05),in:RoundedRectangle(cornerRadius:12))
+            List {
                 Section {
-                    averageRow("MA", kind: .sma, value: $draft.sma)
-                    averageRow("EMA 1", kind: .emaFast, value: $draft.emaFast)
-                    averageRow("EMA 2", kind: .emaSlow, value: $draft.emaSlow)
-                    averageRow("WMA", kind: .wma, value: $draft.wma)
-
-                    ForEach(draft.additionalAverages) { average in
-                        VStack(alignment:.leading,spacing:8) {
-                            HStack(spacing:8) {
-                                Toggle("启用", isOn: averageBinding(average, \.enabled))
-                                    .labelsHidden()
-                                    .accessibilityLabel("显示 \(average.label)")
-                                Spacer(minLength:0)
-                                Picker("类型", selection: averageBinding(average, \.type)) {
-                                    ForEach(MovingAverageType.allCases) { type in
-                                        Text(type.title).tag(type)
-                                    }
-                                }
-                                .labelsHidden()
-                                .pickerStyle(.menu)
-                                .fixedSize(horizontal:true,vertical:false)
-                                if average.type == .dma {
-                                    TextField("权重",value:averageBinding(average, \.dynamicAlpha),format:.number)
-    .focused($focusedField,equals:"alpha-\(average.id)")
-                                        .keyboardType(.decimalPad)
-                                        .multilineTextAlignment(.trailing)
-                                        .frame(width:64)
-                                        .accessibilityLabel("DMA 权重")
-                                } else {
-                                    TextField("周期", value: averageBinding(average, \.period), format: .number)
-    .focused($focusedField,equals:"period-\(average.id)")
-                                        .keyboardType(.numberPad)
-                                        .multilineTextAlignment(.trailing)
-                                        .frame(width:52)
-                                        .accessibilityLabel("均线周期")
-                                }
-                                Button {
-                                    dismissInput()
-                                    let id = average.id
-                                    draft.additionalAverages.removeAll { $0.id == id }
-                                    draft.averageColors.removeValue(forKey: id.uuidString)
-                                    draft.averageWidths.removeValue(forKey: id.uuidString)
-                                } label: {
-                                    Image(systemName:"minus.circle").foregroundStyle(.red)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("删除均线")
-                            }
-                            styleRow(key: average.id.uuidString, type: average.type, period: average.type == .dma ? 20 : average.period)
-                            if average.type == .smoothSMA {
-                                HStack {
-                                    Text("平滑权重 M").font(.caption).foregroundStyle(.secondary)
-                                    Spacer()
-                                    TextField("M",value:averageBinding(average, \.smoothingWeight),format:.number)
-    .focused($focusedField,equals:"weight-\(average.id)")
-                                        .keyboardType(.numberPad)
-                                        .multilineTextAlignment(.trailing)
-                                        .frame(width:58)
-                                }
-                            }
+                    if main {
+                        ForEach(MovingAverageType.allCases) { type in
+                            row(type.title,detail:description(type),visible:Binding(get:{draft.toolbarAverages.contains(type)},set:{draft.setToolbarAverage(type,$0)})) { route = .average(type) }
                         }
                     }
-                    Button {
-                        dismissInput()
-                        draft.addAverage()
-                    } label: {
-                        Label("新增均线", systemImage: "plus.circle")
+                    ForEach(main ? ChartDisplaySettings.mainKinds : ChartDisplaySettings.subKinds) { kind in
+                        row(kind.title,detail:"",visible:Binding(get:{draft.toolbarKinds.contains(kind)},set:{draft.setToolbarKind(kind,$0)})) { route = .builtIn(kind) }
                     }
-                    DisclosureGroup("BOLL") {
-                    Toggle("显示 BOLL", isOn: enabledBinding(.boll))
-                    parameter("计算周期", value: $draft.bollPeriod, id:"bollPeriod")
-                    HStack {
-                        Text("标准差倍数")
-                        Spacer()
-                        TextField("倍数", value: $draft.bollMultiplier, format: .number)
-    .focused($focusedField,equals:"boll-multiplier")
-                            .keyboardType(.decimalPad)
-                            .multilineTextAlignment(.trailing)
-                            .frame(width: 90)
+                } header:{Text("内置指标")} footer:{Text("开关仅控制K线底栏入口，绘制状态由底栏控制。")}
+                Section("公式指标") {
+                    ForEach(draft.formulas.filter{$0.overlay==main}) { formula in
+                        row(formula.name,detail:"公式",visible:Binding(get:{draft.toolbarFormulas.contains(formula.id)},set:{draft.setToolbarFormula(formula.id,$0)})) { route = .formula(formula.id) }
+                            .swipeActions { Button("删除",role:.destructive) { draft.formulas.removeAll{$0.id==formula.id};draft.toolbarFormulas.remove(formula.id) } }
                     }
+                    if !draft.formulas.contains(where:{$0.overlay==main}) { Text("暂无公式指标").foregroundStyle(MarketPalette.muted) }
                 }
-                DisclosureGroup("SAR") {
-                    Toggle("显示 SAR", isOn: enabledBinding(.sar))
-                    decimalParameter("加速因子", value: $draft.sarStep)
-                    decimalParameter("最大加速因子", value: $draft.sarMaximum)
-                }
-                } header: { Text("主图指标") }
-                Section("副图指标") {
-                DisclosureGroup("MACD") {
-                    Toggle("显示 MACD", isOn: enabledBinding(.macd))
-                    parameter("快线周期", value: $draft.macdFast, id:"macdFast")
-                    parameter("慢线周期", value: $draft.macdSlow, id:"macdSlow")
-                    parameter("信号周期", value: $draft.macdSignal, id:"macdSignal")
-                }
-                DisclosureGroup("KDJ") {
-                    Toggle("显示 KDJ", isOn: enabledBinding(.kdj))
-                    parameter("RSV 周期", value: $draft.kdjPeriod, id:"kdjPeriod")
-                    parameter("K 平滑周期", value: $draft.kdjK, id:"kdjK")
-                    parameter("D 平滑周期", value: $draft.kdjD, id:"kdjD")
-                }
-                DisclosureGroup("ATR") {
-                    Toggle("显示 ATR", isOn: enabledBinding(.atr))
-                    parameter("计算周期", value: $draft.atrPeriod, id:"atrPeriod")
-                }
-                DisclosureGroup("其他副图与分时") {
-                    Toggle("显示分时",isOn:enabledBinding(.intraday))
-                    Toggle("显示 OPI 持仓量", isOn: enabledBinding(.opi))
-                    Toggle("显示 VOL", isOn: enabledBinding(.volume))
-                    parameter("成交量均线", value: $draft.volumeMA, id:"volumeMA")
-                    Toggle("显示 RSI", isOn: enabledBinding(.rsi))
-                    parameter("RSI 周期", value: $draft.rsi, id:"rsi")
-                }
-                }
-                Section("自定义指标") {
-                    ForEach(draft.formulas) { formula in
-                        HStack {
-                            Toggle(formula.name, isOn: formulaEnabledBinding(formula))
-                            Menu {
-                                if formula.composition != nil {
-                                    Button("编辑组合",systemImage:"slider.horizontal.3") { dismissInput(); composingFormula = formula }
-                                }
-                                Button("编辑公式",systemImage:"pencil") { dismissInput(); editingFormula = formula }
-                            } label: {
-                                Image(systemName:"pencil")
-                            }
-                            .accessibilityLabel("编辑指标")
-                        }
-                    }
-                    .onDelete { dismissInput(); draft.formulas.remove(atOffsets: $0) }
-                    Button {
-                        dismissInput()
-                        var formula = FormulaDefinition()
-                        formula.name = "组合指标"
-                        formula.enabled = true
-                        formula.composition = FormulaComposition()
-                        composingFormula = formula
-                    } label: {
-                        Label("新建组合指标", systemImage:"plus.circle")
-                    }
-                    .disabled(draft.formulas.count >= 12)
-                    Button {
-                        dismissInput()
-                        editingFormula = FormulaDefinition()
-                    } label: {
-                        Label("新建公式指标", systemImage: "plus.circle")
-                    }
-                    .disabled(draft.formulas.count >= 12)
-                }
-                Section {
-                    Button("恢复默认参数") {
-                        dismissInput()
-                        let formulas = draft.formulas
-                        draft = ChartDisplaySettings()
-                        draft.formulas = formulas
-                    }
-                        .foregroundStyle(MarketPalette.accent)
-                } footer: {
-                    if draft.hasDuplicateAverages {
-                        Text("同类型、同周期的均线不能重复启用，请关闭或调整其中一条。")
-                            .foregroundStyle(.red)
-                    } else if !draft.isValid {
-                        Text("周期2～500，SMA 权重1～N，DMA 权重0～1；MACD 快线小于慢线，BOLL 倍数0.1～10，SAR 加速因子大于0且不超过最大值，最大值不超过1。")
-                            .foregroundStyle(.red)
-                    } else {
-                        Text("保存后立即重新计算指标，设置保存在当前设备上。")
-                    }
-                }
-            }
-            .scrollDismissesKeyboard(.immediately)
-            .onSubmit { dismissInput() }
-            .scrollContentBackground(.hidden)
-            .background(MarketPalette.background.ignoresSafeArea())
-            .navigationTitle("指标管理")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItemGroup(placement:.keyboard) {
-                    Spacer()
-                    Button("完成") { dismissInput() }.fontWeight(.semibold)
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("取消") { dismissInput(); dismiss() }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("保存") {
-                        dismissInput()
-                        guard draft.isValid else { return }
-                        onSave(draft)
-                        dismiss()
-                    }
-                    .fontWeight(.semibold)
-                    .disabled(!draft.isValid)
-                }
-            }
+            }.listStyle(.insetGrouped).scrollContentBackground(.hidden)
+            Button { route = .newFormula } label:{
+                Label("新建公式指标",systemImage:"plus").foregroundStyle(.white).frame(maxWidth:.infinity).padding(13)
+                    .background(MarketPalette.accent,in:RoundedRectangle(cornerRadius:10))
+            }.buttonStyle(.plain).disabled(draft.formulas.count>=12).padding(.horizontal,16)
+        }.padding(.top,8).padding(.bottom,12)
+        .background(backgroundStyle.raised.ignoresSafeArea()).navigationTitle("指标管理").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !inPageStack { ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}} }
+
         }
-        .sheet(item: $editingFormula) { formula in
-            FormulaEditorView(draft: formula) { updated in
-                if let i = draft.formulas.firstIndex(where: { $0.id == updated.id }) {
-                    draft.formulas[i] = updated
-                } else if draft.formulas.count < 12 {
-                    draft.formulas.append(updated)
+        .onChange(of:draft){_,updated in if updated.isValid { updated.save(); onSave(updated) } }
+        .navigationDestination(item:$route) { current in
+                switch current {
+                case .average(let type):
+                    BuiltInIndicatorEditor(settings:draft,type:type,kind:nil,bars:previewBars,onSave:{ commit($0) })
+                case .builtIn(let kind):
+                    BuiltInIndicatorEditor(settings:draft,type:nil,kind:kind,bars:previewBars,onSave:{ commit($0) })
+                case .formula(let id):
+                    if let formula=draft.formulas.first(where:{$0.id==id}) { formulaEditor(formula) }
+                case .newFormula:
+                    formulaEditor(newFormula)
                 }
-            }
-        }
-        .sheet(item: $composingFormula) { formula in
-            FormulaComposerView(draft:formula,previewBars:previewBars) { updated in
-                if let i = draft.formulas.firstIndex(where:{$0.id == updated.id}) {
-                    draft.formulas[i] = updated
-                } else if draft.formulas.count < 12 {
-                    draft.formulas.append(updated)
-                }
-            }
-        }
-        .tint(MarketPalette.accent)
+        }.tint(MarketPalette.accent)
     }
-
-    // Resolve by stable UUID on every access; SwiftUI controls may retain
-    // bindings beyond an array mutation or a dismissed row.
-    private func averageBinding<T>(_ snapshot: AdditionalMovingAverage, _ key: WritableKeyPath<AdditionalMovingAverage, T>) -> Binding<T> {
-        Binding(get: {
-            (draft.additionalAverages.first { $0.id == snapshot.id } ?? snapshot)[keyPath: key]
-        }, set: { value in
-            guard let index = draft.additionalAverages.firstIndex(where: { $0.id == snapshot.id }) else { return }
-            draft.additionalAverages[index][keyPath: key] = value
-        })
+    private func commit(_ updated:ChartDisplaySettings) {
+        guard updated.isValid else { return }
+        updated.save()
+        draft=updated
+        onSave(updated)
     }
-    private func formulaEnabledBinding(_ snapshot: FormulaDefinition) -> Binding<Bool> {
-        Binding(get: { draft.formulas.first { $0.id == snapshot.id }?.enabled ?? snapshot.enabled },
-                set: { value in
-                    guard let index = draft.formulas.firstIndex(where: { $0.id == snapshot.id }) else { return }
-                    draft.formulas[index].enabled = value
-                })
+    private var newFormula:FormulaDefinition { var f=FormulaDefinition();f.overlay=main;return f }
+    private func formulaEditor(_ formula:FormulaDefinition)->some View {
+        FormulaEditorView(draft:formula,onSave:{updated in
+            if let i=draft.formulas.firstIndex(where:{$0.id==updated.id}) { draft.formulas[i]=updated }
+            else if draft.formulas.count<12 { draft.formulas.append(updated);draft.toolbarFormulas.insert(updated.id) }
+            commit(draft)
+            route=nil
+        },previewBars:previewBars,onExit:{route=nil}).environment(\.qihuiInPageStack,true)
     }
-
-    private func dismissInput() {
-        focusedField = nil
-        IndicatorKeyboard.dismiss()
-    }
-
-    private func enabledBinding(_ kind: ChartIndicatorKind) -> Binding<Bool> {
-        Binding(
-            get: { draft.enabled.contains(kind) },
-            set: { isEnabled in
-                if isEnabled { draft.enabled.insert(kind) }
-                else { draft.enabled.remove(kind) }
-            }
-        )
-    }
-
-    private func averageRow(_ label: String, kind: ChartIndicatorKind, value: Binding<Int>) -> some View {
-        let type: MovingAverageType = kind == .sma ? .sma : kind == .wma ? .wma : .ema
-        return HStack(spacing: 8) {
-            Text(label).frame(minWidth: 48, alignment: .leading)
-            TextField("周期", value: value, format: .number)
-                .focused($focusedField,equals:"average-\(kind.rawValue)")
-                .keyboardType(.numberPad).multilineTextAlignment(.trailing).frame(width: 40)
-                .accessibilityLabel("\(label) 周期")
-            Spacer(minLength: 0)
-            styleRow(key: kind.rawValue, type: type, period: value.wrappedValue)
-            Toggle("启用", isOn: enabledBinding(kind)).labelsHidden().accessibilityLabel("显示 \(label)")
+    private func row(_ name:String,detail:String,visible:Binding<Bool>,action:@escaping()->Void)->some View {
+        HStack(spacing:10) {
+            Image(systemName:"chart.xyaxis.line").foregroundStyle(MarketPalette.accent).frame(width:24)
+            Button(action:action) { HStack { Text(name).font(.subheadline.weight(.semibold));Text(detail).font(.caption).foregroundStyle(MarketPalette.muted);Spacer(minLength:0) }.foregroundStyle(.primary).contentShape(Rectangle()) }.buttonStyle(.plain)
+            Toggle("底栏显示 "+name,isOn:visible).labelsHidden().scaleEffect(0.82).fixedSize()
+            Button(action:action){Image(systemName:"chevron.right").font(.caption.weight(.semibold)).foregroundStyle(MarketPalette.muted)}.buttonStyle(.plain)
         }
     }
-    private func styleRow(key: String, type: MovingAverageType, period: Int) -> some View {
-        HStack(spacing: 5) {
-            ColorPicker("颜色", selection: Binding(get: {
-                let fallback = ChartDisplaySettings.averageColor(type: type, period: max(2, min(500, period)))
-                let rgb = draft.averageColors[key].flatMap { ChartColor(hex: $0) } ?? fallback
-                return Color(red: rgb.red, green: rgb.green, blue: rgb.blue)
-            }, set: { color in
-                if let rgb = CandleAppearance.rgb(color) { draft.averageColors[key] = String(format: "%06X", rgb) }
-            }), supportsOpacity: false).labelsHidden()
-            Menu {
-                ForEach([0.5, 1.0, 1.5, 1.7, 2.0, 2.5, 3.0, 3.5, 4.0], id: \.self) { width in
-                    Button(width.formatted()) { draft.averageWidths[key] = width }
-                }
-            } label: {
-                Text((draft.averageWidths[key] ?? 1.7).formatted()).font(.caption).monospacedDigit()
-            }.accessibilityLabel("线宽")
-        }
+    private func tab(_ title:String,_ value:Bool)->some View {
+        Button {main=value} label:{Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(main==value ? Color.white : MarketPalette.muted).frame(maxWidth:.infinity).padding(.vertical,11).background(main==value ? MarketPalette.accent : Color.clear,in:RoundedRectangle(cornerRadius:9))}.buttonStyle(.plain)
     }
-
-    private func decimalParameter(_ label: String, value: Binding<Double>) -> some View {
-        HStack {
-            Text(label)
-            Spacer()
-            TextField("数值", value: value, format: .number)
-    .focused($focusedField,equals:"decimal-\(label)")
-                .keyboardType(.decimalPad)
-                .multilineTextAlignment(.trailing)
-                .frame(width: 90)
-        }
-    }
-
-    private func parameter(_ label: String, value: Binding<Int>, id: String) -> some View {
-        HStack {
-            Text(label)
-            Spacer()
-            TextField("周期", value: value, format: .number)
-                .focused($focusedField,equals:id)
-                .keyboardType(.numberPad)
-                .multilineTextAlignment(.trailing)
-                .frame(width: 80)
+    private func description(_ type:MovingAverageType)->String {
+        switch type {
+        case .sma:return "简单移动平均"
+        case .ema:return "指数移动平均"
+        case .wma:return "加权移动平均"
+        case .ema2:return "线性加权别名"
+        case .hma:return "赫尔均线"
+        case .dema:return "双重指数均线"
+        case .tema:return "三重指数均线"
+        case .smoothSMA:return "平滑移动平均"
+        case .dma:return "动态移动平均"
+        case .wilder:return "威尔德均线"
         }
     }
 }

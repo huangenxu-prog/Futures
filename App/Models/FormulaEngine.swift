@@ -5,7 +5,8 @@ import Foundation
 struct FormulaFailure: LocalizedError {
     let message: String
     var errorDescription: String? { message }
-    init(_ message: String) { self.message = message }
+    let range: NSRange?
+    init(_ message: String, range: NSRange? = nil) { self.message = message; self.range = range }
 }
 
 struct FormulaBar: Sendable {
@@ -22,7 +23,7 @@ struct FormulaBar: Sendable {
 struct FormulaDefinition: Codable, Equatable, Identifiable, Sendable {
     var id = UUID()
     var name = "自定义指标"
-    var source = "EMA20:EMA(CLOSE,20),COLORBLUE;\nEMA50:EMA(CLOSE,50),COLORYELLOW;"
+    var source = ""
     var overlay = true
     var enabled = false
     var composition: FormulaComposition? = nil
@@ -63,6 +64,10 @@ private struct FormulaStatement: Sendable {
     let histogram: Bool
     let drawing: Bool
     let fontSize: Double?
+    var dash: [Double] = []
+    var legendOnly: Bool = false
+    var sourceRange: NSRange = NSRange(location:0,length:0)
+    var sourceNames: [String:[NSRange]] = [:]
 }
 
 struct FormulaSegment: Sendable, Equatable {
@@ -86,10 +91,18 @@ struct FormulaOutput: Sendable {
     let histogram: Bool
     var drawing: FormulaDrawing? = nil
     var fontSize: Double? = nil
+    var dash: [Double] = []
+    var legendOnly: Bool = false
+}
+
+struct FormulaSignalChoice: Identifiable, Sendable {
+    let id: String
+    let label: String
 }
 
 struct FormulaProgram: Sendable {
     private let statements: [FormulaStatement]
+    static let maximumBars = 20_000
 
     init(_ source: String) throws {
         var parser = try FormulaParser(source)
@@ -99,8 +112,79 @@ struct FormulaProgram: Sendable {
         _ = try evaluate([])
     }
 
-    func evaluate(_ bars: [FormulaBar]) throws -> [FormulaOutput] {
-        guard bars.count <= 20_000 else { throw FormulaFailure("K线数量超出公式计算上限") }
+    /// Conservative warm-up estimate, not a guarantee of convergence or
+    /// coverage for data-dependent offsets and recursive formulas.
+    var suggestedWarmup: Int {
+        let cap = Self.maximumBars
+        var constants: [String: Double] = [:]
+        var dependencies: [String: Int] = [:]
+        func add(_ a: Int, _ b: Int) -> Int { min(cap, a + b) }
+        func length(_ expr: FormulaExpr) -> Int? {
+            guard case .constant(let v) = expr, v.isFinite, v >= 0,
+                  v.rounded() == v else { return nil }
+            return Int(min(Double(cap),v))
+        }
+        func estimate(_ expr: FormulaExpr) -> Int {
+            switch expr {
+            case .constant, .text: return 0
+            case .variable(let name): return dependencies[name] ?? 0
+            case .unary(_,let value): return estimate(value)
+            case .binary(_,let lhs,let rhs): return max(estimate(lhs),estimate(rhs))
+            case .call(let name,let args):
+                let base = args.map { estimate($0) }.max() ?? 0
+                if ["CROSS","CROSSUP","CROSSDOWN"].contains(name) { return add(base,1) }
+                if ["BARSLAST","VALUEWHEN","DMA","BARSCOUNT"].contains(name) { return max(base,500) }
+                guard args.count >= 2 else { return base }
+                let p = length(args[1])
+                switch name {
+                case "REF","FILTER","MA","WMA","EMA2","HHV","LLV","HHVBARS","LLVBARS","COUNT","EXIST","EVERY","SUM","STD":
+                    return add(base,p ?? 500)
+                case "HMA":
+                    let n = p ?? 500
+                    return add(base,add(n,Int(sqrt(Double(n)))))
+                case "EMA","DEMA","TEMA","WILDER","SMA":
+                    let n = p ?? 500
+                    // Multiple time constants reduce seed sensitivity.
+                    // Cascades use a longer heuristic, not exact equivalence.
+                    let factor = name == "TEMA" ? 15 : name == "DEMA" ? 10 : 5
+                    let effective: Int
+                    if name == "SMA", args.count == 3, let m = length(args[2]), m > 0 {
+                        effective = min(cap,Int(ceil(Double(n)/Double(m))))
+                    } else { effective = n }
+                    return add(base,min(cap,effective*factor))
+                default: return base
+                }
+            }
+        }
+        var maximum = 500
+        for statement in statements {
+            let expr = Self.substitute(statement.expr,constants)
+            let needed = estimate(expr)
+            dependencies[statement.name] = needed
+            maximum = max(maximum,needed)
+            if case .constant(let value) = expr { constants[statement.name] = value }
+        }
+        return maximum
+    }
+
+    var signalChoices: [FormulaSignalChoice] {
+        statements.enumerated().compactMap { index, statement in
+            guard statement.drawing, case .call(let fn, let args) = statement.expr, args.count == 3 else { return nil }
+            if fn == "DRAWTEXT", case .text(let label) = args[2] {
+                return FormulaSignalChoice(id:"draw:\(index)",label:"\(label) · 第\(index+1)条")
+            }
+            if fn == "DRAWICON" {
+                return FormulaSignalChoice(id:"draw:\(index)",label:"图标 · 第\(index+1)条")
+            }
+            return nil
+        }
+    }
+    var seriesChoices: [FormulaSignalChoice] {
+        statements.filter { !$0.drawing && ($0.visible || $0.legendOnly) }.map { FormulaSignalChoice(id:$0.name,label:$0.name) }
+    }
+
+    func evaluate(_ bars: [FormulaBar], signalConditions: Bool = false) throws -> [FormulaOutput] {
+        guard bars.count <= Self.maximumBars else { throw FormulaFailure("K线数量超出公式计算上限") }
         let n = bars.count
         var env: [String: [Double?]] = [
             "OPEN": bars.map { $0.open }, "HIGH": bars.map { $0.high },
@@ -110,6 +194,9 @@ struct FormulaProgram: Sendable {
         env["O"] = env["OPEN"]; env["H"] = env["HIGH"]
         env["L"] = env["LOW"]; env["C"] = env["CLOSE"]; env["V"] = env["VOL"]
         env["VOLUME"] = env["VOL"]
+        env["ISUP"] = bars.map { $0.close > $0.open ? 1.0 : 0.0 }
+        env["ISDOWN"] = bars.map { $0.close < $0.open ? 1.0 : 0.0 }
+        env["ISEQUAL"] = bars.map { $0.close == $0.open ? 1.0 : 0.0 }
         env["DRAWNULL"] = Array(repeating: nil, count: n)
         env["OPEN_OI"] = bars.map { $0.openInterest }
         env["OPI"] = bars.map { $0.closeInterest }
@@ -123,25 +210,118 @@ struct FormulaProgram: Sendable {
         env["OHLC4"] = bars.map { ($0.open+$0.high+$0.low+$0.close)/4 }
         var results: [FormulaOutput] = []
         var constants: [String: Double] = [:]
-        for statement in statements {
+        for (statementIndex,statement) in statements.enumerated() {
+            try Task.checkCancellation()
+            do {
             let expr = Self.substitute(statement.expr, constants)
             if statement.drawing {
-                let resolved = FormulaStatement(name:statement.name,expr:expr,visible:statement.visible,color:statement.color,width:statement.width,histogram:statement.histogram,drawing:true,fontSize:statement.fontSize)
-                results.append(try Self.draw(resolved, env, n))
+                let resolved = FormulaStatement(name:statement.name,expr:expr,visible:statement.visible,color:statement.color,width:statement.width,histogram:statement.histogram,drawing:true,fontSize:statement.fontSize,dash:statement.dash,legendOnly:statement.legendOnly)
+                var output = try Self.draw(resolved, env, n)
+                if signalConditions, case .call(let fn,let args) = expr, ["DRAWTEXT","DRAWICON"].contains(fn) {
+                    let conditions = try Self.eval(args[0],env,n)
+                    results.append(FormulaOutput(name:"draw:\(statementIndex)",values:conditions,color:nil,width:1,histogram:false))
+                }
+                output.dash = statement.dash
+                results.append(output)
                 continue
             }
             guard env[statement.name] == nil else {
                 throw FormulaFailure("变量重复定义：\(statement.name)")
             }
-            let values = try Self.eval(expr, env, n)
+            let values = try Self.contains(expr, variable:statement.name)
+                ? Self.evaluateRecursive(expr,name:statement.name,env:env,n:n)
+                : Self.eval(expr,env,n)
             if case .constant(let value) = expr { constants[statement.name] = value }
             env[statement.name] = values
-            if statement.visible {
+            if statement.visible || statement.legendOnly {
                 results.append(FormulaOutput(name: statement.name, values: values,
-                    color: statement.color, width: statement.width, histogram: statement.histogram))
+                    color: statement.color, width: statement.width, histogram: statement.histogram,
+                    dash: statement.dash, legendOnly: statement.legendOnly))
+            }
+            } catch let failure as FormulaFailure {
+                if failure.range != nil { throw failure }
+                let name = failure.message.components(separatedBy:"：").last ?? ""
+                let matches = statement.sourceNames[name] ?? []
+                throw FormulaFailure(failure.message,range:matches.count == 1 ? matches[0] : statement.sourceRange)
             }
         }
         return results
+    }
+
+    private static func contains(_ expr:FormulaExpr, variable name:String)->Bool {
+        switch expr {
+        case .variable(let v): return v == name
+        case .unary(_,let a): return contains(a,variable:name)
+        case .binary(_,let a,let b): return contains(a,variable:name) || contains(b,variable:name)
+        case .call(_,let args): return args.contains { contains($0,variable:name) }
+        default: return false
+        }
+    }
+
+    // Compile independent series once, then evaluate the recursive expression
+    // one bar at a time. No whole-history reevaluation or future references.
+    private static func evaluateRecursive(_ expr:FormulaExpr,name:String,env:[String:[Double?]],n:Int) throws -> [Double?] {
+        var inputs:[String:[Double?]] = [:]
+        var lags:[String:[Double?]] = [:]
+        var counter=0
+        func slot()->String { counter += 1; return "#recursive\(counter)" }
+        func compile(_ node:FormulaExpr) throws -> FormulaExpr {
+            if !contains(node,variable:name) {
+                let key=slot()
+                inputs[key]=try eval(node,env,n)
+                return .variable(key)
+            }
+            switch node {
+            case .variable:
+                throw FormulaFailure("自引用必须使用 REF(\(name),正整数)")
+            case .unary(let op,let a):
+                return .unary(op,try compile(a))
+            case .binary(let op,let a,let b):
+                return .binary(op,try compile(a),try compile(b))
+            case .call(let fn,let args):
+                if fn == "REF", args.count == 2, case .variable(let v)=args[0], v==name {
+                    guard !contains(args[1],variable:name) else { throw FormulaFailure("自引用偏移不能依赖自身") }
+                    if case .constant(let offset)=args[1] {
+                        guard offset.isFinite,offset.rounded()==offset,offset>=1,offset<=20000 else {
+                            throw FormulaFailure("自引用 REF 偏移必须为1～20000的整数")
+                        }
+                    } else if case .unary("-",.constant)=args[1] {
+                        throw FormulaFailure("自引用 REF 不支持未来引用")
+                    }
+                    let offsets=try eval(args[1],env,n)
+                    let key=slot();lags[key]=offsets
+                    return .variable(key)
+                }
+                // Stateful functions may be used in independent subexpressions.
+                // On the recursive path only pointwise functions are supported.
+                guard ["IF","IFN","IFELSE","ABS","MAX","MIN","NOT","RANGE"].contains(fn) else {
+                    throw FormulaFailure("递归表达式暂不支持在自身历史值外嵌套函数：\(fn)")
+                }
+                return .call(fn,try args.map { try compile($0) })
+            default: throw FormulaFailure("无效自引用表达式")
+            }
+        }
+        let compiled=try compile(expr)
+        var row:[String:[Double?]]=[:]
+        for key in inputs.keys { row[key]=[] }
+        for key in lags.keys { row[key]=[] }
+        _ = try eval(compiled,row,0)
+        var output=[Double?](repeating:nil,count:n)
+        for i in 0..<n {
+            for (key,values) in inputs { row[key]=[values[i]] }
+            for (key,offsets) in lags {
+                var value:Double?
+                if let offset=offsets[i] {
+                    guard offset.isFinite,offset.rounded()==offset,offset>=1,offset<=20000 else {
+                        throw FormulaFailure("自引用 REF 偏移必须为1～20000的整数")
+                    }
+                    if offset<=Double(i) { value=output[i-Int(offset)] }
+                }
+                row[key]=[value]
+            }
+            output[i]=try eval(compiled,row,1).first ?? nil
+        }
+        return output
     }
 
     private static func substitute(_ expr: FormulaExpr, _ constants: [String:Double]) -> FormulaExpr {
@@ -276,10 +456,11 @@ struct FormulaProgram: Sendable {
 
     private static func period(_ expr: FormulaExpr, zero: Bool = false) throws -> Int {
         guard case .constant(let value) = expr, value.isFinite,
-              value.rounded() == value, value >= (zero ? 0 : 1), value <= 500 else {
-            throw FormulaFailure("周期参数必须为\(zero ? "0" : "1")～500的整数常量")
+              value.rounded() == value, value >= (zero ? 0 : 1),
+              let result = Int(exactly: value), result < Int.max else {
+            throw FormulaFailure("周期参数必须为\(zero ? "非负" : "正")整数常量，且可安全表示")
         }
-        return Int(value)
+        return result
     }
 
     private static func eval(_ expr: FormulaExpr, _ env: [String:[Double?]], _ n: Int) throws -> [Double?] {
@@ -315,7 +496,11 @@ struct FormulaProgram: Sendable {
                 }
             }
         case .call(let rawName, let args):
-            let aliases = ["EMA2":"WMA","CROSSUP":"CROSS","IFN":"IF"]
+            // IFN reverses the condition branches (TDX official function list).
+            if rawName == "IFN", args.count == 3 {
+                return try eval(.call("IF",[args[0],args[2],args[1]]),env,n)
+            }
+            let aliases = ["EMA2":"WMA","CROSSUP":"CROSS","IFF":"IF","IFELSE":"IF"]
             if rawName == "CROSSDOWN", args.count == 2 { return try eval(.call("CROSS",[args[1],args[0]]),env,n) }
             let fn = aliases[rawName] ?? rawName
             let arity: [String:Int] = [
@@ -424,6 +609,32 @@ struct FormulaProgram: Sendable {
                 let periods = try eval(args[1],env,n)
                 // Sparse table: O(n log n) construction, O(1) per variable window.
                 return Self.dynamicExtreme(x,periods:periods,highest:fn == "HHV")
+            }
+            // Variable boolean windows use prefix counts, preserving the same
+            // missing-value and full-window semantics as constant COUNT.
+            if ["COUNT","EXIST","EVERY"].contains(fn) {
+                if case .constant = args[1] {
+                    // Keep the original constant-window validation and path.
+                } else {
+                    let periods = try eval(args[1],env,n)
+                    var counts = [Int](repeating:0,count:n+1)
+                    var missing = [Int](repeating:0,count:n+1)
+                    for i in x.indices {
+                        counts[i+1] = counts[i] + (x[i].map { $0 != 0 ? 1 : 0 } ?? 0)
+                        missing[i+1] = missing[i] + (x[i] == nil ? 1 : 0)
+                    }
+                    return x.indices.map { i in
+                        guard let length = periods[i], length.isFinite,
+                              length.rounded() == length, length >= 1,
+                              length <= Double(i+1) else { return nil }
+                        let p = Int(length), start = i+1-p
+                        guard missing[i+1] == missing[start] else { return nil }
+                        let count = counts[i+1]-counts[start]
+                        if fn == "EXIST" { return count > 0 ? 1 : 0 }
+                        if fn == "EVERY" { return count == p ? 1 : 0 }
+                        return Double(count)
+                    }
+                }
             }
             let p = try period(args[1],zero: fn == "REF")
             if fn == "HMA" {
@@ -534,6 +745,7 @@ struct FormulaProgram: Sendable {
 
 private struct FormulaParser {
     private var tokens: [FormulaToken]
+    private var ranges: [NSRange]
     private var index = 0
     private var token: FormulaToken { tokens[index] }
 
@@ -541,25 +753,30 @@ private struct FormulaParser {
         guard source.utf8.count <= 32768 else { throw FormulaFailure("公式过长，上限32768字节") }
         let chars = Array(source)
         var result: [FormulaToken] = [], i = 0
+        var locations: [NSRange] = []
+        var offsets = [0]
+        for c in chars { offsets.append(offsets.last! + String(c).utf16.count) }
+        func span(_ a:Int,_ b:Int) -> NSRange { NSRange(location:offsets[a],length:offsets[b]-offsets[a]) }
         while i < chars.count {
             let c = chars[i]
             if c.isWhitespace { i += 1; continue }
             if c == "/", i+1 < chars.count, chars[i+1] == "/" {
                 i += 2; while i < chars.count, !chars[i].isNewline { i += 1 }; continue
             }
+            let startToken = i
             if c == "{" {
                 i += 1; while i < chars.count, chars[i] != "}" { i += 1 }
-                guard i < chars.count else { throw FormulaFailure("注释未闭合") }; i += 1; continue
+                guard i < chars.count else { throw FormulaFailure("注释未闭合",range:span(startToken,i)) }; i += 1; continue
             }
             if c == "'" || c == "\"" {
                 let quote = c
                 i += 1
                 let start = i
                 while i < chars.count, chars[i] != quote {
-                    guard !chars[i].isNewline else { throw FormulaFailure("文字不能跨行") }
+                    guard !chars[i].isNewline else { throw FormulaFailure("文字不能跨行",range:span(startToken,i)) }
                     i += 1
                 }
-                guard i < chars.count else { throw FormulaFailure("文字引号未闭合") }
+                guard i < chars.count else { throw FormulaFailure("文字引号未闭合",range:span(startToken,i)) }
                 result.append(.text(String(chars[start..<i])))
                 i += 1
             } else if FormulaIdentifier.isStart(c) {
@@ -571,7 +788,7 @@ private struct FormulaParser {
                 let start = i; i += 1
                 while i < chars.count, chars[i].isASCII && (chars[i].isNumber || chars[i] == ".") { i += 1 }
                 guard let value = Double(String(chars[start..<i])), value.isFinite else {
-                    throw FormulaFailure("无效数字")
+                    throw FormulaFailure("无效数字",range:span(startToken,i))
                 }
                 result.append(.number(value))
             } else {
@@ -585,11 +802,13 @@ private struct FormulaParser {
                     result.append(.symbol(pair)); i += 2
                 } else if "+-*/(),;:><=".contains(c) {
                     result.append(.symbol(String(c))); i += 1
-                } else { throw FormulaFailure("不支持的字符：\(c)") }
+                } else { throw FormulaFailure("不支持的字符：\(c)",range:span(i,i+1)) }
             }
+            locations.append(span(startToken,i))
             guard result.count <= 4096 else { throw FormulaFailure("公式表达式过于复杂") }
         }
         tokens = result + [.end]
+        ranges = locations + [span(chars.count,chars.count)]
     }
 
     private mutating func take() -> FormulaToken {
@@ -602,13 +821,14 @@ private struct FormulaParser {
         index += 1; return true
     }
     private mutating func expect(_ s: String) throws {
-        guard accept(s) else { throw FormulaFailure("缺少符号 \(s)，位置 \(index+1)") }
+        guard accept(s) else { throw FormulaFailure("缺少符号 \(s)",range:ranges[index]) }
     }
 
     mutating func parse() throws -> [FormulaStatement] {
         var statements: [FormulaStatement] = []
         while token != .end {
-            guard case .name(let name) = take() else { throw FormulaFailure("每条公式必须以变量名开头") }
+            let statementStart = index
+            guard case .name(let name) = take() else { throw FormulaFailure("每条公式必须以变量名开头",range:ranges[statementStart]) }
             let drawing = ["STICKLINE","DRAWICON","DRAWTEXT","DRAWLINE"].contains(name) && token == .symbol("(")
             var visible: Bool
             let expr: FormulaExpr
@@ -622,33 +842,41 @@ private struct FormulaParser {
             } else {
                 if accept(":") { visible = true }
                 else if accept(":=") { visible = false }
-                else { throw FormulaFailure("\(name) 后需要 : 或 :=") }
+                else { throw FormulaFailure("\(name) 后需要 : 或 :=",range:ranges[index]) }
                 expr = try expression()
             }
             var color: String?, width = 1.5, histogram = false
             var fontSize: Double? = nil
+            var dash: [Double] = []
+            var legendOnly = false
             while accept(",") {
-                guard case .name(let style) = take() else { throw FormulaFailure("绘图属性格式不正确") }
+                let styleIndex = index
+                guard case .name(let style) = take() else { throw FormulaFailure("绘图属性格式不正确",range:ranges[styleIndex]) }
                 let colors = ["COLORRED":"FF5B5B","COLORGREEN":"23C6C8","COLORBLUE":"4C8DFF",
                               "COLORYELLOW":"F5A623","COLORWHITE":"FFFFFF","COLORMAGENTA":"D77DFF",
                               "COLORCYAN":"23C6C8","COLORBLACK":"000000"]
                 if let value = colors[style] { color = value }
                 else if style.hasPrefix("COLOR"), style.count == 11, UInt32(style.dropFirst(5),radix:16) != nil { color = String(style.dropFirst(5)) }
-                else if style == "NODRAW" { visible = false }
+                else if style == "NODRAW" { legendOnly = visible && !drawing; visible = false }
+                else if style == "DOT" || style == "POINTDOT" { dash = [1, 3] }
+                else if style == "DASHLINE" { dash = [5, 3] }
                 else if style.hasPrefix("FONTSIZE"), let size = Double(style.dropFirst(8)), (6...40).contains(size) { fontSize = size }
                 else if style.hasPrefix("LINETHICK"), let value = Double(style.dropFirst(9)),
                         (1...5).contains(value) { width = value }
                 else if style == "COLORSTICK" || style == "STICK" { histogram = true }
-                else { throw FormulaFailure("暂不支持绘图属性：\(style)") }
+                else { throw FormulaFailure("暂不支持绘图属性：\(style)",range:ranges[styleIndex]) }
             }
             if token != .end { try expect(";") }
             if drawing && histogram { throw FormulaFailure("绘图函数不能再加柱状图属性") }
-            statements.append(.init(name:name,expr:expr,visible:visible,color:color,width:width,histogram:histogram,drawing:drawing,fontSize:fontSize))
-            guard statements.count <= 96, statements.filter(\.visible).count <= 48 else {
+            var names: [String:[NSRange]] = [:]
+            for j in statementStart..<index { if case .name(let word) = tokens[j] { names[word,default:[]].append(ranges[j]) } }
+            let statementRange = NSUnionRange(ranges[statementStart],ranges[max(statementStart,index-1)])
+            statements.append(.init(name:name,expr:expr,visible:visible,color:color,width:width,histogram:histogram,drawing:drawing,fontSize:fontSize,dash:dash,legendOnly:legendOnly,sourceRange:statementRange,sourceNames:names))
+            guard statements.count <= 96, statements.filter({ $0.visible || $0.legendOnly }).count <= 48 else {
                 throw FormulaFailure("最多96条语句、48条绘图输出")
             }
         }
-        guard statements.contains(where: \.visible) else { throw FormulaFailure("至少需要一条绘图输出") }
+        guard statements.contains(where: { $0.visible || $0.legendOnly }) else { throw FormulaFailure("至少需要一条绘图输出") }
         return statements
     }
 
@@ -681,6 +909,7 @@ private struct FormulaParser {
             try expect(")")
             return expr
         }
+        let atomIndex = index
         switch take() {
         case .number(let value): return .constant(value)
         case .text(let value): return .text(value)
@@ -692,7 +921,7 @@ private struct FormulaParser {
                 try expect(")")
             }
             return .call(name,args)
-        default: throw FormulaFailure("缺少有效表达式，位置 \(index+1)")
+        default: throw FormulaFailure("缺少有效表达式",range:ranges[atomIndex])
         }
     }
 }

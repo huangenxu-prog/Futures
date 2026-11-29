@@ -9,6 +9,25 @@ struct FormulaEngineSelfTest {
             let x = Double(i)
             return FormulaBar(open:x,high:x+1,low:x-1,close:x,volume:x*10)
         }
+        let shortWarmup = try FormulaProgram("A:EMA(C,20);")
+        precondition(shortWarmup.suggestedWarmup == 500)
+        let nestedWarmup = try FormulaProgram("N:=1000; A:MA(C,N); B:REF(A,100);")
+        precondition(nestedWarmup.suggestedWarmup == 1100)
+        let emaWarmup = try FormulaProgram("A:EMA(EMA(C,600),1000);")
+        precondition(emaWarmup.suggestedWarmup == 8000)
+        let hugeWarmup = try FormulaProgram("A:MA(C,1000000000);")
+        precondition(hugeWarmup.suggestedWarmup == FormulaProgram.maximumBars)
+        let longBars = (1...1000).map { i -> FormulaBar in
+            let x = Double(i)
+            return FormulaBar(open:x,high:x,low:x,close:x,volume:1)
+        }
+        let large = try FormulaProgram("A:MA(C,1000); B:WMA(C,1000); D:EMA(C,600);").evaluate(longBars)
+        precondition(large[0].values[998] == nil)
+        near(large[0].values[999],500.5)
+        near(large[1].values[999],667)
+        near(large[2].values[0],1)
+        let inverse = try FormulaProgram("X:IFN(1,10,20); Y:IFN(0,10,20);").evaluate(bars)
+        near(inverse[0].values[0],20); near(inverse[1].values[0],10)
         let p = try FormulaProgram("A:=EMA(C,3); B:MA(C,3),COLORBLUE,LINETHICK2; E:A; R:REF(C,1); W:WMA(C,3); X:HHV(H,3)-LLV(L,3);")
         let out = try p.evaluate(bars)
         precondition(out.count == 5 && out[0].name == "B")
@@ -223,13 +242,84 @@ struct FormulaEngineSelfTest {
         DRAWTEXT(C>3,H,'☼'),FONTSIZE18,COLOR00FF00;
         STICKLINE(C>3,0,C,1,0),COLOR0000CC;
         """).evaluate(bars)
-        precondition(compatible.count == 7 && compatible[0].color == "FF8D1E")
+        precondition(compatible.count == 8 && compatible[0].color == "FF8D1E")
         near(compatible[1].values[5],7); near(compatible[2].values[5],1)
-        near(compatible[3].values[3],1); near(compatible[4].values[5],1)
-        precondition(compatible[5].fontSize == 18 && compatible[6].color == "0000CC")
+        near(compatible[3].values[3],1); near(compatible[4].values[5],0)
+        near(compatible[4].values[0],1)
+        precondition(compatible[5].legendOnly && compatible[5].name == "HIDDEN")
+        precondition(compatible[6].fontSize == 18 && compatible[7].color == "0000CC")
+        let styles = try FormulaProgram("X:IFELSE(ISUP,C,O),COLORFF00FF,LINETHICK1,DOT; Y:IF(ISDOWN,1,ISEQUAL),DASHLINE; Z:C,NODRAW;").evaluate(bars)
+        precondition(styles[0].dash == [1,3] && styles[0].width == 1 && styles[0].color == "FF00FF")
+        precondition(styles[1].dash == [5,3] && styles[2].legendOnly)
+        let candleStates = try FormulaProgram("U:ISUP;D:ISDOWN;E:ISEQUAL;").evaluate([
+            FormulaBar(open:1,high:2,low:1,close:2,volume:nil),
+            FormulaBar(open:2,high:2,low:1,close:1,volume:nil),
+            FormulaBar(open:1,high:1,low:1,close:1,volume:nil)])
+        precondition(candleStates[0].values == [1,0,0] && candleStates[1].values == [0,1,0] && candleStates[2].values == [0,0,1])
+        precondition(FormulaDefinition().source.isEmpty)
+        for (source, expected) in [("甲:C;\n乙:EMAA(C,20);","EMAA"),("甲:C;\n乙:未知;","未知"),("甲:C,COLORNOPE;","COLORNOPE")] {
+            do { _ = try FormulaProgram(source); preconditionFailure("expected failure") }
+            catch let failure as FormulaFailure {
+                guard let range = failure.range else { preconditionFailure("missing error range") }
+                precondition((source as NSString).substring(with:range) == expected)
+            }
+        }
         let layers = (0..<20).map { _ in "STICKLINE(C>0,0,C,1,0),COLORFF0000;" }.joined()
         let layered = try FormulaProgram(layers).evaluate(bars)
         precondition(layered.count == 20)
+        let dynamicCounts = try FormulaProgram("N:=BARSLAST(C=2)+1; A:COUNT(C>3,N); B:EXIST(C>3,N); D:EVERY(C>3,N); E:COUNT(C>3,C);").evaluate(bars)
+        precondition(dynamicCounts[0].values == [nil,0,0,1,2,3])
+        precondition(dynamicCounts[1].values == [nil,0,0,1,1,1])
+        precondition(dynamicCounts[2].values == [nil,0,0,0,0,0])
+        precondition(dynamicCounts[3].values == [0,0,0,1,2,3])
+        let invalidWindows = try FormulaProgram("A:COUNT(C>0,C-2); B:COUNT(C>0,C+1); D:COUNT(C>0,C/2); E:COUNT(IF(C=3,DRAWNULL,1),C);").evaluate(bars)
+        precondition(invalidWindows[0].values[0] == nil && invalidWindows[0].values[1] == nil)
+        near(invalidWindows[0].values[2],1)
+        precondition(invalidWindows[1].values.allSatisfy{$0 == nil})
+        precondition(invalidWindows[2].values[0] == nil && invalidWindows[2].values[2] == nil)
+        near(invalidWindows[2].values[3],2)
+        precondition(invalidWindows[3].values[2] == nil && invalidWindows[3].values[5] == nil)
+        let trend = try FormulaProgram("""
+        N:=10;
+        M:=3.5;
+        TR1:=MAX(MAX(H-L,ABS(REF(C,1)-H)),ABS(REF(C,1)-L));
+        UP:=(H+L)/2+MA(TR1,N)*M;
+        DN:=(H+L)/2-MA(TR1,N)*M;
+        DR:=REF(UP,BARSLAST(UP<=REF(UP,1)));
+        VF:=LLV(UP,N*1.5);
+        AR:=IF(VF<>REF(VF,1) AND DR<REF(DR,1),DR,IF(DR=VF,DR,VF));
+        Z1:=BARSLAST(CROSS(0.5,UP=AR))+1;
+        Z2:=CROSS(COUNT((CROSS(C,AR) OR CROSS(C,REF(AR,2))) AND UP>AR,Z1),0.5);
+        YX6:=BARSLAST(Z2);
+        D6:=BARSLAST(CROSS(HHV(DN,YX6+1),C));
+        BY:=CROSS(D6,YX6);
+        SL:=CROSS(YX6,D6);
+        ST:=IF(D6>YX6,HHV(DN,BARSLAST(BY)+1),LLV(UP,BARSLAST(SL)+1));
+        支撑线:IF(D6<=YX6,ST,DRAWNULL),COLOR23C6C8,LINETHICK2;
+        阻力线:IF(D6>YX6,ST,DRAWNULL),COLORFF4545,LINETHICK2;
+        """)
+        let oscillating = (0..<500).map { i -> FormulaBar in
+            let c=100+sin(Double(i)/9)*20+Double(i)/20
+            return FormulaBar(open:c,high:c+2,low:c-2,close:c,volume:100)
+        }
+        let fullTrend = try trend.evaluate(oscillating)
+        let prefixTrend = try trend.evaluate(Array(oscillating.prefix(350)))
+        precondition(fullTrend.count == 2 && prefixTrend.count == 2)
+        for i in fullTrend.indices {
+            precondition(Array(fullTrend[i].values.prefix(350)) == prefixTrend[i].values)
+        }
+        let recursive = try FormulaProgram("A:IF(BARSCOUNT(C)=1,C,REF(A,1)+C); B:IF(BARSCOUNT(C)<=2,C,REF(B,2)+C); D:IF(C=1,C,REF(D,1)*0.9+C*0.1);").evaluate(bars)
+        precondition(recursive[0].values == [1,3,6,10,15,21])
+        precondition(recursive[1].values == [1,2,4,6,9,12])
+        near(recursive[2].values[1],1.1)
+        let held = try FormulaProgram("A:IF(C<=2,C,REF(A,1));").evaluate(bars)
+        precondition(held[0].values == [1,2,2,2,2,2])
+        let recursivePrefix = try FormulaProgram("A:IF(BARSCOUNT(C)=1,C,REF(A,1)+C);").evaluate(Array(bars.prefix(4)))
+        precondition(recursivePrefix[0].values == Array(recursive[0].values.prefix(4)))
+        for bad in ["A:A+1;","A:REF(A,0);","A:REF(A,-1);","A:REF(A,A);","A:EMA(REF(A,1),3);"] {
+            do { _ = try FormulaProgram(bad); preconditionFailure("accepted invalid recursive formula") }
+            catch is FormulaFailure {}
+        }
         print("Formula engine: causal state, dynamic references, confirmed segments and previous fixtures passed")
     }
 }
