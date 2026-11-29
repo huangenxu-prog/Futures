@@ -68,6 +68,23 @@ import Foundation
         precondition(!TradeQuotePolicy.matchesConfirmedContract(confirmed: nil, selected: nil))
         precondition(!TradeQuotePolicy.matchesConfirmedContract(confirmed: "DCE.m2701", selected: nil))
         precondition(!TradeQuotePolicy.matchesConfirmedContract(confirmed: "", selected: ""))
+        // The confirmation flag can change without changing raw ALIVE.
+        func workingDisplay(_ display: String?, _ status: String, _ qty: Int, _ left: Int,
+                            _ online: Bool?, _ dead: Bool?, _ error: Bool?) -> String? {
+            TradeQuotePolicy.confirmedWorkingDisplay(display: display, status: status, quantity: qty,
+                remaining: left, isOnline: online, isDead: dead, isError: error)
+        }
+        precondition(workingDisplay("ALIVE","ALIVE",3,3,false,false,false) == "UNKNOWN")
+        precondition(workingDisplay("ALIVE","ALIVE",3,3,nil,nil,nil) == "UNKNOWN")
+        precondition(workingDisplay("ALIVE","ALIVE",3,3,true,false,false) == "ALIVE")
+        precondition(workingDisplay("ALIVE","FINISHED",3,3,true,true,false) == "UNKNOWN")
+        precondition(workingDisplay("ALIVE","ALIVE",3,0,true,false,false) == "UNKNOWN")
+        precondition(workingDisplay("ALIVE","ALIVE",3,3,true,false,true) == "UNKNOWN")
+        precondition(workingDisplay("ALIVE","ALIVE",0,0,true,false,false) == "UNKNOWN")
+        precondition(workingDisplay("PARTIAL","ALIVE",3,2,nil,false,false) == "PARTIAL")
+        precondition(workingDisplay("FILLED","FINISHED",3,0,nil,true,false) == "FILLED")
+        precondition(workingDisplay("REJECTED","FINISHED",3,3,nil,true,true) == "REJECTED")
+        precondition(workingDisplay(nil,"FINISHED",3,3,nil,true,nil) == nil)
         print("Trade quote policy passed")
     }
 }

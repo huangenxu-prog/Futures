@@ -83,9 +83,13 @@ private struct CloudSnapshot: Decodable {
         var potentiallyOpen: Bool {
             status == "ALIVE" && !terminal && quantity > 0 && remaining > 0 && remaining <= quantity
         }
+        var presentationState: String? {
+            TradeQuotePolicy.confirmedWorkingDisplay(display: display_state, status: status, quantity: quantity,
+                remaining: remaining, isOnline: is_online, isDead: is_dead, isError: is_error)
+        }
         var stateText: String {
             guard quantity > 0, remaining >= 0, remaining <= quantity else { return "数量异常" }
-            switch display_state {
+            switch presentationState {
             case "ALIVE": return "挂单"
             case "PARTIAL": return "部分成交"
             case "FILLED": return "已成"
@@ -198,11 +202,11 @@ private final class CloudTradeSession: ObservableObject {
         if pendingOrder == id, !clearPending() { return }
         trackedOrderID = id
         let filled = max(0, order.quantity - order.remaining)
-        let key = "\(id)|\(order.display_state ?? order.status)|\(filled)|\(order.message)"
+        let key = "\(id)|\(order.presentationState ?? order.status)|\(filled)|\(order.message)"
         guard trackedFeedbackKey != key else { return }
         trackedFeedbackKey = key
         let prefix = "委托：" + order.symbol + " "
-        switch order.display_state {
+        switch order.presentationState {
         case "FILLED" where order.quantity > 0 && order.remaining == 0:
             lastFilledOrderID = id
             trackedOrderID = nil

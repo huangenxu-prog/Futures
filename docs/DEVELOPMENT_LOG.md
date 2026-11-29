@@ -197,3 +197,10 @@ App 版本号 / 内部构建号：
 - 实际读取当前仓库与历史统一SDK候选 af5def8 的 Handler：/v1/history 和 /v1/klines 都返回 symbol、period、bars；历史分页客户端已严格校验合约与周期，普通 HTTP 快照原只校验 symbol，显式错误周期可能被合并到请求周期的缓存。统一两条响应身份检查：普通 HTTP 拒绝明确不匹配的 period，保留缺字段旧网关兼容；历史分页仍要求 period 存在且一致。只改 HTTP 响应验证，不改缓存合并、绘图、分页、SSE、交易或服务器。增加错月份、错周期、期货/期权、缺字段、合法响应离线测试；更新两份批准变更文件指纹。
 - 历史统一候选 SSE 帧仅有 symbol/bars 或 bar，未确认生产发送 period；不强制添加该字段或更改生产协议。生产 /v1/klines 是否支持 local=1 的真实语义仍未验证；历史候选和当前仓库都未处理该参数，不能据此断言生产端同样缺失。生产 market_gateway.py、local_history.py、交易网关完整源码仍待取得，不部署旧版本。
 - 本次新 CI 待结果；不合并 main、不部署、不重启、不启用实盘交易。回滚基准 `46d208d7ea29937647b41020e13a36050cc3a6a3`。
+
+## 16. 2026-11-29 SDK委托回报专项复核
+
+- test 基准 `be63ea4fe26f4502a2c82d8fd0858f47cfa93b9e`。本轮开始的46d208d在写入前已推进至be63ea4，分支保护拒绝旧基准操作。重新读取该提交、完整指纹及开发记录，确认其HTTP K线合约/周期检查与本轮交易回报文件无重叠，保留全部改动。46d208d IPA 46229316676已通过，逐项查证公式、交易报价、K线合并、基准及IPA测试成功；be63ea4新CI待结果。正式main仍0205ce0，版本/内部构建号未核实。
+- 天勤官方业务对象及交易文档：https://doc.shinnytech.com/tqsdk/latest/reference/tqsdk.objs.html 与 https://doc.shinnytech.com/tqsdk/latest/usage/trade.html 。insert_order仅进入发送队列，wait_update推进；ALIVE仅有效，is_online=true才明确报入交易所；false/缺失均不证明未报入。现行客户端原无条件将ALIVE显示已挂单，反馈去重也未区分该确认变化。只修正ALIVE展示：有SDK在线证据且状态/数量无冲突才显示挂单，其余待确认，原始字段保留；展示状态进入反馈去重键。其他回报语义维持现状，11条离线断言覆盖未确认、在线、冲突和其他状态。不改变任何交易指令、开平/撤单可用条件、提交/去重/锁定机制、界面布局或生产服务。
+- 旧部署工具仍固定历史提交：upgrade_gateway.py、bootstrap_ubuntu2404.sh、update_gateway_systemd.sh、upgrade_trade_gateway.py；禁止用于当前腾讯云生产环境。完整生产源码及local_history仍未取得；不声称仓库和生产一致。未修改部署脚本或生产环境；全局pendingOrder与网关inflight、模拟端到端验收仍待独立验证。
+- 本次仅交易状态展示、纯函数、测试及对应源码指纹/开发记录；不合并main、不部署、不重启、不发送实际委托。新CI待验证；回滚基准 `be63ea4fe26f4502a2c82d8fd0858f47cfa93b9e`。

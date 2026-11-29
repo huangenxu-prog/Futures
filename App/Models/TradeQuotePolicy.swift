@@ -43,6 +43,16 @@ enum TradeQuotePolicy {
         guard let confirmed, !confirmed.isEmpty else { return false }
         return confirmed == selected
     }
+    // SDK ALIVE is not proof that the exchange accepted the order.
+    // False or missing is_online is not a rejection. This is presentation
+    // only: never use it to gate order or cancel commands.
+    static func confirmedWorkingDisplay(display: String?, status: String, quantity: Int,
+                                        remaining: Int, isOnline: Bool?, isDead: Bool?, isError: Bool?) -> String? {
+        guard display == "ALIVE" else { return display }
+        guard status == "ALIVE", quantity > 0, remaining == quantity,
+              isOnline == true, isDead != true, isError != true else { return "UNKNOWN" }
+        return display
+    }
     // Nominal premium, excluding fees and seller margin. Reject overflow.
     static func premium(price: Double?, multiplier: Double?, quantity: Int) -> Double? {
         guard let price, let multiplier, price.isFinite, multiplier.isFinite,
