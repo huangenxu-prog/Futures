@@ -508,6 +508,19 @@ class Session:
             identity = "TqAccount:" + os.environ.get("QIHUI_LIVE_BROKER", "") + ":" + os.environ.get("QIHUI_LIVE_ACCOUNT", "")
         return hashlib.sha256(identity.encode("utf-8")).hexdigest()
 
+    @staticmethod
+    def reconcile_order(oid, order, payload):
+        # SDK membership alone does not prove this is the confirmed command.
+        row = order_row(oid, order)
+        actual = (oid, row["symbol"], row["direction"], row["offset"], row["quantity"], row["price"])
+        if actual != payload:
+            audit("order_reconcile_conflict", id=oid)
+            return 409
+        if not row["exchange_order_id"] and row["display_state"] not in ("FILLED", "REJECTED"):
+            return 503
+        audit("order_reconciled", id=oid, state=row["display_state"])
+        return 200
+
     def submit_order(self, api, orders, payload, positions=None):
         # Owner thread only. Record intent before SDK submission; never replay
         # an uncertain request, even if insert_order raised after transmission.
@@ -517,8 +530,11 @@ class Session:
         if oid in self.seen:
             if self.seen[oid] != payload:
                 return 409
-            if oid in self.submitted or oid in orders:
+            if oid in self.submitted:
+                # Local SDK enqueue previously returned successfully, not a broker acknowledgement.
                 return 200
+            if oid in orders:
+                return self.reconcile_order(oid, orders[oid], payload)
             return 503
         if oid in orders:
             # Only acknowledge an existing order if the durable intent matches
@@ -526,15 +542,7 @@ class Session:
             prior = ORDER_LEDGER.lookup(self.ledger_namespace(), oid) if ORDER_LEDGER is not None else None
             if prior != payload:
                 return 409
-            row = order_row(oid, orders[oid])
-            actual = (oid, row["symbol"], row["direction"], row["offset"], row["quantity"], row["price"])
-            if actual != payload:
-                audit("order_reconcile_conflict", id=oid)
-                return 409
-            if not row["exchange_order_id"] and row["display_state"] not in ("FILLED", "REJECTED"):
-                return 503
-            audit("order_reconciled", id=oid, state=row["display_state"])
-            return 200
+            return self.reconcile_order(oid, orders[oid], payload)
         # Do not decide tradability from a local position snapshot.
         # The SDK receives the confirmed command unchanged.
         if ORDER_LEDGER is not None:
@@ -605,6 +613,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not 0 < length <= 8192:
                     return self.reply(400)
                 body = json.loads(self.rfile.read(length))
+                if not isinstance(body, dict):
+                    return self.reply(400)
                 if body.get("mode", "simulation") != TRADE_MODE:
                     return self.reply(403)
                 username, password = body["username"], body["password"]
@@ -676,6 +686,8 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= 8192:
                 return self.reply(400)
             body = json.loads(self.rfile.read(length))
+            if not isinstance(body, dict):
+                return self.reply(400)
             payload = validate_order(body) if action == "order" else body["id"]
             if action == "cancel" and (not isinstance(payload, str) or not 0 < len(payload) <= 128):
                 return self.reply(400)

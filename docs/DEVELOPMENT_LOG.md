@@ -219,3 +219,10 @@ App 版本号 / 内部构建号：
 - 发现历史入口冻结尚遗漏 11 个直接执行安装/补丁脚本，含旧阿里云固定地址、网关替换、systemd 重启、Nginx 配置。沿用上一条相同 CLI 退出78防护，保留原始内容与文件模式，并扩展既有离线防护测试清单至25个直接入口：add_kline_interest.py、add_option_metadata.py、add_quote_sizes.py、install_aliyun_main_prefetch.py、install_trade_gateway.py、patch_market_columns.py、patch_market_opening.py、patch_market_periods.py、patch_market_resources.py、patch_market_resources_offline.py、setup_ip_https_ubuntu2404.sh。只做仓库入口保护，不执行部署脚本，不限制读取历史代码；不声称覆盖已在生产复制的旧脚本、import 后直接调用函数或其他部署方式。新测试等待 CI；本轮尚未执行完整生产/模拟端到端回归。
 - 重新读取现行行情和交易源码：仓库 market_gateway.py 仍为 SharedKlineHub，内存上限24，历史/实时分别请求；与已记录生产统一模式不同，继续禁止部署。交易 pendingOrder 全局锁及服务端 inflight 限制仍存在，未擅自移除。旧平台公式引擎有 FormulaPlatform 及参数，当前 FormulaProgram 仅 source；四平台导入未完成。生产 market_gateway.py、local_history.py、trade_gateway.py 的完整实际源码仍未取得，不能归档猜测文件。
 - 本次仅历史 CLI 防护、相应离线测试和本记录；不改 App/Vendor、公式、交易、K线运行时、生产配置或 main，不部署、不重启、不启用实盘、不发送真实委托。PR #5 不合并。
+
+## 19. 2026-11-29 交易未明回报与请求格式专项修复
+
+- test 开发/回滚基准 `8537fa1f72e313ac8b860e6d18455c74bd6919cc`，main `0205ce05a09e0a23814ba18ff09c8cf4d76fe8fb`。本次提交及时间以 Git 记录为准，App 版本/内部构建号仍未核实。8537fa1 的 iOS PR Build 46232113803 和 Gateway 46232110705 已成功；push Build 46232110712 查询时运行中。
+- 现行 submit_order 在同一会话中 SDK insert_order 抛出异常后的同 ID 重试，仅凭 oid in orders 返回200；旧测试甚至以 object() 代替 SDK 订单也断言200。重启后的路径却有完整身份与确认检查。提取两路径共同的 reconcile_order，核对原合约、方向、开平、手数、确认价，冲突409，未确认503，维持已有交易所ID/终态确认标准。已成功进入 SDK 本地队列的同ID重试仍只返回网关接收结果，不重发、不宣称成交。未修改新委托参数、全局锁、实盘只读、SDK 调用或账户逻辑。
+- 登录接口原直接对任意 JSON 根值调用 .get()，非对象会出现未捕获 AttributeError；交易/撤单入口也统一显式对象格式检查。仅协议格式修复，不添加业务交易限制。新增离线 Mock SDK 同会话未明、错合约/方向/开平/手数/价格、终态确认断言及非对象登录/委托/撤单请求测试；替换原不正确的 object() 成功断言。真实经纪、账户与网络均不参与；新 CI 尚待验证。
+- 本次仅仓库 test 的 trade_gateway.py、两个离线测试及本记录，不改 App/Vendor、行情网关或客户端指纹、不合并 main、不部署、不重启、不启用实盘、不发送真实委托。生产源码归档、并发和四平台兼容仍未完成。

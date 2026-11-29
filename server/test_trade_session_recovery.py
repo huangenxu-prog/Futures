@@ -14,7 +14,22 @@ class RecoveryTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             s.submit_order(api, {}, payload)
         self.assertEqual(s.submit_order(api, {}, payload), 503)
-        self.assertEqual(s.submit_order(api, {"a"*32: object()}, payload), 200)
+        from types import SimpleNamespace
+        fields = dict(exchange_id="CZCE", instrument_id="SR701", direction="BUY",
+                      offset="OPEN", limit_price=5000., volume_orign=1,
+                      volume_left=1, status="ALIVE", last_msg="", is_error=False,
+                      exchange_order_id="", insert_date_time=0)
+        oid = payload[0]
+        self.assertEqual(s.submit_order(api, {oid: SimpleNamespace(**fields)}, payload), 503)
+        for wrong in (dict(instrument_id="SR705"), dict(exchange_id="DCE"),
+                      dict(direction="SELL"), dict(offset="CLOSE"),
+                      dict(volume_orign=2), dict(limit_price=5001.)):
+            with self.subTest(wrong=wrong):
+                mismatched = SimpleNamespace(**dict(fields, exchange_order_id="confirmed", **wrong))
+                self.assertEqual(s.submit_order(api, {oid: mismatched}, payload), 409)
+        self.assertEqual(s.submit_order(api, {oid: SimpleNamespace(**dict(fields, exchange_order_id="confirmed"))}, payload), 200)
+        self.assertEqual(s.submit_order(api, {oid: SimpleNamespace(**dict(fields, status="FINISHED", volume_left=0))}, payload), 200)
+        self.assertEqual(s.submit_order(api, {oid: SimpleNamespace(**dict(fields, status="FINISHED", is_error=True))}, payload), 200)
         self.assertEqual(s.submit_order(api, {}, payload[:-1] + (5001.,)), 409)
         api.insert_order.assert_called_once()
 

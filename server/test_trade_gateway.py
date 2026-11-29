@@ -3,6 +3,47 @@ import unittest
 from types import SimpleNamespace as Obj
 from trade_gateway import snapshot, number, validate_order
 
+class RequestShapeTests(unittest.TestCase):
+    def test_non_object_json_login_rejected_before_session(self):
+        import io
+        import json
+        from unittest.mock import Mock, patch
+        import trade_gateway as gateway
+        for value in (None, [], [1], 1, True, "login"):
+            with self.subTest(value=value):
+                raw = json.dumps(value).encode("utf-8")
+                handler = Obj(path=gateway.PREFIX + "login",
+                              headers={"Content-Length": str(len(raw))},
+                              rfile=io.BytesIO(raw), authorized=lambda: True,
+                              reply=Mock())
+                with patch.object(gateway, "Session") as factory:
+                    gateway.Handler.handle_request(handler, "POST")
+                    handler.reply.assert_called_once_with(400)
+                    factory.assert_not_called()
+
+    def test_non_object_json_mutations_not_queued(self):
+        import io
+        import json
+        from unittest.mock import Mock, patch
+        import trade_gateway as gateway
+        session = Obj(stop=gateway.threading.Event(), token="test-token",
+                      mode="simulation", read=lambda: {}, commands=Mock(), inflight=0)
+        with patch.object(gateway, "SESSION", session):
+            for action in ("order", "cancel"):
+                for value in (None, [], 1, False, "invalid"):
+                    with self.subTest(action=action, value=value):
+                        raw = json.dumps(value).encode("utf-8")
+                        handler = Obj(path=gateway.PREFIX + action,
+                                      headers={"Content-Length": str(len(raw)),
+                                               "Authorization": "Bearer test-token"},
+                                      rfile=io.BytesIO(raw), authorized=lambda: True,
+                                      reply=Mock())
+                        gateway.Handler.handle_request(handler, "POST")
+                        handler.reply.assert_called_once_with(400)
+        session.commands.put_nowait.assert_not_called()
+        self.assertEqual(session.inflight, 0)
+
+
 class SnapshotTests(unittest.TestCase):
     def test_audit_uses_private_file_and_structured_metadata(self):
         import json
