@@ -98,6 +98,18 @@ class SnapshotTests(unittest.TestCase):
         self.assertIsNone(row["close_long_today"])
         self.assertEqual(row["close_long_his"], 2)
 
+    def test_close_capacity_rejects_invalid_sdk_lot_counts(self):
+        from trade_gateway import close_capacity
+        symbol = "SHFE.rb2701"
+        fields = dict(pos_long=8, volume_long_frozen=3, pos_long_today=5,
+                      volume_long_frozen_today=2)
+        for field in fields:
+            for invalid in (None, True, False, -1, 2.8, float("nan"), float("inf")):
+                with self.subTest(field=field, invalid=invalid):
+                    positions = {symbol: Obj(**dict(fields, **{field: invalid}))}
+                    self.assertIsNone(close_capacity(positions, symbol, "SELL", "CLOSETODAY"))
+        self.assertEqual(close_capacity({symbol: Obj(**fields)}, symbol, "SELL", "CLOSETODAY"), 3)
+
     def test_invalid_position_count_never_becomes_flat_or_truncated(self):
         account = Obj(balance=10000, available=9000)
         good = Obj(pos_long=5, pos_short=0)

@@ -79,6 +79,15 @@ def number(v):
     except (TypeError, ValueError, OverflowError):
         return None
 
+def position_count(raw):
+    """An SDK lot count is a nonnegative integer, never a boolean."""
+    if isinstance(raw, bool):
+        return None
+    value = number(raw)
+    if value is None or value < 0 or not value.is_integer():
+        return None
+    return int(value)
+
 def order_state(status, quantity, remaining, message, is_error, exchange_order_id,
                 *, is_dead=None, is_online=None):
     # SDK certainty flags are tri-state: None is not evidence of success.
@@ -158,10 +167,7 @@ def close_capacity(positions, symbol, direction, offset):
     side = "long" if direction == "SELL" else "short"
 
     def count(field):
-        value = number(getattr(pos, field, None))
-        if value is None or value < 0 or int(value) != value:
-            return None
-        return int(value)
+        return position_count(getattr(pos, field, None))
 
     total = count("pos_" + side)
     frozen = count("volume_" + side + "_frozen")
@@ -185,11 +191,10 @@ def snapshot(account, positions, orders=None, fills=None):
         return None
     rows = []
     for symbol, pos in positions.items():
-        long = number(getattr(pos, "pos_long", None))
-        short = number(getattr(pos, "pos_short", None))
-        if any(v is None or v < 0 or not v.is_integer() for v in (long, short)):
+        long = position_count(getattr(pos, "pos_long", None))
+        short = position_count(getattr(pos, "pos_short", None))
+        if long is None or short is None:
             return None
-        long, short = int(long), int(short)
         if long or short:
             rows.append({"symbol": symbol, "long": long, "short": short,
                          "float_profit": number(getattr(pos, "float_profit", None)),
@@ -201,8 +206,16 @@ def snapshot(account, positions, orders=None, fills=None):
                          "margin_short": number(getattr(pos, "margin_short", None)),
                          "market_value_long": number(getattr(pos, "market_value_long", None)),
                          "market_value_short": number(getattr(pos, "market_value_short", None)),
-                         "frozen_long": number(getattr(pos, "volume_long_frozen", None)),
-                         "frozen_short": number(getattr(pos, "volume_short_frozen", None))})
+                         "frozen_long": position_count(getattr(pos, "volume_long_frozen", None)),
+                         "frozen_short": position_count(getattr(pos, "volume_short_frozen", None))})
+            if symbol.split(".")[0] in ("SHFE", "INE"):
+                rows[-1].update(
+                    split_close_capacity_supported=True,
+                    close_long_today=close_capacity(positions, symbol, "SELL", "CLOSETODAY"),
+                    close_long_his=close_capacity(positions, symbol, "SELL", "CLOSE"),
+                    close_short_today=close_capacity(positions, symbol, "BUY", "CLOSETODAY"),
+                    close_short_his=close_capacity(positions, symbol, "BUY", "CLOSE"),
+                )
     return {"account": data, "positions": sorted(rows, key=lambda x: x["symbol"]),
             "orders": sorted([order_row(k, v) for k, v in (orders or {}).items() if v.instrument_id and v.volume_orign > 0], key=lambda x: (x["time_ns"], x["id"]), reverse=True),
             "fills": [fill_row(k, v) for k, v in (fills or {}).items() if v.instrument_id and v.volume > 0],
