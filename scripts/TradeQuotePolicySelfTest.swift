@@ -1,0 +1,26 @@
+import Foundation
+@main struct TradeQuotePolicySelfTest {
+    static func main() {
+        let a = TradeQuotePolicy.stamp("2026-11-27 15:00:00.000000001")!
+        let b = TradeQuotePolicy.stamp("2026-11-27 15:00:00.000000002")!
+        let c = TradeQuotePolicy.stamp("2026-11-27 15:00:01")!
+        precondition(a < b && b < c)
+        precondition(TradeQuotePolicy.stamp("2026-11-27 15:00:00.1") == TradeQuotePolicy.stamp("2026-11-27 15:00:00.100000000"))
+        precondition(TradeQuotePolicy.stamp("2026-02-30 15:00:00") == nil)
+        precondition(TradeQuotePolicy.stamp("2026-11-27 15:00:00.") == nil)
+        precondition(TradeQuotePolicy.stamp("2026-11-27 15:00:00.1234567890") == nil)
+        precondition(TradeQuotePolicy.stamp(nil) == nil)
+        precondition(!TradeQuotePolicy.accepts(a, over: b, allowEqual: true))
+        precondition(!TradeQuotePolicy.accepts(nil, over: b, allowEqual: true))
+        precondition(!TradeQuotePolicy.accepts(b, over: b, allowEqual: false))
+        precondition(TradeQuotePolicy.accepts(b, over: b, allowEqual: true))
+        precondition(TradeQuotePolicy.accepts(b, over: a, allowEqual: false))
+        precondition(TradeQuotePolicy.accepts(nil, over: nil, allowEqual: false))
+        precondition(TradeQuotePolicy.isFresh(c, now: c.date.addingTimeInterval(59)))
+        precondition(!TradeQuotePolicy.isFresh(c, now: c.date.addingTimeInterval(60)))
+        precondition(!TradeQuotePolicy.isFresh(c, now: c.date.addingTimeInterval(-1)))
+        precondition(!TradeQuotePolicy.isFresh(nil))
+        precondition(abs(c.date.timeIntervalSince1970 - 1795762801) < 1)
+        print("Trade quote policy passed")
+    }
+}

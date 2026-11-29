@@ -464,7 +464,9 @@ struct TradingCenterView: View {
     }
     @State private var closeConfirm = false
     @State private var tab = "持仓"
-    @State private var quoteStamp: Date?
+    @State private var quoteStamp: TradeQuotePolicy.Stamp?
+    @State private var fundingStamp: TradeQuotePolicy.Stamp?
+    @State private var tradeMetadataReady = false
     @State private var quoteError = false
     @State private var showAccount = false
     @State private var openedInitial = false
@@ -559,7 +561,9 @@ struct TradingCenterView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .qihuiLiveQuotes)) { notification in
                 guard scenePhase == .active, let updates = notification.object as? [String: MarketDataService.MainContract], let c = selected, c.option == nil, let p = product(c.symbol), let q = updates[p.id], q.code == c.symbol, let last = q.last, last.isFinite, last > 0 else { return }
-                if let previous = detailedQuote?.time, let incoming = q.time, incoming < previous { return }
+                let incoming = TradeQuotePolicy.stamp(q.time)
+                guard TradeQuotePolicy.accepts(incoming, over: quoteStamp, allowEqual: true) else { return }
+                quoteStamp = incoming
                 selected = PaperContract(symbol: c.symbol, name: c.name, tick: c.tick, multiplier: c.multiplier, last: last, bid: q.bid, ask: q.ask, option: nil)
                 detailedQuote = MarketDataService.ContractQuote(code: q.code, month: q.month, last: q.last, settlement: q.settlement, bid: q.bid, ask: q.ask, volume: q.volume, interest: q.interest, priceTick: c.tick, volumeMultiple: c.multiplier, bidVolume: q.bidVolume, askVolume: q.askVolume, opening: q.opening, highest: q.highest, lowest: q.lowest, upperLimit: detailedQuote?.upperLimit, lowerLimit: detailedQuote?.lowerLimit, referenceMargin: detailedQuote?.referenceMargin, referenceCommission: detailedQuote?.referenceCommission, openMinLimitVolume: detailedQuote?.openMinLimitVolume, openMaxLimitVolume: detailedQuote?.openMaxLimitVolume, minLimitVolume: detailedQuote?.minLimitVolume, maxLimitVolume: detailedQuote?.maxLimitVolume, dailyOpenLimit: detailedQuote?.dailyOpenLimit, time: q.time)
             }
@@ -580,6 +584,8 @@ struct TradingCenterView: View {
                 } else {
                     pendingAction = nil; openingDraft = nil; quickSubmittedID = nil; cancelID = nil; closingSide = nil; closeConfirm = false
                     recentTradeQuotes.removeAll(); expandedHolding = nil
+                    quoteStamp = nil; fundingStamp = nil; tradeMetadataReady = false; quoteError = false
+                    selected = nil; detailedQuote = nil; optionQuote = nil; openedInitial = false
                 }
             }
             .sheet(isPresented: $showConnectionSettings) { TradeConnectionSettingsView() }
@@ -813,13 +819,12 @@ struct TradingCenterView: View {
     }
     private func validOrder(_ action: String) -> Bool {
         guard action == "开多" || action == "开空", session.canTrade,
-              let c = selected, c.hasMetadata, openingQuantityAllowed(selectedQuantity),
-              !quoteError, let stamp = quoteStamp, Date().timeIntervalSince(stamp) < 60 else { return false }
+              let c = selected, c.hasMetadata, openingQuantityAllowed(selectedQuantity), tradeMetadataReady else { return false }
         return validPrice(effectivePrice(buy: action == "开多"))
     }
     private func validDraft(_ action: String) -> Bool {
         guard let draft = openingDraft, draft.action == action, draft.symbol == selected?.symbol,
-              session.canTrade, !quoteError, let stamp = quoteStamp, Date().timeIntervalSince(stamp) < 60, openingQuantityAllowed(draft.quantity), selected?.hasMetadata == true else { return false }
+              session.canTrade, tradeMetadataReady, openingQuantityAllowed(draft.quantity), selected?.hasMetadata == true else { return false }
         return validPrice(Double(draft.price))
     }
     private var priceModePicker: some View {
@@ -879,8 +884,8 @@ struct TradingCenterView: View {
         }.frame(height: 44).overlay(RoundedRectangle(cornerRadius: 6).stroke(MarketPalette.divider))
     }
     private var fundingIsFresh: Bool {
-        guard !quoteError, let stamp = quoteStamp, selectedQuantity > 0 else { return false }
-        return Date().timeIntervalSince(stamp) < 60
+        guard !quoteError, tradeMetadataReady, selectedQuantity > 0 else { return false }
+        return TradeQuotePolicy.isFresh(fundingStamp) && TradeQuotePolicy.isFresh(quoteStamp)
     }
     private var ticketMargin: String {
         guard fundingIsFresh, let c = selected else { return "--" }
@@ -908,6 +913,22 @@ struct TradingCenterView: View {
             Text(value).font(.system(size: 13)).foregroundStyle(MarketPalette.ink).lineLimit(1)
         }.font(.system(size: 13)).monospacedDigit()
     }
+    @ViewBuilder private var tradeQuoteNotice: some View {
+        if selected != nil {
+            if quoteError {
+                Text("HTTP报价查询失败，保留最近有效行情").font(.caption).foregroundStyle(Color.yellow)
+            }
+            if quoteStamp == nil {
+                Text("原始报价时间未知，请核对委托价格").font(.caption).foregroundStyle(Color.yellow)
+            } else if !TradeQuotePolicy.isFresh(quoteStamp) {
+                Text("报价陈旧或时间异常，请核对委托价格").font(.caption).foregroundStyle(Color.yellow)
+            }
+            if !tradeMetadataReady {
+                Text("正在核实合约交易参数").font(.caption).foregroundStyle(Color.yellow)
+            }
+        }
+    }
+
     private var sharedTradeControls: some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
@@ -932,7 +953,7 @@ struct TradingCenterView: View {
             }.padding(8).overlay(RoundedRectangle(cornerRadius: 8).stroke(MarketPalette.divider))
             priceModePicker
             openingLimitNotice
-            if quoteError { Text("报价获取失败").font(.caption).foregroundStyle(Color.yellow) }
+            tradeQuoteNotice
             HStack(spacing: 8) {
                 tradeButton("开多", color: MarketPalette.up, title: selected?.isOption == true ? "买开" : "买多")
                 if !quickOnly || selected?.isOption != true {
@@ -1102,7 +1123,7 @@ struct TradingCenterView: View {
     private func choose(_ c: PaperContract) {
         detailedQuote = nil; optionQuote = nil; expandedHolding = nil
         selected = c; selectedPrice = c.last.flatMap { $0.isFinite && $0 > 0 ? String($0) : nil } ?? ""
-        priceMode = .opponent; selectedQuantity = 1; closeToday = false; quoteStamp = nil; quoteError = false; selectionRequest = UUID()
+        priceMode = .opponent; selectedQuantity = 1; closeToday = false; quoteStamp = nil; fundingStamp = nil; tradeMetadataReady = false; quoteError = false; selectionRequest = UUID()
     }
     // A display-only seed must never authorize a new order or reuse another
     // month's prices. The existing network refresh supplies tradable metadata.
@@ -1113,12 +1134,16 @@ struct TradingCenterView: View {
         if let cached {
             detailedQuote = cached.details
             optionQuote = cached.optionDetails
+            quoteStamp = TradeQuotePolicy.stamp(cached.optionDetails?.time ?? cached.details?.time)
             let q = cached.contract
             selected = PaperContract(symbol: c.symbol, name: c.name, tick: nil, multiplier: nil,
                                      last: q.last, bid: q.bid, ask: q.ask, option: c.option)
         }
         if c.option == nil, let p = product(c.symbol), let q = liveMainQuotes[p.id],
            q.code == c.symbol, let last = q.last, last.isFinite, last > 0 {
+            let incoming = TradeQuotePolicy.stamp(q.time)
+            guard TradeQuotePolicy.accepts(incoming, over: quoteStamp, allowEqual: true) else { return }
+            quoteStamp = incoming
             selected = PaperContract(symbol: c.symbol, name: c.name, tick: nil, multiplier: nil,
                                      last: last, bid: q.bid, ask: q.ask, option: nil)
             detailedQuote = MarketDataService.ContractQuote(
@@ -1220,24 +1245,52 @@ struct TradingCenterView: View {
             }
             guard !Task.isCancelled, selectionRequest == request, selected?.symbol == c.symbol else { return }
             guard next.symbol == c.symbol, next.hasMetadata else { throw MarketDataError.noData }
+            let incoming = TradeQuotePolicy.stamp(optionDetails?.time ?? details?.time)
+            let acceptPrices = TradeQuotePolicy.accepts(incoming, over: quoteStamp, allowEqual: false)
+            tradeMetadataReady = true
+            fundingStamp = incoming
+            if acceptPrices {
+                selected = next
+                detailedQuote = details
+                optionQuote = optionDetails
+                quoteStamp = incoming
+            } else if let current = selected {
+                selected = PaperContract(symbol: next.symbol, name: next.name, tick: next.tick,
+                                         multiplier: next.multiplier, last: current.last, bid: current.bid,
+                                         ask: current.ask, option: next.option)
+                if let latest = detailedQuote, let metadata = details {
+                    detailedQuote = MarketDataService.ContractQuote(
+                        code: latest.code, month: latest.month, last: latest.last, settlement: latest.settlement,
+                        bid: latest.bid, ask: latest.ask, volume: latest.volume, interest: latest.interest,
+                        priceTick: metadata.priceTick, volumeMultiple: metadata.volumeMultiple,
+                        bidVolume: latest.bidVolume, askVolume: latest.askVolume,
+                        opening: latest.opening, highest: latest.highest, lowest: latest.lowest,
+                        upperLimit: metadata.upperLimit, lowerLimit: metadata.lowerLimit,
+                        referenceMargin: metadata.referenceMargin, referenceCommission: metadata.referenceCommission,
+                        openMinLimitVolume: metadata.openMinLimitVolume, openMaxLimitVolume: metadata.openMaxLimitVolume,
+                        minLimitVolume: metadata.minLimitVolume, maxLimitVolume: metadata.maxLimitVolume,
+                        dailyOpenLimit: metadata.dailyOpenLimit, time: latest.time)
+                } else if var latest = optionQuote, let metadata = optionDetails {
+                    latest.openMinLimitVolume = metadata.openMinLimitVolume
+                    latest.openMaxLimitVolume = metadata.openMaxLimitVolume
+                    latest.minLimitVolume = metadata.minLimitVolume
+                    latest.maxLimitVolume = metadata.maxLimitVolume
+                    latest.dailyOpenLimit = metadata.dailyOpenLimit
+                    optionQuote = latest
+                }
+            }
             let received = Date()
             recentTradeQuotes = recentTradeQuotes.filter { received.timeIntervalSince($0.value.received) <= 30 }
-            recentTradeQuotes[c.symbol] = CachedTradeQuote(contract: next, details: details, optionDetails: optionDetails, received: received)
-            let previousTime = detailedQuote?.time
-            optionQuote = optionDetails
-            if let previous = previousTime, let incoming = details?.time, incoming < previous, let current = selected, current.symbol == next.symbol {
-                selected = PaperContract(symbol: next.symbol, name: next.name, tick: next.tick, multiplier: next.multiplier, last: current.last, bid: current.bid, ask: current.ask, option: next.option)
-            } else { selected = next; detailedQuote = details }
-            quoteStamp = received; quoteError = false
-            if priceMode != .limit, selectedPrice.isEmpty, let last = next.last, last > 0 { selectedPrice = String(last) }
-            // Close confirmation price is user controlled; never replace it on a quote update.
+            if let selected {
+                recentTradeQuotes[c.symbol] = CachedTradeQuote(contract: selected, details: detailedQuote,
+                                                               optionDetails: optionQuote, received: received)
+            }
+            quoteError = false
+            if priceMode != .limit, selectedPrice.isEmpty, let last = selected?.last, last.isFinite, last > 0 { selectedPrice = String(last) }
+            // Never replace a confirmed limit price on a quote update.
         } catch {
             guard !Task.isCancelled, selectionRequest == request, selected?.symbol == c.symbol else { return }
-            recentTradeQuotes.removeValue(forKey: c.symbol)
-            detailedQuote = nil
-            optionQuote = nil
             quoteError = true
-            selected = PaperContract(symbol: c.symbol, name: c.name, tick: c.tick, multiplier: c.multiplier, last: nil, bid: nil, ask: nil, option: c.option)
         }
     }
     private let frozenContractWidth: CGFloat = 100
@@ -1495,7 +1548,7 @@ struct TradingCenterView: View {
     }
     private func validClose(_ long: Bool) -> Bool {
         guard (!quickOnly || selected?.option != nil), closingSide == long, session.canTrade,
-              !quoteError, let stamp = quoteStamp, Date().timeIntervalSince(stamp) < 60,
+              tradeMetadataReady, selected?.hasMetadata == true,
               let available = availableToClose(long), closingQuantityAllowed(closeQuantity),
               closeQuantity <= available, let tick = selected?.tick, tick.isFinite, tick > 0,
               let price = Double(closePrice), price.isFinite, price > 0 else { return false }
@@ -1581,6 +1634,7 @@ struct TradingCenterView: View {
                 }
 
             }
+            tradeQuoteNotice
             confirmationButtons("确认" + title, tint: long ? MarketPalette.down : MarketPalette.up,
                                 enabled: validClose(long), cancel: { closingSide = nil; closeConfirm = false }) {
                 IndicatorKeyboard.dismiss()
@@ -1631,6 +1685,7 @@ struct TradingCenterView: View {
                     confirmationRow("委托手数") { Text("\(draft.quantity) 手") }
                 } else { Text("委托信息不可用").font(.subheadline) }
             }
+            tradeQuoteNotice
             confirmationButtons("确认" + (openingDraft?.title ?? openingTitle(action)),
                                 tint: action == "开多" ? MarketPalette.up : MarketPalette.down,
                                 enabled: validDraft(action), cancel: { pendingAction = nil; openingDraft = nil }) {

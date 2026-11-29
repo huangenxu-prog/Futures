@@ -1,0 +1,45 @@
+import Foundation
+
+// TqSdk sends exchange-local China time, optionally with nanoseconds.
+enum TradeQuotePolicy {
+    struct Stamp: Comparable {
+        let key: String
+        let date: Date
+        static func < (lhs: Stamp, rhs: Stamp) -> Bool { lhs.key < rhs.key }
+        static func == (lhs: Stamp, rhs: Stamp) -> Bool { lhs.key == rhs.key }
+    }
+    private static let formatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = Calendar(identifier: .gregorian)
+        f.timeZone = TimeZone(identifier: "Asia/Shanghai")
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        f.isLenient = false
+        return f
+    }()
+    static func stamp(_ raw: String?) -> Stamp? {
+        guard let raw, raw.count >= 19 else { return nil }
+        let base = String(raw.prefix(19))
+        guard let seconds = formatter.date(from: base), formatter.string(from: seconds) == base else { return nil }
+        let suffix = String(raw.dropFirst(19))
+        var fraction = ""
+        if !suffix.isEmpty {
+            guard suffix.first == "." else { return nil }
+            fraction = String(suffix.dropFirst())
+            guard (1...9).contains(fraction.count), fraction.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+        }
+        let nanos = fraction + String(repeating: "0", count: 9 - fraction.count)
+        guard let n = Int(nanos) else { return nil }
+        return Stamp(key: base + "." + nanos, date: seconds.addingTimeInterval(Double(n) / 1_000_000_000))
+    }
+    static func accepts(_ incoming: Stamp?, over current: Stamp?, allowEqual: Bool) -> Bool {
+        guard let current else { return true }
+        guard let incoming else { return false }
+        return incoming > current || (allowEqual && incoming == current)
+    }
+    static func isFresh(_ stamp: Stamp?, now: Date = Date()) -> Bool {
+        guard let stamp else { return false }
+        let age = now.timeIntervalSince(stamp.date)
+        return age >= 0 && age < 60
+    }
+}
