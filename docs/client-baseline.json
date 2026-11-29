@@ -3,7 +3,8 @@
   "verified_client_tree": "e3d90d82d7db4e4437db5168e9d6f943f695a3d1",
   "approved_exceptions": {
     "App/Views/CloudTradingAccountView.swift": "PR #4 SDK relay and confirmed exact close contract, latest navigation retained; trade UI still requires acceptance",
-    "App/Models/TradeQuotePolicy.swift": "Exchange chronology and confirmed-contract checks"
+    "App/Models/TradeQuotePolicy.swift": "Exchange chronology and confirmed-contract checks",
+    "App/Models/FormulaEngine.swift": "Native STD numerical stability only; population denominator, window and missing semantics preserved; independent two-pass reference regression"
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "f85401069563a97b68e573ff065a191be109e79a",
@@ -18,7 +19,7 @@
     "App/Models/ExtendedIndicators.swift": "d17e53200d65457cafa8cc9c15224a64d3a72e56",
     "App/Models/ExtendedMovingAverage.swift": "bfad790d2f35420353af2525b48c4b4a6b793f77",
     "App/Models/FormulaComposition.swift": "0267fdd4e6a66eb93fce5a869ffcf7191e57ef49",
-    "App/Models/FormulaEngine.swift": "a408483869b88626ed8ffafc2f744c9bb16f6d21",
+    "App/Models/FormulaEngine.swift": "3c0eb683360121d8ba18bf1d429f0f8077ba4638",
     "App/Models/FormulaIndicator.swift": "b03c699c4cd92edac81bad85604fd516c97b24b2",
     "App/Models/FuturesBacktest.swift": "6e5b13892a79bdc476f14b804d45014427d680d0",
     "App/Models/FuturesIndicatorMath.swift": "54134bc359c0e070521a7ce8983c4d7438b7c9ff",

@@ -454,6 +454,60 @@ struct FormulaProgram: Sendable {
         }
     }
 
+    // A two-stack sliding aggregate combines centered moments, never
+    // E[x*x] - E[x]*E[x]. Removing an old observation does not subtract
+    // nearly equal large sums. Each observation is moved at most once: O(n)
+    // time and O(min(n,p)) memory, with no fabricated partial windows.
+    private struct VarianceMoments {
+        var count = 0
+        var mean = 0.0
+        var m2 = 0.0
+        init() {}
+        init(_ value: Double?) {
+            if let value, value.isFinite { count = 1; mean = value }
+        }
+        func merged(_ other: Self) -> Self {
+            if count == 0 { return other }
+            if other.count == 0 { return self }
+            let total = count + other.count
+            let delta = other.mean - mean
+            let weight = Double(other.count) / Double(total)
+            var result = Self()
+            result.count = total
+            result.mean = mean + delta * weight
+            result.m2 = m2 + other.m2 + delta * delta * (Double(count) * weight)
+            return result
+        }
+    }
+
+    private static func populationDeviation(_ x: [Double?], period p: Int) -> [Double?] {
+        guard p <= x.count else { return Array(repeating: nil, count: x.count) }
+        typealias Entry = (value: Double?, aggregate: VarianceMoments)
+        var front: [Entry] = [], back: [Entry] = []
+        var result = [Double?]()
+        result.reserveCapacity(x.count)
+        for (i, value) in x.enumerated() {
+            if i >= p {
+                if front.isEmpty {
+                    while let entry = back.popLast() {
+                        let aggregate = VarianceMoments(entry.value).merged(front.last?.aggregate ?? VarianceMoments())
+                        front.append((entry.value, aggregate))
+                    }
+                }
+                _ = front.popLast()
+            }
+            let aggregate = (back.last?.aggregate ?? VarianceMoments()).merged(VarianceMoments(value))
+            back.append((value, aggregate))
+            let moments = (front.last?.aggregate ?? VarianceMoments()).merged(aggregate)
+            if moments.count == p, moments.m2.isFinite, moments.m2 >= 0 {
+                result.append(finite(sqrt(moments.m2 / Double(p))))
+            } else {
+                result.append(nil)
+            }
+        }
+        return result
+    }
+
     private static func period(_ expr: FormulaExpr, zero: Bool = false) throws -> Int {
         guard case .constant(let value) = expr, value.isFinite,
               value.rounded() == value, value >= (zero ? 0 : 1),
@@ -711,19 +765,20 @@ struct FormulaProgram: Sendable {
                     return distance ? Double(i-queue[head]) : x[queue[head]]
                 }
             }
-            // Rolling sum, count, weighted mean and variance in O(n).
+            if fn == "STD" { return populationDeviation(x,period:p) }
+            // Rolling sum, count and weighted mean in O(n).
             let booleanWindow = ["COUNT","EXIST","EVERY"].contains(fn)
-            var sum = 0.0, squares = 0.0, weighted = 0.0, missing = 0
+            var sum = 0.0, weighted = 0.0, missing = 0
             return x.indices.map { i in
                 let value = x[i].map { booleanWindow ? ($0 != 0 ? 1.0 : 0.0) : $0 }
                 if i >= p {
                     weighted -= sum
                     if let old = x[i-p].map({ booleanWindow ? ($0 != 0 ? 1.0 : 0.0) : $0 }) {
-                        sum -= old; squares -= old*old
+                        sum -= old
                     } else { missing -= 1 }
                 }
                 if let value {
-                    sum += value; squares += value*value
+                    sum += value
                     weighted += Double(min(i+1,p))*value
                 } else { missing += 1 }
                 guard i >= p-1, missing == 0 else { return nil }
@@ -733,9 +788,6 @@ struct FormulaProgram: Sendable {
                 case "EXIST": return sum > 0 ? 1 : 0
                 case "EVERY": return sum == Double(p) ? 1 : 0
                 case "WMA": return finite(weighted/(Double(p)*Double(p+1)/2))
-                case "STD":
-                    let mean = sum/Double(p)
-                    return finite(sqrt(max(0,squares/Double(p)-mean*mean)))
                 default: return nil
                 }
             }
