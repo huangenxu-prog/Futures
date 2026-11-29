@@ -62,6 +62,12 @@ import Foundation
         precondition(!TradeQuotePolicy.accountSnapshotUsable(serverAgeMS: 0, requestStarted: nil, now: 10))
         precondition(!TradeQuotePolicy.accountSnapshotUsable(serverAgeMS: -1, requestStarted: 10, now: 10))
         precondition(!TradeQuotePolicy.accountSnapshotUsable(serverAgeMS: 0, requestStarted: 10, now: 9))
+        precondition(TradeQuotePolicy.matchesConfirmedContract(confirmed: "CZCE.SR701", selected: "CZCE.SR701"))
+        precondition(!TradeQuotePolicy.matchesConfirmedContract(confirmed: "CZCE.SR701", selected: "CZCE.SR705"))
+        precondition(!TradeQuotePolicy.matchesConfirmedContract(confirmed: "SHFE.ag2701", selected: "SHFE.ag2701C15000"))
+        precondition(!TradeQuotePolicy.matchesConfirmedContract(confirmed: nil, selected: nil))
+        precondition(!TradeQuotePolicy.matchesConfirmedContract(confirmed: "DCE.m2701", selected: nil))
+        precondition(!TradeQuotePolicy.matchesConfirmedContract(confirmed: "", selected: ""))
         print("Trade quote policy passed")
     }
 }

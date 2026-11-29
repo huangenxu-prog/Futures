@@ -65,6 +65,33 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(s.submit_order(api, {}, payload, positions), 200)
         api.insert_order.assert_called_once()
 
+    def test_exact_confirmed_command_matrix_without_broker(self):
+        from unittest.mock import Mock, call
+        with patch.object(g.threading.Thread, "start"):
+            s = g.Session("test", "password")
+        api = Mock()
+        cases = [
+            ("CZCE.SR701", "BUY", "OPEN", 2, 5000.0),
+            ("DCE.m2701", "SELL", "OPEN", 3, 3012.5),
+            ("SHFE.ag2701", "SELL", "CLOSETODAY", 4, 15000.5),
+            ("SHFE.ag2701", "BUY", "CLOSE", 5, 14999.5),
+            ("DCE.m2701-C-3000", "BUY", "OPEN", 6, 18.5),
+            ("CZCE.SR701P5000", "SELL", "CLOSE", 7, 17.5),
+            ("INE.sc2701", "BUY", "CLOSETODAY", 1, 500.1),
+        ]
+        expected = []
+        for index, (symbol, direction, offset, qty, price) in enumerate(cases):
+            oid = format(index + 1, "032x")
+            with self.subTest(symbol=symbol, direction=direction, offset=offset):
+                payload = g.validate_order({"id": oid, "symbol": symbol,
+                    "direction": direction, "offset": offset, "quantity": qty, "price": price})
+                self.assertEqual(payload, (oid, symbol, direction, offset, qty, price))
+                self.assertEqual(s.submit_order(api, {}, payload, {}), 200)
+                self.assertEqual(s.submit_order(api, {}, payload, {}), 200)
+                expected.append(call(symbol=symbol, direction=direction, offset=offset,
+                                     volume=qty, limit_price=price, order_id=oid))
+        self.assertEqual(api.insert_order.call_args_list, expected)
+
     def test_close_today_and_history_are_checked_separately(self):
         from types import SimpleNamespace
         symbol = "SHFE.ag2701"

@@ -493,6 +493,7 @@ struct TradingCenterView: View {
     @State private var chooseCloseSide = false
     @State private var closeToday = false
     @State private var closingSide: Bool? = nil
+    @State private var closingSymbol: String?
     @State private var closePrice = ""
     @State private var closeQuantityText = "1"
     private var closeQuantity: Int {
@@ -622,7 +623,7 @@ struct TradingCenterView: View {
                 if signedIn {
                     openInitialIfReady()
                 } else {
-                    pendingAction = nil; openingDraft = nil; quickSubmittedID = nil; cancelID = nil; closingSide = nil; closeConfirm = false
+                    pendingAction = nil; openingDraft = nil; quickSubmittedID = nil; cancelID = nil; closingSide = nil; closingSymbol = nil; closeConfirm = false
                     recentTradeQuotes.removeAll(); expandedHolding = nil
                     quoteStamp = nil; quoteFromSSE = false; fundingStamp = nil; tradeMetadataReady = false; quoteError = false
                     selected = nil; detailedQuote = nil; optionQuote = nil; openedInitial = false
@@ -1581,6 +1582,7 @@ struct TradingCenterView: View {
         closeToday = false
         closeQuantity = max(1, selectedQuantity)
         closeConfirm = false
+        closingSymbol = p.symbol
         closingSide = long
     }
     private func availableToClose(_ long: Bool) -> Int? {
@@ -1604,7 +1606,8 @@ struct TradingCenterView: View {
     }
     private func validClose(_ long: Bool) -> Bool {
         guard (!quickOnly || selected?.option != nil), closingSide == long, session.canTrade,
-              selected != nil, closingQuantityAllowed(closeQuantity) else { return false }
+              TradeQuotePolicy.matchesConfirmedContract(confirmed: closingSymbol, selected: selected?.symbol),
+              closingQuantityAllowed(closeQuantity) else { return false }
         return validPrice(Double(closePrice))
     }
     private func confirmationRow<Content: View>(_ label: String, @ViewBuilder value: () -> Content) -> some View {
@@ -1651,7 +1654,7 @@ struct TradingCenterView: View {
         let title = long ? "卖出平多" : "买入平空"
         return confirmationPanel("确认平仓") {
             confirmationCard {
-                confirmationRow("合约") { Text(selected.map { contractName($0.symbol) } ?? "--") }
+                confirmationRow("合约") { Text(closingSymbol.map { contractName($0) } ?? "--") }
                 confirmationRow("持仓") { Text((long ? "多头" : "空头") + " · 总可平 " + (availableToClose(long).map { String($0) } ?? "--") + " 手") }
                 Divider()
                 HStack {
@@ -1698,21 +1701,21 @@ struct TradingCenterView: View {
             }
             tradeQuoteNotice
             confirmationButtons("确认" + title, tint: long ? MarketPalette.down : MarketPalette.up,
-                                enabled: validClose(long), cancel: { closingSide = nil; closeConfirm = false }) {
+                                enabled: validClose(long), cancel: { closingSide = nil; closingSymbol = nil; closeConfirm = false }) {
                 IndicatorKeyboard.dismiss()
                 submitClose(long)
             }
         }
     }
     private func submitClose(_ long: Bool) {
-        guard validClose(long), let c = selected else { return }
+        guard validClose(long), let symbol = closingSymbol else { return }
         let direction = long ? "SELL" : "BUY"
         let offset = requiresSplit && closeToday ? "CLOSETODAY" : "CLOSE"
         let price = closePrice, qty = String(closeQuantity)
-        closingSide = nil; closeConfirm = false; tab = "委托"
+        closingSide = nil; closingSymbol = nil; closeConfirm = false; tab = "委托"
         quickSubmittedID = nil
         Task {
-            let id = await session.submit(symbol: c.symbol, direction: direction, offset: offset, price: price, quantity: qty)
+            let id = await session.submit(symbol: symbol, direction: direction, offset: offset, price: price, quantity: qty)
             if quickOnly { quickSubmittedID = id }
         }
     }

@@ -37,6 +37,12 @@ enum TradeQuotePolicy {
         guard let incoming else { return false }
         return incoming > current || (allowEqual && incoming == current)
     }
+    // A user-confirmed close belongs to an exact contract, not the current UI selection.
+    // This is command identity validation, not a position or tradability rule.
+    static func matchesConfirmedContract(confirmed: String?, selected: String?) -> Bool {
+        guard let confirmed, !confirmed.isEmpty else { return false }
+        return confirmed == selected
+    }
     // Nominal premium, excluding fees and seller margin. Reject overflow.
     static func premium(price: Double?, multiplier: Double?, quantity: Int) -> Double? {
         guard let price, let multiplier, price.isFinite, multiplier.isFinite,
