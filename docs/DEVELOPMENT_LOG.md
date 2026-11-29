@@ -144,3 +144,11 @@ App 版本号 / 内部构建号：
 - 旧部署入口风险：upgrade_gateway.py 锁定 e7a0cde，且验收仍要求实时2根/历史200根；bootstrap_ubuntu2404.sh 锁定 eb2ffb7；update_gateway_systemd.sh 锁定 cff7897。均为历史脚本，不可用于当前腾讯云。未改动、未执行这些脚本；任何旧入口必须重新审查后方可使用。
 - 新增只读取证脚本 server/inspect_market_baseline.py 及离线测试。记录实际 systemd MainPID、磁盘源文件 SHA256/Git blob、白名单进程配置和本机 /health 关键字段，确认取证前后 PID、磁盘文件一致；不读取输出凭证、不修改文件、不重启、不调用交易接口。磁盘指纹不等于进程加载字节的完整证明。生产执行尚未取得授权环境访问，需用户在 myssh 提供只读输出；如与三种指纹均不匹配，须进一步获取实际源文件，不凭历史猜测。
 - CI：仅在 test 新增只读取证测试步骤；完整 Gateway Streaming Tests 待结果。上一轮分页测试 46223804295 仍在运行；本次未修改 App、Vendor、行情及交易运行时，未触发部署；PR #5 仍待合并。回滚基准 `c8347121dbf795547160c307e117e3a95fbfc133`。
+
+## 9. 2026-11-29 腾讯云生产指纹实测（所有者通过 myssh 提供）
+
+- 分支：test，基准 `361d5e51e7fa2dea9044d93dc0d3f89d388db422`；正式 main `0205ce05a09e0a23814ba18ff09c8cf4d76fe8fb`。本次仅更新开发记录，提交时间以 Git 记录为准；App 版本/内部构建号未变更且仍待核验。
+- 实测文件：/root/tq_test/server/market_gateway.py；SHA256 `9e2dda765e4bb515bf75f4d927adb284ec50be0e860ee86115729cd5e9675908`；Git blob `6540f8b0a17df9669bd2ff22e4026731fd896a85`；MainPID 491195；实际进程环境 QIHUI_UNIFIED_KLINES=1、QIHUI_UNIFIED_MAX_SERIES=128。
+- 生产磁盘文件与当前仓库旧架构、af5def8 统一候选、3fa15c2 首帧候选均不同；尝试通过 GitHub Git blob API 读取 6540f8b 返回 404，未能取得精确源码。不能以任一历史版本替代生产实际文件。以上磁盘指纹与进程环境不单独证明进程载入字节，但足以确认当前迁移不可盲目覆盖。
+- 下一步：取得与已核实 SHA256 一致的生产 market_gateway.py 完整文件或相对已校验候选的完整差异，重建后再验 SHA256/Git blob；仅审查行情源文件，不获取认证文件、账户密码、完整进程环境。冻结统一 SDK 架构及128容量；先在 test 归档核实的生产代码并核对回归，不部署、不重启。
+- 本轮 CI：只读取证工具所在提交的 Gateway Streaming Tests 46224238181 已成功；分页回归 46223804295 截至查询仍运行。PR #5 未合并。回滚基准 `361d5e51e7fa2dea9044d93dc0d3f89d388db422`。
