@@ -63,6 +63,7 @@ struct FormulaComposerView: View {
                         }
                         draft.name = draft.name.trimmingCharacters(in:.whitespacesAndNewlines)
                         draft.source = source
+                        draft.platform = nil; draft.parameters = nil
                         draft.composition = composition
                         onSave(draft)
                         dismiss()
@@ -204,7 +205,7 @@ struct FormulaComposerView: View {
 
     private var previewSettings:ChartDisplaySettings {
         var settings=ChartDisplaySettings(); settings.enabled=[]
-        var formula=draft; formula.enabled=true; formula.source=(try? composition.validatedSource()) ?? ""
+        var formula=draft; formula.enabled=true; formula.platform=nil; formula.parameters=nil; formula.source=(try? composition.validatedSource()) ?? ""
         settings.formulas=[formula]; return settings
     }
 

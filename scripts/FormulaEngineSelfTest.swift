@@ -508,6 +508,40 @@ struct FormulaEngineSelfTest {
             do { _ = try FormulaProgram(source,platform:dialect); preconditionFailure("unsupported drawing accepted") }
             catch is FormulaFailure {}
         }
+        var dialectImportFixture = FormulaDefinition()
+        dialectImportFixture.platform = .tongdaxin
+        dialectImportFixture.parameters = "N=3 OFFSET=-2"
+        dialectImportFixture.source = "RESULT:STD(C,N)+OFFSET;"
+        let dialectRoundTrip = try JSONDecoder().decode(FormulaDefinition.self,from:JSONEncoder().encode(dialectImportFixture))
+        precondition(dialectRoundTrip == dialectImportFixture && dialectRoundTrip.effectivePlatform == .tongdaxin)
+        let dialectImportValues = try dialectRoundTrip.program().evaluate(bars)
+        precondition(dialectImportValues[0].values == [nil,nil,-1,-1,-1,-1])
+        var changedDialectImport = dialectRoundTrip
+        changedDialectImport.parameters = "N=3 OFFSET=1"
+        precondition(changedDialectImport.compilationIdentity != dialectRoundTrip.compilationIdentity)
+        changedDialectImport = dialectRoundTrip; changedDialectImport.platform = .native
+        precondition(changedDialectImport.compilationIdentity != dialectRoundTrip.compilationIdentity)
+        precondition(old.effectivePlatform == .native && old.parameterText.isEmpty)
+        let parameterWarmup = try FormulaProgram("RESULT:MA(C,N);",parameters:"N=1000")
+        precondition(parameterWarmup.suggestedWarmup >= 1000)
+        for badParameters in ["N=3 n=4","C=3","N=SQRT(3)","N=1;B=2","N=NaN","N=3.5.6"] {
+            do { _ = try FormulaProgram("RESULT:C;",parameters:badParameters); preconditionFailure("accepted invalid parameter") }
+            catch is FormulaFailure {}
+        }
+        do { _ = try FormulaProgram("N:=3; RESULT:C;",parameters:"N=4"); preconditionFailure("accepted duplicate variable") }
+        catch is FormulaFailure {}
+        let dialectErrorFixture = "RESULT:UNVERIFIED(C);"
+        do { _ = try FormulaProgram(dialectErrorFixture,platform:.tongdaxin,parameters:"N=3"); preconditionFailure("unsupported function accepted") }
+        catch let failure as FormulaFailure {
+            guard let range=failure.range else { preconditionFailure("missing error range") }
+            precondition((dialectErrorFixture as NSString).substring(with:range) == "UNVERIFIED")
+        }
+        for dialect in [FormulaPlatform.tongdaxin,.hexin] {
+            let macdFixture = try FormulaProgram("DIFF:EMA(C,SHORT)-EMA(C,LONG); DEA:EMA(DIFF,M); MACD:2*(DIFF-DEA),COLORSTICK;",platform:dialect,parameters:"SHORT=2 LONG=4 M=2")
+            let macdNative = try FormulaProgram("DIFF:EMA(C,2)-EMA(C,4); DEA:EMA(DIFF,2); MACD:2*(DIFF-DEA),COLORSTICK;")
+            let importedMACD = try macdFixture.evaluate(bars), nativeMACD = try macdNative.evaluate(bars)
+            precondition(importedMACD.map(\.values) == nativeMACD.map(\.values))
+        }
         print("Formula engine: causal state, dynamic references, confirmed segments and previous fixtures passed")
     }
 }

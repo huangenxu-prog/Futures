@@ -49,7 +49,21 @@ struct FormulaEditorView: View {
                 HStack {
                     Text("公式编辑").font(.subheadline.weight(.semibold)).foregroundStyle(MarketPalette.accent)
                     Spacer()
-                    Text("期汇原生").font(.caption).foregroundStyle(MarketPalette.muted)
+                    Picker("公式来源",selection:Binding(get:{ draft.effectivePlatform },set:{ draft.platform = $0 })) {
+                        ForEach(FormulaPlatform.allCases,id:\.self) { platform in
+                            Text(platform.title).tag(platform)
+                        }
+                    }.pickerStyle(.menu).font(.caption)
+                }
+                if draft.effectivePlatform != .native || !draft.parameterText.isEmpty {
+                    HStack {
+                        Text("参数").font(.caption).foregroundStyle(MarketPalette.muted)
+                        TextField("N=9 M1=3",text:Binding(get:{ draft.parameterText },set:{ draft.parameters = $0 }))
+                            .font(.caption.monospaced()).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .focused($focusedField,equals:"parameters")
+                    }.padding(10).background(Color.primary.opacity(0.055),in:RoundedRectangle(cornerRadius:10))
+                    Text("兼容子集测试版：未适配函数会明确报错，参数按原平台实际设置填写。")
+                        .font(.caption2).foregroundStyle(MarketPalette.muted)
                 }
                 VStack(spacing:0) {
                 HStack(spacing:14) {
@@ -65,7 +79,7 @@ struct FormulaEditorView: View {
                 ZStack(alignment:.topLeading) {
                     NativeFormulaTextView(text:$draft.source,errorRange:errorRange,jump:jump,selection:$selection,insertion:insertion,command:command,commandID:commandID,contentHeight:$editorHeight)
                     if draft.source.isEmpty {
-                        Text("在此输入或粘贴期汇公式").font(.system(size:13)).foregroundStyle(.secondary)
+                        Text("在此输入或粘贴"+draft.effectivePlatform.title+"公式").font(.system(size:13)).foregroundStyle(.secondary)
                             .padding(.top,8).padding(.leading,38).allowsHitTesting(false)
                     }
                 }.frame(maxWidth:.infinity).frame(height:max(320,editorHeight)).clipped()
@@ -83,11 +97,11 @@ struct FormulaEditorView: View {
                     HStack(spacing:12) {
                         ForEach(["FF4545","20C6C8","D77DFF","FFFF00","4C8DFF","FFFFFF","FF00FF"],id:\.self) { hex in
                             Button {
-                                insert("COLOR"+hex)
+                                insert(colorToken(hex))
                             } label: {
                                 Circle().fill(swatch(hex)).frame(width:30,height:30)
                                     .overlay(Circle().stroke(Color.white.opacity(0.25),lineWidth:1))
-                            }.buttonStyle(.plain).accessibilityLabel("插入 COLOR"+hex)
+                            }.buttonStyle(.plain).accessibilityLabel("插入 "+colorToken(hex))
                         }
                     }.frame(maxWidth:.infinity).padding(.vertical,8)
                 }
@@ -97,6 +111,10 @@ struct FormulaEditorView: View {
                 if showHelp {
                     ScrollView {
                         VStack(alignment:.leading,spacing:8) {
+                    if draft.effectivePlatform != .native {
+                        Text(draft.effectivePlatform.title+"：仅开放已适配函数。支持 := 中间变量、: 命名输出；不支持未来引用、交易指令或任意代码。")
+                        Text("按原平台输入颜色和柱线参数，外部参数填写 名称=数值。检查会报告不支持的函数。")
+                    } else {
                     Text(":= 定义中间变量，: 绘制输出，每行以 ; 分隔。变量名支持中文、英文字母、数字和下划线，不能以数字开头。")
                     Text("行情：OPEN HIGH LOW CLOSE VOL（O H L C V），HL2 HLC3 OHLC4；支持自定义价格表达式。")
                     Text("持仓：OPI（期末持仓），OPEN_OI（期初持仓），OI_CHANGE（本根K线持仓变化）。旧历史可能缺少持仓数据。")
@@ -117,13 +135,14 @@ struct FormulaEditorView: View {
                     Text("DRAWNULL 表示缺失值，适用于条件输出。当前未收盘K线的信号可能变化。")
                     Text("仅支持期汇原生公式；EMA/SMA 从首个有效值递推，MA 等窗口函数需足够历史。缺失值不补零，不支持未来引用或任意代码。")
                     Text("DOT 点线；DASHLINE 虚线；NODRAW 仅显示数值；ISUP、ISDOWN、ISEQUAL 判断K线方向。")
+                    }
                         }.font(.caption).foregroundStyle(MarketPalette.muted).frame(maxWidth:.infinity,alignment:.leading)
                     }.frame(maxHeight:150)
                 }
-                Button { dismissInput(); if showPreview { showPreview=false } else if check() { previewSource=draft.source; showPreview=true } } label: {
+                Button { dismissInput(); if showPreview { showPreview=false } else if check() { previewSource=draft.compilationIdentity; showPreview=true } } label: {
                     HStack { Text("效果预览"); Spacer(); Image(systemName:showPreview ? "chevron.up" : "chevron.down") }.padding(12).background(Color.primary.opacity(0.055),in:RoundedRectangle(cornerRadius:10))
                 }.buttonStyle(.plain)
-                if showPreview,previewSource == draft.source {
+                if showPreview,previewSource == draft.compilationIdentity {
                     if previewBars.isEmpty { Text("暂无真实K线快照，请从K线页进入预览。").font(.caption).foregroundStyle(.secondary) }
                     else { IndicatorWorkspacePreview(bars:previewBars,settings:previewSettings).frame(height:draft.overlay ? 145 : 230) }
                 }
@@ -161,7 +180,7 @@ struct FormulaEditorView: View {
                     .disabled(draft.source.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                 }
             }
-            .onChange(of:draft.source) { _,_ in result = nil; errorRange = nil }
+            .onChange(of:draft.compilationIdentity) { _,_ in result = nil; errorRange = nil; showPreview = false }
             .onChange(of:draft.name) { _,_ in result = nil }
         }
     }
@@ -169,6 +188,15 @@ struct FormulaEditorView: View {
     private var previewSettings: ChartDisplaySettings {
         var settings=ChartDisplaySettings(); settings.enabled=[]; settings.activeAverages=[]; settings.toolbarKinds=[]
         var formula=draft; formula.enabled=true; settings.formulas=[formula]; settings.toolbarFormulas=[formula.id]; return settings
+    }
+    private func colorToken(_ hex:String) -> String {
+        switch draft.effectivePlatform {
+        case .native: return "COLOR"+hex
+        case .tongdaxin,.hexin: return "COLOR"+String(hex.suffix(2))+String(hex.dropFirst(2).prefix(2))+String(hex.prefix(2))
+        case .wenhua:
+            let r=Int(hex.prefix(2),radix:16) ?? 0, g=Int(hex.dropFirst(2).prefix(2),radix:16) ?? 0, b=Int(hex.suffix(2),radix:16) ?? 0
+            return "RGB(\(r),\(g),\(b))"
+        }
     }
     private func runCommand(_ value:String) { command=value;commandID += 1 }
     private func findNext() {
@@ -205,7 +233,7 @@ struct FormulaEditorView: View {
             let name = draft.name.trimmingCharacters(in:.whitespacesAndNewlines)
             guard !name.isEmpty, name.count <= 24 else { throw FormulaFailure("指标名称长度需为1～24字") }
             guard !draft.source.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { throw FormulaFailure("请输入公式") }
-            _ = try FormulaProgram(draft.source)
+            _ = try draft.program()
             errorRange = nil; passed = true; result = "公式检查通过。"
             return true
         } catch {

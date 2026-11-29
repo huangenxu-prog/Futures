@@ -35,13 +35,13 @@ enum FormulaPlatform: String, Codable, CaseIterable, Sendable {
 
     fileprivate func resolve(_ name: String) throws -> String {
         if self == .native { return name }
-        let common: Set<String> = ["ABS","MAX","MIN","SQRT","POW","STICKLINE","DRAWTEXT"]
+        let common: Set<String> = ["ABS","MAX","MIN","SQRT","POW","STICKLINE","DRAWTEXT","IF","NOT","REF","CROSS"]
         switch self {
         case .native: return name
         case .tongdaxin:
-            let mapped = ["STD":"#SAMPLESTD","STDP":"STD","VAR":"#SAMPLEVAR","VARP":"#POPVAR"]
+            let mapped = ["STD":"#SAMPLESTD","STDP":"STD","VAR":"#SAMPLEVAR","VARP":"#POPVAR","EXPMA":"EMA"]
             if let fn = mapped[name] { return fn }
-            if common.contains(name) || ["EXP","LN","LOG","SIGN","FLOOR","CEILING","INTPART","SIN","COS","TAN","BETWEEN"].contains(name) { return name }
+            if common.contains(name) || ["MA","EMA","SMA","WMA","DMA","IFN","IFF","EXP","LN","LOG","SIGN","FLOOR","CEILING","INTPART","SIN","COS","TAN","BETWEEN"].contains(name) { return name }
         case .wenhua:
             let mapped = ["EMA":"#WHEMA","HHV":"#WHHHV","LLV":"#WHLLV",
                           "SUM":"#WHSUM","COUNT":"#WHCOUNT","MA":"#WHMA",
@@ -50,7 +50,7 @@ enum FormulaPlatform: String, Codable, CaseIterable, Sendable {
             if let fn = mapped[name] { return fn }
             if common.contains(name) || ["BETWEEN","IFELSE","CROSS","CROSSUP","CROSSDOWN","BARSLAST","FILTER","STICK","RGB"].contains(name) { return name }
         case .hexin:
-            if common.contains(name) { return name }
+            if common.contains(name) || ["MA","EMA","SMA","CROSSUP","CROSSDOWN","RANGE"].contains(name) { return name }
         }
         throw FormulaFailure("\(title) 暂未验证函数：\(name)")
     }
@@ -63,6 +63,16 @@ struct FormulaDefinition: Codable, Equatable, Identifiable, Sendable {
     var overlay = true
     var enabled = false
     var composition: FormulaComposition? = nil
+    var platform: FormulaPlatform? = nil
+    var parameters: String? = nil
+    var effectivePlatform: FormulaPlatform { platform ?? .native }
+    var parameterText: String { parameters ?? "" }
+    func program() throws -> FormulaProgram {
+        try FormulaProgram(source, platform:effectivePlatform, parameters:parameterText)
+    }
+    var compilationIdentity: String {
+        [effectivePlatform.rawValue, parameterText, source].map { "\($0.utf8.count):\($0)" }.joined()
+    }
 }
 
 /// Only ASCII letters/underscore and Han ideographs are allowed to start
@@ -138,9 +148,11 @@ struct FormulaSignalChoice: Identifiable, Sendable {
 
 struct FormulaProgram: Sendable {
     private let statements: [FormulaStatement]
+    private let parameterConstants: [String:Double]
     static let maximumBars = 20_000
 
-    init(_ source: String, platform: FormulaPlatform = .native) throws {
+    init(_ source: String, platform: FormulaPlatform = .native, parameters: String = "") throws {
+        parameterConstants = try Self.parseParameters(parameters)
         var parser = try FormulaParser(source, platform: platform)
         statements = try parser.parse()
         // Validate even an empty chart: functions and variables cannot be
@@ -148,11 +160,29 @@ struct FormulaProgram: Sendable {
         _ = try evaluate([])
     }
 
+    private static func parseParameters(_ raw: String) throws -> [String:Double] {
+        guard raw.utf8.count <= 1024 else { throw FormulaFailure("参数表过长") }
+        var values: [String:Double] = [:]
+        for entry in raw.split(whereSeparator: { $0.isWhitespace || $0 == "," || $0 == "，" }) {
+            let pair = entry.split(separator:"=", omittingEmptySubsequences:false)
+            guard pair.count == 2, FormulaIdentifier.valid(String(pair[0])),
+                  !pair[1].isEmpty, pair[1].allSatisfy({ $0.isASCII && ($0.isNumber || ".-+".contains($0)) }),
+                  let value = Double(pair[1]), value.isFinite else {
+                throw FormulaFailure("参数请按 名称=数值 填写，例如 N=9 M1=3")
+            }
+            let name = String(pair[0]).uppercased()
+            guard values[name] == nil else { throw FormulaFailure("参数重复定义："+name) }
+            values[name] = value
+            guard values.count <= 32 else { throw FormulaFailure("最多32个公式参数") }
+        }
+        return values
+    }
+
     /// Conservative warm-up estimate, not a guarantee of convergence or
     /// coverage for data-dependent offsets and recursive formulas.
     var suggestedWarmup: Int {
         let cap = Self.maximumBars
-        var constants: [String: Double] = [:]
+        var constants = parameterConstants
         var dependencies: [String: Int] = [:]
         func add(_ a: Int, _ b: Int) -> Int { min(cap, a + b) }
         func length(_ expr: FormulaExpr) -> Int? {
@@ -249,8 +279,12 @@ struct FormulaProgram: Sendable {
         env["HL2"] = bars.map { ($0.high+$0.low)/2 }
         env["HLC3"] = bars.map { ($0.high+$0.low+$0.close)/3 }
         env["OHLC4"] = bars.map { ($0.open+$0.high+$0.low+$0.close)/4 }
+        for (name,value) in parameterConstants {
+            guard env[name] == nil else { throw FormulaFailure("参数与行情字段冲突："+name) }
+            env[name] = Array(repeating:value,count:n)
+        }
         var results: [FormulaOutput] = []
-        var constants: [String: Double] = [:]
+        var constants = parameterConstants
         for (statementIndex,statement) in statements.enumerated() {
             try Task.checkCancellation()
             do {

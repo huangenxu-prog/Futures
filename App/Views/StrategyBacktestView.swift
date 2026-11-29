@@ -57,7 +57,22 @@ struct StrategyBacktestView: View {
     @State private var reverse = false
     @State private var reverseCross = false
     private var mapped: Bool { strategyID != "default" && strategyID != "custom" }
-    private var program: FormulaProgram? { try? FormulaProgram(source) }
+    private func selectedDefinition(for id:String) -> FormulaDefinition? {
+        formulas.first { $0.id.uuidString == id }
+    }
+    private func compileSelected() throws -> FormulaProgram {
+        if mapped {
+            guard let definition = selectedDefinition(for:strategyID) else { throw FormulaFailure("指标已不存在") }
+            return try definition.program()
+        }
+        return try FormulaProgram(source)
+    }
+    private func sourceIdentity(for id:String) -> String {
+        guard let definition=selectedDefinition(for:id),
+              definition.effectivePlatform != .native || !definition.parameterText.isEmpty else { return source }
+        return definition.compilationIdentity
+    }
+    private var program: FormulaProgram? { try? compileSelected() }
     private var signalChoices: [FormulaSignalChoice] { program?.signalChoices ?? [] }
     private var seriesChoices: [FormulaSignalChoice] { program?.seriesChoices ?? [] }
     @State private var risk = 1000.0
@@ -275,7 +290,7 @@ struct StrategyBacktestView: View {
         let p = all[id] ?? StrategyParameters()
         risk = p.risk; target = p.target; protectProfit = p.protectProfit
         initial=p.capital ?? 50000;lots=p.contracts ?? 1;historyCount=p.history ?? 500;reverse=p.reverse ?? false;reverseCross=p.reverseCross ?? false
-        let unchanged = p.sourceSnapshot == source
+        let unchanged = p.sourceSnapshot == sourceIdentity(for:id)
         longSignal=unchanged ? (p.longSignal ?? "") : "";shortSignal=unchanged ? (p.shortSignal ?? "") : "";stopSeries=unchanged ? (p.stopSeries ?? "") : ""
         crossA=unchanged ? (p.crossA ?? "") : "";crossB=unchanged ? (p.crossB ?? "") : "";crossMode=unchanged ? (p.crossMode ?? false) : false
         if id == "custom" {
@@ -288,7 +303,7 @@ struct StrategyBacktestView: View {
         var all = (try? JSONDecoder().decode([String: StrategyParameters].self, from: savedParameters)) ?? [:]
         all[id] = StrategyParameters(risk: risk, target: target, protectProfit: protectProfit,
                                      customSource: id == "custom" ? ((try? FormulaProgram(source)) != nil ? source : all[id]?.customSource) : nil,
-            longSignal:longSignal,shortSignal:shortSignal,stopSeries:stopSeries,crossA:crossA,crossB:crossB,crossMode:crossMode,reverse:reverse,reverseCross:reverseCross,capital:initial,contracts:lots,history:historyCount,sourceSnapshot:source)
+            longSignal:longSignal,shortSignal:shortSignal,stopSeries:stopSeries,crossA:crossA,crossB:crossB,crossMode:crossMode,reverse:reverse,reverseCross:reverseCross,capital:initial,contracts:lots,history:historyCount,sourceSnapshot:sourceIdentity(for:id))
         if let data = try? JSONEncoder().encode(all) { savedParameters = data }
     }
 
@@ -333,9 +348,10 @@ struct StrategyBacktestView: View {
         parameters.reverseOnSignal = reverse
         let p = parameters
         let requested = historyCount
-        let warmup: Int
-        do { warmup = try FormulaProgram(source).suggestedWarmup }
+        let compiled: FormulaProgram
+        do { compiled = try compileSelected() }
         catch { self.error = error.localizedDescription; return }
+        let warmup = compiled.suggestedWarmup
         guard warmup <= FormulaProgram.maximumBars - 50 else {
             error = "公式预热需求超过当前计算容量，无法可靠回测"; return
         }
@@ -367,7 +383,7 @@ struct StrategyBacktestView: View {
                     volume:Double($0.volume),openInterest:$0.openInterest,closeInterest:$0.closeInterest) }
                 phase = "计算信号与模拟成交"
                 let calculation = Task.detached(priority:.utility) {
-                    let signals = try useMapping ? FuturesBacktest.mappedSignals(code,bars:bars,long:useCross ? "":long,short:useCross ? "":short,stop:stop,crossA:useCross ? a:"",crossB:useCross ? b:"",reverseCross:direction) : FuturesBacktest.formulaSignals(code,bars:bars)
+                    let signals = try useMapping ? FuturesBacktest.mappedSignals(compiled,bars:bars,long:useCross ? "":long,short:useCross ? "":short,stop:stop,crossA:useCross ? a:"",crossB:useCross ? b:"",reverseCross:direction) : FuturesBacktest.formulaSignals(code,bars:bars)
                     return (try FuturesBacktest.run(bars:bars,signals:signals,p:p,startIndex:startIndex),"")
                 }
                 let (value,researchNote) = try await withTaskCancellationHandler {

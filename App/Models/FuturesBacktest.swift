@@ -76,7 +76,10 @@ enum FuturesBacktest {
     }
 
     static func mappedSignals(_ source:String,bars:[FormulaBar],long:String,short:String,stop:String, crossA:String="",crossB:String="",reverseCross:Bool=false) throws -> [BacktestSignal] {
-        let program = try FormulaProgram(source)
+        try mappedSignals(FormulaProgram(source),bars:bars,long:long,short:short,stop:stop,crossA:crossA,crossB:crossB,reverseCross:reverseCross)
+    }
+
+    static func mappedSignals(_ program:FormulaProgram,bars:[FormulaBar],long:String,short:String,stop:String, crossA:String="",crossB:String="",reverseCross:Bool=false) throws -> [BacktestSignal] {
         let outputs = try program.evaluate(bars,signalConditions:true)
         let named = Dictionary(uniqueKeysWithValues:outputs.filter{$0.drawing == nil}.map{($0.name,$0.values)})
         let crossing = !crossA.isEmpty && !crossB.isEmpty

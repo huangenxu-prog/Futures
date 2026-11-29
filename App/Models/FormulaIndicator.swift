@@ -5,7 +5,7 @@ import OSLog
 struct QihuiFormulaIndicator: ChartIndicator {
     let definition: FormulaDefinition
     let program: FormulaProgram
-    var id: String { "formula:\(definition.id):\(definition.overlay):\(definition.source)" }
+    var id: String { "formula:\(definition.id):\(definition.overlay):\(definition.compilationIdentity)" }
     var displayName: String { definition.name }
     var placement: IndicatorPlacement { definition.overlay ? .overlay : .pane }
 
