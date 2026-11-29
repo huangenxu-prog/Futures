@@ -1,0 +1,36 @@
+{
+  "source_sha256": "0c8aee61f62d0a916814db87f01a496c665f4716f1aed7c4316c10b029295912",
+  "owner_reported": true,
+  "period_seconds": 900,
+  "count": 200,
+  "symbols": [
+    "CZCE.SR701",
+    "CZCE.SR2701"
+  ],
+  "before": {
+    "tracked": 30,
+    "ready": 30,
+    "sdk_sessions": 1,
+    "sdk_subscriptions": 30,
+    "connected": true
+  },
+  "canonical": {
+    "tracked": 31,
+    "ready": 31,
+    "sdk_sessions": 1,
+    "sdk_subscriptions": 31,
+    "connected": true,
+    "bars": 200
+  },
+  "compatible": {
+    "tracked": 31,
+    "ready": 31,
+    "sdk_sessions": 1,
+    "sdk_subscriptions": 31,
+    "connected": true,
+    "bars": 200
+  },
+  "bars_equal": true,
+  "requested_symbol_preserved": true,
+  "scope": "Production HTTP /v1/klines snapshot on Sunday. No separately verified SSE or trading-session soak; no proof historical incident uniquely attributable to alias."
+}

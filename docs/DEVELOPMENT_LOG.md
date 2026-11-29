@@ -352,3 +352,8 @@ App 版本号 / 内部构建号：
 
 - 所有者明确授权部署。下载校验14048字节脚本，备份诊断版并原子替换；DEPLOY_OK 0c8aee61f62d0a916814db87f01a496c665f4716f1aed7c4316c10b029295912，exit=0。仅重启qihui-gateway.service，PID600931，NRestarts0，active/running；启动时tracked/ready/session/subscription均0，connected=false，报价84品种；容量128/256、历史长度1200不变。
 - 9组离线已通过，正式服务启动验收通过；真实SDK双写法、缓存一致性、持续连接验收待完成。保留诊断日志，未改交易网关、界面、架构、main。备份及状态见 MARKET_SYMBOL_COMPAT_DEPLOYMENT.json。
+
+## 44. 2026-11-29 正式行情网关郑商所双写法功能验收
+
+- 所有者在生产本机使用鉴权HTTP /v1/klines，白糖CZCE.SR701及CZCE.SR2701，900秒/200根；BARS_EQUAL True，响应symbol分别保留原请求。初始tracked/ready/subscriptions30/30/30；标准写法后31/31/31；兼容写法后仍31/31/31。SDK会话始终1，connected=true，未增加别名订阅；功能验收通过。
+- 周日静态行情快照验证，不等同于盘中SSE实时连续性、全部合约或长期稳定性验收；真正不存在合约的隔离在离线通过，生产未主动注入错误合约。历史故障根因高度可信但原始异常缺失，仍保留诊断。交易网关/客户端/main无变更，无需再重启。证据见 MARKET_SYMBOL_COMPAT_ACCEPTANCE.json。
