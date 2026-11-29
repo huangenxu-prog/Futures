@@ -122,6 +122,46 @@ import Foundation
         precondition(ack("FINISHED", "REJECTED", 2, nil, nil, true, true))
         precondition(!ack("FINISHED", "REJECTED", 2, nil, nil, true, nil))
         precondition(!ack("FINISHED", "FINISHED", 2, nil, nil, true, nil))
+        // Multi-intent protection migration, account isolation and per-ID removal.
+        let idA = String(repeating: "a", count: 32)
+        let idB = String(repeating: "b", count: 32)
+        let idC = String(repeating: "c", count: 32)
+        let first = TradeQuotePolicy.PendingIntent(id: idA, account: "user-a", symbol: "CZCE.SR701",
+            direction: "BUY", offset: "OPEN", quantity: 2, price: 5000.5)
+        let second = TradeQuotePolicy.PendingIntent(id: idB, account: "user-a", symbol: "CZCE.SR705",
+            direction: "SELL", offset: "OPEN", quantity: 3, price: 5100)
+        let other = TradeQuotePolicy.PendingIntent(id: idC, account: "user-b", symbol: "CZCE.SR701",
+            direction: "BUY", offset: "OPEN", quantity: 1, price: 5001)
+        let single = String(data: try! JSONEncoder().encode(first), encoding: .utf8)!
+        var book = TradeQuotePolicy.PendingBook.restore(single)!
+        precondition(book.records == [first])
+        precondition(book.append(second))
+        precondition(book.append(other))
+        precondition(!book.append(first))
+        precondition(book.firstID(account: "user-a") == idA)
+        precondition(book.firstID(account: "user-b") == idC)
+        let multi = String(data: try! JSONEncoder().encode(book), encoding: .utf8)!
+        var restored = TradeQuotePolicy.PendingBook.restore(multi)!
+        precondition(restored == book)
+        precondition(!restored.remove(account: "user-b", id: idA, manuallyReviewed: true))
+        precondition(restored.remove(account: "user-a", id: idB))
+        precondition(restored.records == [first, other])
+        precondition(!restored.remove(account: "user-a", id: idB, manuallyReviewed: true))
+        precondition(restored.firstID(account: "user-a") == idA)
+        precondition(restored.remove(account: "user-a", id: idA, manuallyReviewed: true))
+        precondition(restored.firstID(account: "user-a") == nil)
+        precondition(restored.contains(account: "user-b", id: idC))
+        precondition(restored.remove(account: "user-b", id: idC))
+        precondition(restored.isEmpty)
+        var legacy = TradeQuotePolicy.PendingBook.restore(idA)!
+        precondition(legacy.legacyID == idA && !legacy.isEmpty)
+        precondition(!legacy.append(second))
+        precondition(!legacy.remove(account: "user-a", id: idA))
+        precondition(legacy.remove(account: "user-a", id: idA, manuallyReviewed: true))
+        precondition(legacy.isEmpty)
+        precondition(TradeQuotePolicy.PendingBook.restore(nil)!.isEmpty)
+        precondition(TradeQuotePolicy.PendingBook.restore("corrupt") == nil)
+        precondition(TradeQuotePolicy.PendingBook.restore("{\"version\":2,\"records\":[]}") == nil)
         print("Trade quote policy passed")
     }
 }

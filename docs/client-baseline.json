@@ -2,8 +2,8 @@
   "experience_reference": "6a2f22f2a285575472202386ed99d5161fb901b5",
   "verified_client_tree": "e3d90d82d7db4e4437db5168e9d6f943f695a3d1",
   "approved_exceptions": {
-    "App/Views/CloudTradingAccountView.swift": "PR #4 SDK relay and confirmed exact close contract, latest navigation retained; trade UI still requires acceptance; ALIVE display requires SDK online evidence, unchanged layout and command eligibility; persistent confirmed intent/account and SDK acknowledgement reconciliation, no layout or command eligibility policy change except existing protection record integrity",
-    "App/Models/TradeQuotePolicy.swift": "Exchange chronology and confirmed-contract checks; SDK working-state presentation validation; persistent confirmed intent/account and SDK acknowledgement reconciliation, no layout or command eligibility policy change except existing protection record integrity",
+    "App/Views/CloudTradingAccountView.swift": "PR #4 SDK relay and confirmed exact close contract, latest navigation retained; trade UI still requires acceptance; ALIVE display requires SDK online evidence, unchanged layout and command eligibility; persistent confirmed intent/account and SDK acknowledgement reconciliation, no layout or command eligibility policy change except existing protection record integrity; atomic multi-intent persistence and per-record reconciliation/manual review, retain existing sequential HTTP mutation and UI layout",
+    "App/Models/TradeQuotePolicy.swift": "Exchange chronology and confirmed-contract checks; SDK working-state presentation validation; persistent confirmed intent/account and SDK acknowledgement reconciliation, no layout or command eligibility policy change except existing protection record integrity; atomic multi-intent persistence and per-record reconciliation/manual review, retain existing sequential HTTP mutation and UI layout",
     "App/Models/FormulaEngine.swift": "Native STD numerical stability only; population denominator, window and missing semantics preserved; independent two-pass reference regression",
     "App/Models/KlineStartupMerge.swift": "Reject explicit mismatched HTTP candle response symbol/period before merge or cache; historical strict period unchanged; no rendering or SSE changes",
     "App/Models/MarketDataService.swift": "Reject explicit mismatched HTTP candle response symbol/period before merge or cache; historical strict period unchanged; no rendering or SSE changes"
@@ -39,7 +39,7 @@
     "App/Models/SSELineBuffer.swift": "86dfadec95ebd214e567337d03bb5b7097cea2a9",
     "App/Models/SSEReceiveTrace.swift": "8bb5e168acd52e8bf375ac61639b53560a2bd41f",
     "App/Models/StructureIndicators.swift": "af4bf7ee0ac584a778d9298b66cc7ee1e905dcc5",
-    "App/Models/TradeQuotePolicy.swift": "d7da57fb8e2c771d30a937006aff70709ab4b2d8",
+    "App/Models/TradeQuotePolicy.swift": "e08164d779bee369c7f5f55744a6cc2bd08682b2",
     "App/Models/TradingSessionAxis.swift": "f819a03f1242f6f286a6eaf9befe3c9a6c588603",
     "App/QihuiappApp.swift": "a042b21ad4ccc62ed44861e142394f2eb7d47253",
     "App/Resources/ThirdPartyNotices.txt": "5d8f8645e494b2dc647773823b100b1136511e61",
@@ -48,7 +48,7 @@
     "App/Views/ChartPreviewView.swift": "fc7bec8ab1b519375447479da576ee6ec43d6c13",
     "App/Views/ChartReplayView.swift": "db58b583a0e4721063750f9b3079c2a951e1ad64",
     "App/Views/ChartTouchSurface.swift": "a0b5be77f1af80093847b2d9dce0878161dccc0a",
-    "App/Views/CloudTradingAccountView.swift": "bf9d6070f84e6a9a4c5225c56fc1e464eece5414",
+    "App/Views/CloudTradingAccountView.swift": "6649e320158c9597c93b55021fed3bbcffa90778",
     "App/Views/ContractListView.swift": "7e0728854620dd93358a6d2e9c2b513c5b4adae9",
     "App/Views/FavoriteNameTouch.swift": "473f23a763c9517c9bb527abcc902e7cc7c6fc15",
     "App/Views/FormulaComposerView.swift": "995520fd848a92455661864f84a491c5d66d70e3",

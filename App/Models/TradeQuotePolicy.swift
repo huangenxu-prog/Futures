@@ -30,6 +30,67 @@ enum TradeQuotePolicy {
                 (display == "REJECTED" && remaining == quantity && isError == true)
         }
     }
+    // One endpoint-scoped atomic Keychain value; records remain isolated by account.
+    // Legacy ID-only data cannot be attributed to an account automatically.
+    struct PendingBook: Codable, Equatable {
+        var version = 1
+        private(set) var records: [PendingIntent] = []
+        private(set) var legacyID: String?
+        init() {}
+
+        private static func validID(_ id: String) -> Bool {
+            id.utf8.count == 32 && id.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+        }
+        private static func valid(_ intent: PendingIntent) -> Bool {
+            validID(intent.id) && !intent.account.isEmpty && !intent.symbol.isEmpty && intent.price.isFinite
+        }
+        static func restore(_ raw: String?) -> PendingBook? {
+            guard let raw else { return PendingBook() }
+            let data = Data(raw.utf8)
+            if let book = try? JSONDecoder().decode(PendingBook.self, from: data) {
+                guard book.version == 1, book.records.allSatisfy(valid),
+                      Set(book.records.map(\.id)).count == book.records.count,
+                      book.legacyID == nil else { return nil }
+                return book
+            }
+            if let intent = try? JSONDecoder().decode(PendingIntent.self, from: data), valid(intent) {
+                var book = PendingBook()
+                book.records = [intent]
+                return book
+            }
+            if validID(raw) {
+                var book = PendingBook()
+                book.legacyID = raw
+                return book
+            }
+            return nil // Unknown/corrupt format is not an empty book.
+        }
+        func forAccount(_ account: String) -> [PendingIntent] {
+            records.filter { $0.account == account }
+        }
+        func firstID(account: String) -> String? {
+            legacyID ?? forAccount(account).first?.id
+        }
+        func contains(account: String, id: String) -> Bool {
+            records.contains { $0.account == account && $0.id == id }
+        }
+        mutating func append(_ intent: PendingIntent) -> Bool {
+            guard legacyID == nil, Self.valid(intent),
+                  !records.contains(where: { $0.id == intent.id }) else { return false }
+            records.append(intent)
+            return true
+        }
+        mutating func remove(account: String, id: String, manuallyReviewed: Bool = false) -> Bool {
+            if legacyID == id, manuallyReviewed {
+                legacyID = nil
+                return true
+            }
+            guard let index = records.firstIndex(where: { $0.account == account && $0.id == id }) else { return false }
+            records.remove(at: index)
+            return true
+        }
+        var isEmpty: Bool { records.isEmpty && legacyID == nil }
+    }
     struct Stamp: Comparable {
         let key: String
         let date: Date
