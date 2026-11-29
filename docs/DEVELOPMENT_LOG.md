@@ -402,3 +402,8 @@ App 版本号 / 内部构建号：
 
 - 所有者生产只读审计：旧源码SHA256 d04b4c71c898025d6dc8de31df6ea1aee7318e6a63785b83d8a876b09c89894c，5/5测试通过，候选SHA256 23279522cd878d473982e95986a82c40a36ca114384d658dc210a50a0f092a0e，PID 592320，simulation，未写入生产、未重启。所有者明确同意此次单独部署。
 - 准备 deploy_trade_cancel_20261129.py：仅允许上述旧/新指纹，验证候选Git blob及AST非目标函数不变；备份、正常停止交易服务、原子替换、启动及本地未授权403检查，失败在可安全停止时回滚；行情服务不操作。由所有者在SSH执行，脚本尚未运行，生产指纹尚未更新。禁止在部署期间操作委托；成功后须重新登录并核对两笔历史状态。403仅证明HTTP及访问控制，不证明账户登录或真实状态已验收。
+
+## 54. 2026-11-29 撤单显示补丁正式部署成功
+
+- 所有者授权并执行部署脚本，输出 BACKUP_OK、DRAINED_STOP_OK 592320、DEPLOY_OK、EXIT=0。交易PID 592320→626308，生产交易源码SHA256 23279522cd878d473982e95986a82c40a36ca114384d658dc210a50a0f092a0e，与离线验收候选完全一致；行情PID 600931不变，未授权snapshot HTTP403，simulation。备份 /root/tq_test/server/trade_gateway.py.pre-cancel-20261129。
+- 更新生产运行指纹，并归档 TRADE_CANCEL_DEPLOYMENT.json。生产交易准确源码为 trade_gateway_cancel_candidate.py，不等同test全量server/trade_gateway.py。仅服务启动和未授权访问验证通过，仍需所有者重新登录后对拍甲醇与瓶片历史撤单状态；不重新下单，不触发新部署。

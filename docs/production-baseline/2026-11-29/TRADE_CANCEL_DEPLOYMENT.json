@@ -1,0 +1,19 @@
+{
+  "date": "2026-11-29",
+  "owner_reported": true,
+  "source": "owner myssh output",
+  "backup": "/root/tq_test/server/trade_gateway.py.pre-cancel-20261129",
+  "old_sha256": "d04b4c71c898025d6dc8de31df6ea1aee7318e6a63785b83d8a876b09c89894c",
+  "new_sha256": "23279522cd878d473982e95986a82c40a36ca114384d658dc210a50a0f092a0e",
+  "old_pid": 592320,
+  "new_pid": 626308,
+  "market_pid_before": 600931,
+  "market_pid_after": 600931,
+  "market_unchanged": true,
+  "snapshot_without_access": 403,
+  "mode": "simulation",
+  "exit": 0,
+  "offline_tests_passed": 5,
+  "client_acceptance": "pending",
+  "deployed_candidate": "trade_gateway_cancel_candidate.py"
+}
