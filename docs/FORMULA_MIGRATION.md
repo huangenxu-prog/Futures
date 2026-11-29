@@ -26,3 +26,10 @@
 - WH8 官方金融统计/逻辑判断文档重新核对：HHV/LLV/HV/LV/SUM/COUNT 支持变量周期 N、N=0 全部有效历史及不足窗口；HV/LV 不含当前根。MA 要求满窗，N=0 返回空；EVERY/EXIST 窗口不足或 N 缺值返回0。BARSLASTCOUNT 连续非零，BARSSINCE 首次成立以来距离。接入经核对的 BETWEEN、IFELSE、CROSS/CROSSUP/CROSSDOWN、BARSLAST、FILTER 既有实现。
 - 极值复用当前稀疏表；变量总和/计数/平均/逻辑窗口复用前缀思想，O(n)；不合成缺失值。内部缺值窗口返回 nil（平台原终端缺值处理未完整对拍）；0周期从首个有效输入开始，暖机估算请求现有上限而非无限历史。周期动态值非法返回 nil，逻辑函数不足/空周期按文档返回0。SMA 权重在短窗口时的终端细节、动态 EMA、HHVBARS/LLVBARS（文档当前根示例矛盾）、文华统计、绘图与全链路仍待验证，不放行未实现部分。
 - 官方参考 https://www.wenhua.com.cn/guide/wh8/view7_2.html 、https://www.wenhua.com.cn/guide/wh8/view7_4.html 。新增固定/变量/零窗口、历史前缀、缺值、非单调极值、原生满窗回归测试；未获得原终端数据。
+
+## 阶段4：绘图颜色及柱线参数迁移（未接入UI）
+
+- 上一阶段 CI 失败原因为新增测试局部变量 gaps 重复声明，修复命名 whGapOutputs，不删除断言。
+- 原生 COLOR 命名色及 RGB 十六进制保持原样；通达信 COLOR 六位按 BGR 转换（官方 RGB 说明和教材佐证），期货通沿用历史分支 BGR 及柱线0～10 约定（公开样例支持，未获完整正式规范/终端对拍，属暂定）；文华支持8种命名色及常量 RGB(0～255)，拒绝未验证的六位 COLOR 语法。
+- TDX STICKLINE 宽0～4 映射既有0～10，实心0、实线空心1；-1虚线空心和2/3特殊柱明确拒绝。WH STICKLINE 第4参数为颜色，默认映射整柱宽；STICK 第4宽、第5颜色，官方0～9中的0～3映射，超过3的跨柱宽暂拒绝；非零常量空心。实际屏幕宽度是现有渲染器近似，不保证像素等同。DRAWTEXT 复用已有文字模型。文华 NODRAW 保留仅数值输出。DRAWNUMBER、匿名输出、图标库、未来绘图仍未迁移，不改变现有渲染器或原生样式。
+- 官方参考 https://help.tdx.com.cn/gspt/docs/markdown/redword/functionlist.html 与 https://www.wenhua.com.cn/guide/wh8/view7_6.html ；BGR 教材 https://www.tup.tsinghua.edu.cn/upload/books/yz/102418-01.pdf （公式编辑器颜色描述）；同花顺公开样例 https://poi.10jqka.com.cn/store/formula/detail/indexid/9540 ，仅股票公式平台，不能替代期货通规范。自动化覆盖色值、柱起止、宽度、实空、文字条件、拒绝未支持样式。未完成真机及终端视觉验证。

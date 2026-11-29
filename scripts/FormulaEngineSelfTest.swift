@@ -465,15 +465,49 @@ struct FormulaEngineSelfTest {
         let gapBars = [nil,1.0,2,nil,4,5].map {
             FormulaBar(open:1,high:1,low:1,close:1,volume:$0)
         }
-        let gaps = try FormulaProgram("A:SUM(V,0); B:HHV(V,0); D:MA(V,2); E:COUNT(V,0);",platform:.wenhua).evaluate(gapBars)
-        precondition(gaps[0].values == [nil,1,3,nil,nil,nil])
-        precondition(gaps[1].values == [nil,1,2,nil,nil,nil])
-        precondition(gaps[2].values == [nil,nil,1.5,nil,nil,4.5])
-        precondition(gaps[3].values == [nil,1,2,nil,nil,nil])
+        let whGapOutputs = try FormulaProgram("A:SUM(V,0); B:HHV(V,0); D:MA(V,2); E:COUNT(V,0);",platform:.wenhua).evaluate(gapBars)
+        precondition(whGapOutputs[0].values == [nil,1,3,nil,nil,nil])
+        precondition(whGapOutputs[1].values == [nil,1,2,nil,nil,nil])
+        precondition(whGapOutputs[2].values == [nil,nil,1.5,nil,nil,4.5])
+        precondition(whGapOutputs[3].values == [nil,1,2,nil,nil,nil])
         let nativeWindows = try FormulaProgram("HH:HHV(C,3); TOTAL:SUM(C,3); CNT:COUNT(C>2,3);").evaluate(bars)
         precondition(nativeWindows[0].values == [nil,nil,3,4,5,6])
         precondition(nativeWindows[1].values == [nil,nil,6,9,12,15])
         precondition(nativeWindows[2].values == [nil,nil,1,2,3,3])
+        // Dialect colors and drawing parameters share the existing output model.
+        let colorNative = try FormulaProgram("LINE:C,COLOR0000FF; REDLINE:C,COLORRED;").evaluate(bars)
+        precondition(colorNative[0].color == "0000FF" && colorNative[1].color == "FF5B5B")
+        for dialect in [FormulaPlatform.tongdaxin,.hexin] {
+            let imported = try FormulaProgram("LINE:C,COLOR0000FF; REDLINE:C,COLORRED; MIX:C,COLOR123456;",platform:dialect).evaluate(bars)
+            precondition(imported.map(\.color) == ["FF0000","FF0000","563412"])
+        }
+        let whPaint = try FormulaProgram("LINE:C,RGB(18,52,86); REDLINE:C,COLORRED; LEGEND:C,NODRAW;",platform:.wenhua).evaluate(bars)
+        precondition(whPaint[0].color == "123456" && whPaint[1].color == "FF0000" && whPaint[2].legendOnly)
+        let tdxStick = try FormulaProgram("STICKLINE(C>2,0,C,4,1),COLOR0000FF;",platform:.tongdaxin).evaluate(bars)[0]
+        let hexStick = try FormulaProgram("STICKLINE(C>2,0,C,4,0),COLOR0000FF;",platform:.hexin).evaluate(bars)[0]
+        let whSticks = try FormulaProgram("STICKLINE(C>2,0,C,COLORRED,0); STICK(C>2,0,C,3,RGB(18,52,86),-1);",platform:.wenhua).evaluate(bars)
+        for (output,width,hollow,color) in [(tdxStick,10.0,true,"FF0000"),(hexStick,4.0,false,"FF0000"),
+            (whSticks[0],10.0,false,"FF0000"),(whSticks[1],10.0,true,"123456")] {
+            guard case .stick(let starts,let actualWidth,let actualHollow)? = output.drawing else { preconditionFailure("expected stick") }
+            precondition(starts == [nil,nil,0,0,0,0] && output.values == [nil,nil,3,4,5,6])
+            precondition(abs(actualWidth-width)<1e-12 && actualHollow == hollow && output.color == color)
+        }
+        let importedText = try FormulaProgram("DRAWTEXT(C>2,C,'信号'),COLORRED;",platform:.wenhua).evaluate(bars)[0]
+        precondition(importedText.values == [nil,nil,3,4,5,6])
+        guard case .signal(let label)? = importedText.drawing else { preconditionFailure("expected signal") }
+        precondition(label == "信号")
+        for (dialect,source) in [(FormulaPlatform.tongdaxin,"STICKLINE(C>0,0,C,4,-1);"),
+                                 (.tongdaxin,"STICKLINE(C>0,0,C,4,2);"),
+                                 (.tongdaxin,"STICKLINE(C>0,0,C,5,0);"),
+                                 (.wenhua,"STICK(C>0,0,C,4,COLORRED,0);"),
+                                 (.wenhua,"STICKLINE(C>0,0,C,RGB(256,0,0),0);"),
+                                 (.wenhua,"LINE:C,RGB(C,0,0);"),
+                                 (.wenhua,"LINE:C,COLOR0000FF;"),
+                                 (.wenhua,"LINE:RGB(1,2,3);"),
+                                 (.tongdaxin,"DRAWLINE(C>1,C,C>2,C,0);")] {
+            do { _ = try FormulaProgram(source,platform:dialect); preconditionFailure("unsupported drawing accepted") }
+            catch is FormulaFailure {}
+        }
         print("Formula engine: causal state, dynamic references, confirmed segments and previous fixtures passed")
     }
 }

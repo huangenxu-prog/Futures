@@ -35,7 +35,7 @@ enum FormulaPlatform: String, Codable, CaseIterable, Sendable {
 
     fileprivate func resolve(_ name: String) throws -> String {
         if self == .native { return name }
-        let common: Set<String> = ["ABS","MAX","MIN","SQRT","POW"]
+        let common: Set<String> = ["ABS","MAX","MIN","SQRT","POW","STICKLINE","DRAWTEXT"]
         switch self {
         case .native: return name
         case .tongdaxin:
@@ -48,7 +48,7 @@ enum FormulaPlatform: String, Codable, CaseIterable, Sendable {
                           "HV":"#WHHV","LV":"#WHLV","EVERY":"#WHEVERY","EXIST":"#WHEXIST",
                           "BARSLASTCOUNT":"#WHRUN","BARSSINCE":"#WHFIRST"]
             if let fn = mapped[name] { return fn }
-            if common.contains(name) || ["BETWEEN","IFELSE","CROSS","CROSSUP","CROSSDOWN","BARSLAST","FILTER"].contains(name) { return name }
+            if common.contains(name) || ["BETWEEN","IFELSE","CROSS","CROSSUP","CROSSDOWN","BARSLAST","FILTER","STICK","RGB"].contains(name) { return name }
         case .hexin:
             if common.contains(name) { return name }
         }
@@ -1049,15 +1049,48 @@ private struct FormulaParser {
         while token != .end {
             let statementStart = index
             guard case .name(let name) = take() else { throw FormulaFailure("每条公式必须以变量名开头",range:ranges[statementStart]) }
-            let drawing = ["STICKLINE","DRAWICON","DRAWTEXT","DRAWLINE"].contains(name) && token == .symbol("(")
+            let drawing = (["STICKLINE","DRAWICON","DRAWTEXT","DRAWLINE"].contains(name) ||
+                           (platform == .wenhua && name == "STICK")) && token == .symbol("(")
             var visible: Bool
+            var color: String?
             let expr: FormulaExpr
             if drawing {
                 // Rewind the function name so the ordinary expression parser
                 // handles nested arguments, including quoted label text.
                 index -= 1
-                expr = try expression()
-                guard case .call = expr else { throw FormulaFailure("绘图函数必须独立成句") }
+                let call = try expression()
+                guard case .call(let fn, var args) = call else { throw FormulaFailure("绘图函数必须独立成句") }
+                if platform == .wenhua && (fn == "STICKLINE" || fn == "STICK") {
+                    let colorIndex = fn == "STICK" ? 4 : 3
+                    guard args.count == colorIndex+2 else {
+                        throw FormulaFailure("文华 "+fn+" 参数数量错误",range:ranges[statementStart])
+                    }
+                    color = try Self.importColor(args.remove(at:colorIndex))
+                    if fn == "STICKLINE" {
+                        args.insert(.constant(10),at:3)
+                    } else {
+                        guard case .constant(let w) = args[3], (0...3).contains(w) else {
+                            throw FormulaFailure("文华 STICK 暂支持宽度0～3，超过整根柱宽尚未适配",range:ranges[statementStart])
+                        }
+                        args[3] = .constant(w*(10.0/3.0))
+                    }
+                    // WH8 nonzero EMPTY is hollow. Accept signed numeric constants.
+                    let flag: Double
+                    switch args[4] {
+                    case .constant(let value): flag = value
+                    case .unary("-",.constant(let value)): flag = -value
+                    default: throw FormulaFailure("文华柱线空心参数暂仅支持数值常量",range:ranges[statementStart])
+                    }
+                    args[4] = .constant(flag == 0 ? 0 : 1)
+                    expr = .call("STICKLINE",args)
+                } else if platform == .tongdaxin && fn == "STICKLINE" {
+                    guard args.count == 5, case .constant(let w) = args[3], (0...4).contains(w),
+                          case .constant(let empty) = args[4], empty == 0 || empty == 1 else {
+                        throw FormulaFailure("通达信 STICKLINE 暂支持宽度0～4及实心0、实线空心1",range:ranges[statementStart])
+                    }
+                    args[3] = .constant(w*2.5)
+                    expr = .call(fn,args)
+                } else { expr = call }
                 visible = true
             } else {
                 if accept(":") { visible = true }
@@ -1065,7 +1098,7 @@ private struct FormulaParser {
                 else { throw FormulaFailure("\(name) 后需要 : 或 :=",range:ranges[index]) }
                 expr = try expression()
             }
-            var color: String?, width = 1.5, histogram = false
+            var width = 1.5, histogram = false
             var fontSize: Double? = nil
             var dash: [Double] = []
             var legendOnly = false
@@ -1075,8 +1108,18 @@ private struct FormulaParser {
                 let colors = ["COLORRED":"FF5B5B","COLORGREEN":"23C6C8","COLORBLUE":"4C8DFF",
                               "COLORYELLOW":"F5A623","COLORWHITE":"FFFFFF","COLORMAGENTA":"D77DFF",
                               "COLORCYAN":"23C6C8","COLORBLACK":"000000"]
-                if let value = colors[style] { color = value }
-                else if style.hasPrefix("COLOR"), style.count == 11, UInt32(style.dropFirst(5),radix:16) != nil { color = String(style.dropFirst(5)) }
+                if let value = (platform == .native ? colors : Self.importColors)[style] { color = value }
+                else if style.hasPrefix("COLOR"), style.count == 11, UInt32(style.dropFirst(5),radix:16) != nil {
+                    let hex = String(style.dropFirst(5))
+                    if platform == .wenhua {
+                        throw FormulaFailure("文华自定义颜色请使用 RGB(R,G,B)",range:ranges[styleIndex])
+                    }
+                    color = platform == .native ? hex : String(hex.suffix(2))+String(hex.dropFirst(2).prefix(2))+String(hex.prefix(2))
+                }
+                else if platform == .wenhua && style == "RGB" {
+                    index -= 1
+                    color = try Self.importColor(atom(depth:0))
+                }
                 else if style == "NODRAW" { legendOnly = visible && !drawing; visible = false }
                 else if style == "DOT" || style == "POINTDOT" { dash = [1, 3] }
                 else if style == "DASHLINE" { dash = [5, 3] }
@@ -1088,6 +1131,9 @@ private struct FormulaParser {
             }
             if token != .end { try expect(";") }
             if drawing && histogram { throw FormulaFailure("绘图函数不能再加柱状图属性") }
+            if platform != .native && drawing && !visible {
+                throw FormulaFailure("外部平台绘图调用暂不支持 NODRAW",range:ranges[statementStart])
+            }
             var names: [String:[NSRange]] = [:]
             for j in statementStart..<index { if case .name(let word) = tokens[j] { names[word,default:[]].append(ranges[j]) } }
             let statementRange = NSUnionRange(ranges[statementStart],ranges[max(statementStart,index-1)])
@@ -1098,6 +1144,22 @@ private struct FormulaParser {
         }
         guard statements.contains(where: { $0.visible || $0.legendOnly }) else { throw FormulaFailure("至少需要一条绘图输出") }
         return statements
+    }
+
+    private static let importColors = ["COLORRED":"FF0000","COLORGREEN":"00FF00","COLORBLUE":"0000FF",
+        "COLORYELLOW":"FFFF00","COLORWHITE":"FFFFFF","COLORMAGENTA":"FF00FF","COLORCYAN":"00FFFF","COLORBLACK":"000000"]
+
+    private static func importColor(_ expr: FormulaExpr) throws -> String {
+        if case .variable(let name) = expr, let color = importColors[name] { return color }
+        guard case .call("RGB",let args) = expr, args.count == 3 else {
+            throw FormulaFailure("颜色需要命名色或 RGB(R,G,B)")
+        }
+        return try args.map { arg in
+            guard case .constant(let value) = arg, (0...255).contains(value), value.rounded() == value else {
+                throw FormulaFailure("RGB 分量必须是0～255的整数常量")
+            }
+            return String(format:"%02X",Int(value))
+        }.joined()
     }
 
     private func precedence(_ op: String) -> Int {
