@@ -561,16 +561,49 @@ struct FormulaProgram: Sendable {
                 "MA":2,"EMA":2,"SMA":3,"WMA":2,"HMA":2,"DEMA":2,"TEMA":2,"DMA":2,"WILDER":2,
                 "HHV":2,"LLV":2,"SUM":2,"STD":2,
                 "REF":2,"COUNT":2,"IF":3,"CROSS":2,"BARSLAST":1,"ABS":1,"MAX":2,"MIN":2,
-                "RANGE":3,"VALUEWHEN":2,"FILTER":2,"HHVBARS":2,"LLVBARS":2,"EXIST":2,"EVERY":2,"NOT":1,"BARSCOUNT":1
+                "RANGE":3,"BETWEEN":3,"VALUEWHEN":2,"FILTER":2,"HHVBARS":2,"LLVBARS":2,"EXIST":2,"EVERY":2,"NOT":1,"BARSCOUNT":1,
+                "SQRT":1,"POW":2,"EXP":1,"LN":1,"LOG":1,"SIGN":1,
+                "FLOOR":1,"CEILING":1,"INTPART":1,"SIN":1,"COS":1,"TAN":1
             ]
             guard let expected = arity[fn] else { throw FormulaFailure("暂不支持函数：\(fn)") }
             guard args.count == expected else { throw FormulaFailure("\(fn) 需要 \(expected) 个参数") }
             let x = try eval(args[0],env,n)
-            if fn == "RANGE" {
+            if fn == "RANGE" || fn == "BETWEEN" {
                 let low = try eval(args[1],env,n), high = try eval(args[2],env,n)
                 return x.indices.map { i in
                     guard let v = x[i], let a = low[i], let b = high[i] else { return nil }
+                    // BETWEEN is inclusive and accepts reversed endpoints.
+                    // RANGE retains its original exclusive, ordered meaning.
+                    if fn == "BETWEEN" { return min(a,b) <= v && v <= max(a,b) ? 1 : 0 }
                     return v > a && v < b ? 1 : 0
+                }
+            }
+            // Pure pointwise numeric functions shared by the import dialects.
+            // Missing operands, invalid domains and nonfinite results stay nil.
+            if ["SQRT","EXP","LN","LOG","SIGN","FLOOR","CEILING","INTPART","SIN","COS","TAN"].contains(fn) {
+                return x.map { value in
+                    guard let v = value, v.isFinite else { return nil }
+                    switch fn {
+                    case "SQRT": return v >= 0 ? finite(sqrt(v)) : nil
+                    case "EXP": return finite(exp(v))
+                    case "LN": return v > 0 ? finite(log(v)) : nil
+                    case "LOG": return v > 0 ? finite(log10(v)) : nil
+                    case "SIGN": return v > 0 ? 1 : (v < 0 ? -1 : 0)
+                    case "FLOOR": return finite(floor(v))
+                    case "CEILING": return finite(ceil(v))
+                    case "INTPART": return finite(v.rounded(.towardZero))
+                    case "SIN": return finite(sin(v))
+                    case "COS": return finite(cos(v))
+                    case "TAN": return finite(tan(v))
+                    default: return nil
+                    }
+                }
+            }
+            if fn == "POW" {
+                let y = try eval(args[1],env,n)
+                return zip(x,y).map { a,b in
+                    guard let a, let b, a.isFinite, b.isFinite else { return nil }
+                    return finite(pow(a,b))
                 }
             }
             if fn == "ABS" { return x.map { $0.map(abs) } }

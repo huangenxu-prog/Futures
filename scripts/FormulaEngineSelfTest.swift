@@ -346,6 +346,44 @@ struct FormulaEngineSelfTest {
             do { _ = try FormulaProgram(bad); preconditionFailure("accepted invalid recursive formula") }
             catch is FormulaFailure {}
         }
+        // Independently specified mathematical examples and domain boundaries.
+        let math = try FormulaProgram("""
+        A:SQRT(C); B:POW(C,2); D:EXP(0); E:LN(1); F:LOG(100);
+        G:SIGN(C-3); H:FLOOR(-3.5); I:CEILING(-3.5); J:INTPART(-3.5);
+        K:SIN(0); M:COS(0); N:TAN(0);
+        P:BETWEEN(C,2,4); Q:BETWEEN(C,4,2); R:RANGE(C,2,4); S:RANGE(C,4,2);
+        """).evaluate(bars)
+        near(math[0].values[3],2)
+        precondition(math[1].values == [1,4,9,16,25,36])
+        for v in math[2].values { near(v,1) }
+        for v in math[3].values { near(v,0) }
+        for v in math[4].values { near(v,2) }
+        precondition(math[5].values == [-1,-1,0,1,1,1])
+        precondition(math[6].values.allSatisfy { $0 == -4 })
+        precondition(math[7].values.allSatisfy { $0 == -3 })
+        precondition(math[8].values.allSatisfy { $0 == -3 })
+        for v in math[9].values { near(v,0) }
+        for v in math[10].values { near(v,1) }
+        for v in math[11].values { near(v,0) }
+        precondition(math[12].values == [0,1,1,1,0,0])
+        precondition(math[13].values == math[12].values)
+        precondition(math[14].values == [0,0,1,0,0,0])
+        precondition(math[15].values == [0,0,0,0,0,0])
+        let domains = try FormulaProgram("""
+        A:SQRT(-1); B:LN(0); D:LOG(-1); E:EXP(1000);
+        F:POW(-1,0.5); G:POW(0,-1); H:SIGN(DRAWNULL);
+        I:BETWEEN(C,DRAWNULL,4); J:POW(REF(C,1),2);
+        """).evaluate(bars)
+        for output in domains.prefix(8) { precondition(output.values.allSatisfy { $0 == nil }) }
+        precondition(domains[8].values == [nil,1,4,9,16,25])
+        for bad in ["A:SQRT();","A:POW(C);","A:BETWEEN(C,2);","A:REFX(C,1);","A:RAND(10);"] {
+            do { _ = try FormulaProgram(bad); preconditionFailure("accepted unsupported formula") }
+            catch is FormulaFailure {}
+        }
+        let causalMath = try FormulaProgram("A:SQRT(C); B:POW(REF(C,1),2); D:BETWEEN(C,2,4);")
+        let shortMath = try causalMath.evaluate(Array(bars.prefix(4)))
+        let fullMath = try causalMath.evaluate(bars)
+        for i in shortMath.indices { precondition(shortMath[i].values == Array(fullMath[i].values.prefix(4))) }
         print("Formula engine: causal state, dynamic references, confirmed segments and previous fixtures passed")
     }
 }
