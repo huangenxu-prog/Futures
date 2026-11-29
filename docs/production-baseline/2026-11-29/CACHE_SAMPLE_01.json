@@ -1,0 +1,255 @@
+{
+  "source": "owner-provided myssh terminal output; not independently fetched",
+  "date": "2026-11-29",
+  "cache_files": 714,
+  "exit_code": 0,
+  "scope": "first two lexically sorted files per period; intersecting timestamps only; earlier last timestamp excluded; no independent SDK/HTTP sample",
+  "samples": [
+    {
+      "symbol": "CFFEX.IC2612",
+      "period": 60,
+      "cache": 1920,
+      "archive": 300,
+      "overlap": 299,
+      "differences": {
+        "open": 0,
+        "high": 0,
+        "low": 0,
+        "close": 0,
+        "volume": 0,
+        "openInterest": 0,
+        "closeInterest": 0
+      },
+      "oi_missing": 0
+    },
+    {
+      "symbol": "CFFEX.IF2612",
+      "period": 60,
+      "cache": 1920,
+      "archive": 300,
+      "overlap": 299,
+      "differences": {
+        "open": 0,
+        "high": 0,
+        "low": 0,
+        "close": 0,
+        "volume": 0,
+        "openInterest": 0,
+        "closeInterest": 0
+      },
+      "oi_missing": 0
+    },
+    {
+      "symbol": "CFFEX.IC2612",
+      "period": 300,
+      "cache": 1359,
+      "archive": 300,
+      "overlap": 299,
+      "differences": {
+        "open": 0,
+        "high": 0,
+        "low": 0,
+        "close": 0,
+        "volume": 0,
+        "openInterest": 0,
+        "closeInterest": 0
+      },
+      "oi_missing": 0
+    },
+    {
+      "symbol": "CFFEX.IF2612",
+      "period": 300,
+      "cache": 1359,
+      "archive": 300,
+      "overlap": 299,
+      "differences": {
+        "open": 0,
+        "high": 0,
+        "low": 0,
+        "close": 0,
+        "volume": 0,
+        "openInterest": 0,
+        "closeInterest": 0
+      },
+      "oi_missing": 0
+    },
+    {
+      "symbol": "CFFEX.IC2612",
+      "period": 900,
+      "cache": 1255,
+      "archive": 300,
+      "overlap": 299,
+      "differences": {
+        "open": 0,
+        "high": 0,
+        "low": 0,
+        "close": 0,
+        "volume": 0,
+        "openInterest": 0,
+        "closeInterest": 0
+      },
+      "oi_missing": 0
+    },
+    {
+      "symbol": "CFFEX.IC2701",
+      "period": 900,
+      "cache": 64,
+      "archive": 63,
+      "overlap": 62,
+      "differences": {
+        "open": 0,
+        "high": 0,
+        "low": 0,
+        "close": 0,
+        "volume": 0,
+        "openInterest": 0,
+        "closeInterest": 0
+      },
+      "oi_missing": 0
+    },
+    {
+      "symbol": "CFFEX.IC2612",
+      "period": 1800,
+      "cache": 1200,
+      "archive": 300,
+      "overlap": 299,
+      "differences": {
+        "open": 0,
+        "high": 0,
+        "low": 0,
+        "close": 0,
+        "volume": 0,
+        "openInterest": 0,
+        "closeInterest": 0
+      },
+      "oi_missing": 0
+    },
+    {
+      "symbol": "CFFEX.IF2612",
+      "period": 1800,
+      "cache": 1200,
+      "archive": 300,
+      "overlap": 299,
+      "differences": {
+        "open": 0,
+        "high": 0,
+        "low": 0,
+        "close": 0,
+        "volume": 0,
+        "openInterest": 0,
+        "closeInterest": 0
+      },
+      "oi_missing": 0
+    },
+    {
+      "symbol": "CFFEX.IC2612",
+      "period": 3600,
+      "cache": 750,
+      "archive": 300,
+      "overlap": 299,
+      "differences": {
+        "open": 0,
+        "high": 0,
+        "low": 0,
+        "close": 0,
+        "volume": 0,
+        "openInterest": 0,
+        "closeInterest": 0
+      },
+      "oi_missing": 0
+    },
+    {
+      "symbol": "CFFEX.IF2612",
+      "period": 3600,
+      "cache": 750,
+      "archive": 300,
+      "overlap": 299,
+      "differences": {
+        "open": 0,
+        "high": 0,
+        "low": 0,
+        "close": 0,
+        "volume": 0,
+        "openInterest": 0,
+        "closeInterest": 0
+      },
+      "oi_missing": 0
+    },
+    {
+      "symbol": "CFFEX.IC2612",
+      "period": 7200,
+      "cache": 600,
+      "archive": 300,
+      "overlap": 299,
+      "differences": {
+        "open": 0,
+        "high": 0,
+        "low": 0,
+        "close": 0,
+        "volume": 0,
+        "openInterest": 0,
+        "closeInterest": 0
+      },
+      "oi_missing": 0
+    },
+    {
+      "symbol": "CFFEX.IF2612",
+      "period": 7200,
+      "cache": 600,
+      "archive": 300,
+      "overlap": 299,
+      "differences": {
+        "open": 0,
+        "high": 0,
+        "low": 0,
+        "close": 0,
+        "volume": 0,
+        "openInterest": 0,
+        "closeInterest": 0
+      },
+      "oi_missing": 0
+    },
+    {
+      "symbol": "CFFEX.IC2612",
+      "period": 86400,
+      "cache": 150,
+      "archive": 149,
+      "overlap": 148,
+      "differences": {
+        "open": 0,
+        "high": 0,
+        "low": 0,
+        "close": 0,
+        "volume": 0,
+        "openInterest": 0,
+        "closeInterest": 0
+      },
+      "oi_missing": 0
+    },
+    {
+      "symbol": "CFFEX.IF2612",
+      "period": 86400,
+      "cache": 150,
+      "archive": 149,
+      "overlap": 148,
+      "differences": {
+        "open": 0,
+        "high": 0,
+        "low": 0,
+        "close": 0,
+        "volume": 0,
+        "openInterest": 0,
+        "closeInterest": 0
+      },
+      "oi_missing": 0
+    }
+  ],
+  "total_overlap": 3647,
+  "limitations": [
+    "all samples CFFEX",
+    "no timestamp coverage differences computed",
+    "dictionary indexing can hide duplicate timestamps",
+    "required-field missing values not counted separately",
+    "no independent SDK provenance or HTTP/client comparison"
+  ]
+}
