@@ -1,0 +1,127 @@
+# 期汇 Futures 开发记录（持续更新）
+
+> 唯一开发记录入口。北京时间（UTC+8）。本文件记录实际提交、构建、验收、发布、服务器部署及未完成事项，不能将旧分支、构建成功或本地测试等同于生产部署。历史补录以 GitHub 证据和已有生产核验记录为准；未经重新核验的生产信息标记为历史记录。
+
+## 1. 开发纪律（所有后续维护必须执行）
+
+- 唯一活动分支：`main`（正式）、`test`（开发测试）。其余 17 个历史分支保留但冻结；不在旧分支提交、构建发布或重新作为开发基准。
+- 先读本文件、分支迁移清单及当前代码；每次开发前记录基准 SHA，逐项核对既有修复，禁止用旧分支整体覆盖新代码。
+- 每项改动先在 test 提交、测试，成功后经 test → main 合并；合并后同步 test。测试或生产部署未执行则写明，不得提前宣称通过。
+- 一次开发至少新增一条记录；修正错误时追加说明而非抹去历史。记录开始/完成时间、活动分支、完整提交 SHA、App 版本号/内部构建号、调整内容、未改动边界、测试范围及 Actions ID、遗留问题、合并与生产部署状态、回滚基准。
+- 正式发布要绑定具体 main 提交与 IPA 构建记录；服务器部署另记实际文件 SHA256、配置变化、健康检查和回滚位置。禁止因仓库分支更新自动覆盖腾讯云现行文件。
+- 所有业务修改必须遵循：数据真实、计算准确、加载迅速、运行稳定；交易客户端及网关只传递用户确认指令及 SDK 回报，不能自行新增交易规则或推断结果。
+
+## 2. 不得回退的架构与历史修复
+
+| 项目 | 要求 | 验证 / 风险 |
+|---|---|---|
+| 合约详情页原生纵向分页 | 冻结已验收的 UIKit UIPageViewController 方案，准确进入、首次对齐、连续 20 次切换无错位 | PR #2 已合入并经所有者真机验收；禁止重新合入 PR #1 旧方案 |
+| K 线突然跳变 | 冻结生产已采用的新统一 SDK 数据架构，保持历史/实时同源和连续性；禁止恢复旧历史与实时拼接、延时掩盖或随意重构绘图引擎 | 历史 `af5def8` 与 `3fa15c2` 有各自独立改动，不能简单覆盖；生产实际源码必须重新核验并归档 |
+| 行情时序 | 保持真实交易所时间、HTTP/SSE 顺序和相同时间 SSE 优先；不以旧数据覆盖新数据，不伪造时间 | PR #4 已合入 |
+| 交易指令 | 原样传递合约、方向、开平、确认价、手数；身份验证/格式检查/同一请求去重可保留；不自行决定交易规则 | PR #4 已撤销快照时效、数量、价格步长、本地持仓拒单等限制；仍有历史委托锁待审计 |
+| 指标/回测 | 保留已完成的有效公式语义、指标数值及历史数据一致性；未经核对不得引入旧代码 | 两个历史指标分支尚未统一迁移 |
+
+## 3. 截至本次补录的版本基准
+
+| 项目 | 已确认状态 |
+|---|---|
+| 正式 main | `0205ce05a09e0a23814ba18ff09c8cf4d76fe8fb`，2026-11-29 11:53 CST，PR #4 合并 |
+| 测试 test（本日志提交前） | `0f06d9da369e15d76208c29b83eb14afd94d2110`，2026-11-29 11:57 CST，PR #5 待合并 |
+| 正式 App 版本号 / CFBundleShortVersionString | 当前 project.yml 无显式 MARKETING_VERSION；IPA 实际值未读取，不猜测 |
+| 正式内部构建号 / CFBundleVersion | 当前 project.yml 无显式 CURRENT_PROJECT_VERSION；IPA 实际值未读取，不猜测 |
+| 正式 IPA | [46222382293](https://github.com/huangenxu-prog/Futures/actions/runs/46222382293)，成功；对应 main 精确 SHA 如上 |
+| 正式 iOS Build | [46222382290](https://github.com/huangenxu-prog/Futures/actions/runs/46222382290)，成功 |
+| 正式 Gateway Streaming Tests | [46222382341](https://github.com/huangenxu-prog/Futures/actions/runs/46222382341)，成功 |
+| 当前安装的 iOS 版本 | 未读取手机实际版本；不等同于最新构建 |
+| 腾讯云实际服务器 | 已知使用统一 SDK 行情架构；本轮合并未部署，实际源码不等同 main |
+| 生产交易网关（此前实测） | SHA256 `6105c5bd36449cc4892ccb2021f11b16031f04d71d553394637323c892815051`，Git blob `81841f2ca99c04934a1e0003ced4f2f3ff7639e1`；本次未重新读取服务器 |
+| 生产行情网关 | 当前完整文件指纹待重新采集；禁止用旧候选或旧生产指纹代替现状 |
+| 服务器候选 split-close 补丁 | 此前仅暂存，未部署；已不作为最新部署基准 |
+
+说明：版本号与 Git SHA、Actions run ID 是不同概念。后续发布应在项目版本配置中明确 App 版本和内部构建号，并对 IPA 读取实际 Info.plist 验证；本次日志任务不擅自更改版本号。
+
+## 4. 2026-11-28 至 2026-11-29 历史开发补录
+
+以下 Git 提交时间为北京时间。合并状态以当前 main 祖先关系为准；历史分支独有成果不等于已验收或已发布。
+
+### 4.1 已进入 main 的提交（按时间倒序）
+
+| 时间（UTC+8） | 提交 | 分支/去向 | 调整（原提交说明） |
+|---|---|---|---|
+| 2026-11-29 11:53 | [`0205ce0`](https://github.com/huangenxu-prog/Futures/commit/0205ce05a09e0a23814ba18ff09c8cf4d76fe8fb) | main 合并 PR #4 | Merge verified SDK relay and trade data integrity fixes |
+| 2026-11-29 11:39 | [`9a1a923`](https://github.com/huangenxu-prog/Futures/commit/9a1a923ad387bacbb3a9269914a190acc0fc0a11) | 旧交易整改分支 → main | Keep SDK position information advisory and preserve exact confirmed close price |
+| 2026-11-29 11:39 | [`098bcc9`](https://github.com/huangenxu-prog/Futures/commit/098bcc962074c10c068953f4d878458747b2b73e) | 旧交易整改分支 → main | Restore SDK authority: relay orders unchanged and make snapshot age advisory |
+| 2026-11-29 11:33 | [`0600d4b`](https://github.com/huangenxu-prog/Futures/commit/0600d4b53c519680506ffba01758829e9eee94c7) | 旧交易整改分支 → main | Align order certainty with deployed SDK terminal flags and conservative cancellation states |
+| 2026-11-29 11:28 | [`16c5485`](https://github.com/huangenxu-prog/Futures/commit/16c548591a67cb2c3a1950a1e126fea3567ec7c4) | 旧交易整改分支 → main | Require verified order acknowledgment and bounded account snapshot age |
+| 2026-11-29 11:14 | [`2e13def`](https://github.com/huangenxu-prog/Futures/commit/2e13deff753041e93d73e2f3ad142a19c6b6eb8f) | 旧交易整改分支 → main | Bound shared trade polling and suspend holding warmup outside foreground |
+| 2026-11-29 11:12 | [`f7a8c3d`](https://github.com/huangenxu-prog/Futures/commit/f7a8c3d761578efe92e81a4d3f309f04c8c5ced7) | 旧交易整改分支 → main | Distinguish estimated and incomplete closed profits; correct warm-cache regression fixtures |
+| 2026-11-29 11:10 | [`0f52a59`](https://github.com/huangenxu-prog/Futures/commit/0f52a590341cb6f6a5c294055fc53107c5b0f0fd) | 旧交易整改分支 → main | Expose exact split close capacity and prevent stale account refresh responses |
+| 2026-11-29 11:07 | [`9eca08b`](https://github.com/huangenxu-prog/Futures/commit/9eca08b0c555317ef0dc95e10b35c6c1297bb2fe) | 旧交易整改分支 → main | Keep confirmed quote provenance and calculate direction-specific option premiums |
+| 2026-11-29 11:04 | [`8205e36`](https://github.com/huangenxu-prog/Futures/commit/8205e369293028136c71faec7c5ae94add7fc3c6) | 旧交易整改分支 → main | Preserve exchange quote chronology and confirmed limit orders |
+| 2026-11-28 00:23 | [`5857a6b`](https://github.com/huangenxu-prog/Futures/commit/5857a6b9a66740cc930f20135b701514b67f1ca6) | main | Switch Qihui market and simulation gateway to Tencent Cloud |
+
+**最终有效结果（不能仅根据中间提交判断）：** 16c5485 曾新增的 5 秒快照拦截及额外委托确认限制，已在 098bcc9、9a1a923 纠偏；不允许将这些中间保护规则恢复。账户轮询间隔 1 秒、交易合约 HTTP 轮询间隔 2 秒，仍非真正实时推送。PR #4 最新 iOS Build 46221379034、IPA 46221375610 和服务端测试 46221336086 已通过；合并后 main 全量构建记录见第 3 节。
+
+### 4.2 仍分散于历史分支的成果（冻结，只可提取至 test）
+
+| 历史分支 | 完整 SHA | 已知调整 | 验证 / 遗留 |
+|---|---|---|---|
+| experiment/unified-sdk-kline | `af5def82a05b3eb7991b477f4a28f3d902d2be9b` | 统一权威 SDK K线序列，预取、订阅容量和内存守卫 | 46098798610 通过；生产文件及参数需核对，不能直接覆盖 |
+| fix/kline-first-frame-final | `3fa15c230831e3a165facdfb2889130300b3d5f4` | 首帧连续性、同步元数据、追加恢复、独立业务探针 | 46094889810 通过；与统一 SDK 分支分叉，严禁回退新架构 |
+| fix/server-kline-first-frame | `806964c5113031f341c5094f469204d3db4154b0` | 早期首帧补丁 | 两个后继分支均已包含；只保留历史 |
+| server/cache-4g-archive | `b8832715f7b205a60983e7a3f324c1d9ff52c0dc` | 4GiB 缓存设置、历史预取、期权目录、独立 SQLite 历史采集 | 46049020265 失败；不是当前生产完整快照 |
+| experiment/trade-sdk-first | `fadbc28b0bff10a5dd4c11be59020a5e15548f86` | SDK 终态、可选 SDK 主导重连、离线测试 | 46100682402 通过，46100682286 全量失败；状态部分已在 PR #4 实现，重启策略待核对 |
+| fix/ios-trade-sdk-compat | `092b58fdc13a78d926934df13bbe5c19454cbde9` | 委托状态及 SDK 回报字段 | 46102552362 IPA 成功；已包含在后续指标分支，禁止覆盖最新交易逻辑 |
+| feature/indicator-compatibility | `6a2f22f2a285575472202386ed99d5161fb901b5` | 指标编辑器、公式语义、动态窗口、递归、SAR、导航、回测、历史加载 | 46217560166 IPA 成功；32 个独立提交，跨交易/分页/K线，不可整体合并 |
+| feature/formula-platform-compatibility | `69fd67c5b706b8b619044827692b621bd0d8bffe` | 通达信、同花顺期货通、文华公式子集及公开样本 | 45856477579、45856464736 成功；PR #3 已归档未合并，与上一个指标分支逐项整合 |
+| quality/performance-audit | `43d6a192d2d869ba79ef62adb284c9b1ca46c4ac` | 独立公式、行情、缓存性能基准 | 已迁入 test，46222663846 当前基准测试成功 |
+| experiment/pinets-integration | `81bb0fb0f2a6ddd1ee1575b9daea84d636ea1362` | PineTS 实验 | 超出当前正式指标范围，冻结，不合入 |
+| fix/verified-contract-paging | `601349ee7cca58f9be539af1806f952fc541e0e8` | 旧分页替代实现 | PR #1 已关闭；禁止合入冻结的分页架构 |
+
+完整 19 个分支指纹及处置见 [BRANCH_CONSOLIDATION.md](BRANCH_CONSOLIDATION.md)。
+
+### 4.3 分支收敛过程
+
+| 时间（UTC+8） | 分支 | 提交/操作 | 结果与遗留 |
+|---|---|---|---|
+| 2026-11-29（时间精确至提交见链接） | test | [b9ea5c8](https://github.com/huangenxu-prog/Futures/commit/b9ea5c8a2ad5cd5caffdda5ce7771a146b4226af) | 建立唯一 test，收敛工作流并记录历史分支 |
+| 2026-11-29 11:53 | main | [0205ce0](https://github.com/huangenxu-prog/Futures/commit/0205ce05a09e0a23814ba18ff09c8cf4d76fe8fb) | PR #4 合并；树与已验证 9a1a923 完全一致 |
+| 2026-11-29（时间精确至提交见链接） | test | [d0d82a3](https://github.com/huangenxu-prog/Futures/commit/d0d82a33566a8e8ce2f0b6a7303fb7006d9fdadd) | 同步 main，业务源码保持一致 |
+| 2026-11-29 11:57 | test | [0f06d9d](https://github.com/huangenxu-prog/Futures/commit/0f06d9da369e15d76208c29b83eb14afd94d2110) | 历史分支永久冻结，性能基准迁入；PR #3 关闭归档；PR #5 尚未合并 |
+| 2026-11-29 本次 | test | 本文件的新增提交（以 Git 记录为准） | 建立永久开发记录；仅文档，无业务代码、配置或生产改动 |
+
+## 5. 遗留问题及优先级
+
+| 优先级 | 问题 | 验收条件 |
+|---|---|---|
+| P0 | 生产新 K线架构与仓库未完全对齐 | 取得真实生产源码/配置指纹；保护统一 SDK 架构；仅针对当前生产增量验证；确认首帧与实时连续性 |
+| P0 | 11/28、11/29 的有效成果未完全整合 | 对比历史分支和 main/test；逐文件迁移，保留旧修复，回归通过再合并 |
+| P0 | 交易历史全局待确认锁及网关本地状态推断仍需审计 | SDK 决定交易结果；独立用户指令不得因人为交易限制拦截；同一请求去重保留 |
+| P1 | 账户/交易报价还使用轮询 | 验证 SDK 更新到 App 的实际延迟与资源占用，不能宣称实时推送已完成 |
+| P1 | 指标/回测两条历史实现尚未统一 | 以当前 test 为基准，保留公式精度、编辑和回测成果，禁止回退分页/K线/交易 |
+| P1 | PR #5 待合并 | 性能基准已通过，等待当前提交完整 iOS 构建与相关回归 |
+| P1 | App 版本号与内部构建号缺少可追踪的明确配置 | 核实已发布 IPA 的 Info.plist；后续正式发布明确版本及构建号、SHA、Actions ID |
+| P1 | 腾讯云生产与最新 main 交易网关不一致 | 比对实际生产文件，测试和备份后最小增量部署；本轮不部署 |
+| P2 | 真机安装版本尚未核实 | 记录手机安装版本、构建号及对应提交 |
+
+## 6. 每次开发填写模板（追加新条目）
+
+```text
+记录编号：
+开始时间 / 完成时间（北京时间）：
+任务 / 用户授权范围：
+分支（test / main）：
+开发基准完整 SHA：
+完成提交完整 SHA（本条如与代码同提交，则填提交链接或由 Git 历史取得）：
+App 版本号 / 内部构建号：
+本次调整（按模块、文件、功能）：
+保留的已有修复 / 不变范围：
+测试（内容、通过/失败/未执行、Actions ID、真机或生产证据）：
+合并（PR、正式 main SHA、test 同步）：
+发布（IPA 链接、实际 Info.plist 版本、对应 SHA）：
+服务器（部署/未部署、文件 SHA256、配置、健康检查）：
+遗留问题 / 风险 / 下次任务：
+回滚基准：
+```
+
+开发记录是版本管理的一部分，而非事后可选说明。每次改动、修复、回滚、合并或部署都应追加实际结果。
