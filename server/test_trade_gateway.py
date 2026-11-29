@@ -98,6 +98,35 @@ class SnapshotTests(unittest.TestCase):
         self.assertIsNone(row["close_long_today"])
         self.assertEqual(row["close_long_his"], 2)
 
+    def test_invalid_position_count_never_becomes_flat_or_truncated(self):
+        account = Obj(balance=10000, available=9000)
+        good = Obj(pos_long=5, pos_short=0)
+        for side in ("pos_long", "pos_short"):
+            for invalid in (None, float("nan"), float("inf"), -1, 2.8, True, "invalid"):
+                with self.subTest(side=side, invalid=invalid):
+                    fields = dict(pos_long=2, pos_short=0)
+                    fields[side] = invalid
+                    self.assertIsNone(snapshot(account, {"DCE.m2701": good,
+                                                         "DCE.m2705": Obj(**fields)}))
+            fields = dict(pos_long=2, pos_short=0)
+            del fields[side]
+            self.assertIsNone(snapshot(account, {"DCE.m2701": Obj(**fields)}))
+        self.assertEqual(snapshot(account, {"DCE.m2701": Obj(pos_long=0, pos_short=0)})["positions"], [])
+        self.assertEqual(snapshot(account, {"DCE.m2701": Obj(pos_long=5, pos_short=3.0)})["positions"][0]["short"], 3)
+
+    def test_frozen_quantity_unknown_stays_null_and_valid_count_is_integer(self):
+        account = Obj(balance=10000, available=9000)
+        for invalid in (None, float("nan"), float("inf"), -1, 2.8, True):
+            with self.subTest(invalid=invalid):
+                p = Obj(pos_long=5, pos_short=3, volume_long_frozen=invalid,
+                        volume_short_frozen=2.0)
+                row = snapshot(account, {"DCE.m2701": p})["positions"][0]
+                self.assertIsNone(row["frozen_long"])
+                self.assertEqual(row["frozen_short"], 2)
+                self.assertIs(type(row["frozen_short"]), int)
+        p = Obj(pos_long=5, pos_short=0, volume_long_frozen=0)
+        self.assertEqual(snapshot(account, {"DCE.m2701": p})["positions"][0]["frozen_long"], 0)
+
     def test_invalid_data(self):
         self.assertIsNone(snapshot(Obj(balance=float("nan"), available=0), {}))
         self.assertIsNone(number(float("inf")))
@@ -130,6 +159,31 @@ class ClosedProfitTests(unittest.TestCase):
         self.assertEqual(close_profit_points([p], [], [f]), [(f, 10)])
         self.assertEqual(close_profit_points([], [], [f]), [])
         self.assertEqual(close_profit_points([dict(p, open_price_short=None)], [], [f]), [])
+
+    def test_invalid_position_snapshot_breaks_profit_baseline(self):
+        from trade_gateway import ClosedProfitTracker
+        from unittest.mock import Mock
+        ledger = Mock()
+        ledger.closed_profit.return_value = None
+        api = Mock()
+        tracker = ClosedProfitTracker(ledger, "test")
+        account = Obj(balance=10000, available=9000)
+        symbol = "CZCE.SR701"
+        original = Obj(pos_long=3, pos_short=0, open_price_long=10)
+        tracker.update(api, snapshot(account, {symbol: original}))
+        self.assertIsNotNone(tracker.previous)
+        invalid = snapshot(account, {symbol: Obj(pos_long=float("nan"), pos_short=0)})
+        self.assertIsNone(invalid)
+        tracker.update(api, invalid)
+        self.assertIsNone(tracker.previous)
+        self.assertEqual(tracker.pending, {})
+        fill = Obj(order_id="o", exchange_id="CZCE", instrument_id="SR701",
+                   direction="SELL", offset="CLOSE", price=18, volume=3, trade_date_time=1)
+        recovered = snapshot(account, {}, fills={"f": fill})
+        tracker.update(api, recovered)
+        self.assertNotIn("calculated_close_profit", recovered["fills"][0])
+        ledger.save_closed_profit.assert_not_called()
+        api.create_task.assert_not_called()
 
     def test_persistence_and_account_isolation(self):
         import tempfile, os

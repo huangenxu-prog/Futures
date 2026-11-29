@@ -79,6 +79,17 @@ def number(v):
     except (TypeError, ValueError, OverflowError):
         return None
 
+def position_count(value):
+    """Preserve SDK integer counts; missing/invalid is not a zero position."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    value = number(value)
+    if value is None or value < 0 or not value.is_integer():
+        return None
+    return int(value)
+
 def order_state(status, quantity, remaining, message, is_error, exchange_order_id,
                 *, is_dead=None, is_online=None):
     # SDK certainty flags are tri-state: None is not evidence of success.
@@ -156,10 +167,7 @@ def close_capacity(positions, symbol, direction, offset):
     side = "long" if direction == "SELL" else "short"
 
     def count(field):
-        value = number(getattr(pos, field, None))
-        if value is None or value < 0 or int(value) != value:
-            return None
-        return int(value)
+        return position_count(getattr(pos, field, None))
 
     total = count("pos_" + side)
     frozen = count("volume_" + side + "_frozen")
@@ -183,8 +191,12 @@ def snapshot(account, positions, orders=None, fills=None):
         return None
     rows = []
     for symbol, pos in positions.items():
-        long = int(number(getattr(pos, "pos_long", 0)) or 0)
-        short = int(number(getattr(pos, "pos_short", 0)) or 0)
+        long = position_count(getattr(pos, "pos_long", None))
+        short = position_count(getattr(pos, "pos_short", None))
+        if long is None or short is None:
+            # The client requires integer quantities. Do not publish an incomplete
+            # portfolio as a valid snapshot or use it as a closed-profit baseline.
+            return None
         if long or short:
             rows.append({"symbol": symbol, "long": long, "short": short,
                          "float_profit": number(getattr(pos, "float_profit", None)),
@@ -196,8 +208,8 @@ def snapshot(account, positions, orders=None, fills=None):
                          "margin_short": number(getattr(pos, "margin_short", None)),
                          "market_value_long": number(getattr(pos, "market_value_long", None)),
                          "market_value_short": number(getattr(pos, "market_value_short", None)),
-                         "frozen_long": number(getattr(pos, "volume_long_frozen", None)),
-                         "frozen_short": number(getattr(pos, "volume_short_frozen", None))})
+                         "frozen_long": position_count(getattr(pos, "volume_long_frozen", None)),
+                         "frozen_short": position_count(getattr(pos, "volume_short_frozen", None))})
             if symbol.split(".")[0] in ("SHFE", "INE"):
                 rows[-1].update(
                     split_close_capacity_supported=True,
