@@ -316,3 +316,9 @@ App 版本号 / 内部构建号：
 - 生产 trade_gateway.py SHA256 6105c5bd36449cc4892ccb2021f11b16031f04d71d553394637323c892815051 与归档一致；simulation / AUTO_LOGIN=0 / SDK_FIRST=0；无访问密钥403、无会话401。
 - 用户提供历史聚合审计：97次order_attempt、6次cancel_attempt、103次command_result（200:100、422:2、503:1），1次等待超时（order_attempt在超时前11.5s，503结果在超时后18.513s），1次command_exception、2次session_exception；1990次核对最大冲突0，最后confirmed55/not_confirmed35；97个独立委托ID，重复ID0，持久化90条，超时ID匹配1条。未确认真实成交及差额原因，历史日志跨版本。无敏感原始数据。
 - 准备 `docs/production-baseline/2026-11-29/audit_trade_offline.py`：原始生产源码指纹校验，非main执行，假对象/临时数据库测试，不调用SDK、不发送实际或模拟订单、不触碰生产数据库。明确区分现有保护与疑似缺陷，尚未运行。test仅增加验收脚本与日志，不修改运行代码、架构或界面。
+
+## 37. 2026-11-29 生产交易离线缺陷复现与候选修复
+
+- 用户执行原生产源码审计脚本：12通过、5失败（malformed_login_returns_400 AttributeError；unknown_position_not_flat、fractional_position_not_truncated、uncertain_order_not_success_from_placeholder、unstarted_timeout_not_left_executable 均AssertionError）。历史实际超时仅证实已开始的请求结果不确定；未开始超时风险是离线复现，不代表已发生实际迟到订单。
+- 以原生产归档为基础生成 `docs/production-baseline/2026-11-29/trade_gateway_candidate.py`，仅修复非法登录JSON对象检查、未知/小数/负持仓拒绝发布、同ID不确定占位对象不得冒充本地成功、HTTP超时与worker领取原子协调（未领取则放弃，已领取保持未知）。保留生产单inflight限制、ALIVE撤单对象、平仓警告转发、200响应明确非broker ack、禁用定时重启。不覆盖现有test运行文件，不改main，不部署。
+- `docs/production-baseline/2026-11-29/audit_trade_candidate.py` 校验当前生产原始SHA256，内嵌候选源码和18项离线测试；只写临时目录。强化未开始超时测试：实际执行worker但使用注入的假SDK，确认未调用insert_order；额外检查已开始超时保持不确定。尚未运行，待所有者执行。
