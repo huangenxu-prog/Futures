@@ -77,18 +77,20 @@ private struct CloudSnapshot: Decodable {
         let time_ns: Int64?
         let display_state: String?
         let trade_price: Double?
+        let exchange_order_id: String?
+        var confirmed: Bool {
+            TradeQuotePolicy.confirmedOrder(status: status, state: display_state, quantity: quantity, remaining: remaining, exchangeID: exchange_order_id)
+        }
         var stateText: String {
+            guard quantity > 0, remaining >= 0, remaining <= quantity else { return "数量异常" }
             switch display_state {
-            case "ALIVE": return "挂单"
-            case "PARTIAL": return "部分成交"
-            case "FILLED": return "已成"
-            case "CANCELED": return "已撤"
-            case "PARTIAL_CANCELED": return "部成部撤"
-            case "REJECTED": return "废单"
-            default:
-                if status == "ALIVE" { return remaining < quantity ? "部分成交" : "挂单" }
-                if status == "FINISHED" && remaining == 0 { return "已成" }
-                return "已结束"
+            case "ALIVE": return confirmed ? "挂单" : "待确认"
+            case "PARTIAL": return confirmed ? "部分成交" : "待确认"
+            case "FILLED": return confirmed ? "已成" : "待确认"
+            case "CANCELED": return confirmed ? "已撤" : "待确认"
+            case "PARTIAL_CANCELED": return confirmed ? "部成部撤" : "待确认"
+            case "REJECTED": return confirmed ? "废单" : "待确认"
+            default: return status == "FINISHED" ? "结束待确认" : "待确认"
             }
         }
     }
@@ -110,6 +112,7 @@ private struct CloudSnapshot: Decodable {
     let trade_mode: String?
     let order_submission_enabled: Bool?
     let maintenance: Bool?
+    let snapshot_age_ms: Int?
 }
 private struct CloudReply: Decodable {
     let token: String?
@@ -148,14 +151,24 @@ private final class CloudTradeSession: ObservableObject {
     private var generation = UUID()
     private var refreshRequest: UUID?
     private var lastPollStarted: TimeInterval?
+    private var snapshotRequestStarted: TimeInterval?
+    var snapshotUsable: Bool {
+        guard let snapshot else { return false }
+        return TradeQuotePolicy.accountSnapshotUsable(serverAgeMS: snapshot.snapshot_age_ms,
+            requestStarted: snapshotRequestStarted, now: ProcessInfo.processInfo.systemUptime)
+    }
     private var activeAddress = ""
     private var recovering = false
     private var retryAfter = Date.distantPast
     private var manualLogout = false
     private var savedPendingAddress = ""
-    private func clearPending() {
+    @discardableResult private func clearPending() -> Bool {
+        guard !savedPendingAddress.isEmpty, TradeKeychain.remove(savedPendingAddress, kind: "pending") else {
+            showFeedback("委托保护记录未能安全清除，请核对后重试")
+            return false
+        }
         pendingOrder = nil
-        if !savedPendingAddress.isEmpty { _ = TradeKeychain.remove(savedPendingAddress, kind: "pending") }
+        return true
     }
     func allowManualLogin() { manualLogout = false; retryAfter = .distantPast }
     private var awaitingCancelID: String?
@@ -174,13 +187,14 @@ private final class CloudTradeSession: ObservableObject {
         }
     }
     private func reconcile(_ data: CloudSnapshot) {
-        if let id = awaitingCancelID, let order = data.orders?.first(where: { $0.id == id }), order.status == "FINISHED" {
+        if let id = awaitingCancelID, let order = data.orders?.first(where: { $0.id == id }), order.status == "FINISHED", order.confirmed {
             awaitingCancelID = nil
             showFeedback("委托状态：" + order.stateText, transient: order.display_state == "CANCELED" || order.display_state == "PARTIAL_CANCELED" || order.display_state == "FILLED")
         }
         guard let id = pendingOrder ?? trackedOrderID,
               let order = data.orders?.first(where: { $0.id == id }) else { return }
-        if pendingOrder == id { clearPending() }
+        guard order.confirmed else { return }
+        if pendingOrder == id, !clearPending() { return }
         trackedOrderID = id
         let filled = max(0, order.quantity - order.remaining)
         let key = "\(id)|\(order.display_state ?? order.status)|\(filled)|\(order.message)"
@@ -207,7 +221,7 @@ private final class CloudTradeSession: ObservableObject {
             showFeedback(prefix + order.stateText + (order.message.isEmpty ? "" : " · " + order.message))
         }
     }
-    private func install(_ data: CloudSnapshot, token: String, url: URL, address: String, key: String) {
+    private func install(_ data: CloudSnapshot, token: String, url: URL, address: String, key: String, requestStarted: TimeInterval) {
         self.token = token; endpoint = url; accessKey = key; activeAddress = address
         generation = UUID(); refreshRequest = nil; lastPollStarted = nil
         savedPendingAddress = address
@@ -215,6 +229,7 @@ private final class CloudTradeSession: ObservableObject {
         pendingOrder = unresolved.isEmpty ? nil : unresolved
         trackedOrderID = pendingOrder; trackedFeedbackKey = nil; lastFilledOrderID = nil
         reconcile(data)
+        snapshotRequestStarted = requestStarted
         snapshot = data; signedIn = true
         error = nil
     }
@@ -232,13 +247,13 @@ private final class CloudTradeSession: ObservableObject {
     @Published private(set) var pendingOrder: String?
     @Published private(set) var actionMessage: String?
     private var mutating = false
-    var canTrade: Bool { signedIn && !isLive && snapshot?.simulation_orders == true && snapshot?.order_submission_enabled != false && snapshot?.maintenance != true && !busy && !mutating && pendingOrder == nil }
+    var canTrade: Bool { signedIn && !isLive && snapshotUsable && snapshot?.simulation_orders == true && snapshot?.order_submission_enabled != false && snapshot?.maintenance != true && !busy && !mutating && pendingOrder == nil }
     @discardableResult
     func submit(symbol: String, direction: String, offset: String, price: String, quantity: String) async -> String? {
         guard canTrade, let url = endpoint, let token else { return nil }
         mutating = true; busy = true
         // Invalidate pre-mutation reads; a fresh snapshot follows the command.
-        refreshRequest = nil
+        refreshRequest = nil; snapshotRequestStarted = nil
         defer { mutating = false; busy = false }
         let id = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
         guard !activeAddress.isEmpty, TradeKeychain.save(id, address: activeAddress, kind: "pending") else {
@@ -260,10 +275,10 @@ private final class CloudTradeSession: ObservableObject {
         return id
     }
     func cancel(_ id: String) async {
-        guard signedIn, !isLive, snapshot?.simulation_orders == true, snapshot?.maintenance != true, !busy, !mutating, let url = endpoint, let token else { return }
+        guard signedIn, !isLive, snapshot?.simulation_orders == true, snapshot?.order_submission_enabled != false, snapshot?.maintenance != true, !busy, !mutating, let url = endpoint, let token else { return }
         mutating = true; busy = true
         // Invalidate pre-mutation reads; a fresh snapshot follows the command.
-        refreshRequest = nil
+        refreshRequest = nil; snapshotRequestStarted = nil
         defer { mutating = false; busy = false }
         do {
             _ = try await request(base: url, action: "cancel", key: accessKey, token: token, body: ["id": id])
@@ -275,7 +290,7 @@ private final class CloudTradeSession: ObservableObject {
         await refresh(afterMutation: true)
     }
     func acknowledgeUncertainOrder() {
-        clearPending()
+        guard pendingOrder != nil, !busy, clearPending() else { return }
         trackedOrderID = nil; trackedFeedbackKey = nil
         showFeedback("已手动解除提交锁定，请先核对快期委托记录")
     }
@@ -303,19 +318,21 @@ private final class CloudTradeSession: ObservableObject {
                TradeKeychain.load(address, kind: "username") == username,
                TradeKeychain.load(address, kind: "password") == password {
                 do {
+                    let started = ProcessInfo.processInfo.systemUptime
                     let reply = try await request(base: url, action: "snapshot", key: key, token: previous, body: nil)
                     guard let data = reply.snapshot, accepts(data, mode: mode) else { throw CloudTradeError.rejected }
-                    install(data, token: previous, url: url, address: address, key: key)
+                    install(data, token: previous, url: url, address: address, key: key, requestStarted: started)
                     return
                 } catch let failure as CloudTradeError {
                     guard case .expired = failure else { throw failure }
                     _ = TradeKeychain.remove(address, kind: "session")
                 }
             }
+            let started = ProcessInfo.processInfo.systemUptime
             let reply = try await request(base: url, action: "login", key: key, token: nil,
                                           body: ["username": username, "password": password, "mode": mode])
             guard let session = reply.token, !session.isEmpty, let data = reply.snapshot, accepts(data, mode: mode) else { throw CloudTradeError.rejected }
-            install(data, token: session, url: url, address: address, key: key)
+            install(data, token: session, url: url, address: address, key: key, requestStarted: started)
             if isLive { return } // Live credentials are configured explicitly in Settings.
             let saved = [
                 TradeKeychain.save(key, address: address),
@@ -349,12 +366,13 @@ private final class CloudTradeSession: ObservableObject {
             let reply = try await request(base: url, action: "snapshot", key: accessKey, token: token, body: nil)
             guard current == generation, refreshRequest == requestID, !Task.isCancelled else { return }
             guard let data = reply.snapshot, accepts(data, mode: expectedMode) else { throw CloudTradeError.rejected }
+            snapshotRequestStarted = started
             snapshot = data; error = nil
             latencyMS = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
             reconcile(data)
         } catch {
             guard current == generation, refreshRequest == requestID, !Task.isCancelled else { return }
-            snapshot = nil; latencyMS = nil
+            snapshotRequestStarted = nil; snapshot = nil; latencyMS = nil
             if let failure = error as? CloudTradeError, case .expired = failure {
                 generation = UUID(); refreshRequest = nil; lastPollStarted = nil
                 _ = TradeKeychain.remove(activeAddress, kind: "session")
@@ -375,7 +393,7 @@ private final class CloudTradeSession: ObservableObject {
         if !isLive && !activeAddress.isEmpty {
             _ = TradeKeychain.remove(activeAddress, kind: "session")
         }
-        generation = UUID(); refreshRequest = nil; lastPollStarted = nil; snapshot = nil; signedIn = false; latencyMS = nil
+        generation = UUID(); refreshRequest = nil; lastPollStarted = nil; snapshotRequestStarted = nil; snapshot = nil; signedIn = false; latencyMS = nil
         feedbackTask?.cancel(); actionMessage = nil; trackedOrderID = nil; trackedFeedbackKey = nil; lastFilledOrderID = nil; awaitingCancelID = nil
         token = nil; endpoint = nil; accessKey = ""; error = nil
         defer { busy = false }
@@ -386,6 +404,7 @@ private final class CloudTradeSession: ObservableObject {
     private func request(base: URL, action: String, key: String, token: String?, body: [String:String]?) async throws -> CloudReply {
         var req = URLRequest(url: base.appendingPathComponent("v1/trade").appendingPathComponent(action))
         req.httpMethod = body == nil ? "GET" : "POST"
+        if action == "snapshot" { req.timeoutInterval = 10 }
         req.setValue(key, forHTTPHeaderField: "X-Qihui-Access")
         if let token { req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         if let body {
@@ -674,8 +693,10 @@ struct TradingCenterView: View {
                     if session.pendingOrder != nil {
                         Button("已核对官方委托，解除锁定") { unlock = true }.disabled(session.busy).font(.caption)
                     }
-                    if session.snapshot?.simulation_orders != true {
+                    if !session.isLive && session.snapshot?.simulation_orders != true {
                         Text("暂不可提交委托，请确认交易网关连接").font(.caption).foregroundStyle(.secondary)
+                    } else if !session.isLive && !session.snapshotUsable {
+                        Text("账户快照已过期或正在刷新，暂不可提交委托").font(.caption).foregroundStyle(Color.yellow)
                     }
                     if let message = session.error { Text(message).font(.caption).foregroundStyle(.red) }
                     }
@@ -703,9 +724,9 @@ struct TradingCenterView: View {
 
     private var connectionIndicator: some View {
         HStack(spacing: 4) {
-            Circle().fill(session.snapshot == nil ? Color.orange : Color.green).frame(width: 5, height: 5)
+            Circle().fill(session.snapshotUsable ? Color.green : Color.orange).frame(width: 5, height: 5)
             VStack(alignment: .trailing, spacing: 2) {
-                Text(session.snapshot == nil ? "连接待确认" : "账户已连接")
+                Text(session.snapshotUsable ? "快照已更新" : "快照待更新")
                     .font(.system(size: 9)).foregroundStyle(MarketPalette.muted)
                 if let ms = session.latencyMS, session.snapshot != nil {
                     Text("\(ms)ms").font(.system(size: 10)).monospacedDigit()

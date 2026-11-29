@@ -82,6 +82,32 @@ enum TradeQuotePolicy {
         return age >= 0 && age < maxAge
     }
 
+    // Server-reported snapshot age plus total elapsed time since request start
+    // conservatively bounds age. Missing source age fails closed.
+    // Neither establishes broker connectivity.
+    static func accountSnapshotUsable(serverAgeMS: Int?, requestStarted: TimeInterval?, now: TimeInterval) -> Bool {
+        guard let requestStarted, requestStarted.isFinite, now.isFinite else { return false }
+        let elapsed = now - requestStarted
+        guard elapsed >= 0, let serverAgeMS, serverAgeMS >= 0 else {
+            // A missing server age is not a verified snapshot age.
+            return false
+        }
+        return elapsed + Double(serverAgeMS) / 1000 <= 5
+    }
+
+    static func confirmedOrder(status: String, state: String?, quantity: Int, remaining: Int, exchangeID: String?) -> Bool {
+        guard quantity > 0, remaining >= 0, remaining <= quantity else { return false }
+        let acknowledged = !(exchangeID ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        switch state {
+        case "ALIVE": return status == "ALIVE" && remaining == quantity && acknowledged
+        case "PARTIAL": return status == "ALIVE" && remaining > 0 && remaining < quantity && acknowledged
+        case "FILLED": return status == "FINISHED" && remaining == 0
+        case "REJECTED": return status == "FINISHED" && remaining == quantity
+        case "CANCELED": return status == "FINISHED" && remaining == quantity && acknowledged
+        case "PARTIAL_CANCELED": return status == "FINISHED" && remaining > 0 && remaining < quantity && acknowledged
+        default: return false
+        }
+    }
     static func isFresh(_ stamp: Stamp?, now: Date = Date()) -> Bool {
         guard let stamp else { return false }
         let age = now.timeIntervalSince(stamp.date)
