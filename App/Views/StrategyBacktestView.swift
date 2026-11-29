@@ -182,8 +182,9 @@ struct StrategyBacktestView: View {
                 Section("资金与历史数据") {
                     LabeledContent("初始本金") { TextField("本金",value:$initial,format:.number).keyboardType(.decimalPad).multilineTextAlignment(.trailing) }
                     LabeledContent("交易手数") { TextField("手数",value:$lots,format:.number).keyboardType(.numberPad).multilineTextAlignment(.trailing) }
-                    Picker("历史K线",selection:$historyCount) {
-                        ForEach([100,200,500],id:\.self){Text("\($0) 根").tag($0)}
+                    LabeledContent("历史K线（根）") {
+                        TextField("数量",value:$historyCount,format:.number)
+                            .keyboardType(.numberPad).multilineTextAlignment(.trailing)
                     }
                 }.disabled(running)
                 Section {
@@ -333,7 +334,9 @@ struct StrategyBacktestView: View {
         parameters.reverseOnSignal = reverse
         let p = parameters
         let requested = historyCount, warmup = warmupCount
-        guard p.valid else { error = "回测参数无效"; return }
+        guard p.valid, requested > 0, requested <= Int.max - warmup - 1 else {
+            error = "回测参数或历史数量无效"; return
+        }
         persistParameters(for: strategyID)
         let code = source, executionPeriod = period, executionSymbol = symbol
         let useMapping=mapped, useCross=crossMode, long=longSignal, short=shortSignal, stop=stopSeries, a=crossA,b=crossB, direction=reverseCross

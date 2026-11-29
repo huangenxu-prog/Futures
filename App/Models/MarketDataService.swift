@@ -475,24 +475,25 @@ enum MarketDataService {
         return (result.bars.filter { $0.time < before }.sorted { $0.time < $1.time }, result.retry_after_seconds)
     }
 
-    /// Read-only backtest history, separate from the live chart cache.
-    /// The gateway accepts at most 500 recent bars and 300 per older page.
+    /// Read-only archive-first backtest paging, independent of the live chart.
+    /// The SDK depth is a per-query bound, not a total archive limit.
     static func backtestHistory(symbol: String, period: Int, count: Int) async throws -> [MarketBar] {
-        let wanted = min(7001,max(50,count))
-        let recent = try await fetch(symbol:symbol,period:period,count:min(500,wanted),mergeCached:false)
+        let wanted = max(1, count)
         var indexed: [Int64:MarketBar] = [:]
-        for bar in recent { indexed[bar.time] = bar }
-        var cursor = indexed.keys.min()
-        var pages = 0
-        while indexed.count < wanted, let before = cursor, pages < 24 {
+        var before = Int64(Date().timeIntervalSince1970) + 1
+        var depth = min(8964, max(1200, min(wanted, 8964)))
+        while indexed.count < wanted {
             try Task.checkCancellation()
-            let older = try await fetchOlder(symbol:symbol,period:period,before:before,
-                count:min(300,max(5,wanted-indexed.count)),depth:min(8964,max(1200,wanted+300)))
-            let valid = older.filter { $0.time < before }
-            guard let next = valid.map(\.time).min(), next < before else { break }
-            for bar in valid { indexed[bar.time] = bar }
-            cursor = next
-            pages += 1
+            let page = try await fetchOlderPage(symbol:symbol,period:period,before:before,
+                count:min(300,max(5,wanted-indexed.count)),depth:depth)
+            let valid = page.bars.filter { $0.time < before }
+            if let next = valid.map(\.time).min(), next < before {
+                for bar in valid { indexed[bar.time] = bar }
+                before = next
+            } else {
+                if page.retryAfter != nil || depth == 8964 { break }
+                depth = min(8964, depth + 1200)
+            }
         }
         return Array(indexed.values.sorted { $0.time < $1.time }.suffix(wanted))
     }
