@@ -136,3 +136,11 @@ App 版本号 / 内部构建号：
 - 指标：两个历史指标分支尚未迁移；本次不能称已完成全部成果整合。当前 KlineStartupMerge.swift 仍含 ChartHistoryBudget 历史上限，需对比已完成的指标历史加载改动，避免将旧上限误当最新设计。
 - 已确认测试：正式 main IPA 46222382293、iOS Build 46222382290、Gateway Streaming Tests 46222382341 成功；test 性能基准 46222663846 成功；分页回归如上存在失败。PR #5 尚未合并。
 - 本次修改仅 UI 自动化测试和开发日志；保留全部 App、Vendor、server 业务文件，未部署，未触发真实交易；回滚基准 `fc4b87d147059d37f7829c48223abed648dc34b3`。下一步以新分页测试实际结果确认，并核对生产统一 SDK 行情源码后再进行整合。
+
+## 8. 2026-11-29 生产 K线基准专项取证
+
+- test 基准 `c8347121dbf795547160c307e117e3a95fbfc133`；本次提交时间及完整 SHA 以 Git 记录为准。App 版本/构建号未读取；无产品业务代码改动。
+- 三套行情网关文件指纹（Git blob）：当前仓库旧架构 `c4c4f65d7e469a536a302df4e4250da533ba9c48`，历史统一候选 af5def8 `7c441664c4c3a33a789ada857c16d3dc993659cd`，历史首帧候选 3fa15c2 `56d3431326867bc942b445481a14e6174b9897d9`。历史统一候选源码 1845-1846 行仍以 QIHUI_UNIFIED_KLINES=1 启用 UnifiedKlineHub，缺少环境变量会选择旧 SharedKlineHub。历史首帧候选没有 UnifiedKlineHub；严禁替换现行统一架构。
+- 旧部署入口风险：upgrade_gateway.py 锁定 e7a0cde，且验收仍要求实时2根/历史200根；bootstrap_ubuntu2404.sh 锁定 eb2ffb7；update_gateway_systemd.sh 锁定 cff7897。均为历史脚本，不可用于当前腾讯云。未改动、未执行这些脚本；任何旧入口必须重新审查后方可使用。
+- 新增只读取证脚本 server/inspect_market_baseline.py 及离线测试。记录实际 systemd MainPID、磁盘源文件 SHA256/Git blob、白名单进程配置和本机 /health 关键字段，确认取证前后 PID、磁盘文件一致；不读取输出凭证、不修改文件、不重启、不调用交易接口。磁盘指纹不等于进程加载字节的完整证明。生产执行尚未取得授权环境访问，需用户在 myssh 提供只读输出；如与三种指纹均不匹配，须进一步获取实际源文件，不凭历史猜测。
+- CI：仅在 test 新增只读取证测试步骤；完整 Gateway Streaming Tests 待结果。上一轮分页测试 46223804295 仍在运行；本次未修改 App、Vendor、行情及交易运行时，未触发部署；PR #5 仍待合并。回滚基准 `c8347121dbf795547160c307e117e3a95fbfc133`。
