@@ -50,7 +50,7 @@ class RecoveryTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     g.validate_order(dict(body, price=value))
 
-    def test_large_close_respects_frozen_positions(self):
+    def test_close_command_is_forwarded_unchanged_despite_local_capacity(self):
         from types import SimpleNamespace
         from unittest.mock import Mock
         with patch.object(g.threading.Thread, "start"):
@@ -59,10 +59,11 @@ class RecoveryTests(unittest.TestCase):
         symbol = "CZCE.SR701"
         positions = {symbol: SimpleNamespace(pos_long=200, volume_long_frozen=30)}
         payload = ("a"*32, symbol, "SELL", "CLOSE", 171, 5000.)
-        self.assertEqual(s.submit_order(api, {}, payload, positions), 422)
-        api.insert_order.assert_not_called()
-        self.assertEqual(s.submit_order(api, {}, payload[:4] + (170, 5000.), positions), 200)
-        self.assertEqual(api.insert_order.call_args.kwargs["volume"], 170)
+        self.assertEqual(s.submit_order(api, {}, payload, positions), 200)
+        api.insert_order.assert_called_once_with(symbol=symbol, direction="SELL", offset="CLOSE",
+                                                 volume=171, limit_price=5000., order_id="a"*32)
+        self.assertEqual(s.submit_order(api, {}, payload, positions), 200)
+        api.insert_order.assert_called_once()
 
     def test_close_today_and_history_are_checked_separately(self):
         from types import SimpleNamespace

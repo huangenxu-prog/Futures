@@ -49,6 +49,11 @@ jobs:
           swiftc App/Models/DirectChartFeed.swift scripts/DirectChartFeedSelfTest.swift -o /tmp/direct-chart-feed-test
           /tmp/direct-chart-feed-test
 
+      - name: Verify exchange-time trade quote integrity
+        run: |
+          swiftc App/Models/TradeQuotePolicy.swift scripts/TradeQuotePolicySelfTest.swift -o /tmp/trade-quote-policy-test
+          /tmp/trade-quote-policy-test
+
       - name: Verify open candle quote time boundary
         run: |
           swiftc App/Models/OpenCandleQuotePolicy.swift scripts/OpenCandleQuoteSelfTest.swift -o /tmp/open-candle-quote-test

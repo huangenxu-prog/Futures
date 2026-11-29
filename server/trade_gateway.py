@@ -79,23 +79,25 @@ def number(v):
     except (TypeError, ValueError, OverflowError):
         return None
 
-def order_state(status, quantity, remaining, message, is_error, exchange_order_id):
-    if status == "ALIVE":
-        return "PARTIAL" if 0 < remaining < quantity else "ALIVE"
-    if status != "FINISHED":
+def order_state(status, quantity, remaining, message, is_error, exchange_order_id,
+                *, is_dead=None, is_online=None):
+    # SDK certainty flags are tri-state: None is not evidence of success.
+    if quantity <= 0 or remaining < 0 or remaining > quantity:
         return "UNKNOWN"
-    if quantity > 0 and remaining == 0:
+    if is_dead is not True and status == "ALIVE":
+        return "PARTIAL" if 0 < remaining < quantity else "ALIVE"
+    if status != "FINISHED" and is_dead is not True:
+        return "UNKNOWN"
+    if remaining == 0:
         return "FILLED"
     if is_error is True:
-        return "REJECTED"
-    # Do not confuse cancellation rejection with successful cancellation.
+        return "REJECTED" if remaining == quantity else "FINISHED"
+    # An explicit SDK terminal flag proves completion, not its cause.
+    # Keep unknown causes distinct from successful cancellation.
     if any(x in message for x in ("撤单失败", "撤单拒绝", "撤单错误", "无法撤单", "不能撤单")):
         return "FINISHED"
-    if any(x in message for x in ("已撤", "撤单成功", "撤单完成", "撤单已完成", "撤销成功", "已撤销", "部成部撤", "全部撤单")):
-        return "PARTIAL_CANCELED" if 0 < remaining < quantity else "CANCELED"
-    # A finished, incompletely filled order with an exchange order ID was accepted.
-    # Keep ambiguous terminal results distinct when the SDK supplies no evidence.
-    if is_error is False and exchange_order_id and remaining > 0:
+    if is_error is not True and any(x in message for x in
+            ("已撤", "撤单成功", "撤单完成", "撤单已完成", "撤销成功", "已撤销", "部成部撤", "全部撤单")):
         return "PARTIAL_CANCELED" if remaining < quantity else "CANCELED"
     return "FINISHED"
 
@@ -103,6 +105,8 @@ def order_row(oid, o):
     message = str(o.last_msg or "")
     is_error = getattr(o, "is_error", None)
     exchange_order_id = str(getattr(o, "exchange_order_id", "") or "")
+    is_dead = getattr(o, "is_dead", None)
+    is_online = getattr(o, "is_online", None)
     return {"id": oid, "symbol": str(o.exchange_id) + "." + str(o.instrument_id),
             "direction": str(o.direction), "offset": str(o.offset),
             "price": number(o.limit_price), "quantity": int(o.volume_orign),
@@ -111,7 +115,9 @@ def order_row(oid, o):
             "message": message[:200], "time_ns": int(getattr(o, "insert_date_time", 0) or 0),
             "exchange_order_id": exchange_order_id,
             "is_error": is_error if isinstance(is_error, bool) else None,
-            "display_state": order_state(str(o.status), int(o.volume_orign), int(o.volume_left), message, is_error, exchange_order_id)}
+            "is_dead": is_dead if isinstance(is_dead, bool) else None,
+            "is_online": is_online if isinstance(is_online, bool) else None,
+            "display_state": order_state(str(o.status), int(o.volume_orign), int(o.volume_left), message, is_error, exchange_order_id, is_dead=is_dead, is_online=is_online)}
 
 def fill_row(tid, t):
     fee = number(getattr(t, "commission", None))
@@ -138,9 +144,7 @@ def validate_order(body):
         raise ValueError("invalid symbol")
     if direction not in ("BUY", "SELL") or offset not in ("OPEN", "CLOSE", "CLOSETODAY"):
         raise ValueError("invalid direction or offset")
-    if offset == "CLOSETODAY" and symbol.split(".")[0] not in ("SHFE", "INE"):
-        raise ValueError("invalid close today")
-    if quantity <= 0 or not math.isfinite(price) or not 0 < price <= 1e8:
+    if quantity <= 0 or not math.isfinite(price) or price <= 0:
         raise ValueError("invalid price or volume")
     return oid, symbol, direction, offset, quantity, price
 
@@ -194,6 +198,14 @@ def snapshot(account, positions, orders=None, fills=None):
                          "market_value_short": number(getattr(pos, "market_value_short", None)),
                          "frozen_long": number(getattr(pos, "volume_long_frozen", None)),
                          "frozen_short": number(getattr(pos, "volume_short_frozen", None))})
+            if symbol.split(".")[0] in ("SHFE", "INE"):
+                rows[-1].update(
+                    split_close_capacity_supported=True,
+                    close_long_today=close_capacity(positions, symbol, "SELL", "CLOSETODAY"),
+                    close_long_his=close_capacity(positions, symbol, "SELL", "CLOSE"),
+                    close_short_today=close_capacity(positions, symbol, "BUY", "CLOSETODAY"),
+                    close_short_his=close_capacity(positions, symbol, "BUY", "CLOSE"),
+                )
     return {"account": data, "positions": sorted(rows, key=lambda x: x["symbol"]),
             "orders": sorted([order_row(k, v) for k, v in (orders or {}).items() if v.instrument_id and v.volume_orign > 0], key=lambda x: (x["time_ns"], x["id"]), reverse=True),
             "fills": [fill_row(k, v) for k, v in (fills or {}).items() if v.instrument_id and v.volume > 0],
@@ -422,19 +434,12 @@ class Session:
                             oid, symbol, direction, offset, qty, price = payload
                             audit("order_attempt", id=oid, symbol=symbol, direction=direction,
                                   offset=offset, quantity=qty, price=price)
-                            if (self.snapshot_monotonic is None
-                                    or time.monotonic() - self.snapshot_monotonic > 5):
-                                result["status"] = 503
-                            else:
-                                result["status"] = self.submit_order(api, orders, payload, positions)
+                            result["status"] = self.submit_order(api, orders, payload, positions)
                         else:
                             audit("cancel_attempt", id=payload)
-                            order = orders.get(payload)
-                            if order is None or order.status != "ALIVE":
-                                result["status"] = 409
-                            else:
-                                api.cancel_order(order)
-                                result["status"] = 200
+                            # The SDK accepts the order ID; it determines the outcome.
+                            api.cancel_order(payload)
+                            result["status"] = 200
                     except Exception as exc:
                         result["status"] = 503
                         audit("command_exception", action=action, error_type=type(exc).__name__)
@@ -530,18 +535,8 @@ class Session:
                 return 503
             audit("order_reconciled", id=oid, state=row["display_state"])
             return 200
-        if len(self.seen) >= 1000:
-            return 429
-        if offset != "OPEN":
-            # Existing durable intents must remain uncertain, not be interpreted
-            # as rejected merely because the position has changed.
-            prior = ORDER_LEDGER.lookup(self.ledger_namespace(), oid) if ORDER_LEDGER is not None else None
-            if prior is not None:
-                return 503 if prior == payload else 409
-            capacity = close_capacity(positions, symbol, direction, offset)
-            if capacity is None or qty > capacity:
-                audit("close_capacity_rejected", id=oid, quantity=qty, capacity=capacity)
-                return 422
+        # Do not decide tradability from a local position snapshot.
+        # The SDK receives the confirmed command unchanged.
         if ORDER_LEDGER is not None:
             namespace = self.ledger_namespace()
             reservation = ORDER_LEDGER.reserve(namespace, payload)
@@ -675,12 +670,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(405)
         if s.mode != "simulation":
             return self.reply(403)
-        if data is None:
-            return self.reply(503)
-        age = data.get("snapshot_age_ms")
         action = self.path[len(PREFIX):]
-        if action == "order" and (age is None or age > 5000):
-            return self.reply(503)
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 < length <= 8192:
