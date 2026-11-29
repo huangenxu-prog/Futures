@@ -8,6 +8,15 @@ enum KlineStartupMerge {
     static let initialCount = 200
     static let historyPageCount = 300
 
+    // Reject explicit response identity mismatches before publishing or caching.
+    // Older snapshot gateways may omit period; history pages require it.
+    static func matchesResponse(symbol: String, period: Int?, requestedSymbol: String,
+                                requestedPeriod: Int, requirePeriod: Bool) -> Bool {
+        guard symbol == requestedSymbol else { return false }
+        guard let period else { return !requirePeriod }
+        return period == requestedPeriod
+    }
+
     static func combine<Bar>(
         server: [Bar],
         existing: [Bar],

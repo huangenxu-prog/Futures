@@ -4,7 +4,9 @@
   "approved_exceptions": {
     "App/Views/CloudTradingAccountView.swift": "PR #4 SDK relay and confirmed exact close contract, latest navigation retained; trade UI still requires acceptance",
     "App/Models/TradeQuotePolicy.swift": "Exchange chronology and confirmed-contract checks",
-    "App/Models/FormulaEngine.swift": "Native STD numerical stability only; population denominator, window and missing semantics preserved; independent two-pass reference regression"
+    "App/Models/FormulaEngine.swift": "Native STD numerical stability only; population denominator, window and missing semantics preserved; independent two-pass reference regression",
+    "App/Models/KlineStartupMerge.swift": "Reject explicit mismatched HTTP candle response symbol/period before merge or cache; historical strict period unchanged; no rendering or SSE changes",
+    "App/Models/MarketDataService.swift": "Reject explicit mismatched HTTP candle response symbol/period before merge or cache; historical strict period unchanged; no rendering or SSE changes"
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "f85401069563a97b68e573ff065a191be109e79a",
@@ -27,9 +29,9 @@
     "App/Models/IntradaySession.swift": "c4e64c020139510347022d5d0c9a90049dcc815f",
     "App/Models/KlineCorrectionPolicy.swift": "86b545203162a9dfeca41fbee4840f5a0470149c",
     "App/Models/KlineDiagnostics.swift": "424ccdd1f85be421a83a5453e22e39d7d57db5e7",
-    "App/Models/KlineStartupMerge.swift": "064bd2c6bb52a499391169e71c00dbdd01fc27fa",
+    "App/Models/KlineStartupMerge.swift": "f1040c767f5d0ad63635c5fc3b2e1b2074493a59",
     "App/Models/MarketBar.swift": "96a496c5c02e1eca8fd17629b5666ac2db5e8d66",
-    "App/Models/MarketDataService.swift": "1da32dda4f3e35c5c6e40f652cdbc18ddb56eb42",
+    "App/Models/MarketDataService.swift": "6fba9b8230a23d9c86ddc1900beb52eba6945d22",
     "App/Models/MarketPricePrecision.swift": "8b03242b0738b71d5e7ddf78e8c91962e0efa45f",
     "App/Models/MovingAverageConfiguration.swift": "656586794ba5f57af16f427a317240d2ba38f979",
     "App/Models/OpenCandleQuotePolicy.swift": "ebee7b54877ab64a71041c01e344a5d56f70f4f6",

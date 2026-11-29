@@ -59,6 +59,14 @@ struct KlineStartupMergeSelfTest {
         precondition(ChartHistoryBudget.remainingInteractive(loaded: 4800) == 200)
         precondition(ChartHistoryBudget.remainingInteractive(loaded: 5000) == 0)
         precondition(ChartHistoryBudget.remainingInteractive(loaded: 5100) == 0)
+        // Response identity is checked before merging into a contract/period cache.
+        for strict in [false, true] {
+            precondition(KlineStartupMerge.matchesResponse(symbol: "CZCE.SR701", period: 300, requestedSymbol: "CZCE.SR701", requestedPeriod: 300, requirePeriod: strict))
+            precondition(!KlineStartupMerge.matchesResponse(symbol: "CZCE.SR705", period: 300, requestedSymbol: "CZCE.SR701", requestedPeriod: 300, requirePeriod: strict))
+            precondition(!KlineStartupMerge.matchesResponse(symbol: "CZCE.SR701", period: 900, requestedSymbol: "CZCE.SR701", requestedPeriod: 300, requirePeriod: strict))
+            precondition(!KlineStartupMerge.matchesResponse(symbol: "CZCE.SR701P5000", period: 300, requestedSymbol: "CZCE.SR701", requestedPeriod: 300, requirePeriod: strict))
+            precondition(KlineStartupMerge.matchesResponse(symbol: "CZCE.SR701", period: nil, requestedSymbol: "CZCE.SR701", requestedPeriod: 300, requirePeriod: strict) == !strict)
+        }
         print("K-line parallel startup merge checks OK")
     }
 }

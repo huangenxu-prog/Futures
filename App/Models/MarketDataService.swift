@@ -472,7 +472,10 @@ enum MarketDataService {
             throw MarketDataError.invalidResponse
         }
         let result = try JSONDecoder().decode(KlineResponse.self, from: data)
-        guard result.symbol == symbol, result.period == period else { throw MarketDataError.invalidResponse }
+        guard KlineStartupMerge.matchesResponse(symbol: result.symbol, period: result.period,
+                requestedSymbol: symbol, requestedPeriod: period, requirePeriod: true) else {
+            throw MarketDataError.invalidResponse
+        }
         return (result.bars.filter { $0.time < before }.sorted { $0.time < $1.time }, result.retry_after_seconds)
     }
 
@@ -521,7 +524,10 @@ enum MarketDataService {
             throw MarketDataError.invalidResponse
         }
         let responseBars = try JSONDecoder().decode(KlineResponse.self, from: data)
-        guard responseBars.symbol == symbol else { throw MarketDataError.invalidResponse }
+        guard KlineStartupMerge.matchesResponse(symbol: responseBars.symbol, period: responseBars.period,
+                requestedSymbol: symbol, requestedPeriod: period, requirePeriod: false) else {
+            throw MarketDataError.invalidResponse
+        }
         let bars = responseBars.bars
         guard !bars.isEmpty else { throw MarketDataError.noData }
         // The chart startup merges on the main actor with the latest SSE bar.
