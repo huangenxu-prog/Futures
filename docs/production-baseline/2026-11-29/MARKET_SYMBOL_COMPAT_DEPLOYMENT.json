@@ -1,0 +1,22 @@
+{
+  "source_sha256": "0c8aee61f62d0a916814db87f01a496c665f4716f1aed7c4316c10b029295912",
+  "backup": "/root/tq_test/server/market_gateway.py.pre-symbol-compat-20261129",
+  "service": "qihui-gateway.service",
+  "pid": 600931,
+  "nrestarts": 0,
+  "active_state": "active",
+  "sub_state": "running",
+  "owner_authorized": true,
+  "health": {
+    "tracked": 0,
+    "ready": 0,
+    "connected": false,
+    "sdk_sessions": 0,
+    "sdk_subscriptions": 0,
+    "priced_products": 84,
+    "max_live_series": 128,
+    "max_memory_series": 256,
+    "data_length": 1200
+  },
+  "scope": "Owner-reported deployment and startup; actual SDK alias and cache equality verification pending."
+}

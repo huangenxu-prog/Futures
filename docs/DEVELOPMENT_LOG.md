@@ -347,3 +347,8 @@ App 版本号 / 内部构建号：
 
 - 所有者执行已校验blob 975454d0218877f87289a62921fd38a65aefec7c，实际候选SHA256 0c8aee61f62d0a916814db87f01a496c665f4716f1aed7c4316c10b029295912，9组PASS、0失败、exit=0。真实安装SDK的缺失合约方法在合成元数据下抛普通Exception；旧网关在假SDK下连续两次订阅CZCE.SR2701失败并重连；候选兼容两种写法、同一订阅键，真正不存在的合约隔离后正常合约恢复，网络/权限异常不误删，HTTP入口模拟通过。
 - 未部署；不将隔离复现等同于历史事故根因完全确认或真实SDK盘中验收。需授权后部署行情网关，保留诊断、缓存、原架构及交易网关；不改main或客户端。详见 MARKET_SYMBOL_COMPAT_RESULT.json。
+
+## 43. 2026-11-29 正式行情网关合约兼容补丁部署
+
+- 所有者明确授权部署。下载校验14048字节脚本，备份诊断版并原子替换；DEPLOY_OK 0c8aee61f62d0a916814db87f01a496c665f4716f1aed7c4316c10b029295912，exit=0。仅重启qihui-gateway.service，PID600931，NRestarts0，active/running；启动时tracked/ready/session/subscription均0，connected=false，报价84品种；容量128/256、历史长度1200不变。
+- 9组离线已通过，正式服务启动验收通过；真实SDK双写法、缓存一致性、持续连接验收待完成。保留诊断日志，未改交易网关、界面、架构、main。备份及状态见 MARKET_SYMBOL_COMPAT_DEPLOYMENT.json。
