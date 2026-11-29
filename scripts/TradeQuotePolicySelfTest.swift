@@ -21,6 +21,14 @@ import Foundation
         precondition(!TradeQuotePolicy.isFresh(c, now: c.date.addingTimeInterval(-1)))
         precondition(!TradeQuotePolicy.isFresh(nil))
         precondition(abs(c.date.timeIntervalSince1970 - 1795762801) < 1)
+        // HTTP-only instruments accept equal-time snapshots; an SSE snapshot wins ties.
+        precondition(TradeQuotePolicy.accepts(b, over: b, allowEqual: true))
+        precondition(!TradeQuotePolicy.accepts(b, over: b, allowEqual: false))
+        precondition(TradeQuotePolicy.premium(price: 18, multiplier: 10, quantity: 3) == 540)
+        precondition(TradeQuotePolicy.premium(price: 17, multiplier: 10, quantity: 3) == 510)
+        precondition(TradeQuotePolicy.premium(price: nil, multiplier: 10, quantity: 3) == nil)
+        precondition(TradeQuotePolicy.premium(price: 18, multiplier: 10, quantity: 0) == nil)
+        precondition(TradeQuotePolicy.premium(price: Double.greatestFiniteMagnitude, multiplier: 10, quantity: 3) == nil)
         print("Trade quote policy passed")
     }
 }

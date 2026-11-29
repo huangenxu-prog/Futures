@@ -440,6 +440,8 @@ struct TradingCenterView: View {
         let title: String
         let price: String
         let quantity: Int
+        let priceMode: PriceMode
+        let sourceStamp: TradeQuotePolicy.Stamp?
     }
     @State private var priceMode: PriceMode = .opponent
     @State private var openingDraft: OpeningDraft?
@@ -465,6 +467,7 @@ struct TradingCenterView: View {
     @State private var closeConfirm = false
     @State private var tab = "持仓"
     @State private var quoteStamp: TradeQuotePolicy.Stamp?
+    @State private var quoteFromSSE = false
     @State private var fundingStamp: TradeQuotePolicy.Stamp?
     @State private var tradeMetadataReady = false
     @State private var quoteError = false
@@ -564,6 +567,7 @@ struct TradingCenterView: View {
                 let incoming = TradeQuotePolicy.stamp(q.time)
                 guard TradeQuotePolicy.accepts(incoming, over: quoteStamp, allowEqual: true) else { return }
                 quoteStamp = incoming
+                quoteFromSSE = true
                 selected = PaperContract(symbol: c.symbol, name: c.name, tick: c.tick, multiplier: c.multiplier, last: last, bid: q.bid, ask: q.ask, option: nil)
                 detailedQuote = MarketDataService.ContractQuote(code: q.code, month: q.month, last: q.last, settlement: q.settlement, bid: q.bid, ask: q.ask, volume: q.volume, interest: q.interest, priceTick: c.tick, volumeMultiple: c.multiplier, bidVolume: q.bidVolume, askVolume: q.askVolume, opening: q.opening, highest: q.highest, lowest: q.lowest, upperLimit: detailedQuote?.upperLimit, lowerLimit: detailedQuote?.lowerLimit, referenceMargin: detailedQuote?.referenceMargin, referenceCommission: detailedQuote?.referenceCommission, openMinLimitVolume: detailedQuote?.openMinLimitVolume, openMaxLimitVolume: detailedQuote?.openMaxLimitVolume, minLimitVolume: detailedQuote?.minLimitVolume, maxLimitVolume: detailedQuote?.maxLimitVolume, dailyOpenLimit: detailedQuote?.dailyOpenLimit, time: q.time)
             }
@@ -584,7 +588,7 @@ struct TradingCenterView: View {
                 } else {
                     pendingAction = nil; openingDraft = nil; quickSubmittedID = nil; cancelID = nil; closingSide = nil; closeConfirm = false
                     recentTradeQuotes.removeAll(); expandedHolding = nil
-                    quoteStamp = nil; fundingStamp = nil; tradeMetadataReady = false; quoteError = false
+                    quoteStamp = nil; quoteFromSSE = false; fundingStamp = nil; tradeMetadataReady = false; quoteError = false
                     selected = nil; detailedQuote = nil; optionQuote = nil; openedInitial = false
                 }
             }
@@ -898,9 +902,8 @@ struct TradingCenterView: View {
     private var ticketFeeOrPremium: String {
         guard fundingIsFresh, let c = selected else { return "--" }
         if c.isOption {
-            guard let multiplier = c.multiplier, multiplier.isFinite, multiplier > 0,
-                  let price = effectivePrice(buy: true), price.isFinite, price > 0 else { return "--" }
-            return money(price * multiplier * Double(selectedQuantity))
+            guard let amount = TradeQuotePolicy.premium(price: effectivePrice(buy: true), multiplier: c.multiplier, quantity: selectedQuantity) else { return "--" }
+            return money(amount)
         }
         guard let q = detailedQuote, q.code == c.symbol, let fee = q.referenceCommission,
               fee.isFinite, fee > 0 else { return "--" }
@@ -948,7 +951,7 @@ struct TradingCenterView: View {
                     quoteLine("买一", selected?.bid, volume: optionQuote?.bidVolume ?? detailedQuote?.bidVolume)
                     Divider()
                     ticketInfo("保证金", ticketMargin)
-                    ticketInfo(selected?.isOption == true ? "权利金" : "手续费", ticketFeeOrPremium)
+                    ticketInfo(selected?.isOption == true ? "买开权利金" : "手续费", ticketFeeOrPremium)
                 }.frame(width: 150)
             }.padding(8).overlay(RoundedRectangle(cornerRadius: 8).stroke(MarketPalette.divider))
             priceModePicker
@@ -1102,7 +1105,7 @@ struct TradingCenterView: View {
         Button {
             guard validOrder(action), let c = selected, let price = effectivePrice(buy: action == "开多") else { return }
             IndicatorKeyboard.dismiss()
-            openingDraft = OpeningDraft(symbol: c.symbol, action: action, title: title ?? openingTitle(action), price: priceText(price), quantity: selectedQuantity)
+            openingDraft = OpeningDraft(symbol: c.symbol, action: action, title: title ?? openingTitle(action), price: priceText(price), quantity: selectedQuantity, priceMode: priceMode, sourceStamp: quoteStamp)
             quickConfirmationError = nil
             pendingAction = action
             quickSubmittedID = nil
@@ -1123,7 +1126,7 @@ struct TradingCenterView: View {
     private func choose(_ c: PaperContract) {
         detailedQuote = nil; optionQuote = nil; expandedHolding = nil
         selected = c; selectedPrice = c.last.flatMap { $0.isFinite && $0 > 0 ? String($0) : nil } ?? ""
-        priceMode = .opponent; selectedQuantity = 1; closeToday = false; quoteStamp = nil; fundingStamp = nil; tradeMetadataReady = false; quoteError = false; selectionRequest = UUID()
+        priceMode = .opponent; selectedQuantity = 1; closeToday = false; quoteStamp = nil; quoteFromSSE = false; fundingStamp = nil; tradeMetadataReady = false; quoteError = false; selectionRequest = UUID()
     }
     // A display-only seed must never authorize a new order or reuse another
     // month's prices. The existing network refresh supplies tradable metadata.
@@ -1144,6 +1147,7 @@ struct TradingCenterView: View {
             let incoming = TradeQuotePolicy.stamp(q.time)
             guard TradeQuotePolicy.accepts(incoming, over: quoteStamp, allowEqual: true) else { return }
             quoteStamp = incoming
+            quoteFromSSE = true
             selected = PaperContract(symbol: c.symbol, name: c.name, tick: nil, multiplier: nil,
                                      last: last, bid: q.bid, ask: q.ask, option: nil)
             detailedQuote = MarketDataService.ContractQuote(
@@ -1246,7 +1250,7 @@ struct TradingCenterView: View {
             guard !Task.isCancelled, selectionRequest == request, selected?.symbol == c.symbol else { return }
             guard next.symbol == c.symbol, next.hasMetadata else { throw MarketDataError.noData }
             let incoming = TradeQuotePolicy.stamp(optionDetails?.time ?? details?.time)
-            let acceptPrices = TradeQuotePolicy.accepts(incoming, over: quoteStamp, allowEqual: false)
+            let acceptPrices = TradeQuotePolicy.accepts(incoming, over: quoteStamp, allowEqual: !quoteFromSSE)
             tradeMetadataReady = true
             fundingStamp = incoming
             if acceptPrices {
@@ -1254,6 +1258,7 @@ struct TradingCenterView: View {
                 detailedQuote = details
                 optionQuote = optionDetails
                 quoteStamp = incoming
+                quoteFromSSE = false
             } else if let current = selected {
                 selected = PaperContract(symbol: next.symbol, name: next.name, tick: next.tick,
                                          multiplier: next.multiplier, last: current.last, bid: current.bid,
@@ -1683,6 +1688,15 @@ struct TradingCenterView: View {
                     Divider()
                     confirmationRow("委托价格") { Text(draft.price) }
                     confirmationRow("委托手数") { Text("\(draft.quantity) 手") }
+                    if let c = selected, c.symbol == draft.symbol, c.isOption {
+                        let amount = TradeQuotePolicy.premium(price: Double(draft.price), multiplier: c.multiplier, quantity: draft.quantity)
+                        confirmationRow(draft.action == "开多" ? "预计支付权利金" : "预计收取权利金") {
+                            Text(amount.map { money($0) } ?? "--")
+                        }
+                    }
+                    if draft.priceMode != .limit && !TradeQuotePolicy.isFresh(draft.sourceStamp) {
+                        Text("本次委托取价时的行情陈旧或时间未知，确认价格不会自动更新").font(.caption).foregroundStyle(Color.yellow)
+                    }
                 } else { Text("委托信息不可用").font(.subheadline) }
             }
             tradeQuoteNotice

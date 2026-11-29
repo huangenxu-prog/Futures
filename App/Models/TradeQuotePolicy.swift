@@ -37,6 +37,13 @@ enum TradeQuotePolicy {
         guard let incoming else { return false }
         return incoming > current || (allowEqual && incoming == current)
     }
+    // Nominal premium, excluding fees and seller margin. Reject overflow.
+    static func premium(price: Double?, multiplier: Double?, quantity: Int) -> Double? {
+        guard let price, let multiplier, price.isFinite, multiplier.isFinite,
+              price > 0, multiplier > 0, quantity > 0 else { return nil }
+        let amount = price * multiplier * Double(quantity)
+        return amount.isFinite && amount > 0 ? amount : nil
+    }
     static func isFresh(_ stamp: Stamp?, now: Date = Date()) -> Bool {
         guard let stamp else { return false }
         let age = now.timeIntervalSince(stamp.date)
