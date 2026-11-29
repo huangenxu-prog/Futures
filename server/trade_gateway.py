@@ -19,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PREFIX = "/v1/trade/"
 IDLE = 1200
+COMMAND_WAIT_SECONDS = 12
 LOCK = threading.Lock()
 MAINTENANCE = threading.Event()
 SESSION = None
@@ -420,6 +421,41 @@ class Session:
     def matches(self, username, password):
         return equal(self.username, username) and hmac.compare_digest(self.verifier, self.password_digest(password))
 
+    def process_next_command(self, api, orders, positions):
+        """SDK owner thread only; claim queued work atomically with HTTP expiry."""
+        try:
+            action, payload, done, result = self.commands.get_nowait()
+        except queue.Empty:
+            return
+        with LOCK:
+            if result.get("abandoned"):
+                # HTTP timeout occurred before the worker claimed this command.
+                self.inflight -= 1
+                done.set()
+                return
+            result["started"] = True
+        try:
+            if self.mode != "simulation":
+                result["status"] = 403
+            elif action == "order":
+                oid, symbol, direction, offset, qty, price = payload
+                audit("order_attempt", id=oid, symbol=symbol, direction=direction,
+                      offset=offset, quantity=qty, price=price)
+                result["status"] = self.submit_order(api, orders, payload, positions)
+            else:
+                audit("cancel_attempt", id=payload)
+                api.cancel_order(payload)
+                result["status"] = 200
+        except Exception as exc:
+            result["status"] = 503
+            audit("command_exception", action=action, error_type=type(exc).__name__)
+        finally:
+            audit("command_result", action=action, id=payload[0] if action == "order" else payload,
+                  status=result.get("status", 503))
+            with LOCK:
+                self.inflight -= 1
+                done.set()
+
     def run(self, username, password):
         api = None
         try:
@@ -434,33 +470,7 @@ class Session:
             reconciliation = None
             next_reconcile = 0.0
             while not self.stop.is_set() and (self.keepalive or time.monotonic() - self.last_access < IDLE):
-                try:
-                    action, payload, done, result = self.commands.get_nowait()
-                except queue.Empty:
-                    pass
-                else:
-                    try:
-                        if self.mode != "simulation":
-                            result["status"] = 403
-                        elif action == "order":
-                            oid, symbol, direction, offset, qty, price = payload
-                            audit("order_attempt", id=oid, symbol=symbol, direction=direction,
-                                  offset=offset, quantity=qty, price=price)
-                            result["status"] = self.submit_order(api, orders, payload, positions)
-                        else:
-                            audit("cancel_attempt", id=payload)
-                            # The SDK accepts the order ID; it determines the outcome.
-                            api.cancel_order(payload)
-                            result["status"] = 200
-                    except Exception as exc:
-                        result["status"] = 503
-                        audit("command_exception", action=action, error_type=type(exc).__name__)
-                    finally:
-                        audit("command_result", action=action, id=payload[0] if action == "order" else payload,
-                              status=result.get("status", 503))
-                        with LOCK:
-                            self.inflight -= 1
-                        done.set()
+                self.process_next_command(api, orders, positions)
                 updated = api.wait_update(deadline=time.time() + 0.5)
                 if updated:
                     with self.data_lock:
@@ -711,17 +721,30 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(503, {"error": "maintenance"})
             if s is not SESSION or s.stop.is_set() or not equal(self.headers.get("Authorization", ""), "Bearer " + s.token):
                 return self.reply(401)
-            if s.inflight:
-                return self.reply(409)
+            # Independent requests may queue; only the SDK owner executes them.
             try:
                 s.inflight += 1
                 s.commands.put_nowait((action, payload, done, result))
             except queue.Full:
                 s.inflight -= 1
                 return self.reply(429)
-        if not done.wait(12):
-            audit("command_wait_timeout", action=action, id=payload[0] if action == "order" else payload)
-            return self.reply(503)
+        if not done.wait(COMMAND_WAIT_SECONDS):
+            # A queued command must not silently reach the SDK after its caller
+            # timed out. Once claimed by the worker, outcome remains uncertain.
+            with LOCK:
+                if done.is_set():
+                    status = result.get("status", 503)
+                    error = None
+                elif not result.get("started"):
+                    result["abandoned"] = True
+                    status, error = 503, "command_not_started"
+                else:
+                    status, error = 503, "command_outcome_unknown"
+            if error is not None:
+                audit("command_wait_timeout", action=action,
+                      id=payload[0] if action == "order" else payload, outcome=error)
+                return self.reply(status, {"error": error})
+            return self.reply(status)
         return self.reply(result.get("status", 503))
 
 def drain_session(timeout=30):

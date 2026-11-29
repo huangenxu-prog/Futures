@@ -3,6 +3,131 @@ import unittest
 from unittest.mock import patch
 import trade_gateway as g
 
+class CommandQueueTests(unittest.TestCase):
+    def session(self):
+        with patch.object(g, "TRADE_MODE", "simulation"), patch.object(g.threading.Thread, "start"):
+            return g.Session("test", "password")
+
+    def handler(self, session, action, payload):
+        import io
+        import json
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        raw = json.dumps(payload).encode("utf-8")
+        return SimpleNamespace(path=g.PREFIX + action,
+            headers={"Content-Length": str(len(raw)), "Authorization": "Bearer " + session.token},
+            rfile=io.BytesIO(raw), authorized=lambda: True, reply=Mock())
+
+    def order(self, oid, **changes):
+        return dict(dict(id=oid, symbol="CZCE.SR701", direction="BUY", offset="OPEN",
+                         quantity=1, price=5000.), **changes)
+
+    def test_independent_requests_and_duplicate_are_serialized_by_owner(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from unittest.mock import Mock
+        s = self.session()
+        api = Mock()
+        admitted = [g.threading.Event() for _ in range(4)]
+        enqueue = s.commands.put_nowait
+        handlers = [self.handler(s, "order", self.order("a"*32)),
+                    self.handler(s, "order", self.order("b"*32, direction="SELL", price=5001.)),
+                    self.handler(s, "order", self.order("a"*32)),
+                    self.handler(s, "cancel", {"id": "b"*32})]
+        count = 0
+        def put(item):
+            nonlocal count
+            enqueue(item)
+            admitted[count].set()
+            count += 1
+        with patch.object(g, "SESSION", s), patch.object(g, "ORDER_LEDGER", None), \
+             patch.object(g, "MAINTENANCE", g.threading.Event()), \
+             patch.object(s.commands, "put_nowait", side_effect=put):
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                jobs = []
+                for i, handler in enumerate(handlers):
+                    jobs.append(pool.submit(g.Handler.handle_request, handler, "POST"))
+                    self.assertTrue(admitted[i].wait(3))
+                self.assertEqual(s.inflight, 4)
+                for _ in handlers:
+                    s.process_next_command(api, {}, {})
+                for job in jobs:
+                    job.result(timeout=3)
+        for handler in handlers:
+            handler.reply.assert_called_once_with(200)
+        self.assertEqual(s.inflight, 0)
+        self.assertEqual(api.insert_order.call_count, 2)
+        self.assertEqual(api.insert_order.call_args_list[0].kwargs["order_id"], "a"*32)
+        self.assertEqual(api.insert_order.call_args_list[1].kwargs["order_id"], "b"*32)
+        self.assertEqual(api.insert_order.call_args_list[1].kwargs["limit_price"], 5001.)
+        api.cancel_order.assert_called_once_with("b"*32)
+
+    def test_expired_unclaimed_commands_never_reach_sdk(self):
+        from unittest.mock import Mock
+        s = self.session()
+        api = Mock()
+        handlers = [self.handler(s, "order", self.order("c"*32)),
+                    self.handler(s, "cancel", {"id": "c"*32})]
+        with patch.object(g, "SESSION", s), patch.object(g, "COMMAND_WAIT_SECONDS", 0), \
+             patch.object(g, "MAINTENANCE", g.threading.Event()):
+            for handler in handlers:
+                g.Handler.handle_request(handler, "POST")
+                handler.reply.assert_called_once_with(503, {"error": "command_not_started"})
+            self.assertEqual(s.inflight, 2)
+            for _ in handlers:
+                s.process_next_command(api, {}, {})
+        self.assertEqual(s.inflight, 0)
+        self.assertFalse(s.seen)
+        api.insert_order.assert_not_called()
+        api.cancel_order.assert_not_called()
+
+    def test_started_timeout_is_uncertain_and_not_replayed(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from unittest.mock import Mock
+        s = self.session()
+        api = Mock()
+        entered, release, admitted = (g.threading.Event() for _ in range(3))
+        enqueue = s.commands.put_nowait
+        def put(item):
+            enqueue(item)
+            admitted.set()
+        def insert(**kwargs):
+            entered.set()
+            if not release.wait(5):
+                raise RuntimeError("test synchronization failed")
+        api.insert_order.side_effect = insert
+        handler = self.handler(s, "order", self.order("d"*32))
+        with patch.object(g, "SESSION", s), patch.object(g, "ORDER_LEDGER", None), \
+             patch.object(g, "COMMAND_WAIT_SECONDS", 1), \
+             patch.object(g, "MAINTENANCE", g.threading.Event()), \
+             patch.object(s.commands, "put_nowait", side_effect=put):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                request = pool.submit(g.Handler.handle_request, handler, "POST")
+                self.assertTrue(admitted.wait(3))
+                worker = pool.submit(s.process_next_command, api, {}, {})
+                try:
+                    self.assertTrue(entered.wait(3))
+                    request.result(timeout=3)
+                    handler.reply.assert_called_once_with(503, {"error": "command_outcome_unknown"})
+                finally:
+                    release.set()
+                worker.result(timeout=3)
+            self.assertEqual(s.submit_order(api, {}, g.validate_order(self.order("d"*32))), 200)
+        api.insert_order.assert_called_once()
+        self.assertEqual(s.inflight, 0)
+
+    def test_queue_full_does_not_admit_or_increment(self):
+        from unittest.mock import Mock
+        s = self.session()
+        for _ in range(s.commands.maxsize):
+            s.commands.put_nowait(None)
+        s.inflight = s.commands.maxsize
+        handler = self.handler(s, "order", self.order("e"*32))
+        with patch.object(g, "SESSION", s), patch.object(g, "MAINTENANCE", g.threading.Event()):
+            g.Handler.handle_request(handler, "POST")
+        handler.reply.assert_called_once_with(429)
+        self.assertEqual(s.inflight, s.commands.maxsize)
+
+
 class RecoveryTests(unittest.TestCase):
     def test_uncertain_order_is_not_replayed_or_reported_success(self):
         from unittest.mock import Mock
