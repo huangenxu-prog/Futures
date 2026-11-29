@@ -38,6 +38,13 @@ import Foundation
         precondition(TradeQuotePolicy.closeCapacity(total: 5, requiresSplit: true, splitSupported: false, bucket: nil) == 5)
         precondition(TradeQuotePolicy.closeCapacity(total: 5, requiresSplit: false, splitSupported: false, bucket: nil) == 5)
         precondition(TradeQuotePolicy.closeCapacity(total: nil, requiresSplit: true, splitSupported: true, bucket: 2) == nil)
+        precondition(TradeQuotePolicy.completeMoneyTotal([10, -10]) == 0)
+        precondition(TradeQuotePolicy.completeMoneyTotal([0]) == 0)
+        precondition(TradeQuotePolicy.completeMoneyTotal([10, nil]) == nil)
+        precondition(TradeQuotePolicy.completeMoneyTotal([nil, -10]) == nil)
+        precondition(TradeQuotePolicy.completeMoneyTotal([]) == nil)
+        precondition(TradeQuotePolicy.completeMoneyTotal([10, Double.nan]) == nil)
+        precondition(TradeQuotePolicy.completeMoneyTotal([Double.greatestFiniteMagnitude, Double.greatestFiniteMagnitude]) == nil)
         print("Trade quote policy passed")
     }
 }

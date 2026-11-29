@@ -439,8 +439,8 @@ class GatewayStreamingTests(unittest.TestCase):
             self.assertEqual(hub.warm_symbols(["CZCE.MA701"]), 0)
         self.assertEqual(accepted, 1)
         self.assertEqual(len(hub.entries), 0)
-        self.assertEqual(hub.status()["pending_history"], 4)
-        self.assertEqual(set(hub.pending_history), {("CZCE.MA701", p) for p in (900, 1800, 3600, 86400)})
+        self.assertEqual(hub.status()["pending_history"], 5)
+        self.assertEqual(set(hub.pending_history), {("CZCE.MA701", p) for p in (900, 1800, 3600, 7200, 86400)})
 
     def test_warmup_skips_low_memory_without_touching_cache(self):
         hub = gateway.SharedKlineHub()
@@ -454,13 +454,27 @@ class GatewayStreamingTests(unittest.TestCase):
         from unittest.mock import Mock
         import time
         store = Mock()
-        store.read.return_value = ([{"time": 100}], time.time())
+        # A recent but incomplete file must still be warmed. Use enough bars
+        # here to exercise the complete-file fast path without filling RAM.
+        store.read.return_value = ([{"time": i} for i in range(gateway.KLINE_DATA_LENGTH + 1)], time.time())
         hub = gateway.SharedKlineHub(store=store)
         with patch.object(hub, "start"), patch.object(gateway, "favorite_warm_memory_ok", return_value=True):
             self.assertEqual(hub.warm_symbols(["CZCE.MA701"]), 1)
         self.assertFalse(hub.cache)
         self.assertFalse(hub.pending_history)
-        self.assertEqual(store.read.call_count, 4)
+        self.assertEqual(store.read.call_count, 5)
+
+    def test_recent_incomplete_disk_cache_is_scheduled_without_filling_ram(self):
+        from unittest.mock import Mock
+        import time
+        store = Mock()
+        store.read.return_value = ([{"time": 100}], time.time())
+        hub = gateway.SharedKlineHub(store=store)
+        with patch.object(hub, "start"), patch.object(gateway, "favorite_warm_memory_ok", return_value=True):
+            self.assertEqual(hub.warm_symbols(["CZCE.MA701"]), 1)
+        self.assertFalse(hub.cache)
+        self.assertEqual(set(hub.pending_history), {("CZCE.MA701", p) for p in (900, 1800, 3600, 7200, 86400)})
+        self.assertEqual(store.read.call_count, 5)
 
     def test_stream_sends_full_frame_for_corrected_previous_candle(self):
         previous = [

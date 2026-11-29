@@ -54,6 +54,17 @@ enum TradeQuotePolicy {
         guard let bucket, bucket >= 0 else { return nil }
         return min(total, bucket)
     }
+    // Do not present a subtotal as the complete money total.
+    static func completeMoneyTotal(_ values: [Double?]) -> Double? {
+        guard !values.isEmpty else { return nil }
+        var total = 0.0
+        for value in values {
+            guard let value, value.isFinite else { return nil }
+            total += value
+            guard total.isFinite else { return nil }
+        }
+        return total
+    }
     static func isFresh(_ stamp: Stamp?, now: Date = Date()) -> Bool {
         guard let stamp else { return false }
         let age = now.timeIntervalSince(stamp.date)

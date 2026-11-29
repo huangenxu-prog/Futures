@@ -1443,17 +1443,18 @@ struct TradingCenterView: View {
     }
     private func compactFills(_ fills: [CloudSnapshot.Fill], width: CGFloat) -> some View {
         let layout = RecordLayout(width: width, weights: [93, 32, 53, 28, 79, 65])
-        let profits = fills.filter { $0.offset != "OPEN" }.compactMap { $0.calculated_close_profit }.filter { $0.isFinite }
-        let total: Double? = profits.isEmpty ? nil : profits.reduce(0, +)
+        let closed = fills.filter { $0.offset == "CLOSE" || $0.offset == "CLOSETODAY" }
+        let total = TradeQuotePolicy.completeMoneyTotal(closed.map { $0.calculated_close_profit })
+        let incomplete = !closed.isEmpty && total == nil
         return VStack(spacing: 0) {
             recordBand(height: recordHeaderHeight) {
-                recordGrid(layout, ["合约", "开平", "成交价", "手数", "平仓盈亏", "时间"], header: true)
+                recordGrid(layout, ["合约", "开平", "成交价", "手数", "估算平盈", "时间"], header: true)
             }
             ForEach(fills) { f in
                 recordBand(height: recordRowHeight) {
                     recordGrid(layout, [contractName(f.symbol), recordAction(f.direction, f.offset),
                         f.price?.formatted() ?? "", String(f.quantity),
-                        f.offset != "OPEN" && f.calculated_close_profit?.isFinite == true ? money(f.calculated_close_profit, suffix: false) : "",
+                        (f.offset == "CLOSE" || f.offset == "CLOSETODAY") ? money(f.calculated_close_profit, suffix: false) : "",
                         recordTime(f.time_ns)], colors: [nil, f.direction == "BUY" ? MarketPalette.up : MarketPalette.down,
                         nil, nil, MarketPalette.movement(f.calculated_close_profit), nil])
                 }
@@ -1461,8 +1462,12 @@ struct TradingCenterView: View {
             if !fills.isEmpty {
                 recordBand(height: recordRowHeight) {
                     recordGrid(layout, ["合计", "", "", String(fills.reduce(0) { $0 + $1.quantity }),
-                        total.map { money($0, suffix: false) } ?? "", ""],
+                        closed.isEmpty ? "" : money(total, suffix: false), ""],
                         colors: [nil, nil, nil, nil, MarketPalette.movement(total), nil], bold: true)
+                }
+                if !closed.isEmpty {
+                    Text(incomplete ? "部分平仓成本缺失，无法计算完整合计" : "估算平盈按开仓成本计算，未扣手续费；柜台盈亏以账户数据为准")
+                        .font(.caption2).foregroundStyle(incomplete ? Color.yellow : Color.secondary)
                 }
             } else { Text("暂无成交或未取得数据").font(.caption).foregroundStyle(.secondary) }
         }
