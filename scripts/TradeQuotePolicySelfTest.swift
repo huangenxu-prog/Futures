@@ -45,6 +45,17 @@ import Foundation
         precondition(TradeQuotePolicy.completeMoneyTotal([]) == nil)
         precondition(TradeQuotePolicy.completeMoneyTotal([10, Double.nan]) == nil)
         precondition(TradeQuotePolicy.completeMoneyTotal([Double.greatestFiniteMagnitude, Double.greatestFiniteMagnitude]) == nil)
+        precondition(TradeQuotePolicy.shouldPoll(afterMutation: false, mutating: false, inFlight: false, lastStarted: nil, now: 10))
+        precondition(!TradeQuotePolicy.shouldPoll(afterMutation: false, mutating: false, inFlight: true, lastStarted: 1, now: 10))
+        precondition(!TradeQuotePolicy.shouldPoll(afterMutation: false, mutating: true, inFlight: false, lastStarted: 1, now: 10))
+        precondition(!TradeQuotePolicy.shouldPoll(afterMutation: false, mutating: false, inFlight: false, lastStarted: 9, now: 10))
+        precondition(TradeQuotePolicy.shouldPoll(afterMutation: false, mutating: false, inFlight: false, lastStarted: 7.5, now: 10))
+        precondition(TradeQuotePolicy.shouldPoll(afterMutation: true, mutating: true, inFlight: true, lastStarted: 10, now: 10))
+        let cacheNow = Date(timeIntervalSince1970: 100)
+        precondition(TradeQuotePolicy.isRecentCache(received: cacheNow.addingTimeInterval(-14), now: cacheNow, maxAge: 15))
+        precondition(!TradeQuotePolicy.isRecentCache(received: cacheNow.addingTimeInterval(-15), now: cacheNow, maxAge: 15))
+        precondition(!TradeQuotePolicy.isRecentCache(received: cacheNow.addingTimeInterval(1), now: cacheNow, maxAge: 15))
+        precondition(!TradeQuotePolicy.isRecentCache(received: nil, now: cacheNow, maxAge: 15))
         print("Trade quote policy passed")
     }
 }

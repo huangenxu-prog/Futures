@@ -146,7 +146,8 @@ private final class CloudTradeSession: ObservableObject {
     private var accessKey = ""
     private var endpoint: URL?
     private var generation = UUID()
-    private var refreshRequest = UUID()
+    private var refreshRequest: UUID?
+    private var lastPollStarted: TimeInterval?
     private var activeAddress = ""
     private var recovering = false
     private var retryAfter = Date.distantPast
@@ -208,7 +209,7 @@ private final class CloudTradeSession: ObservableObject {
     }
     private func install(_ data: CloudSnapshot, token: String, url: URL, address: String, key: String) {
         self.token = token; endpoint = url; accessKey = key; activeAddress = address
-        generation = UUID()
+        generation = UUID(); refreshRequest = nil; lastPollStarted = nil
         savedPendingAddress = address
         let unresolved = isLive ? "" : TradeKeychain.load(address, kind: "pending")
         pendingOrder = unresolved.isEmpty ? nil : unresolved
@@ -236,6 +237,8 @@ private final class CloudTradeSession: ObservableObject {
     func submit(symbol: String, direction: String, offset: String, price: String, quantity: String) async -> String? {
         guard canTrade, let url = endpoint, let token else { return nil }
         mutating = true; busy = true
+        // Invalidate pre-mutation reads; a fresh snapshot follows the command.
+        refreshRequest = nil
         defer { mutating = false; busy = false }
         let id = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
         guard !activeAddress.isEmpty, TradeKeychain.save(id, address: activeAddress, kind: "pending") else {
@@ -253,12 +256,14 @@ private final class CloudTradeSession: ObservableObject {
         } catch {
             if pendingOrder == id { showFeedback("提交结果未确认，请查看委托列表，勿重复下单。编号：" + id) }
         }
-        await refresh()
+        await refresh(afterMutation: true)
         return id
     }
     func cancel(_ id: String) async {
         guard signedIn, !isLive, snapshot?.simulation_orders == true, snapshot?.maintenance != true, !busy, !mutating, let url = endpoint, let token else { return }
         mutating = true; busy = true
+        // Invalidate pre-mutation reads; a fresh snapshot follows the command.
+        refreshRequest = nil
         defer { mutating = false; busy = false }
         do {
             _ = try await request(base: url, action: "cancel", key: accessKey, token: token, body: ["id": id])
@@ -267,7 +272,7 @@ private final class CloudTradeSession: ObservableObject {
         } catch {
             showFeedback("撤单结果未确认，请核对委托状态")
         }
-        await refresh()
+        await refresh(afterMutation: true)
     }
     func acknowledgeUncertainOrder() {
         clearPending()
@@ -328,12 +333,18 @@ private final class CloudTradeSession: ObservableObject {
             }
         }
     }
-    func refresh() async {
-        guard let url = endpoint, let token, signedIn else { return }
+    func refresh(afterMutation: Bool = false) async {
+        guard let url = endpoint, let token, signedIn, !Task.isCancelled else { return }
+        let started = ProcessInfo.processInfo.systemUptime
+        guard TradeQuotePolicy.shouldPoll(afterMutation: afterMutation, mutating: mutating,
+            inFlight: refreshRequest != nil, lastStarted: lastPollStarted, now: started) else { return }
         let current = generation
         let requestID = UUID()
         refreshRequest = requestID
-        let started = ProcessInfo.processInfo.systemUptime
+        lastPollStarted = started
+        defer {
+            if refreshRequest == requestID { refreshRequest = nil }
+        }
         do {
             let reply = try await request(base: url, action: "snapshot", key: accessKey, token: token, body: nil)
             guard current == generation, refreshRequest == requestID, !Task.isCancelled else { return }
@@ -345,7 +356,7 @@ private final class CloudTradeSession: ObservableObject {
             guard current == generation, refreshRequest == requestID, !Task.isCancelled else { return }
             snapshot = nil; latencyMS = nil
             if let failure = error as? CloudTradeError, case .expired = failure {
-                generation = UUID()
+                generation = UUID(); refreshRequest = nil; lastPollStarted = nil
                 _ = TradeKeychain.remove(activeAddress, kind: "session")
                 retryAfter = .distantPast
                 self.token = nil; self.endpoint = nil; self.accessKey = ""
@@ -364,7 +375,7 @@ private final class CloudTradeSession: ObservableObject {
         if !isLive && !activeAddress.isEmpty {
             _ = TradeKeychain.remove(activeAddress, kind: "session")
         }
-        generation = UUID(); snapshot = nil; signedIn = false; latencyMS = nil
+        generation = UUID(); refreshRequest = nil; lastPollStarted = nil; snapshot = nil; signedIn = false; latencyMS = nil
         feedbackTask?.cancel(); actionMessage = nil; trackedOrderID = nil; trackedFeedbackKey = nil; lastFilledOrderID = nil; awaitingCancelID = nil
         token = nil; endpoint = nil; accessKey = ""; error = nil
         defer { busy = false }
@@ -557,11 +568,11 @@ struct TradingCenterView: View {
             .confirmationDialog("确认已在快期核对委托结果？", isPresented: $unlock) {
                 Button("解除锁定") { session.acknowledgeUncertainOrder() }
             } message: { Text("未知结果可能已经下单，切勿重复提交。") }
-            .task(id: heldSymbols) {
+            .task(id: "\(heldSymbols.joined(separator: ","))-\(scenePhase)-\(session.signedIn)") {
                 let symbols = heldSymbols
-                guard !symbols.isEmpty else { return }
+                guard scenePhase == .active, session.signedIn, !symbols.isEmpty else { return }
                 while !Task.isCancelled && session.signedIn {
-                    if scenePhase == .active { await warmHoldingQuotes(symbols) }
+                    await warmHoldingQuotes(symbols)
                     do { try await Task.sleep(for: .seconds(8)) } catch { return }
                 }
             }
@@ -1208,14 +1219,19 @@ struct TradingCenterView: View {
 
     @MainActor private func warmHoldingQuotes(_ symbols: [String]) async {
         // Futures use exact symbols; options retain grouped underlying queries.
-        let contracts = symbols.filter { $0 != selected?.symbol }.map { holdingContract($0) }
+        let now = Date()
+        let contracts = symbols.filter { symbol in
+            symbol != selected?.symbol &&
+                !TradeQuotePolicy.isRecentCache(received: recentTradeQuotes[symbol]?.received, now: now, maxAge: 15)
+        }.map { holdingContract($0) }
         let futures = contracts.filter { $0.option == nil }
         let options = Dictionary(grouping: contracts.filter { $0.option != nil }) { $0.option?.underlying ?? "" }
         for item in futures {
             guard !Task.isCancelled, session.signedIn else { return }
             do {
                 let q = try await MarketDataService.contractQuote(symbol: item.symbol)
-                guard !Task.isCancelled, session.signedIn else { return }
+                guard !Task.isCancelled, session.signedIn, scenePhase == .active else { return }
+                guard item.symbol != selected?.symbol else { continue }
                 let contract = PaperContract(symbol: q.code, name: item.name, tick: q.priceTick, multiplier: q.volumeMultiple, last: q.last, bid: q.bid, ask: q.ask)
                 recentTradeQuotes[item.symbol] = CachedTradeQuote(contract: contract, details: q, optionDetails: nil, received: Date())
             } catch { /* Selected-contract refresh remains independent. */ }
@@ -1225,10 +1241,11 @@ struct TradingCenterView: View {
             guard !underlying.isEmpty else { continue }
             do {
                 let quotes = try await MarketDataService.options(for: underlying)
-                guard !Task.isCancelled, session.signedIn else { return }
+                guard !Task.isCancelled, session.signedIn, scenePhase == .active else { return }
                 let received = Date()
                 for item in items {
-                    guard let q = quotes.first(where: { $0.code == item.symbol }) else { continue }
+                    guard item.symbol != selected?.symbol,
+                          let q = quotes.first(where: { $0.code == item.symbol }) else { continue }
                     recentTradeQuotes[item.symbol] = CachedTradeQuote(contract: q.paperContract(underlying: underlying, name: item.name), details: nil, optionDetails: q, received: received)
                 }
             } catch { /* Keep any existing display cache until expiry. */ }

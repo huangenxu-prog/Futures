@@ -65,6 +65,23 @@ enum TradeQuotePolicy {
         }
         return total
     }
+    // Shared account polling is bounded; explicit post-command reconciliation
+    // must bypass the ordinary poll gate and invalidate earlier responses.
+    static func shouldPoll(afterMutation: Bool, mutating: Bool, inFlight: Bool,
+                           lastStarted: TimeInterval?, now: TimeInterval) -> Bool {
+        if afterMutation { return true }
+        guard !mutating, !inFlight else { return false }
+        guard let lastStarted else { return true }
+        return now - lastStarted >= 2.5
+    }
+
+    // Receipt time is used only for display-cache reuse, never market freshness.
+    static func isRecentCache(received: Date?, now: Date, maxAge: TimeInterval) -> Bool {
+        guard let received else { return false }
+        let age = now.timeIntervalSince(received)
+        return age >= 0 && age < maxAge
+    }
+
     static func isFresh(_ stamp: Stamp?, now: Date = Date()) -> Bool {
         guard let stamp else { return false }
         let age = now.timeIntervalSince(stamp.date)
