@@ -1,0 +1,13 @@
+{
+  "source_sha256": "d04b4c71c898025d6dc8de31df6ea1aee7318e6a63785b83d8a876b09c89894c",
+  "backup": "/root/tq_test/server/trade_gateway.py.pre-fix-20261129",
+  "service": "qihui-trade.service",
+  "pid": 592320,
+  "nrestarts": 0,
+  "active_state": "active",
+  "sub_state": "running",
+  "unauthenticated_snapshot_http": 403,
+  "owner_authorized": true,
+  "mode_checked_before_deployment": "simulation",
+  "scope": "Owner-reported deployment; no authenticated client snapshot or order round-trip yet."
+}
