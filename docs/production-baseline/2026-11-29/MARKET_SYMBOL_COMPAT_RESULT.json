@@ -1,0 +1,21 @@
+{
+  "baseline_sha256": "1e0edb50fd9a2ff49265eba0fd11dd0cfc4a2f33a586b4e501c974c0e9c0f8bf",
+  "candidate_sha256": "0c8aee61f62d0a916814db87f01a496c665f4716f1aed7c4316c10b029295912",
+  "runner_blob": "975454d0218877f87289a62921fd38a65aefec7c",
+  "owner_reported": true,
+  "passed": [
+    "sdk_missing_symbol_exception (synthetic metadata)",
+    "original repeats same invalid subscription",
+    "compatible futures/options aliases; other exchanges unchanged; ambiguous old decade rejected",
+    "alias and canonical share one subscription key",
+    "explicitly missing contract removed; healthy contracts resubscribed",
+    "repeat reserve and warm blocked for actual missing symbol",
+    "transient/permission errors do not discard contracts",
+    "quarantine expires",
+    "HTTP history/local/SSE/warm/quote/options alias routing and K-line response identity"
+  ],
+  "failed": 0,
+  "exit": 0,
+  "deployed": false,
+  "limitations": "Actual installed SDK method executed against synthetic metadata; full gateway used fake SDK and handler mocks. Historical exception content absent; exact historical cause not independently confirmed."
+}
