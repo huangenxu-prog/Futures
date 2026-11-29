@@ -4,7 +4,7 @@
   "approved_exceptions": {
     "App/Views/CloudTradingAccountView.swift": "PR #4 SDK relay and confirmed exact close contract, latest navigation retained; trade UI still requires acceptance; ALIVE display requires SDK online evidence, unchanged layout and command eligibility; persistent confirmed intent/account and SDK acknowledgement reconciliation, no layout or command eligibility policy change except existing protection record integrity; atomic multi-intent persistence and per-record reconciliation/manual review, retain existing sequential HTTP mutation and UI layout",
     "App/Models/TradeQuotePolicy.swift": "Exchange chronology and confirmed-contract checks; SDK working-state presentation validation; persistent confirmed intent/account and SDK acknowledgement reconciliation, no layout or command eligibility policy change except existing protection record integrity; atomic multi-intent persistence and per-record reconciliation/manual review, retain existing sequential HTTP mutation and UI layout",
-    "App/Models/FormulaEngine.swift": "Native STD numerical stability only; population denominator, window and missing semantics preserved; independent two-pass reference regression; additive pure pointwise math and inclusive BETWEEN, no existing formula semantics changed",
+    "App/Models/FormulaEngine.swift": "Native STD numerical stability only; population denominator, window and missing semantics preserved; independent two-pass reference regression; additive pure pointwise math and inclusive BETWEEN, no existing formula semantics changed; explicit restricted compiler dialect and stable fixed-window statistics, WH fixed EMA warmup",
     "App/Models/KlineStartupMerge.swift": "Reject explicit mismatched HTTP candle response symbol/period before merge or cache; historical strict period unchanged; no rendering or SSE changes",
     "App/Models/MarketDataService.swift": "Reject explicit mismatched HTTP candle response symbol/period before merge or cache; historical strict period unchanged; no rendering or SSE changes"
   },
@@ -21,7 +21,7 @@
     "App/Models/ExtendedIndicators.swift": "d17e53200d65457cafa8cc9c15224a64d3a72e56",
     "App/Models/ExtendedMovingAverage.swift": "bfad790d2f35420353af2525b48c4b4a6b793f77",
     "App/Models/FormulaComposition.swift": "0267fdd4e6a66eb93fce5a869ffcf7191e57ef49",
-    "App/Models/FormulaEngine.swift": "b828a6f5e9e2a4ef9fd24c9c54c074e5b1a31792",
+    "App/Models/FormulaEngine.swift": "d9dda56fbdbc1a50e87b4cceb82de7b6c210a666",
     "App/Models/FormulaIndicator.swift": "b03c699c4cd92edac81bad85604fd516c97b24b2",
     "App/Models/FuturesBacktest.swift": "6e5b13892a79bdc476f14b804d45014427d680d0",
     "App/Models/FuturesIndicatorMath.swift": "54134bc359c0e070521a7ce8983c4d7438b7c9ff",

@@ -13,3 +13,10 @@
 | 未来函数、外部数据、交易指令 | 不支持；保持沙盒 |
 
 参考：通达信官方函数表 https://help.tdx.com.cn/gspt/docs/markdown/redword/functionlist.html （数学函数和 BETWEEN 本轮重新核对）。同花顺期货通完整函数规范未取得；文华和期货通语义尚未重新核对。数学函数单元测试使用独立常数期望与缺值、溢出、非法定义域、参数数目及历史前缀检查，不等同终端导出逐根对拍。阶段1尚未提供四平台选择入口。
+
+## 阶段2：显式编译平台与固定窗口统计（未接入UI）
+
+- 阶段1构建失败：新增测试用 H 覆盖保留的 HIGH 别名；修正测试变量名（数学和定义域两处），不放宽检查。
+- FormulaProgram(source, platform:) 默认 native；原生 STD 保留总体分母及原双栈中心矩算法。TDX STD/VAR 样本分母，STDP/VARP 总体分母；仅固定正整数窗口，未实现官方支持的变量 N。窗口未满、缺值或样本 N=1 返回 nil。
+- 文华固定 EMA 按可用根数预热，复核 WH8 手册示例 6、7、8、9 -> 8；变量周期、SMA、其他窗口及缺值端行为未完整验证。文华统计函数未取得足够定义证据，暂拒绝；期货通统计同样拒绝。导入编译器仅允许阶段性已迁移函数，拒绝未验证调用，尚未提供完整导入能力。禁止将此阶段开放给普通用户；后续统一定义、编辑、预览、图表、回测构造入口。
+- 官方资料：https://help.tdx.com.cn/gspt/docs/markdown/redword/functionlist.html 和 https://www.wenhua.com.cn/guide/wh8/view7_2.html 。尚无终端逐根导出。

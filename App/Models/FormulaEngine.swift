@@ -20,6 +20,38 @@ struct FormulaBar: Sendable {
         self.volume = volume; self.openInterest = openInterest; self.closeInterest = closeInterest
     }
 }
+// Explicit compiler dialect; non-native import is deliberately limited to
+// verified subsets until their distinct window/drawing rules are implemented.
+enum FormulaPlatform: String, Codable, CaseIterable, Sendable {
+    case native, tongdaxin, hexin, wenhua
+    var title: String {
+        switch self {
+        case .native: return "期汇原生"
+        case .tongdaxin: return "通达信"
+        case .hexin: return "同花顺期货通"
+        case .wenhua: return "文华财经"
+        }
+    }
+
+    fileprivate func resolve(_ name: String) throws -> String {
+        if self == .native { return name }
+        let common: Set<String> = ["ABS","MAX","MIN","SQRT","POW"]
+        switch self {
+        case .native: return name
+        case .tongdaxin:
+            let mapped = ["STD":"#SAMPLESTD","STDP":"STD","VAR":"#SAMPLEVAR","VARP":"#POPVAR"]
+            if let fn = mapped[name] { return fn }
+            if common.contains(name) || ["EXP","LN","LOG","SIGN","FLOOR","CEILING","INTPART","SIN","COS","TAN","BETWEEN"].contains(name) { return name }
+        case .wenhua:
+            if name == "EMA" { return "#WHEMA" }
+            if common.contains(name) { return name }
+        case .hexin:
+            if common.contains(name) { return name }
+        }
+        throw FormulaFailure("\(title) 暂未验证函数：\(name)")
+    }
+}
+
 struct FormulaDefinition: Codable, Equatable, Identifiable, Sendable {
     var id = UUID()
     var name = "自定义指标"
@@ -104,8 +136,8 @@ struct FormulaProgram: Sendable {
     private let statements: [FormulaStatement]
     static let maximumBars = 20_000
 
-    init(_ source: String) throws {
-        var parser = try FormulaParser(source)
+    init(_ source: String, platform: FormulaPlatform = .native) throws {
+        var parser = try FormulaParser(source, platform: platform)
         statements = try parser.parse()
         // Validate even an empty chart: functions and variables cannot be
         // deferred until live data happens to arrive.
@@ -137,12 +169,12 @@ struct FormulaProgram: Sendable {
                 guard args.count >= 2 else { return base }
                 let p = length(args[1])
                 switch name {
-                case "REF","FILTER","MA","WMA","EMA2","HHV","LLV","HHVBARS","LLVBARS","COUNT","EXIST","EVERY","SUM","STD":
+                case "REF","FILTER","MA","WMA","EMA2","HHV","LLV","HHVBARS","LLVBARS","COUNT","EXIST","EVERY","SUM","STD","#SAMPLESTD","#SAMPLEVAR","#POPVAR":
                     return add(base,p ?? 500)
                 case "HMA":
                     let n = p ?? 500
                     return add(base,add(n,Int(sqrt(Double(n)))))
-                case "EMA","DEMA","TEMA","WILDER","SMA":
+                case "EMA","#WHEMA","DEMA","TEMA","WILDER","SMA":
                     let n = p ?? 500
                     // Multiple time constants reduce seed sensitivity.
                     // Cascades use a longer heuristic, not exact equivalence.
@@ -480,8 +512,10 @@ struct FormulaProgram: Sendable {
         }
     }
 
-    private static func populationDeviation(_ x: [Double?], period p: Int) -> [Double?] {
-        guard p <= x.count else { return Array(repeating: nil, count: x.count) }
+    private static func rollingDeviation(_ x: [Double?], period p: Int,
+                                         sample: Bool = false, variance: Bool = false) -> [Double?] {
+        let denominator = p - (sample ? 1 : 0)
+        guard denominator > 0, p <= x.count else { return Array(repeating: nil, count: x.count) }
         typealias Entry = (value: Double?, aggregate: VarianceMoments)
         var front: [Entry] = [], back: [Entry] = []
         var result = [Double?]()
@@ -500,7 +534,8 @@ struct FormulaProgram: Sendable {
             back.append((value, aggregate))
             let moments = (front.last?.aggregate ?? VarianceMoments()).merged(aggregate)
             if moments.count == p, moments.m2.isFinite, moments.m2 >= 0 {
-                result.append(finite(sqrt(moments.m2 / Double(p))))
+                let value = moments.m2 / Double(denominator)
+                result.append(finite(variance ? value : sqrt(value)))
             } else {
                 result.append(nil)
             }
@@ -560,6 +595,7 @@ struct FormulaProgram: Sendable {
             let arity: [String:Int] = [
                 "MA":2,"EMA":2,"SMA":3,"WMA":2,"HMA":2,"DEMA":2,"TEMA":2,"DMA":2,"WILDER":2,
                 "HHV":2,"LLV":2,"SUM":2,"STD":2,
+                "#SAMPLESTD":2,"#SAMPLEVAR":2,"#POPVAR":2,"#WHEMA":2,
                 "REF":2,"COUNT":2,"IF":3,"CROSS":2,"BARSLAST":1,"ABS":1,"MAX":2,"MIN":2,
                 "RANGE":3,"BETWEEN":3,"VALUEWHEN":2,"FILTER":2,"HHVBARS":2,"LLVBARS":2,"EXIST":2,"EVERY":2,"NOT":1,"BARSCOUNT":1,
                 "SQRT":1,"POW":2,"EXP":1,"LN":1,"LOG":1,"SIGN":1,
@@ -767,6 +803,20 @@ struct FormulaProgram: Sendable {
                     return previous
                 }
             }
+            if fn == "#WHEMA" {
+                // WH8 documented EMA warmup uses available observations.
+                // Fixed positive period only in this migration stage.
+                var previous: Double?, count = 0
+                return x.map { value in
+                    guard let value, value.isFinite else {
+                        previous = nil; count = 0; return nil
+                    }
+                    count = min(p, count + 1)
+                    let alpha = 2.0 / Double(count + 1)
+                    previous = finite(previous.map { $0 + alpha * (value - $0) } ?? value)
+                    return previous
+                }
+            }
             if fn == "EMA" || fn == "SMA" {
                 var alpha = 2.0 / Double(p+1)
                 if fn == "SMA" {
@@ -798,7 +848,10 @@ struct FormulaProgram: Sendable {
                     return distance ? Double(i-queue[head]) : x[queue[head]]
                 }
             }
-            if fn == "STD" { return populationDeviation(x,period:p) }
+            if ["STD","#SAMPLESTD","#SAMPLEVAR","#POPVAR"].contains(fn) {
+                return rollingDeviation(x, period:p, sample:fn == "#SAMPLESTD" || fn == "#SAMPLEVAR",
+                                        variance:fn == "#SAMPLEVAR" || fn == "#POPVAR")
+            }
             // Rolling sum, count and weighted mean in O(n).
             let booleanWindow = ["COUNT","EXIST","EVERY"].contains(fn)
             var sum = 0.0, weighted = 0.0, missing = 0
@@ -832,9 +885,11 @@ private struct FormulaParser {
     private var tokens: [FormulaToken]
     private var ranges: [NSRange]
     private var index = 0
+    private let platform: FormulaPlatform
     private var token: FormulaToken { tokens[index] }
 
-    init(_ source: String) throws {
+    init(_ source: String, platform: FormulaPlatform = .native) throws {
+        self.platform = platform
         guard source.utf8.count <= 32768 else { throw FormulaFailure("公式过长，上限32768字节") }
         let chars = Array(source)
         var result: [FormulaToken] = [], i = 0
@@ -1005,7 +1060,11 @@ private struct FormulaParser {
                 repeat { args.append(try expression(depth:depth+1)) } while accept(",")
                 try expect(")")
             }
-            return .call(name,args)
+            do {
+                return .call(try platform.resolve(name),args)
+            } catch let failure as FormulaFailure {
+                throw FormulaFailure(failure.message, range:ranges[atomIndex])
+            }
         default: throw FormulaFailure("缺少有效表达式",range:ranges[atomIndex])
         }
     }

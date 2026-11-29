@@ -349,7 +349,7 @@ struct FormulaEngineSelfTest {
         // Independently specified mathematical examples and domain boundaries.
         let math = try FormulaProgram("""
         A:SQRT(C); B:POW(C,2); D:EXP(0); E:LN(1); F:LOG(100);
-        G:SIGN(C-3); H:FLOOR(-3.5); I:CEILING(-3.5); J:INTPART(-3.5);
+        G:SIGN(C-3); FLOORTEST:FLOOR(-3.5); I:CEILING(-3.5); J:INTPART(-3.5);
         K:SIN(0); M:COS(0); N:TAN(0);
         P:BETWEEN(C,2,4); Q:BETWEEN(C,4,2); R:RANGE(C,2,4); S:RANGE(C,4,2);
         """).evaluate(bars)
@@ -371,7 +371,7 @@ struct FormulaEngineSelfTest {
         precondition(math[15].values == [0,0,0,0,0,0])
         let domains = try FormulaProgram("""
         A:SQRT(-1); B:LN(0); D:LOG(-1); E:EXP(1000);
-        F:POW(-1,0.5); G:POW(0,-1); H:SIGN(DRAWNULL);
+        F:POW(-1,0.5); G:POW(0,-1); SIGNTEST:SIGN(DRAWNULL);
         I:BETWEEN(C,DRAWNULL,4); J:POW(REF(C,1),2);
         """).evaluate(bars)
         for output in domains.prefix(8) { precondition(output.values.allSatisfy { $0 == nil }) }
@@ -384,6 +384,48 @@ struct FormulaEngineSelfTest {
         let shortMath = try causalMath.evaluate(Array(bars.prefix(4)))
         let fullMath = try causalMath.evaluate(bars)
         for i in shortMath.indices { precondition(shortMath[i].values == Array(fullMath[i].values.prefix(4))) }
+        // The old test accidentally used H (reserved high-price alias).
+        // Platform mapping must never change legacy native STD behavior.
+        let nativeStd = try FormulaProgram("ST:STD(C,3);").evaluate(bars)
+        let tdxStats = try FormulaProgram("ST:STD(C,3); SP:STDP(C,3); VA:VAR(C,3); VP:VARP(C,3); SN:STD(C,1); PN:VARP(C,1);",
+            platform:.tongdaxin).evaluate(bars)
+        precondition(tdxStats[0].values.prefix(2).allSatisfy { $0 == nil })
+        for i in 2..<bars.count {
+            near(nativeStd[0].values[i],sqrt(2.0/3.0))
+            near(tdxStats[0].values[i],1)
+            near(tdxStats[1].values[i],sqrt(2.0/3.0))
+            near(tdxStats[2].values[i],1)
+            near(tdxStats[3].values[i],2.0/3.0)
+        }
+        precondition(tdxStats[4].values.allSatisfy { $0 == nil })
+        precondition(tdxStats[5].values.allSatisfy { $0 == 0 })
+        let stableStats = try FormulaProgram("ST:STD(C,3); SP:STDP(C,3); VA:VAR(C,3); VP:VARP(C,3);",
+            platform:.tongdaxin).evaluate(deviationBars)
+        precondition(stableStats[1].values == dev[0].values)
+        let missingStats = try FormulaProgram("ST:STD(V,3); VP:VARP(V,3);",platform:.tongdaxin).evaluate([
+            FormulaBar(open:1,high:1,low:1,close:1,volume:1),
+            FormulaBar(open:1,high:1,low:1,close:1,volume:nil),
+            FormulaBar(open:1,high:1,low:1,close:1,volume:3)])
+        precondition(missingStats.allSatisfy { $0.values.allSatisfy { $0 == nil } })
+        let whBars = (6...9).map { x in
+            FormulaBar(open:Double(x),high:Double(x),low:Double(x),close:Double(x),volume:nil)
+        }
+        let whProgram = try FormulaProgram("LINE:EMA(C,4);",platform:.wenhua)
+        let whEMA = try whProgram.evaluate(whBars)
+        let nativeEMA = try FormulaProgram("LINE:EMA(C,4);").evaluate(whBars)
+        near(whEMA[0].values[3],8)
+        near(nativeEMA[0].values[3],7.824)
+        let whPrefix = try whProgram.evaluate(Array(whBars.prefix(3)))
+        precondition(whPrefix[0].values == Array(whEMA[0].values.prefix(3)))
+        for (platform, formula) in [(FormulaPlatform.hexin,"LINE:STD(C,3);"),
+                                    (.wenhua,"LINE:STD(C,3);"),
+                                    (.tongdaxin,"LINE:REFX(C,1);"),
+                                    (.tongdaxin,"LINE:STD(C,C);"),
+                                    (.wenhua,"LINE:EMA(C,C);"),
+                                    (.native,"LINE:VAR(C,3);")] {
+            do { _ = try FormulaProgram(formula,platform:platform); preconditionFailure("accepted unverified formula") }
+            catch is FormulaFailure {}
+        }
         print("Formula engine: causal state, dynamic references, confirmed segments and previous fixtures passed")
     }
 }
