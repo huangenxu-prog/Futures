@@ -22,141 +22,122 @@ class CommandQueueTests(unittest.TestCase):
         return dict(dict(id=oid, symbol="CZCE.SR701", direction="BUY", offset="OPEN",
                          quantity=1, price=5000.), **changes)
 
-    def test_independent_requests_and_duplicate_are_serialized_by_owner(self):
-        from concurrent.futures import ThreadPoolExecutor
-        from unittest.mock import Mock
+    def ready_session(self):
         s = self.session()
-        api = Mock()
-        admitted = [g.threading.Event() for _ in range(4)]
-        enqueue = s.commands.put_nowait
-        handlers = [self.handler(s, "order", self.order("a"*32)),
-                    self.handler(s, "order", self.order("b"*32, direction="SELL", price=5001.)),
-                    self.handler(s, "order", self.order("a"*32)),
-                    self.handler(s, "cancel", {"id": "b"*32})]
-        count = 0
-        def put(item):
-            nonlocal count
-            enqueue(item)
-            admitted[count].set()
-            count += 1
-        with patch.object(g, "SESSION", s), patch.object(g, "ORDER_LEDGER", None), \
-             patch.object(g, "MAINTENANCE", g.threading.Event()), \
-             patch.object(s.commands, "put_nowait", side_effect=put):
-            with ThreadPoolExecutor(max_workers=4) as pool:
-                jobs = []
-                for i, handler in enumerate(handlers):
-                    jobs.append(pool.submit(g.Handler.handle_request, handler, "POST"))
-                    self.assertTrue(admitted[i].wait(3))
-                self.assertEqual(s.inflight, 4)
-                for _ in handlers:
-                    s.process_next_command(api, {}, {})
-                for job in jobs:
-                    job.result(timeout=3)
-        for handler in handlers:
-            handler.reply.assert_called_once_with(200)
-        self.assertEqual(s.inflight, 0)
-        self.assertEqual(api.insert_order.call_count, 2)
-        self.assertEqual(api.insert_order.call_args_list[0].kwargs["order_id"], "a"*32)
-        self.assertEqual(api.insert_order.call_args_list[1].kwargs["order_id"], "b"*32)
-        self.assertEqual(api.insert_order.call_args_list[1].kwargs["limit_price"], 5001.)
-        api.cancel_order.assert_called_once_with("b"*32)
+        s.data = {"account": {}}
+        s.snapshot_monotonic = g.time.monotonic()
+        return s
+
+    def run_worker(self, s, api):
+        import sys
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        api.get_account.return_value = SimpleNamespace(balance=1, available=1)
+        api.get_position.return_value = {}
+        api.get_order.return_value = {}
+        api.get_trade.return_value = {}
+        api.wait_update.side_effect = lambda **kw: (s.stop.set() or False)
+        sdk = SimpleNamespace(TqApi=Mock(return_value=api), TqAuth=Mock(), TqKq=Mock())
+        with patch.dict(sys.modules, {"tqsdk": sdk}), patch.object(g, "ORDER_LEDGER", None):
+            s.run("test", "password")
+
+    def test_single_inflight_admission_rejects_second_request(self):
+        s = self.ready_session()
+        s.inflight = 1
+        h = self.handler(s, "order", self.order("a"*32))
+        with patch.object(g, "SESSION", s), patch.object(g, "MAINTENANCE", g.threading.Event()):
+            g.Handler.handle_request(h, "POST")
+        h.reply.assert_called_once_with(409)
+        self.assertEqual(s.inflight, 1)
+        self.assertTrue(s.commands.empty())
 
     def test_expired_unclaimed_commands_never_reach_sdk(self):
         from unittest.mock import Mock
-        s = self.session()
-        api = Mock()
-        handlers = [self.handler(s, "order", self.order("c"*32)),
-                    self.handler(s, "cancel", {"id": "c"*32})]
-        with patch.object(g, "SESSION", s), patch.object(g, "COMMAND_WAIT_SECONDS", 0), \
-             patch.object(g, "MAINTENANCE", g.threading.Event()):
-            for handler in handlers:
-                g.Handler.handle_request(handler, "POST")
-                handler.reply.assert_called_once_with(503, {"error": "command_not_started"})
-            self.assertEqual(s.inflight, 2)
-            for _ in handlers:
-                s.process_next_command(api, {}, {})
-        self.assertEqual(s.inflight, 0)
-        self.assertFalse(s.seen)
-        api.insert_order.assert_not_called()
-        api.cancel_order.assert_not_called()
+        for action, payload in (("order", self.order("c"*32)), ("cancel", {"id": "c"*32})):
+            with self.subTest(action=action):
+                s = self.ready_session()
+                h = self.handler(s, action, payload)
+                e = Mock()
+                e.wait.return_value = False
+                e.is_set.return_value = False
+                with patch.object(g, "SESSION", s), patch.object(g, "MAINTENANCE", g.threading.Event()), patch.object(g.threading, "Event", return_value=e):
+                    g.Handler.handle_request(h, "POST")
+                h.reply.assert_called_once_with(503)
+                self.assertTrue(s.commands.queue[0][3]["abandoned"])
+                api = Mock()
+                self.run_worker(s, api)
+                self.assertTrue(api.wait_update.called)
+                self.assertEqual(s.inflight, 0)
+                self.assertFalse(s.seen)
+                api.insert_order.assert_not_called()
+                api.cancel_order.assert_not_called()
 
     def test_started_timeout_is_uncertain_and_not_replayed(self):
-        from concurrent.futures import ThreadPoolExecutor
         from unittest.mock import Mock
-        s = self.session()
-        api = Mock()
-        entered, release, admitted = (g.threading.Event() for _ in range(3))
+        s = self.ready_session()
+        h = self.handler(s, "order", self.order("d"*32))
+        e = Mock()
+        e.wait.return_value = False
+        e.is_set.return_value = False
         enqueue = s.commands.put_nowait
-        def put(item):
+        def started(item):
+            item[3]["started"] = True
             enqueue(item)
-            admitted.set()
-        def insert(**kwargs):
-            entered.set()
-            if not release.wait(5):
-                raise RuntimeError("test synchronization failed")
-        api.insert_order.side_effect = insert
-        handler = self.handler(s, "order", self.order("d"*32))
-        with patch.object(g, "SESSION", s), patch.object(g, "ORDER_LEDGER", None), \
-             patch.object(g, "COMMAND_WAIT_SECONDS", 1), \
-             patch.object(g, "MAINTENANCE", g.threading.Event()), \
-             patch.object(s.commands, "put_nowait", side_effect=put):
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                request = pool.submit(g.Handler.handle_request, handler, "POST")
-                self.assertTrue(admitted.wait(3))
-                worker = pool.submit(s.process_next_command, api, {}, {})
-                try:
-                    self.assertTrue(entered.wait(3))
-                    request.result(timeout=3)
-                    handler.reply.assert_called_once_with(503, {"error": "command_outcome_unknown"})
-                finally:
-                    release.set()
-                worker.result(timeout=3)
+        with patch.object(g, "SESSION", s), patch.object(g, "MAINTENANCE", g.threading.Event()), patch.object(g.threading, "Event", return_value=e), patch.object(s.commands, "put_nowait", side_effect=started):
+            g.Handler.handle_request(h, "POST")
+        h.reply.assert_called_once_with(503)
+        self.assertFalse(s.commands.queue[0][3].get("abandoned"))
+        api = Mock()
+        self.run_worker(s, api)
+        self.assertEqual(s.inflight, 0)
+        with patch.object(g, "ORDER_LEDGER", None):
             self.assertEqual(s.submit_order(api, {}, g.validate_order(self.order("d"*32))), 200)
         api.insert_order.assert_called_once()
-        self.assertEqual(s.inflight, 0)
 
     def test_queue_full_does_not_admit_or_increment(self):
-        from unittest.mock import Mock
-        s = self.session()
+        s = self.ready_session()
         for _ in range(s.commands.maxsize):
             s.commands.put_nowait(None)
-        s.inflight = s.commands.maxsize
-        handler = self.handler(s, "order", self.order("e"*32))
+        h = self.handler(s, "order", self.order("e"*32))
         with patch.object(g, "SESSION", s), patch.object(g, "MAINTENANCE", g.threading.Event()):
-            g.Handler.handle_request(handler, "POST")
-        handler.reply.assert_called_once_with(429)
-        self.assertEqual(s.inflight, s.commands.maxsize)
+            g.Handler.handle_request(h, "POST")
+        h.reply.assert_called_once_with(429)
+        self.assertEqual(s.inflight, 0)
+        self.assertEqual(s.commands.qsize(), s.commands.maxsize)
 
 
 class RecoveryTests(unittest.TestCase):
     def test_uncertain_order_is_not_replayed_or_reported_success(self):
         from unittest.mock import Mock
-        with patch.object(g.threading.Thread, "start"):
-            s = g.Session("test", "password")
-        api = Mock()
-        api.insert_order.side_effect = RuntimeError("unknown outcome")
-        payload = ("a"*32, "CZCE.SR701", "BUY", "OPEN", 1, 5000.)
-        with self.assertRaises(RuntimeError):
-            s.submit_order(api, {}, payload)
-        self.assertEqual(s.submit_order(api, {}, payload), 503)
-        from types import SimpleNamespace
-        fields = dict(exchange_id="CZCE", instrument_id="SR701", direction="BUY",
-                      offset="OPEN", limit_price=5000., volume_orign=1,
-                      volume_left=1, status="ALIVE", last_msg="", is_error=False,
-                      exchange_order_id="", insert_date_time=0)
-        oid = payload[0]
-        self.assertEqual(s.submit_order(api, {oid: SimpleNamespace(**fields)}, payload), 503)
-        for wrong in (dict(instrument_id="SR705"), dict(exchange_id="DCE"),
-                      dict(direction="SELL"), dict(offset="CLOSE"),
-                      dict(volume_orign=2), dict(limit_price=5001.)):
-            with self.subTest(wrong=wrong):
-                mismatched = SimpleNamespace(**dict(fields, exchange_order_id="confirmed", **wrong))
-                self.assertEqual(s.submit_order(api, {oid: mismatched}, payload), 409)
-        self.assertEqual(s.submit_order(api, {oid: SimpleNamespace(**dict(fields, exchange_order_id="confirmed"))}, payload), 200)
-        self.assertEqual(s.submit_order(api, {oid: SimpleNamespace(**dict(fields, status="FINISHED", volume_left=0))}, payload), 200)
-        self.assertEqual(s.submit_order(api, {oid: SimpleNamespace(**dict(fields, status="FINISHED", is_error=True))}, payload), 200)
-        self.assertEqual(s.submit_order(api, {}, payload[:-1] + (5001.,)), 409)
-        api.insert_order.assert_called_once()
+        import tempfile
+        import os
+        with tempfile.TemporaryDirectory() as directory, patch.object(g, "ORDER_LEDGER", g.OrderIntentLedger(os.path.join(directory, "intents.sqlite3"))):
+            with patch.object(g.threading.Thread, "start"):
+                s = g.Session("test", "password")
+            api = Mock()
+            api.insert_order.side_effect = RuntimeError("unknown outcome")
+            payload = ("a"*32, "CZCE.SR701", "BUY", "OPEN", 1, 5000.)
+            with self.assertRaises(RuntimeError):
+                s.submit_order(api, {}, payload)
+            self.assertEqual(s.submit_order(api, {}, payload), 503)
+            from types import SimpleNamespace
+            fields = dict(exchange_id="CZCE", instrument_id="SR701", direction="BUY",
+                          offset="OPEN", limit_price=5000., volume_orign=1,
+                          volume_left=1, status="ALIVE", last_msg="", is_error=False,
+                          exchange_order_id="", insert_date_time=0)
+            oid = payload[0]
+            self.assertEqual(s.submit_order(api, {oid: SimpleNamespace(**fields)}, payload), 503)
+            for wrong in (dict(instrument_id="SR705"), dict(exchange_id="DCE"),
+                          dict(direction="SELL"), dict(offset="CLOSE"),
+                          dict(volume_orign=2), dict(limit_price=5001.)):
+                with self.subTest(wrong=wrong):
+                    mismatched = SimpleNamespace(**dict(fields, exchange_order_id="confirmed", **wrong))
+                    self.assertEqual(s.submit_order(api, {oid: mismatched}, payload), 409)
+            self.assertEqual(s.submit_order(api, {oid: SimpleNamespace(**dict(fields, exchange_order_id="confirmed"))}, payload), 200)
+            self.assertEqual(s.submit_order(api, {oid: SimpleNamespace(**dict(fields, status="FINISHED", volume_left=0))}, payload), 200)
+            self.assertEqual(s.submit_order(api, {oid: SimpleNamespace(**dict(fields, status="FINISHED", is_error=True))}, payload), 200)
+            self.assertEqual(s.submit_order(api, {}, payload[:-1] + (5001.,)), 409)
+            api.insert_order.assert_called_once()
 
     def test_successful_order_duplicate_does_not_resubmit(self):
         from unittest.mock import Mock
