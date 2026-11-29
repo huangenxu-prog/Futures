@@ -357,3 +357,8 @@ App 版本号 / 内部构建号：
 
 - 所有者在生产本机使用鉴权HTTP /v1/klines，白糖CZCE.SR701及CZCE.SR2701，900秒/200根；BARS_EQUAL True，响应symbol分别保留原请求。初始tracked/ready/subscriptions30/30/30；标准写法后31/31/31；兼容写法后仍31/31/31。SDK会话始终1，connected=true，未增加别名订阅；功能验收通过。
 - 周日静态行情快照验证，不等同于盘中SSE实时连续性、全部合约或长期稳定性验收；真正不存在合约的隔离在离线通过，生产未主动注入错误合约。历史故障根因高度可信但原始异常缺失，仍保留诊断。交易网关/客户端/main无变更，无需再重启。证据见 MARKET_SYMBOL_COMPAT_ACCEPTANCE.json。
+
+## 45. 2026-11-29 正式运行源码对齐 test
+
+- 按所有者继续整合授权：以原生产归档、已部署诊断补丁、已部署合约兼容补丁按顺序精确重建行情源码，逐段SHA256验证通过；交易直接使用已部署候选；local_history使用已核验生产原件。三个文件SHA256与生产提供的指纹一致，见 PRODUCTION_RUNTIME_SHA256SUMS。保留原归档及旧版本Git历史。
+- 同步 server/market_gateway.py、server/trade_gateway.py、server/local_history.py；不修改任何App、Vendor、测试、工作流或部署入口；旧部署入口继续锁定。旧test交易队列测试包含未部署的多并发准入行为，历史行情测试包含旧SharedKlineHub预热/缓存语义，可能需要后续按真实生产合同区分，不能为测试引入未授权功能。此提交触发仓库现有CI（包含iOS构建），不是部署；CI结果尚待核查。main不变，未访问或重启生产。
