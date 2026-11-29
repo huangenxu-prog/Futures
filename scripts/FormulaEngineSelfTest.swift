@@ -28,22 +28,22 @@ struct FormulaEngineSelfTest {
         near(large[2].values[0],1)
         // Independent centered two-pass population reference, including
         // large levels / small price changes, jumps, flat windows and nils.
-        let prices = [100_000_000.0, 100_000_001, 100_000_002, 100_000_003,
+        let deviationPrices = [100_000_000.0, 100_000_001, 100_000_002, 100_000_003,
                       100_000.0, 100_000.01, 100_000.02, 100_000.03,
                       100_000.03, 100_000.03, 100_000.03, 100_000.04]
-        let deviationBars = prices.map { FormulaBar(open:$0,high:$0,low:$0,close:$0,volume:$0) }
+        let deviationBars = deviationPrices.map { FormulaBar(open:$0,high:$0,low:$0,close:$0,volume:$0) }
         let dev = try FormulaProgram("A:STD(C,3);B:STD(C,1);D:STD(IF(BARSCOUNT(C)=6,DRAWNULL,C),3);E:STD(C,100);").evaluate(deviationBars)
-        for i in prices.indices {
+        for i in deviationPrices.indices {
             if i < 2 { precondition(dev[0].values[i] == nil) }
             else {
-                let window = Array(prices[(i-2)...i])
+                let window = Array(deviationPrices[(i-2)...i])
                 let anchor = window[0]
                 let centered = window.map { $0-anchor }
                 let mean = centered.reduce(0,+)/3
                 let expected = sqrt(centered.map { ($0-mean)*($0-mean) }.reduce(0,+)/3)
                 let actual = dev[0].values[i]!
                 precondition(abs(actual-expected) <= max(1e-8,abs(expected)*1e-12),
-                             "STD precision at \\(i): \\(actual) vs \\(expected)")
+                             "STD precision at \(i): \(actual) vs \(expected)")
                 if !(5...7).contains(i) { precondition(dev[2].values[i] == dev[0].values[i]) }
             }
             precondition(dev[1].values[i] == 0)
