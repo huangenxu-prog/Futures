@@ -221,6 +221,8 @@ def main():
     if args.mode == "self-test":
         self_test()
         return
+    if args.mode.startswith("apply-"):
+        raise SystemExit("QIHUI_LEGACY_DEPLOY_BLOCKED: historical patch; use a separately verified release.")
     if os.geteuid() != 0:
         raise RuntimeError("root required")
     trade = args.mode.endswith("trade")

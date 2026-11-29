@@ -204,3 +204,10 @@ App 版本号 / 内部构建号：
 - 天勤官方业务对象及交易文档：https://doc.shinnytech.com/tqsdk/latest/reference/tqsdk.objs.html 与 https://doc.shinnytech.com/tqsdk/latest/usage/trade.html 。insert_order仅进入发送队列，wait_update推进；ALIVE仅有效，is_online=true才明确报入交易所；false/缺失均不证明未报入。现行客户端原无条件将ALIVE显示已挂单，反馈去重也未区分该确认变化。只修正ALIVE展示：有SDK在线证据且状态/数量无冲突才显示挂单，其余待确认，原始字段保留；展示状态进入反馈去重键。其他回报语义维持现状，11条离线断言覆盖未确认、在线、冲突和其他状态。不改变任何交易指令、开平/撤单可用条件、提交/去重/锁定机制、界面布局或生产服务。
 - 旧部署工具仍固定历史提交：upgrade_gateway.py、bootstrap_ubuntu2404.sh、update_gateway_systemd.sh、upgrade_trade_gateway.py；禁止用于当前腾讯云生产环境。完整生产源码及local_history仍未取得；不声称仓库和生产一致。未修改部署脚本或生产环境；全局pendingOrder与网关inflight、模拟端到端验收仍待独立验证。
 - 本次仅交易状态展示、纯函数、测试及对应源码指纹/开发记录；不合并main、不部署、不重启、不发送实际委托。新CI待验证；回滚基准 `be63ea4fe26f4502a2c82d8fd0858f47cfa93b9e`。
+
+## 17. 2026-11-29 历史部署入口冻结
+
+- test 基准 `2b2ab6462d7f2d5539354627774d3093b0c93a0f`，main仍0205ce0。46d208d两次完整iOS Build 46229319893/46229316648、IPA 46229316676均成功；be63ea4完整Build 46229696056与IPA 46229692111成功，另一Build尚运行；2b2ab64新CI尚运行。App版本/内部构建号未核实。
+- 核实15个历史bootstrap/update/upgrade入口，多个固定早期commit与blob、旧阿里云地址或旧systemd流程，可能覆盖生产统一SDK架构或交易代码。按用户的历史冻结原则，14个历史CLI入口执行即明确退出78，保留原实现和文件模式；upgrade_audit_offline.py保留check/self-test，仅禁止apply-market/apply-trade。防护限当前test脚本入口，不是生产环境全局权限控制，也不保护旧分支、已复制到服务器的历史脚本或其他安装工具。不能把它当作完整部署系统。
+- 增加离线防回退测试：验证源码阻断前缀并仅执行该前缀，不执行历史安装/下载/重启逻辑；审计apply分支验证在root检查/锁及deploy之前拒绝。原有测试及源码保留，未运行任何部署脚本；新Gateway CI待验证。
+- 此次不改App/Vendor、market_gateway.py、trade_gateway.py或运行时配置，不部署、不重启、不合并main、不发送委托。生产市场/交易完整源码与local_history仍未取得，不批准任何生产覆盖。后续必须以真实生产源码、配置与明确指纹作为发布基准，独立验证回滚和模拟端到端。回滚基准 `2b2ab6462d7f2d5539354627774d3093b0c93a0f`（恢复历史脚本不代表授权运行）。

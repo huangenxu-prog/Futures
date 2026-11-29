@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Historical deployment entry: frozen until production source is archived.
+printf '%s\n' 'QIHUI_LEGACY_DEPLOY_BLOCKED: historical source; use a separately verified release.' >&2
+exit 78
 # Fresh Ubuntu 24.04 setup for Qihui read-only gateway. No credentials included.
 set -Eeuo pipefail
 umask 077

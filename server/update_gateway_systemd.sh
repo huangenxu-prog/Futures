@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Historical deployment entry: frozen until production source is archived.
+printf '%s\n' 'QIHUI_LEGACY_DEPLOY_BLOCKED: historical source; use a separately verified release.' >&2
+exit 78
 # Safe fast-path upgrade for the existing systemd-managed Alibaba VPS gateway.
 # Never copies passwords; keeps gateway loopback-only and rolls back on failure.
 set -Eeuo pipefail
