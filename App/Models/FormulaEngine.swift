@@ -399,10 +399,11 @@ struct FormulaProgram: Sendable {
 
     private static func period(_ expr: FormulaExpr, zero: Bool = false) throws -> Int {
         guard case .constant(let value) = expr, value.isFinite,
-              value.rounded() == value, value >= (zero ? 0 : 1), value <= 500 else {
-            throw FormulaFailure("周期参数必须为\(zero ? "0" : "1")～500的整数常量")
+              value.rounded() == value, value >= (zero ? 0 : 1),
+              let result = Int(exactly: value), result < Int.max else {
+            throw FormulaFailure("周期参数必须为\(zero ? "非负" : "正")整数常量，且可安全表示")
         }
-        return Int(value)
+        return result
     }
 
     private static func eval(_ expr: FormulaExpr, _ env: [String:[Double?]], _ n: Int) throws -> [Double?] {
@@ -438,7 +439,11 @@ struct FormulaProgram: Sendable {
                 }
             }
         case .call(let rawName, let args):
-            let aliases = ["EMA2":"WMA","CROSSUP":"CROSS","IFN":"IF","IFELSE":"IF"]
+            // IFN reverses the condition branches (TDX official function list).
+            if rawName == "IFN", args.count == 3 {
+                return try eval(.call("IF",[args[0],args[2],args[1]]),env,n)
+            }
+            let aliases = ["EMA2":"WMA","CROSSUP":"CROSS","IFF":"IF","IFELSE":"IF"]
             if rawName == "CROSSDOWN", args.count == 2 { return try eval(.call("CROSS",[args[1],args[0]]),env,n) }
             let fn = aliases[rawName] ?? rawName
             let arity: [String:Int] = [

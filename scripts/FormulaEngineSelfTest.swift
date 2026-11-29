@@ -9,6 +9,17 @@ struct FormulaEngineSelfTest {
             let x = Double(i)
             return FormulaBar(open:x,high:x+1,low:x-1,close:x,volume:x*10)
         }
+        let longBars = (1...1000).map { i -> FormulaBar in
+            let x = Double(i)
+            return FormulaBar(open:x,high:x,low:x,close:x,volume:1)
+        }
+        let large = try FormulaProgram("A:MA(C,1000); B:WMA(C,1000); D:EMA(C,600);").evaluate(longBars)
+        precondition(large[0].values[998] == nil)
+        near(large[0].values[999],500.5)
+        near(large[1].values[999],667)
+        near(large[2].values[0],1)
+        let inverse = try FormulaProgram("X:IFN(1,10,20); Y:IFN(0,10,20);").evaluate(bars)
+        near(inverse[0].values[0],20); near(inverse[1].values[0],10)
         let p = try FormulaProgram("A:=EMA(C,3); B:MA(C,3),COLORBLUE,LINETHICK2; E:A; R:REF(C,1); W:WMA(C,3); X:HHV(H,3)-LLV(L,3);")
         let out = try p.evaluate(bars)
         precondition(out.count == 5 && out[0].name == "B")
@@ -225,7 +236,8 @@ struct FormulaEngineSelfTest {
         """).evaluate(bars)
         precondition(compatible.count == 8 && compatible[0].color == "FF8D1E")
         near(compatible[1].values[5],7); near(compatible[2].values[5],1)
-        near(compatible[3].values[3],1); near(compatible[4].values[5],1)
+        near(compatible[3].values[3],1); near(compatible[4].values[5],0)
+        near(compatible[4].values[0],1)
         precondition(compatible[5].legendOnly && compatible[5].name == "HIDDEN")
         precondition(compatible[6].fontSize == 18 && compatible[7].color == "0000CC")
         let styles = try FormulaProgram("X:IFELSE(ISUP,C,O),COLORFF00FF,LINETHICK1,DOT; Y:IF(ISDOWN,1,ISEQUAL),DASHLINE; Z:C,NODRAW;").evaluate(bars)
