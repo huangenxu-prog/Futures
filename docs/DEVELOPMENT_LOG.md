@@ -125,3 +125,14 @@ App 版本号 / 内部构建号：
 ```
 
 开发记录是版本管理的一部分，而非事后可选说明。每次改动、修复、回滚、合并或部署都应追加实际结果。
+
+## 7. 2026-11-29 整合后源码专项复核
+
+- 分支：test；基准 `fc4b87d147059d37f7829c48223abed648dc34b3`；正式 main `0205ce05a09e0a23814ba18ff09c8cf4d76fe8fb`。本次提交以 Git 时间及完整 SHA 为准。App 版本/内部构建号仍未从 IPA 核实。
+- main/test 对比：本次审计前仅 9 个文件存在差异（6 个工作流、独立性能基准、2 个文档）；App、Vendor、server 和既有测试源码完全一致。PR #5 未合并。
+- **P0 部署阻断：仓库行情网关尚未纳入生产统一 SDK K线架构。** server/market_gateway.py 当前 SharedKlineHub（约 1025 行）明确使用独立历史和实时 TqApi；run_history（1337 行）单独请求历史，run（1445 行附近）另行订阅 2 根实时 K线。当前 hub 初始化及容量：`862: KLINE_MAX_SERIES = 8`；`863: KLINE_DATA_LENGTH = 2`；`864: KLINE_HISTORY_LENGTH = 1200  # prefetch recent history once per symbol/period`；`866: KLINE_MAX_MEMORY_SERIES = 24   # soft LRU bound; active readers take precedence`；`1508: KLINE_HUB = SharedKlineHub(store=KlineFileCache())`。历史 `af5def82a05b3eb7991b477f4a28f3d902d2be9b` 存在 UnifiedKlineHub，不能证明与现行生产文件完全一致。禁止将当前 main/test 的 market_gateway.py 部署到腾讯云；必须先重新获取实际生产源码及有效配置、核对统一模式和文件 SHA，再做迁移及离线/实测回归。不直接复制历史分支，不修改运行服务器。
+- 分页：当前 InstrumentDetailView.swift 仍为 UIKit UIPageViewController 垂直分页（55-59 行）。[46222355101](https://github.com/huangenxu-prog/Futures/actions/runs/46222355101) 的 testChartInputAndPaging 通过（32 次切换、缩放等）；testHomeEntriesAndImmediateSheet 在第 57 行失败，日志显示找不到“快捷开仓”系统 NavigationBar。源码 CloudTradingAccountView.swift 540-543、705-716 行使用 custom quickHeader 且明确隐藏系统导航栏。修正测试定位为可见 staticTexts 标题并检查可点击/可见状态，保留关闭按钮、进入合约、对齐及所有循环验收，不修改业务 UI/分页。新回归尚未执行完成，不宣布通过。
+- 交易：已核实 submit_order 直接调用 api.insert_order，撤单调用 api.cancel_order；快照时效及本地持仓拒单已撤。仍有客户端全局 pendingOrder 锁（canTrade 第 251 行）、撤单 eligibility 本地判断和服务端同一时刻仅一个命令的限制（handle_request 第 690 行附近）；以及 display_state 从 SDK 原始字段/消息映射。应独立审查网络去重与业务拦截的界线，并先建立独立指令与结果未明场景测试；本次不贸然重写交易架构。
+- 指标：两个历史指标分支尚未迁移；本次不能称已完成全部成果整合。当前 KlineStartupMerge.swift 仍含 ChartHistoryBudget 历史上限，需对比已完成的指标历史加载改动，避免将旧上限误当最新设计。
+- 已确认测试：正式 main IPA 46222382293、iOS Build 46222382290、Gateway Streaming Tests 46222382341 成功；test 性能基准 46222663846 成功；分页回归如上存在失败。PR #5 尚未合并。
+- 本次修改仅 UI 自动化测试和开发日志；保留全部 App、Vendor、server 业务文件，未部署，未触发真实交易；回滚基准 `fc4b87d147059d37f7829c48223abed648dc34b3`。下一步以新分页测试实际结果确认，并核对生产统一 SDK 行情源码后再进行整合。
