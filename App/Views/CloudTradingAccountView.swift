@@ -14,14 +14,19 @@ private enum TradeKeychain {
                 kSecAttrAccount as String: scope,
                 kSecAttrSynchronizable as String: false]
     }
-    static func load(_ address: String, kind: String = "gateway") -> String {
-        guard var q = query(address, kind: kind) else { return "" }
+    static func read(_ address: String, kind: String) -> (value: String?, readable: Bool) {
+        guard var q = query(address, kind: kind) else { return (nil, false) }
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else { return "" }
-        return String(data: data, encoding: .utf8) ?? ""
+        let status = SecItemCopyMatching(q as CFDictionary, &result)
+        if status == errSecItemNotFound { return (nil, true) }
+        guard status == errSecSuccess, let data = result as? Data,
+              let value = String(data: data, encoding: .utf8), !value.isEmpty else { return (nil, false) }
+        return (value, true)
+    }
+    static func load(_ address: String, kind: String = "gateway") -> String {
+        read(address, kind: kind).value ?? ""
     }
     static func save(_ key: String, address: String, kind: String = "gateway") -> Bool {
         guard let q = query(address, kind: kind), !key.isEmpty else { return false }
@@ -168,12 +173,21 @@ private final class CloudTradeSession: ObservableObject {
     private var retryAfter = Date.distantPast
     private var manualLogout = false
     private var savedPendingAddress = ""
+    private var activeUsername = ""
+    private var pendingIntent: TradeQuotePolicy.PendingIntent?
+    @Published private var pendingStoreReadable = false
     @discardableResult private func clearPending() -> Bool {
-        guard !savedPendingAddress.isEmpty, TradeKeychain.remove(savedPendingAddress, kind: "pending") else {
+        if let intent = pendingIntent, intent.account != activeUsername {
+            showFeedback("该委托保护记录属于其他账户，请登录原账户核对")
+            return false
+        }
+        guard pendingStoreReadable, !savedPendingAddress.isEmpty,
+              TradeKeychain.remove(savedPendingAddress, kind: "pending") else {
             showFeedback("委托保护记录未能安全清除，请核对后重试")
             return false
         }
         pendingOrder = nil
+        pendingIntent = nil
         return true
     }
     func allowManualLogin() { manualLogout = false; retryAfter = .distantPast }
@@ -199,7 +213,19 @@ private final class CloudTradeSession: ObservableObject {
         }
         guard let id = pendingOrder ?? trackedOrderID,
               let order = data.orders?.first(where: { $0.id == id }) else { return }
-        if pendingOrder == id, !clearPending() { return }
+        if pendingOrder == id {
+            guard let intent = pendingIntent else { return } // Legacy ID-only record needs manual review.
+            guard intent.matches(account: activeUsername, id: order.id, symbol: order.symbol,
+                                 direction: order.direction, offset: order.offset,
+                                 quantity: order.quantity, price: order.price) else {
+                showFeedback("委托身份核对不一致，请核对官方委托记录")
+                return
+            }
+            guard TradeQuotePolicy.PendingIntent.hasAcknowledgement(status: order.status,
+                display: order.display_state, quantity: order.quantity, remaining: order.remaining,
+                exchangeID: order.exchange_order_id, isOnline: order.is_online,
+                isDead: order.is_dead, isError: order.is_error), clearPending() else { return }
+        }
         trackedOrderID = id
         let filled = max(0, order.quantity - order.remaining)
         let key = "\(id)|\(order.presentationState ?? order.status)|\(filled)|\(order.message)"
@@ -226,12 +252,27 @@ private final class CloudTradeSession: ObservableObject {
             showFeedback(prefix + order.stateText + (order.message.isEmpty ? "" : " · " + order.message))
         }
     }
-    private func install(_ data: CloudSnapshot, token: String, url: URL, address: String, key: String, requestStarted: TimeInterval) {
-        self.token = token; endpoint = url; accessKey = key; activeAddress = address
+    private func install(_ data: CloudSnapshot, token: String, url: URL, address: String, key: String, username: String, requestStarted: TimeInterval) {
+        self.token = token; endpoint = url; accessKey = key; activeAddress = address; activeUsername = username
         generation = UUID(); refreshRequest = nil; lastPollStarted = nil
         savedPendingAddress = address
-        let unresolved = isLive ? "" : TradeKeychain.load(address, kind: "pending")
-        pendingOrder = unresolved.isEmpty ? nil : unresolved
+        pendingIntent = nil; pendingOrder = nil; pendingStoreReadable = false
+        feedbackTask?.cancel(); actionMessage = nil; awaitingCancelID = nil
+        if !isLive {
+            let stored = TradeKeychain.read(address, kind: "pending")
+            pendingStoreReadable = stored.readable
+            if let raw = stored.value {
+                pendingIntent = try? JSONDecoder().decode(TradeQuotePolicy.PendingIntent.self, from: Data(raw.utf8))
+                pendingOrder = pendingIntent?.id ?? raw
+                if pendingIntent == nil {
+                    showFeedback("旧委托保护记录缺少完整身份，请在快期核对后解除锁定")
+                } else if pendingIntent?.account != activeUsername {
+                    showFeedback("该委托保护记录属于其他账户，请登录原账户核对")
+                }
+            } else if !stored.readable {
+                showFeedback("无法读取委托保护记录，请重新登录核对；未发送委托")
+            }
+        }
         trackedOrderID = pendingOrder; trackedFeedbackKey = nil; lastFilledOrderID = nil
         reconcile(data)
         snapshotRequestStarted = requestStarted
@@ -252,7 +293,7 @@ private final class CloudTradeSession: ObservableObject {
     @Published private(set) var pendingOrder: String?
     @Published private(set) var actionMessage: String?
     private var mutating = false
-    var canTrade: Bool { signedIn && !isLive && snapshot?.order_submission_enabled != false && snapshot?.maintenance != true && !busy && !mutating && pendingOrder == nil }
+    var canTrade: Bool { signedIn && !isLive && snapshot?.order_submission_enabled != false && snapshot?.maintenance != true && !busy && !mutating && pendingStoreReadable && pendingOrder == nil }
     @discardableResult
     func submit(symbol: String, direction: String, offset: String, price: String, quantity: String) async -> String? {
         guard canTrade, let url = endpoint, let token else { return nil }
@@ -261,11 +302,21 @@ private final class CloudTradeSession: ObservableObject {
         refreshRequest = nil; snapshotRequestStarted = nil
         defer { mutating = false; busy = false }
         let id = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
-        guard !activeAddress.isEmpty, TradeKeychain.save(id, address: activeAddress, kind: "pending") else {
+        guard let exactQuantity = Int(quantity), let exactPrice = Double(price), exactPrice.isFinite else {
+            showFeedback("委托格式无效，未发送委托")
+            return nil
+        }
+        let intent = TradeQuotePolicy.PendingIntent(id: id, account: activeUsername, symbol: symbol,
+            direction: direction, offset: offset, quantity: exactQuantity, price: exactPrice)
+        guard !activeAddress.isEmpty, !activeUsername.isEmpty,
+              let encoded = try? JSONEncoder().encode(intent),
+              let record = String(data: encoded, encoding: .utf8),
+              TradeKeychain.save(record, address: activeAddress, kind: "pending") else {
             showFeedback("无法保存委托保护记录，未发送委托")
             return nil
         }
         savedPendingAddress = activeAddress
+        pendingIntent = intent
         pendingOrder = id
         trackedOrderID = id; trackedFeedbackKey = nil; lastFilledOrderID = nil
         showFeedback("正在提交模拟委托")
@@ -326,7 +377,7 @@ private final class CloudTradeSession: ObservableObject {
                     let started = ProcessInfo.processInfo.systemUptime
                     let reply = try await request(base: url, action: "snapshot", key: key, token: previous, body: nil)
                     guard let data = reply.snapshot, accepts(data, mode: mode) else { throw CloudTradeError.rejected }
-                    install(data, token: previous, url: url, address: address, key: key, requestStarted: started)
+                    install(data, token: previous, url: url, address: address, key: key, username: username, requestStarted: started)
                     return
                 } catch let failure as CloudTradeError {
                     guard case .expired = failure else { throw failure }
@@ -337,7 +388,7 @@ private final class CloudTradeSession: ObservableObject {
             let reply = try await request(base: url, action: "login", key: key, token: nil,
                                           body: ["username": username, "password": password, "mode": mode])
             guard let session = reply.token, !session.isEmpty, let data = reply.snapshot, accepts(data, mode: mode) else { throw CloudTradeError.rejected }
-            install(data, token: session, url: url, address: address, key: key, requestStarted: started)
+            install(data, token: session, url: url, address: address, key: key, username: username, requestStarted: started)
             if isLive { return } // Live credentials are configured explicitly in Settings.
             let saved = [
                 TradeKeychain.save(key, address: address),

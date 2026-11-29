@@ -2,6 +2,34 @@ import Foundation
 
 // TqSdk sends exchange-local China time, optionally with nanoseconds.
 enum TradeQuotePolicy {
+    // Persist the user-confirmed identity, never credentials or a trade instruction
+    // to be replayed. Exact equality mirrors the JSON request's Int/Double values.
+    struct PendingIntent: Codable, Equatable {
+        let id, account, symbol, direction, offset: String
+        let quantity: Int
+        let price: Double
+
+        func matches(account: String, id: String, symbol: String, direction: String,
+                     offset: String, quantity: Int, price: Double?) -> Bool {
+            self.account == account && self.id == id && self.symbol == symbol &&
+                self.direction == direction && self.offset == offset &&
+                self.quantity == quantity && self.price == price
+        }
+
+        static func hasAcknowledgement(status: String, display: String?, quantity: Int,
+                                       remaining: Int, exchangeID: String?, isOnline: Bool?,
+                                       isDead: Bool?, isError: Bool?) -> Bool {
+            guard quantity > 0, remaining >= 0, remaining <= quantity else { return false }
+            let terminal = status == "FINISHED" || isDead == true
+            guard terminal || status == "ALIVE" else { return false }
+            if let exchangeID, !exchangeID.isEmpty { return true }
+            if !terminal {
+                return isOnline == true && isError != true && remaining > 0
+            }
+            return (display == "FILLED" && remaining == 0 && isError != true) ||
+                (display == "REJECTED" && remaining == quantity && isError == true)
+        }
+    }
     struct Stamp: Comparable {
         let key: String
         let date: Date
