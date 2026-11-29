@@ -1,4 +1,9 @@
 """Add genuine option tick size and contract multiplier to the existing gateway."""
+if __name__ == "__main__":
+    import sys
+    print("QIHUI_LEGACY_DEPLOY_BLOCKED: historical source; use a separately verified release.", file=sys.stderr)
+    raise SystemExit(78)
+
 import ast
 import json
 import os

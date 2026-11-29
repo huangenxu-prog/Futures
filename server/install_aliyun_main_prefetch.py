@@ -4,6 +4,11 @@ Downloads and SHA-verifies the gateway and prefetch modules; checks gateway
 health, installs a low-priority systemd timer, rolls back on failure.
 Does not alter iOS, Nginx, or public ports, or disclose TqSdk credentials.
 """
+if __name__ == "__main__":
+    import sys
+    print("QIHUI_LEGACY_DEPLOY_BLOCKED: historical source; use a separately verified release.", file=sys.stderr)
+    raise SystemExit(78)
+
 import base64
 import hashlib
 import json

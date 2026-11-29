@@ -211,3 +211,11 @@ App 版本号 / 内部构建号：
 - 核实15个历史bootstrap/update/upgrade入口，多个固定早期commit与blob、旧阿里云地址或旧systemd流程，可能覆盖生产统一SDK架构或交易代码。按用户的历史冻结原则，14个历史CLI入口执行即明确退出78，保留原实现和文件模式；upgrade_audit_offline.py保留check/self-test，仅禁止apply-market/apply-trade。防护限当前test脚本入口，不是生产环境全局权限控制，也不保护旧分支、已复制到服务器的历史脚本或其他安装工具。不能把它当作完整部署系统。
 - 增加离线防回退测试：验证源码阻断前缀并仅执行该前缀，不执行历史安装/下载/重启逻辑；审计apply分支验证在root检查/锁及deploy之前拒绝。原有测试及源码保留，未运行任何部署脚本；新Gateway CI待验证。
 - 此次不改App/Vendor、market_gateway.py、trade_gateway.py或运行时配置，不部署、不重启、不合并main、不发送委托。生产市场/交易完整源码与local_history仍未取得，不批准任何生产覆盖。后续必须以真实生产源码、配置与明确指纹作为发布基准，独立验证回滚和模拟端到端。回滚基准 `2b2ab6462d7f2d5539354627774d3093b0c93a0f`（恢复历史脚本不代表授权运行）。
+
+## 18. 2026-11-29 接管复核与遗漏历史入口冻结
+
+- test 开发及回滚基准 `0847cb7971bfeae3e1b69c590c9d322bceb33e8e`；main `0205ce05a09e0a23814ba18ff09c8cf4d76fe8fb`；体验基准 `6a2f22f2a285575472202386ed99d5161fb901b5`。本次完成提交及时间以 Git 记录为准，App 版本/内部构建号仍未从 IPA 验证。
+- 独立比对当前 Git 树、体验基准与 client-baseline.json：152/152 文件指纹一致，无未登记变更；相对体验基准 147 个旧文件字节不变，4 个修改、1 个新增，均在例外清单。当前提交完整 iOS Build 46230385659 与 Gateway Streaming Tests 46230381548 通过；同 SHA 的 push Build 46230381648 编译及纯函数测试通过但绘图回放步骤超时8分钟，不能认定全部回归通过。未改绘图或降低验收断言。当前提交未见新 IPA 运行。
+- 发现历史入口冻结尚遗漏 11 个直接执行安装/补丁脚本，含旧阿里云固定地址、网关替换、systemd 重启、Nginx 配置。沿用上一条相同 CLI 退出78防护，保留原始内容与文件模式，并扩展既有离线防护测试清单至25个直接入口：add_kline_interest.py、add_option_metadata.py、add_quote_sizes.py、install_aliyun_main_prefetch.py、install_trade_gateway.py、patch_market_columns.py、patch_market_opening.py、patch_market_periods.py、patch_market_resources.py、patch_market_resources_offline.py、setup_ip_https_ubuntu2404.sh。只做仓库入口保护，不执行部署脚本，不限制读取历史代码；不声称覆盖已在生产复制的旧脚本、import 后直接调用函数或其他部署方式。新测试等待 CI；本轮尚未执行完整生产/模拟端到端回归。
+- 重新读取现行行情和交易源码：仓库 market_gateway.py 仍为 SharedKlineHub，内存上限24，历史/实时分别请求；与已记录生产统一模式不同，继续禁止部署。交易 pendingOrder 全局锁及服务端 inflight 限制仍存在，未擅自移除。旧平台公式引擎有 FormulaPlatform 及参数，当前 FormulaProgram 仅 source；四平台导入未完成。生产 market_gateway.py、local_history.py、trade_gateway.py 的完整实际源码仍未取得，不能归档猜测文件。
+- 本次仅历史 CLI 防护、相应离线测试和本记录；不改 App/Vendor、公式、交易、K线运行时、生产配置或 main，不部署、不重启、不启用实盘、不发送真实委托。PR #5 不合并。

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # First-time IP HTTPS for the Qihui read-only gateway on Ubuntu 24.04.
+printf '%s\n' 'QIHUI_LEGACY_DEPLOY_BLOCKED: historical source; use a separately verified release.' >&2
+exit 78
 # Certbot uses HTTP-01 webroot so renewals never interrupt Nginx or TqSdk.
 set -Eeuo pipefail
 umask 077
