@@ -64,7 +64,6 @@ struct StrategyBacktestView: View {
     @State private var target = 2.0
     @State private var protectProfit = true
     @State private var historyCount = 500
-    private let warmupCount = 500
     @State private var resultTimes: [Int64] = []
     @State private var phase = ""
     @State private var running = false
@@ -333,7 +332,13 @@ struct StrategyBacktestView: View {
         parameters.breakEvenAfterProfit = protectProfit
         parameters.reverseOnSignal = reverse
         let p = parameters
-        let requested = historyCount, warmup = warmupCount
+        let requested = historyCount
+        let warmup: Int
+        do { warmup = try FormulaProgram(source).suggestedWarmup }
+        catch { self.error = error.localizedDescription; return }
+        guard warmup <= FormulaProgram.maximumBars - 50 else {
+            error = "公式预热需求超过当前计算容量，无法可靠回测"; return
+        }
         guard p.valid, requested >= 50, requested <= FormulaProgram.maximumBars - warmup else {
             error = "回测参数无效，样本须为50～\(FormulaProgram.maximumBars - warmup)根（另留指标预热数据）"; return
         }
@@ -352,7 +357,10 @@ struct StrategyBacktestView: View {
                 guard closed.count >= 50 else { throw FormulaFailure("有效历史不足50根") }
                 // Preserve at least 50 tradable bars when the exchange
                 // returns less history than requested; never invent data.
-                let startIndex = max(0, closed.count-requested)
+                guard closed.count >= warmup + 50 else {
+                    throw FormulaFailure("实际历史仅\(closed.count)根，建议预热\(warmup)根并至少保留50根有效样本；无法可靠回测")
+                }
+                let startIndex = max(warmup, closed.count-requested)
                 let testCount = closed.count-startIndex
                 guard testCount >= 50 else { throw FormulaFailure("有效回测样本不足50根") }
                 let bars = closed.map { FormulaBar(open:$0.open,high:$0.high,low:$0.low,close:$0.close,
@@ -372,7 +380,7 @@ struct StrategyBacktestView: View {
                 formatter.timeZone = TimeZone(identifier:"Asia/Shanghai")
                 formatter.dateFormat = "yyyy-MM-dd HH:mm"
                 if let first = closed.dropFirst(startIndex).first, let last = closed.last {
-                    coverage = "目标样本\(requested)根，实际\(testCount)根，预热\(startIndex)/\(warmup)根，排除最新一根。\(formatter.string(from:Date(timeIntervalSince1970:Double(first.time)))) 至 \(formatter.string(from:Date(timeIntervalSince1970:Double(last.time))))。样本内结果，不代表未来收益。\(researchNote)"
+                    coverage = "目标样本\(requested)根，实际\(testCount)根，预热\(startIndex)/\(warmup)根，排除最新一根。\(formatter.string(from:Date(timeIntervalSince1970:Double(first.time)))) 至 \(formatter.string(from:Date(timeIntervalSince1970:Double(last.time))))。预热为估算，动态引用及递推初值仍可能受历史覆盖影响。样本内结果，不代表未来收益。\(researchNote)"
                 }
             } catch is CancellationError {} catch { self.error = error.localizedDescription }
         }

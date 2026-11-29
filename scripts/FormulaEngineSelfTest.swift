@@ -9,6 +9,14 @@ struct FormulaEngineSelfTest {
             let x = Double(i)
             return FormulaBar(open:x,high:x+1,low:x-1,close:x,volume:x*10)
         }
+        let shortWarmup = try FormulaProgram("A:EMA(C,20);")
+        precondition(shortWarmup.suggestedWarmup == 500)
+        let nestedWarmup = try FormulaProgram("N:=1000; A:MA(C,N); B:REF(A,100);")
+        precondition(nestedWarmup.suggestedWarmup == 1100)
+        let emaWarmup = try FormulaProgram("A:EMA(EMA(C,600),1000);")
+        precondition(emaWarmup.suggestedWarmup == 8000)
+        let hugeWarmup = try FormulaProgram("A:MA(C,1000000000);")
+        precondition(hugeWarmup.suggestedWarmup == FormulaProgram.maximumBars)
         let longBars = (1...1000).map { i -> FormulaBar in
             let x = Double(i)
             return FormulaBar(open:x,high:x,low:x,close:x,volume:1)

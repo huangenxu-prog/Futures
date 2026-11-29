@@ -184,6 +184,14 @@ struct ProfessionalChartHost: View {
         VStack(spacing: 0) {
             TradingChartView(model: model)
                 .frame(maxHeight: .infinity)
+            if let status = formulaStatus {
+                Text(status)
+                    .font(.caption2)
+                    .foregroundStyle(MarketPalette.muted)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 6)
+            }
             if displaySettings.toolbarKinds.contains(.intraday), displaySettings.enabled.contains(.intraday), !isReplay {
                 IntradayPane(symbol:symbol,previousSettlement:previousSettlement,isActive:isInteractive)
                     .frame(height:120)
@@ -280,6 +288,15 @@ struct ProfessionalChartHost: View {
             historyTask = nil
             model.activeDrawingTool = nil
         }
+    }
+
+    private var formulaStatus: String? {
+        let messages = model.indicators.compactMap { indicator -> String? in
+            guard indicator is QihuiFormulaIndicator,
+                  let status = model.output(for: indicator.id)?.statusText else { return nil }
+            return indicator.displayName + "：" + status
+        }
+        return messages.isEmpty ? nil : messages.joined(separator: "；")
     }
 
     private func indicatorLabel(_ title:String,active:Bool)->some View {

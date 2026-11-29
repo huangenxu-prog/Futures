@@ -1,4 +1,6 @@
+import Foundation
 import TradingChart
+import OSLog
 
 struct QihuiFormulaIndicator: ChartIndicator {
     let definition: FormulaDefinition
@@ -12,7 +14,15 @@ struct QihuiFormulaIndicator: ChartIndicator {
             FormulaBar(open:$0.open,high:$0.high,low:$0.low,close:$0.close,volume:$0.volume,
                        openInterest:$0.openInterest,closeInterest:$0.closeInterest)
         }
-        guard let outputs = try? program.evaluate(bars) else { return .empty }
+        let outputs: [FormulaOutput]
+        do {
+            outputs = try program.evaluate(bars)
+        } catch is CancellationError {
+            return IndicatorOutput(statusText: "计算已取消")
+        } catch {
+            Logger(subsystem: "Qihui", category: "Formula").error("Indicator \(definition.name, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            return IndicatorOutput(statusText: "计算失败：\(error.localizedDescription)")
+        }
         var lines: [IndicatorLine] = []
         var legendValues: [IndicatorLine] = []
         var histograms: [IndicatorHistogram] = []
@@ -66,9 +76,15 @@ struct QihuiFormulaIndicator: ChartIndicator {
                     style:IndicatorLineStyle(color:color,width:output.width,dash:output.dash),paletteSlot:index))
             }
         }
+        // A drawing-only formula can legitimately have no signal. Only
+        // numeric series with no defined value receive a missing-data status.
+        let numeric = outputs.filter { $0.drawing == nil }
+        let missing = !numeric.isEmpty && numeric.allSatisfy { output in
+            !output.values.contains { $0?.isFinite == true }
+        }
         return IndicatorOutput(lines:lines,histograms:histograms,
                                sticks:sticks.enumerated().sorted { a,b in a.element.time == b.element.time ? a.offset < b.offset : a.element.time < b.element.time }.map(\.element),
                                signals:signals.sorted { $0.time < $1.time },
-                               segmentSeries:segmentSeries,legendValues:legendValues)
+                               segmentSeries:segmentSeries,statusText:missing ? "指标暂无有效数值，请检查历史或公式" : nil,legendValues:legendValues)
     }
 }

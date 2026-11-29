@@ -112,6 +112,61 @@ struct FormulaProgram: Sendable {
         _ = try evaluate([])
     }
 
+    /// Conservative warm-up estimate, not a guarantee of convergence or
+    /// coverage for data-dependent offsets and recursive formulas.
+    var suggestedWarmup: Int {
+        let cap = Self.maximumBars
+        var constants: [String: Double] = [:]
+        var dependencies: [String: Int] = [:]
+        func add(_ a: Int, _ b: Int) -> Int { min(cap, a + b) }
+        func length(_ expr: FormulaExpr) -> Int? {
+            guard case .constant(let v) = expr, v.isFinite, v >= 0,
+                  v.rounded() == v else { return nil }
+            return Int(min(Double(cap),v))
+        }
+        func estimate(_ expr: FormulaExpr) -> Int {
+            switch expr {
+            case .constant, .text: return 0
+            case .variable(let name): return dependencies[name] ?? 0
+            case .unary(_,let value): return estimate(value)
+            case .binary(_,let lhs,let rhs): return max(estimate(lhs),estimate(rhs))
+            case .call(let name,let args):
+                let base = args.map { estimate($0) }.max() ?? 0
+                if ["CROSS","CROSSUP","CROSSDOWN"].contains(name) { return add(base,1) }
+                if ["BARSLAST","VALUEWHEN","DMA","BARSCOUNT"].contains(name) { return max(base,500) }
+                guard args.count >= 2 else { return base }
+                let p = length(args[1])
+                switch name {
+                case "REF","FILTER","MA","WMA","EMA2","HHV","LLV","HHVBARS","LLVBARS","COUNT","EXIST","EVERY","SUM","STD":
+                    return add(base,p ?? 500)
+                case "HMA":
+                    let n = p ?? 500
+                    return add(base,add(n,Int(sqrt(Double(n)))))
+                case "EMA","DEMA","TEMA","WILDER","SMA":
+                    let n = p ?? 500
+                    // Multiple time constants reduce seed sensitivity.
+                    // Cascades use a longer heuristic, not exact equivalence.
+                    let factor = name == "TEMA" ? 15 : name == "DEMA" ? 10 : 5
+                    let effective: Int
+                    if name == "SMA", args.count == 3, let m = length(args[2]), m > 0 {
+                        effective = min(cap,Int(ceil(Double(n)/Double(m))))
+                    } else { effective = n }
+                    return add(base,min(cap,effective*factor))
+                default: return base
+                }
+            }
+        }
+        var maximum = 500
+        for statement in statements {
+            let expr = Self.substitute(statement.expr,constants)
+            let needed = estimate(expr)
+            dependencies[statement.name] = needed
+            maximum = max(maximum,needed)
+            if case .constant(let value) = expr { constants[statement.name] = value }
+        }
+        return maximum
+    }
+
     var signalChoices: [FormulaSignalChoice] {
         statements.enumerated().compactMap { index, statement in
             guard statement.drawing, case .call(let fn, let args) = statement.expr, args.count == 3 else { return nil }
