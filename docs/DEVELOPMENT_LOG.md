@@ -322,3 +322,8 @@ App 版本号 / 内部构建号：
 - 用户执行原生产源码审计脚本：12通过、5失败（malformed_login_returns_400 AttributeError；unknown_position_not_flat、fractional_position_not_truncated、uncertain_order_not_success_from_placeholder、unstarted_timeout_not_left_executable 均AssertionError）。历史实际超时仅证实已开始的请求结果不确定；未开始超时风险是离线复现，不代表已发生实际迟到订单。
 - 以原生产归档为基础生成 `docs/production-baseline/2026-11-29/trade_gateway_candidate.py`，仅修复非法登录JSON对象检查、未知/小数/负持仓拒绝发布、同ID不确定占位对象不得冒充本地成功、HTTP超时与worker领取原子协调（未领取则放弃，已领取保持未知）。保留生产单inflight限制、ALIVE撤单对象、平仓警告转发、200响应明确非broker ack、禁用定时重启。不覆盖现有test运行文件，不改main，不部署。
 - `docs/production-baseline/2026-11-29/audit_trade_candidate.py` 校验当前生产原始SHA256，内嵌候选源码和18项离线测试；只写临时目录。强化未开始超时测试：实际执行worker但使用注入的假SDK，确认未调用insert_order；额外检查已开始超时保持不确定。尚未运行，待所有者执行。
+
+## 38. 2026-11-29 生产交易最小修复候选离线验收通过
+
+- 所有者执行已校验Git blob的audit_trade_candidate.py（raw下载超时，GitHub API下载49530字节成功）。实际候选SHA256 d04b4c71c898025d6dc8de31df6ea1aee7318e6a63785b83d8a876b09c89894c。18项全部PASS，exit=0；原版12通过5失败，5项缺陷测试现通过，额外已开始超时未知状态测试通过。
+- 此为模拟对象、临时数据库及假SDK验证，不是盘中真实SDK或客户端验收，不证明不同ID重复意图安全。候选未部署，生产交易源码仍保持上次核验版本；本次仅归档验收证据。部署与交易重启须另获所有者明确授权。保持现有界面、架构、单请求限制、撤单和平仓行为；不合并main。
