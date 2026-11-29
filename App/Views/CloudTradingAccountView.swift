@@ -78,8 +78,14 @@ private struct CloudSnapshot: Decodable {
         let display_state: String?
         let trade_price: Double?
         let exchange_order_id: String?
+        let is_dead, is_online, is_error: Bool?
+        var terminal: Bool { status == "FINISHED" || is_dead == true }
+        var potentiallyOpen: Bool {
+            status == "ALIVE" && !terminal && quantity > 0 && remaining > 0 && remaining <= quantity
+        }
         var confirmed: Bool {
-            TradeQuotePolicy.confirmedOrder(status: status, state: display_state, quantity: quantity, remaining: remaining, exchangeID: exchange_order_id)
+            TradeQuotePolicy.confirmedOrder(status: status, state: display_state, quantity: quantity,
+                remaining: remaining, exchangeID: exchange_order_id, isDead: is_dead, isError: is_error)
         }
         var stateText: String {
             guard quantity > 0, remaining >= 0, remaining <= quantity else { return "数量异常" }
@@ -90,7 +96,7 @@ private struct CloudSnapshot: Decodable {
             case "CANCELED": return confirmed ? "已撤" : "待确认"
             case "PARTIAL_CANCELED": return confirmed ? "部成部撤" : "待确认"
             case "REJECTED": return confirmed ? "废单" : "待确认"
-            default: return status == "FINISHED" ? "结束待确认" : "待确认"
+            default: return terminal ? "结束待确认" : "待确认"
             }
         }
     }
@@ -187,7 +193,7 @@ private final class CloudTradeSession: ObservableObject {
         }
     }
     private func reconcile(_ data: CloudSnapshot) {
-        if let id = awaitingCancelID, let order = data.orders?.first(where: { $0.id == id }), order.status == "FINISHED", order.confirmed {
+        if let id = awaitingCancelID, let order = data.orders?.first(where: { $0.id == id }), order.terminal, order.confirmed {
             awaitingCancelID = nil
             showFeedback("委托状态：" + order.stateText, transient: order.display_state == "CANCELED" || order.display_state == "PARTIAL_CANCELED" || order.display_state == "FILLED")
         }
@@ -217,7 +223,7 @@ private final class CloudTradeSession: ObservableObject {
             trackedOrderID = nil
             showFeedback(prefix + order.stateText, transient: true)
         default:
-            if order.status == "FINISHED" { trackedOrderID = nil }
+            if order.terminal { trackedOrderID = nil }
             showFeedback(prefix + order.stateText + (order.message.isEmpty ? "" : " · " + order.message))
         }
     }
@@ -1399,7 +1405,7 @@ struct TradingCenterView: View {
                             } else if tab == "成交" {
                                 compactFills((snapshot.fills ?? []).sorted { $0.time_ns > $1.time_ns }, width: geometry.size.width)
                             } else {
-                                compactOrders((snapshot.orders ?? []).filter { tab != "挂单" || $0.status == "ALIVE" }.sorted {
+                                compactOrders((snapshot.orders ?? []).filter { tab != "挂单" || $0.potentiallyOpen }.sorted {
                                     ($0.time_ns ?? 0) == ($1.time_ns ?? 0) ? $0.id > $1.id : ($0.time_ns ?? 0) > ($1.time_ns ?? 0)
                                 }, width: geometry.size.width)
                             }
@@ -1550,7 +1556,7 @@ struct TradingCenterView: View {
                         .foregroundStyle(MarketPalette.up)
                         .frame(width: layout.widths[i], height: recordRowHeight)
                         .contentShape(Rectangle())
-                        .disabled(session.busy || session.isLive || o.status != "ALIVE")
+                        .disabled(session.busy || session.isLive || !o.potentiallyOpen)
                         .accessibilityLabel("撤单 " + contractName(o.symbol))
                 } else {
                     recordCell(values[i], width: layout.widths[i], alignment: i == 0 ? .leading : .center)
@@ -1561,6 +1567,7 @@ struct TradingCenterView: View {
     }
 
     private func canceledQuantity(_ order: CloudSnapshot.Order) -> String {
+        guard order.confirmed else { return "--" }
         switch order.display_state {
         case "CANCELED", "PARTIAL_CANCELED": return String(max(0, order.remaining))
         case "FILLED", "ALIVE", "PARTIAL": return "0"
@@ -1741,7 +1748,7 @@ struct TradingCenterView: View {
                 }
             }
             confirmationButtons("确认撤单", tint: MarketPalette.up,
-                                enabled: order?.status == "ALIVE" && !session.busy && !session.isLive,
+                                enabled: order?.potentiallyOpen == true && !session.busy && !session.isLive,
                                 cancel: { cancelID = nil }) {
                 cancelID = nil
                 Task { await session.cancel(id) }

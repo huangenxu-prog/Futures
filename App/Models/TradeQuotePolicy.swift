@@ -95,16 +95,19 @@ enum TradeQuotePolicy {
         return elapsed + Double(serverAgeMS) / 1000 <= 5
     }
 
-    static func confirmedOrder(status: String, state: String?, quantity: Int, remaining: Int, exchangeID: String?) -> Bool {
+    static func confirmedOrder(status: String, state: String?, quantity: Int, remaining: Int,
+                               exchangeID: String?, isDead: Bool? = nil, isError: Bool? = nil) -> Bool {
         guard quantity > 0, remaining >= 0, remaining <= quantity else { return false }
         let acknowledged = !(exchangeID ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let terminal = status == "FINISHED" || isDead == true
+        let open = status == "ALIVE" && !terminal && isError != true
         switch state {
-        case "ALIVE": return status == "ALIVE" && remaining == quantity && acknowledged
-        case "PARTIAL": return status == "ALIVE" && remaining > 0 && remaining < quantity && acknowledged
-        case "FILLED": return status == "FINISHED" && remaining == 0
-        case "REJECTED": return status == "FINISHED" && remaining == quantity
-        case "CANCELED": return status == "FINISHED" && remaining == quantity && acknowledged
-        case "PARTIAL_CANCELED": return status == "FINISHED" && remaining > 0 && remaining < quantity && acknowledged
+        case "ALIVE": return open && remaining == quantity && acknowledged
+        case "PARTIAL": return open && remaining > 0 && remaining < quantity && acknowledged
+        case "FILLED": return terminal && remaining == 0
+        case "REJECTED": return terminal && remaining == quantity && isError != false
+        case "CANCELED": return terminal && remaining == quantity && isError != true && acknowledged
+        case "PARTIAL_CANCELED": return terminal && remaining > 0 && remaining < quantity && isError != true && acknowledged
         default: return false
         }
     }

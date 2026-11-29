@@ -70,6 +70,13 @@ import Foundation
         precondition(!TradeQuotePolicy.confirmedOrder(status: "FINISHED", state: "FILLED", quantity: 2, remaining: 1, exchangeID: "ex"))
         precondition(!TradeQuotePolicy.confirmedOrder(status: "FINISHED", state: "UNKNOWN", quantity: 2, remaining: 2, exchangeID: "ex"))
         precondition(!TradeQuotePolicy.confirmedOrder(status: "ALIVE", state: "ALIVE", quantity: 2, remaining: -1, exchangeID: "ex"))
+        precondition(TradeQuotePolicy.confirmedOrder(status: "ALIVE", state: "FILLED", quantity: 2, remaining: 0, exchangeID: nil, isDead: true))
+        precondition(TradeQuotePolicy.confirmedOrder(status: "ALIVE", state: "REJECTED", quantity: 2, remaining: 2, exchangeID: nil, isDead: true, isError: true))
+        precondition(TradeQuotePolicy.confirmedOrder(status: "ALIVE", state: "PARTIAL_CANCELED", quantity: 2, remaining: 1, exchangeID: "ex", isDead: true))
+        precondition(!TradeQuotePolicy.confirmedOrder(status: "ALIVE", state: "ALIVE", quantity: 2, remaining: 2, exchangeID: "ex", isDead: true))
+        precondition(!TradeQuotePolicy.confirmedOrder(status: "ALIVE", state: "FILLED", quantity: 2, remaining: 0, exchangeID: nil))
+        precondition(!TradeQuotePolicy.confirmedOrder(status: "FINISHED", state: "FINISHED", quantity: 2, remaining: 2, exchangeID: "ex", isDead: true))
+        precondition(!TradeQuotePolicy.confirmedOrder(status: "FINISHED", state: "CANCELED", quantity: 2, remaining: 2, exchangeID: "ex", isError: true))
         print("Trade quote policy passed")
     }
 }
