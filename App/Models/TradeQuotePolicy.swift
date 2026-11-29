@@ -72,7 +72,7 @@ enum TradeQuotePolicy {
         if afterMutation { return true }
         guard !mutating, !inFlight else { return false }
         guard let lastStarted else { return true }
-        return now - lastStarted >= 2.5
+        return now - lastStarted >= 0.8
     }
 
     // Receipt time is used only for display-cache reuse, never market freshness.
@@ -83,7 +83,7 @@ enum TradeQuotePolicy {
     }
 
     // Server-reported snapshot age plus total elapsed time since request start
-    // conservatively bounds age. Missing source age fails closed.
+    // conservatively bounds age. Missing source age is unknown (display only).
     // Neither establishes broker connectivity.
     static func accountSnapshotUsable(serverAgeMS: Int?, requestStarted: TimeInterval?, now: TimeInterval) -> Bool {
         guard let requestStarted, requestStarted.isFinite, now.isFinite else { return false }
@@ -95,22 +95,6 @@ enum TradeQuotePolicy {
         return elapsed + Double(serverAgeMS) / 1000 <= 5
     }
 
-    static func confirmedOrder(status: String, state: String?, quantity: Int, remaining: Int,
-                               exchangeID: String?, isDead: Bool? = nil, isError: Bool? = nil) -> Bool {
-        guard quantity > 0, remaining >= 0, remaining <= quantity else { return false }
-        let acknowledged = !(exchangeID ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let terminal = status == "FINISHED" || isDead == true
-        let open = status == "ALIVE" && !terminal && isError != true
-        switch state {
-        case "ALIVE": return open && remaining == quantity && acknowledged
-        case "PARTIAL": return open && remaining > 0 && remaining < quantity && acknowledged
-        case "FILLED": return terminal && remaining == 0
-        case "REJECTED": return terminal && remaining == quantity && isError != false
-        case "CANCELED": return terminal && remaining == quantity && isError != true && acknowledged
-        case "PARTIAL_CANCELED": return terminal && remaining > 0 && remaining < quantity && isError != true && acknowledged
-        default: return false
-        }
-    }
     static func isFresh(_ stamp: Stamp?, now: Date = Date()) -> Bool {
         guard let stamp else { return false }
         let age = now.timeIntervalSince(stamp.date)

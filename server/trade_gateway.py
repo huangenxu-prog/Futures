@@ -144,9 +144,7 @@ def validate_order(body):
         raise ValueError("invalid symbol")
     if direction not in ("BUY", "SELL") or offset not in ("OPEN", "CLOSE", "CLOSETODAY"):
         raise ValueError("invalid direction or offset")
-    if offset == "CLOSETODAY" and symbol.split(".")[0] not in ("SHFE", "INE"):
-        raise ValueError("invalid close today")
-    if quantity <= 0 or not math.isfinite(price) or not 0 < price <= 1e8:
+    if quantity <= 0 or not math.isfinite(price) or price <= 0:
         raise ValueError("invalid price or volume")
     return oid, symbol, direction, offset, quantity, price
 
@@ -436,19 +434,12 @@ class Session:
                             oid, symbol, direction, offset, qty, price = payload
                             audit("order_attempt", id=oid, symbol=symbol, direction=direction,
                                   offset=offset, quantity=qty, price=price)
-                            if (self.snapshot_monotonic is None
-                                    or time.monotonic() - self.snapshot_monotonic > 5):
-                                result["status"] = 503
-                            else:
-                                result["status"] = self.submit_order(api, orders, payload, positions)
+                            result["status"] = self.submit_order(api, orders, payload, positions)
                         else:
                             audit("cancel_attempt", id=payload)
-                            order = orders.get(payload)
-                            if order is None or order.status != "ALIVE":
-                                result["status"] = 409
-                            else:
-                                api.cancel_order(order)
-                                result["status"] = 200
+                            # The SDK accepts the order ID; it determines the outcome.
+                            api.cancel_order(payload)
+                            result["status"] = 200
                     except Exception as exc:
                         result["status"] = 503
                         audit("command_exception", action=action, error_type=type(exc).__name__)
@@ -544,18 +535,8 @@ class Session:
                 return 503
             audit("order_reconciled", id=oid, state=row["display_state"])
             return 200
-        if len(self.seen) >= 1000:
-            return 429
-        if offset != "OPEN":
-            # Existing durable intents must remain uncertain, not be interpreted
-            # as rejected merely because the position has changed.
-            prior = ORDER_LEDGER.lookup(self.ledger_namespace(), oid) if ORDER_LEDGER is not None else None
-            if prior is not None:
-                return 503 if prior == payload else 409
-            capacity = close_capacity(positions, symbol, direction, offset)
-            if capacity is None or qty > capacity:
-                audit("close_capacity_rejected", id=oid, quantity=qty, capacity=capacity)
-                return 422
+        # Do not decide tradability from a local position snapshot.
+        # The SDK receives the confirmed command unchanged.
         if ORDER_LEDGER is not None:
             namespace = self.ledger_namespace()
             reservation = ORDER_LEDGER.reserve(namespace, payload)
@@ -689,12 +670,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(405)
         if s.mode != "simulation":
             return self.reply(403)
-        if data is None:
-            return self.reply(503)
-        age = data.get("snapshot_age_ms")
         action = self.path[len(PREFIX):]
-        if action == "order" and (age is None or age > 5000):
-            return self.reply(503)
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 < length <= 8192:
