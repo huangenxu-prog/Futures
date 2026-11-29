@@ -951,7 +951,7 @@ struct TradingCenterView: View {
                 Text("报价陈旧或时间异常，请核对委托价格").font(.caption).foregroundStyle(Color.yellow)
             }
             if !tradeMetadataReady {
-                Text("正在核实合约交易参数").font(.caption).foregroundStyle(Color.yellow)
+                Text("合约参数尚未完整取得，委托以SDK回报为准").font(.caption).foregroundStyle(Color.yellow)
             }
         }
     }
@@ -1049,7 +1049,8 @@ struct TradingCenterView: View {
     }
 
     private var closeCandidates: [Bool] {
-        [true, false].filter { (availableToClose($0) ?? 0) > 0 }
+        guard let position = selectedPosition else { return [] }
+        return [true, false].filter { $0 ? position.long > 0 : position.short > 0 }
     }
 
     private var preferredCloseSide: Bool? {
@@ -1077,8 +1078,8 @@ struct TradingCenterView: View {
         }.buttonStyle(.plain).disabled(!enabled)
             .confirmationDialog("选择平仓方向", isPresented: $chooseCloseSide) {
                 if let p = session.snapshot?.positions.first(where: { $0.symbol == selected?.symbol }) {
-                    Button("平多") { beginClose(p, long: true) }.disabled((availableToClose(true) ?? 0) <= 0)
-                    Button("平空") { beginClose(p, long: false) }.disabled((availableToClose(false) ?? 0) <= 0)
+                    Button("平多") { beginClose(p, long: true) }.disabled(p.long <= 0)
+                    Button("平空") { beginClose(p, long: false) }.disabled(p.short <= 0)
                 }
                 Button("取消", role: .cancel) {}
             }
@@ -1574,7 +1575,7 @@ struct TradingCenterView: View {
     private func beginClose(_ p: CloudSnapshot.Position, long: Bool) {
         IndicatorKeyboard.dismiss()
         if selected?.symbol != p.symbol { selectHolding(p.symbol) }
-        closePrice = effectivePrice(buy: !long).map { priceText($0) } ?? ""
+        closePrice = effectivePrice(buy: !long).map { String($0) } ?? ""
         closeToday = false
         closeQuantity = max(1, selectedQuantity)
         closeConfirm = false
