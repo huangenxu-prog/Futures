@@ -36,6 +36,7 @@ enum MarketAccessKey {
 
 private struct KlineResponse: Decodable {
     let symbol: String
+    let period: Int?
     let bars: [MarketBar]
     let retry_after_seconds: Int?
 }
