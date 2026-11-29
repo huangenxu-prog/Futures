@@ -333,3 +333,8 @@ App 版本号 / 内部构建号：
 - 所有者明确授权直接部署正式环境，执行原版/候选SHA256、脚本blob及simulation模式检查，备份原源码后原子替换；DEPLOY_OK d04b4c71c898025d6dc8de31df6ea1aee7318e6a63785b83d8a876b09c89894c，exit=0。仅重启qihui-trade.service；MainPID592320，NRestarts0，active/running，无访问密钥snapshot返回403。原版备份路径见 TRADE_DEPLOYMENT.json。
 - 18项离线通过及部署启动通过，不等于真实SDK交易流程、已认证快照或真机验收通过；后续先登录模拟账户核对数据，不触发实际交易。不同ID重复意图仍有局限；实时行情SDK异常根因仍未确认。
 - 本提交仅归档部署证据，不覆盖test运行文件或合并main，不触发构建或其他部署。
+
+## 40. 2026-11-29 行情重连根因追查与最小候选
+
+- 历史PID491195日志：12:01:37错误预热批次HTTP400；12:01:44 DCE.m2701/900 SSE 200；12:01:54首次统一Exception；12:02:05 CZCE.SR2701/900 SSE 503（源码首帧等待11s，响应日志非请求起始）；SDK源码明确缺失合约可在_ensure_symbol_async抛普通Exception。CZCE四位月份不符合SDK文档；原supported_symbol只校验品种，release保留订阅，单异常可令全会话重连。高度可信假设，历史异常无栈/原文，不能宣称已证实原事故根因。
+- 准备 `docs/production-baseline/2026-11-29/audit_market_missing_symbol.py`，仅从已部署诊断版指纹生成内存候选，不写生产、不连接SDK。执行真实安装SDK方法（合成缺失元数据），使用假SDK复现旧代码重复订阅；候选仅拒绝不合法CZCE具体代码，SDK明确单合约不存在时移除该合约的所有周期并临时阻止重新加入（300秒，最多max_series个；不针对超时/权限）。保留原统一会话重建、容量、缓存、界面和交易。尚未运行或部署；真实SDK/历史原因仍待证实。
