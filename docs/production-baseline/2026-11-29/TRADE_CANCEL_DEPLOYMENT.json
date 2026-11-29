@@ -14,6 +14,39 @@
   "mode": "simulation",
   "exit": 0,
   "offline_tests_passed": 5,
-  "client_acceptance": "pending",
-  "deployed_candidate": "trade_gateway_cancel_candidate.py"
+  "client_acceptance": "passed_for_observed_historical_cancellations",
+  "deployed_candidate": "trade_gateway_cancel_candidate.py",
+  "client_acceptance_evidence": {
+    "date": "2026-11-29",
+    "screenshot_time": "19:23",
+    "account_connected": true,
+    "orders": [
+      {
+        "symbol": "CZCE.PR701",
+        "direction": "BUY",
+        "offset": "CLOSE",
+        "limit_price": 7750,
+        "quantity": 1,
+        "filled": 0,
+        "remaining": 1,
+        "display_before": "终止",
+        "display_after": "已撤"
+      },
+      {
+        "symbol": "CZCE.MA701",
+        "direction": "BUY",
+        "offset": "OPEN",
+        "limit_price": 3155,
+        "quantity": 1,
+        "filled": 0,
+        "remaining": 1,
+        "display_before": "终止",
+        "display_after": "已撤"
+      }
+    ],
+    "visible_filled_orders_unchanged": true,
+    "visible_account_values_unchanged": true,
+    "limitations": "Historical two-order UI regression verified against earlier official client screenshots; new post-deployment cancel, partial fill, rejected order and live-session behavior not verified by this screenshot."
+  },
+  "patch_status": "accepted_frozen"
 }

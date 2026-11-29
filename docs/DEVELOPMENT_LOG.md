@@ -407,3 +407,8 @@ App 版本号 / 内部构建号：
 
 - 所有者授权并执行部署脚本，输出 BACKUP_OK、DRAINED_STOP_OK 592320、DEPLOY_OK、EXIT=0。交易PID 592320→626308，生产交易源码SHA256 23279522cd878d473982e95986a82c40a36ca114384d658dc210a50a0f092a0e，与离线验收候选完全一致；行情PID 600931不变，未授权snapshot HTTP403，simulation。备份 /root/tq_test/server/trade_gateway.py.pre-cancel-20261129。
 - 更新生产运行指纹，并归档 TRADE_CANCEL_DEPLOYMENT.json。生产交易准确源码为 trade_gateway_cancel_candidate.py，不等同test全量server/trade_gateway.py。仅服务启动和未授权访问验证通过，仍需所有者重新登录后对拍甲醇与瓶片历史撤单状态；不重新下单，不触发新部署。
+
+## 55. 2026-11-29 撤单状态真机验收通过，专项冻结
+
+- 所有者19:23截图：模拟账户已连接，瓶片2701 7750买平、甲醇2701 3155买开两笔历史委托均从终止改为已撤，手数1、成交0、剩余1不变，与此前天勤对照截图一致。其他可见已成委托及账户数据保持一致。
+- 记录 TRADE_CANCEL_DEPLOYMENT.json 客户端验收通过（限上述历史样本），冻结本次生产状态兼容专项。不修改业务代码、不重启服务、不触发手动构建。尚未覆盖部署后的新增撤单、部分成交撤单、拒单、盘中实时及实盘行为，不据此宣布完整交易系统验收通过。
