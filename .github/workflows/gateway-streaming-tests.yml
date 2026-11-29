@@ -2,6 +2,7 @@ name: Gateway Streaming Tests
 
 on:
   push:
+    branches: [main, test]
     paths:
       - 'server/**'
       - '.github/workflows/gateway-streaming-tests.yml'

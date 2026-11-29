@@ -3,6 +3,7 @@ name: Live Candle Probe IPA
 on:
   workflow_dispatch:
   push:
+    branches: [main, test]
     paths:
       - 'App/Views/LiveCandleProbeView.swift'
       - '.github/workflows/live-candle-probe.yml'
