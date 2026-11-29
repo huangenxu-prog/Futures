@@ -20,3 +20,9 @@
 - FormulaProgram(source, platform:) 默认 native；原生 STD 保留总体分母及原双栈中心矩算法。TDX STD/VAR 样本分母，STDP/VARP 总体分母；仅固定正整数窗口，未实现官方支持的变量 N。窗口未满、缺值或样本 N=1 返回 nil。
 - 文华固定 EMA 按可用根数预热，复核 WH8 手册示例 6、7、8、9 -> 8；变量周期、SMA、其他窗口及缺值端行为未完整验证。文华统计函数未取得足够定义证据，暂拒绝；期货通统计同样拒绝。导入编译器仅允许阶段性已迁移函数，拒绝未验证调用，尚未提供完整导入能力。禁止将此阶段开放给普通用户；后续统一定义、编辑、预览、图表、回测构造入口。
 - 官方资料：https://help.tdx.com.cn/gspt/docs/markdown/redword/functionlist.html 和 https://www.wenhua.com.cn/guide/wh8/view7_2.html 。尚无终端逐根导出。
+
+## 阶段3：文华动态窗口及序列函数（未接入UI）
+
+- WH8 官方金融统计/逻辑判断文档重新核对：HHV/LLV/HV/LV/SUM/COUNT 支持变量周期 N、N=0 全部有效历史及不足窗口；HV/LV 不含当前根。MA 要求满窗，N=0 返回空；EVERY/EXIST 窗口不足或 N 缺值返回0。BARSLASTCOUNT 连续非零，BARSSINCE 首次成立以来距离。接入经核对的 BETWEEN、IFELSE、CROSS/CROSSUP/CROSSDOWN、BARSLAST、FILTER 既有实现。
+- 极值复用当前稀疏表；变量总和/计数/平均/逻辑窗口复用前缀思想，O(n)；不合成缺失值。内部缺值窗口返回 nil（平台原终端缺值处理未完整对拍）；0周期从首个有效输入开始，暖机估算请求现有上限而非无限历史。周期动态值非法返回 nil，逻辑函数不足/空周期按文档返回0。SMA 权重在短窗口时的终端细节、动态 EMA、HHVBARS/LLVBARS（文档当前根示例矛盾）、文华统计、绘图与全链路仍待验证，不放行未实现部分。
+- 官方参考 https://www.wenhua.com.cn/guide/wh8/view7_2.html 、https://www.wenhua.com.cn/guide/wh8/view7_4.html 。新增固定/变量/零窗口、历史前缀、缺值、非单调极值、原生满窗回归测试；未获得原终端数据。

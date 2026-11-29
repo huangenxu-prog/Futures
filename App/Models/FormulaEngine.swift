@@ -43,8 +43,12 @@ enum FormulaPlatform: String, Codable, CaseIterable, Sendable {
             if let fn = mapped[name] { return fn }
             if common.contains(name) || ["EXP","LN","LOG","SIGN","FLOOR","CEILING","INTPART","SIN","COS","TAN","BETWEEN"].contains(name) { return name }
         case .wenhua:
-            if name == "EMA" { return "#WHEMA" }
-            if common.contains(name) { return name }
+            let mapped = ["EMA":"#WHEMA","HHV":"#WHHHV","LLV":"#WHLLV",
+                          "SUM":"#WHSUM","COUNT":"#WHCOUNT","MA":"#WHMA",
+                          "HV":"#WHHV","LV":"#WHLV","EVERY":"#WHEVERY","EXIST":"#WHEXIST",
+                          "BARSLASTCOUNT":"#WHRUN","BARSSINCE":"#WHFIRST"]
+            if let fn = mapped[name] { return fn }
+            if common.contains(name) || ["BETWEEN","IFELSE","CROSS","CROSSUP","CROSSDOWN","BARSLAST","FILTER"].contains(name) { return name }
         case .hexin:
             if common.contains(name) { return name }
         }
@@ -165,12 +169,17 @@ struct FormulaProgram: Sendable {
             case .call(let name,let args):
                 let base = args.map { estimate($0) }.max() ?? 0
                 if ["CROSS","CROSSUP","CROSSDOWN"].contains(name) { return add(base,1) }
-                if ["BARSLAST","VALUEWHEN","DMA","BARSCOUNT"].contains(name) { return max(base,500) }
+                if ["BARSLAST","VALUEWHEN","DMA","BARSCOUNT","#WHRUN","#WHFIRST"].contains(name) { return max(base,500) }
+                if ["#WHHHV","#WHLLV","#WHSUM","#WHCOUNT","#WHHV","#WHLV"].contains(name),
+                   args.count == 2, length(args[1]) == 0 { return cap }
                 guard args.count >= 2 else { return base }
                 let p = length(args[1])
                 switch name {
-                case "REF","FILTER","MA","WMA","EMA2","HHV","LLV","HHVBARS","LLVBARS","COUNT","EXIST","EVERY","SUM","STD","#SAMPLESTD","#SAMPLEVAR","#POPVAR":
+                case "REF","FILTER","MA","WMA","EMA2","HHV","LLV","HHVBARS","LLVBARS","COUNT","EXIST","EVERY","SUM","STD","#SAMPLESTD","#SAMPLEVAR","#POPVAR",
+                     "#WHHHV","#WHLLV","#WHSUM","#WHCOUNT","#WHMA","#WHEVERY","#WHEXIST":
                     return add(base,p ?? 500)
+                case "#WHHV","#WHLV":
+                    return add(base,add(p ?? 500,1))
                 case "HMA":
                     let n = p ?? 500
                     return add(base,add(n,Int(sqrt(Double(n)))))
@@ -596,6 +605,9 @@ struct FormulaProgram: Sendable {
                 "MA":2,"EMA":2,"SMA":3,"WMA":2,"HMA":2,"DEMA":2,"TEMA":2,"DMA":2,"WILDER":2,
                 "HHV":2,"LLV":2,"SUM":2,"STD":2,
                 "#SAMPLESTD":2,"#SAMPLEVAR":2,"#POPVAR":2,"#WHEMA":2,
+                "#WHHHV":2,"#WHLLV":2,"#WHHV":2,"#WHLV":2,
+                "#WHSUM":2,"#WHCOUNT":2,"#WHMA":2,"#WHEVERY":2,"#WHEXIST":2,
+                "#WHRUN":1,"#WHFIRST":1,
                 "REF":2,"COUNT":2,"IF":3,"CROSS":2,"BARSLAST":1,"ABS":1,"MAX":2,"MIN":2,
                 "RANGE":3,"BETWEEN":3,"VALUEWHEN":2,"FILTER":2,"HHVBARS":2,"LLVBARS":2,"EXIST":2,"EVERY":2,"NOT":1,"BARSCOUNT":1,
                 "SQRT":1,"POW":2,"EXP":1,"LN":1,"LOG":1,"SIGN":1,
@@ -726,6 +738,74 @@ struct FormulaProgram: Sendable {
                     }
                     previous = finite(previous.map { $0 + a*(v-$0) } ?? v)
                     return previous
+                }
+            }
+            if fn == "#WHRUN" || fn == "#WHFIRST" {
+                var first: Int?, run = 0
+                return x.enumerated().map { i, value in
+                    guard let value, value.isFinite else { run = 0; return nil }
+                    if fn == "#WHFIRST" {
+                        if first == nil && value != 0 { first = i }
+                        return first.map { Double(i-$0) }
+                    }
+                    run = value == 0 ? 0 : run + 1
+                    return Double(run)
+                }
+            }
+            if ["#WHHHV","#WHLLV","#WHHV","#WHLV","#WHSUM","#WHCOUNT","#WHMA","#WHEVERY","#WHEXIST"].contains(fn) {
+                // WH8 permits series-valued N. Zero means all available history
+                // for extrema/sum/count, but not a zero-length average.
+                // Missing actual observations are never fabricated as zeros.
+                if case .constant = args[1] { _ = try period(args[1],zero:true) }
+                let lengths = try eval(args[1],env,n)
+                let previous = fn == "#WHHV" || fn == "#WHLV"
+                let full = ["#WHMA","#WHEVERY","#WHEXIST"].contains(fn)
+                let boolean = ["#WHEVERY","#WHEXIST"].contains(fn)
+                let extreme = ["#WHHHV","#WHLLV","#WHHV","#WHLV"].contains(fn)
+                let highest = fn == "#WHHHV" || fn == "#WHHV"
+                let input: [Double?] = previous && !x.isEmpty ? [nil] + Array(x.dropLast()) : x
+                let clean = input.map { value in value.flatMap { $0.isFinite ? $0 : nil } }
+                let startOfData = clean.firstIndex(where: { $0 != nil })
+                func window(_ i: Int) -> Int? {
+                    guard let raw = lengths[i], raw.isFinite, raw >= 0, raw.rounded() == raw else { return nil }
+                    let available = i+1-(previous ? 1 : 0)
+                    guard available > 0 else { return nil }
+                    if full {
+                        guard raw > 0, raw <= Double(available) else { return nil }
+                        return Int(raw)
+                    }
+                    // Skip leading undefined values, not internal missing bars.
+                    let from = max(startOfData ?? i+1, previous ? 1 : 0)
+                    let usable = i+1-from
+                    guard usable > 0 else { return nil }
+                    return raw == 0 ? usable : Int(min(Double(usable),raw))
+                }
+                if extreme {
+                    let periods = clean.indices.map { window($0).map(Double.init) }
+                    return dynamicExtreme(clean,periods:periods,highest:highest)
+                }
+                // Prefix accumulators give bounded O(n) variable windows.
+                // Overflow invalidates the corresponding computed result.
+                var totals = [Double](repeating:0,count:n+1)
+                var missing = [Int](repeating:0,count:n+1)
+                let countTrue = fn == "#WHCOUNT" || boolean
+                for i in clean.indices {
+                    totals[i+1] = totals[i] + (clean[i].map { countTrue ? ($0 != 0 ? 1.0 : 0.0) : $0 } ?? 0)
+                    missing[i+1] = missing[i] + (clean[i] == nil ? 1 : 0)
+                }
+                return clean.indices.map { i in
+                    guard let p = window(i) else {
+                        // WH8 explicitly defines insufficient/undefined N
+                        // as false for EVERY/EXIST, not for numeric functions.
+                        return boolean ? 0 : nil
+                    }
+                    let end = i+1, start = end-p
+                    guard missing[end] == missing[start] else { return nil }
+                    let total = totals[end]-totals[start]
+                    if fn == "#WHMA" { return finite(total/Double(p)) }
+                    if fn == "#WHEVERY" { return total == Double(p) ? 1 : 0 }
+                    if fn == "#WHEXIST" { return total > 0 ? 1 : 0 }
+                    return finite(total)
                 }
             }
             if (fn == "HHV" || fn == "LLV"), case .constant = args[1] {} else if fn == "HHV" || fn == "LLV" {

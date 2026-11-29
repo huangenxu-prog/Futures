@@ -426,6 +426,54 @@ struct FormulaEngineSelfTest {
             do { _ = try FormulaProgram(formula,platform:platform); preconditionFailure("accepted unverified formula") }
             catch is FormulaFailure {}
         }
+        // Wenhua WH8 explicit partial/full-window distinctions.
+        let whWindows = try FormulaProgram("""
+        HH:HHV(C,3); LL:LLV(C,3); HH0:HHV(C,0); LL0:LLV(C,0);
+        PREVHIGH:HV(C,3); PREVLOW:LV(C,0);
+        TOTAL:SUM(C,3); ALLTOTAL:SUM(C,0); CNT:COUNT(C>2,3);
+        CNTALL:COUNT(C>2,0); AVG:MA(C,3); DYN:SUM(C,C);
+        DYNAVG:MA(C,IFELSE(C>3,2,1));
+        ALLTRUE:EVERY(C>0,3); ANYTRUE:EXIST(C>0,3);
+        RUN:BARSLASTCOUNT(C>2); FIRST:BARSSINCE(C>2);
+        """,platform:.wenhua)
+        let windows = try whWindows.evaluate(bars)
+        let expectedWindows: [[Double?]] = [
+            [1,2,3,4,5,6], [1,1,1,2,3,4], [1,2,3,4,5,6], [1,1,1,1,1,1],
+            [nil,1,2,3,4,5], [nil,1,1,1,1,1],
+            [1,3,6,9,12,15], [1,3,6,10,15,21], [0,0,1,2,3,3],
+            [0,0,1,2,3,4], [nil,nil,2,3,4,5], [1,3,6,10,15,21],
+            [1,2,3,3.5,4.5,5.5], [0,0,1,1,1,1], [0,0,1,1,1,1],
+            [0,0,1,2,3,4], [nil,nil,0,1,2,3]
+        ]
+        for i in windows.indices { precondition(windows[i].values == expectedWindows[i]) }
+        let whShort = try whWindows.evaluate(Array(bars.prefix(4)))
+        for i in windows.indices { precondition(whShort[i].values == Array(windows[i].values.prefix(4))) }
+        precondition(whWindows.suggestedWarmup == FormulaProgram.maximumBars)
+        let nonMonotonic = [3.0,1,4,2,5,0].map {
+            FormulaBar(open:$0,high:$0,low:$0,close:$0,volume:nil)
+        }
+        let varying = try FormulaProgram("MAXIMUM:HHV(C,3); MINIMUM:LLV(C,3); PREVIOUS:HV(C,2);",platform:.wenhua).evaluate(nonMonotonic)
+        precondition(varying[0].values == [3,3,4,4,5,5])
+        precondition(varying[1].values == [3,1,1,1,2,0])
+        precondition(varying[2].values == [nil,3,3,4,4,5])
+        let invalidWH = try FormulaProgram("A:SUM(C,C-2); B:MA(C,0); D:HHV(C,C/2); E:COUNT(C>0,DRAWNULL); F:EVERY(C>0,DRAWNULL);",platform:.wenhua).evaluate(bars)
+        precondition(invalidWH[0].values == [nil,3,3,7,12,18])
+        precondition(invalidWH[1].values.allSatisfy { $0 == nil })
+        precondition(invalidWH[2].values == [nil,2,nil,4,nil,6])
+        precondition(invalidWH[3].values.allSatisfy { $0 == nil })
+        precondition(invalidWH[4].values.allSatisfy { $0 == 0 })
+        let gapBars = [nil,1.0,2,nil,4,5].map {
+            FormulaBar(open:1,high:1,low:1,close:1,volume:$0)
+        }
+        let gaps = try FormulaProgram("A:SUM(V,0); B:HHV(V,0); D:MA(V,2); E:COUNT(V,0);",platform:.wenhua).evaluate(gapBars)
+        precondition(gaps[0].values == [nil,1,3,nil,nil,nil])
+        precondition(gaps[1].values == [nil,1,2,nil,nil,nil])
+        precondition(gaps[2].values == [nil,nil,1.5,nil,nil,4.5])
+        precondition(gaps[3].values == [nil,1,2,nil,nil,nil])
+        let nativeWindows = try FormulaProgram("HH:HHV(C,3); TOTAL:SUM(C,3); CNT:COUNT(C>2,3);").evaluate(bars)
+        precondition(nativeWindows[0].values == [nil,nil,3,4,5,6])
+        precondition(nativeWindows[1].values == [nil,nil,6,9,12,15])
+        precondition(nativeWindows[2].values == [nil,nil,1,2,3,3])
         print("Formula engine: causal state, dynamic references, confirmed segments and previous fixtures passed")
     }
 }
