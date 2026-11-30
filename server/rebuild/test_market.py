@@ -102,3 +102,68 @@ def test_native_sse_wire_format(tmp_path):
             assert payload["symbol"] == KEY[0]
             assert [b["time"] for b in payload["bars"]] == list(range(16,21))
     asyncio.run(run())
+
+def test_quote_board_and_contract_rollover(tmp_path):
+    from quotes import board_row, QuoteBoard
+    q = SimpleNamespace(datetime="2026-11-30 10:00:00.000000", delivery_year=2027,
+                        delivery_month=1,last_price=2500.,pre_settlement=2450.,
+                        bid_price1=float("nan"),open_interest=100.,margin=200.,
+                        ins_class="FUTURE",expired=False)
+    row = board_row("CZCE.MA701", q)
+    assert row["month"] == "2701" and row["last"] == 2500.
+    assert "bid" not in row and row["estimatedFunds"] == 20000.
+    app = create_app(Config((KEY,OTHER),ACCESS,Path("unused"),tmp_path/"unused"),
+                     start_feed=False)
+    with TestClient(app) as client:
+        board = app.state.quote_board
+        client.portal.call(board.publish,"CZCE.MA",row)
+        assert client.get("/v1/main-contracts").status_code == 403
+        response = client.get("/v1/main-contracts",headers=HEADERS)
+        assert response.json()["CZCE.MA"]["code"] == "CZCE.MA701"
+        assert client.get("/v1/product-quotes?product=CZCE.MA",headers=HEADERS).json() == response.json()
+        client.portal.call(board.publish,"CZCE.MA",dict(row,time="2026-11-29 10:00:00"))
+        assert client.get("/v1/main-contracts",headers=HEADERS).json() == response.json()
+        client.portal.call(board.publish,"CZCE.MA",None)
+        assert client.get("/v1/main-contracts",headers=HEADERS).status_code == 503
+        new = dict(row,code="CZCE.MA705",month="2705")
+        client.portal.call(board.publish,"CZCE.MA",new)
+        assert client.get("/v1/main-contracts",headers=HEADERS).json()["CZCE.MA"] == new
+
+def test_quote_sse_wire_format(tmp_path):
+    import json
+    import httpx
+    async def run():
+        app = create_app(Config((KEY,), ACCESS, Path("unused"), tmp_path/"unused"),
+                         start_feed=False)
+        board = app.state.quote_board
+        row = dict(code=KEY[0],last=2500.,month="2701",time="2026-11-30 10:00:00")
+        board.publish("CZCE.MA",row)
+        sent = asyncio.Event()
+        disconnect = asyncio.Event()
+        received = False
+        chunks = []
+        async def receive():
+            nonlocal received
+            if not received:
+                received = True
+                return {"type":"http.request","body":b"","more_body":False}
+            await disconnect.wait()
+            return {"type":"http.disconnect"}
+        async def send(message):
+            if message["type"] == "http.response.body":
+                chunks.append(message.get("body",b""))
+                if b"data:" in message.get("body",b""):
+                    disconnect.set()
+        scope = {"type":"http","asgi":{"version":"3.0","spec_version":"2.3"},
+                 "http_version":"1.1","method":"GET","scheme":"http",
+                 "path":"/v1/stream/quotes","raw_path":b"/v1/stream/quotes",
+                 "query_string":b"","headers":[(b"x-qihui-market-access",ACCESS.encode())],
+                 "client":("127.0.0.1",1),"server":("test",80),"root_path":""}
+        await asyncio.wait_for(app(scope,receive,send),timeout=3)
+        data = next(line[5:] for line in b"".join(chunks).decode().splitlines() if line.startswith("data:"))
+        assert json.loads(data) == {"CZCE.MA":row}
+    asyncio.run(run())
+
+def test_czce_alias_rejects_old_decade():
+    with pytest.raises(ValueError):
+        normalize("CZCE.MA1701")

@@ -18,6 +18,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.sse import EventSourceResponse, ServerSentEvent
+from quotes import QuoteBoard, product_for, watch_main
 
 PERIODS = frozenset((60, 180, 300, 600, 900, 1800, 3600, 7200, 86400, 604800))
 SYMBOL = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+[0-9]{3,4}")
@@ -25,8 +26,15 @@ SYMBOL = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+[0-9]{3,4}")
 def normalize(symbol):
     if not SYMBOL.fullmatch(symbol):
         raise ValueError("invalid symbol")
-    match = re.fullmatch(r"(CZCE\.[A-Za-z]+)[0-9]([0-9]{3})", symbol)
-    return match.group(1) + match.group(2) if match else symbol
+    match = re.fullmatch(r"(CZCE\.[A-Z]+)([0-9]{4})", symbol)
+    if not match:
+        return symbol
+    product, yymm = match.groups()
+    year, month = 2000 + int(yymm[:2]), int(yymm[2:])
+    now_year = time.gmtime(time.time() + 8 * 3600).tm_year
+    if not 1 <= month <= 12 or not now_year - 1 <= year <= now_year + 2:
+        raise ValueError("ambiguous CZCE delivery month")
+    return product + yymm[1:]
 
 @dataclass(frozen=True)
 class Config:
@@ -115,7 +123,7 @@ class Snapshots:
     def session(self):
         self.sessions += 1
 
-def collect(config, store, loop, stop):
+def collect(config, store, board, loop, stop):
     """Official asynchronous subscription pattern; no synchronous batch loop."""
     from tqsdk import TqApi, TqAuth, TqSim
     def send(fn, *args):
@@ -143,6 +151,8 @@ def collect(config, store, loop, stop):
                     send(store.fail, key, type(exc).__name__)
             for key in config.keys:
                 api.create_task(watch(key))
+            for product in board.products:
+                api.create_task(watch_main(api, product, board, send))
             while not stop.is_set():
                 api.wait_update(deadline=time.time() + 0.5)
         except Exception as exc:
@@ -150,6 +160,7 @@ def collect(config, store, loop, stop):
                 send(store.fail, key, type(exc).__name__)
         finally:
             send(store.reset)
+            send(board.reset)
             if api is not None:
                 try:
                     api.close()
@@ -172,13 +183,14 @@ def read_archive(path, key, count, before=None):
 
 def create_app(config, *, start_feed=True):
     store = Snapshots(config.keys)
+    board = QuoteBoard(tuple(sorted({product_for(s) for s, _ in config.keys})))
     @asynccontextmanager
     async def lifespan(app):
         stop = threading.Event()
         thread = None
         if start_feed:
             thread = threading.Thread(target=collect,
-                args=(config, store, asyncio.get_running_loop(), stop), daemon=True)
+                args=(config, store, board, asyncio.get_running_loop(), stop), daemon=True)
             thread.start()
         try:
             yield
@@ -188,6 +200,7 @@ def create_app(config, *, start_feed=True):
                 await asyncio.to_thread(thread.join, 5)
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.snapshots = store
+    app.state.quote_board = board
 
     def authorize(x_qihui_market_access: str = Header(default="")):
         if not hmac.compare_digest(x_qihui_market_access.encode(), config.access.encode()):
@@ -212,7 +225,32 @@ def create_app(config, *, start_feed=True):
     async def health():
         return {"ok": True, "kline_cache": {"mode": "official-async-pilot",
                 "tracked": len(store.keys), "ready": len(store.rows),
-                "sdk_sessions": store.sessions, "errors": len(store.errors)}}
+                "sdk_sessions": store.sessions, "errors": len(store.errors)},
+                "quote_feed": {"products": len(board.rows), "expected_products": len(board.products)}}
+
+    @app.get("/v1/main-contracts", dependencies=[Depends(authorize)])
+    async def main_contracts():
+        if not board.rows:
+            raise HTTPException(503, "quotes_not_ready")
+        return board.rows
+
+    @app.get("/v1/product-quotes", dependencies=[Depends(authorize)])
+    async def product_quotes(product: list[str] = Query(...)):
+        if not 1 <= len(product) <= 48 or any(p not in board.products for p in product):
+            raise HTTPException(400, "product_not_configured")
+        return {p: board.rows[p] for p in product if p in board.rows}
+
+    @app.get("/v1/stream/quotes", response_class=EventSourceResponse,
+             dependencies=[Depends(authorize)])
+    async def stream_quotes():
+        last = None
+        while True:
+            event = board.event
+            current = dict(board.rows)
+            if current != last:
+                yield ServerSentEvent(data=current)
+                last = current
+            await event.wait()
 
     @app.get("/v1/klines", dependencies=[Depends(authorize)])
     async def klines(symbol: str, period: int, count: int = Query(100, ge=5, le=500),

@@ -31,3 +31,14 @@ QIHUI_MARKET_ACCESS_KEY、TQ_AUTH_FILE、QIHUI_REBUILD_ARCHIVE。
 ## 参考
 https://doc.shinnytech.com/tqsdk/master/advanced/multi_strategy.html
 https://fastapi.tiangolo.com/tutorial/server-sent-events/
+
+## 阶段2：官方主力报价与 board API（候选）
+- 同一 SDK 会话内使用官方异步 get_quote / register_update_notify。
+- 官方 underlying_symbol 决定当前主力，切换期间清除旧主力；HTTP 不开新会话。
+- 增加 /v1/main-contracts、/v1/product-quotes、/v1/stream/quotes。
+- 报价仅覆盖试验配置的品种；保持现有 JSON 字段与估算资金语义。
+- CZCE 四位年份别名限制近期交割年，防止跨十年误认。
+- 仍缺完整目录、指定合约报价（交易相关安全校验）、期权、动态 K 线订阅、归档写入和冷历史补齐。
+- 新代码未部署；离线测试不能替代官方账号真实连接和主力切换验收。
+- 参考 https://doc.shinnytech.com/tqsdk/latest/advanced/multi_strategy.html
+  及 https://doc.shinnytech.com/tqsdk/latest/quickstart.html 。
