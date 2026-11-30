@@ -13,3 +13,26 @@
 | 真机、服务器 | 离线通过不等于生产验收 | 配套部署后测试，不预判结果 |
 | 独立 TqBacktest 历史回放候选 | 与当前 Backtrader OHLC 回测语义不同，未接入正式 iOS 回测页面 | 保留官方能力验证入口，待讨论是否需要继续保留 |
 | Lua 公式绘图 | 当前仅支持 plot 折线、虚线、点线和柱状图；旧解释器的特殊线段、文字信号等未接入 | 不编写补偿性绘图引擎；待讨论 |
+
+## 剩余应用层代码（本轮不重写、不盲删）
+以下不是已证实的上游 Bug。只记录现行实现及尚无经验证的直接替代，后续由用户逐项决定。保留既有必要适配与业务语义，不宣称已实现零自研。
+
+| 剩余项 | 现行文件/职责 | 暂时保留的原因 |
+|---|---|---|
+| SDK 与 HTTP 桥接 | server/rebuild/market.py、quotes.py、catalog.py、options.py、production_trade.py；server/trade_gateway.py 的 Session | TqSdk 对象和异步订阅与现有 iOS JSON/SSE 协议之间需要适配；未发现可原样使用的官方同协议网关 |
+| 合约代码、目录及期权标的映射 | quotes.product_for、options.option_underlying、catalog.meta_row | 已使用 SDK 官方目录与期权查询；现有合约输入格式及 JSON 字段仍需映射 |
+| 资金沉淀、资金流向估算 | quotes.board_row | 使用 SDK margin 与持仓量推导，非直接官方资金流向字段；未验证等价字段，待决定保留或取消 |
+| 历史数据归档 | history.Archive、cold_history.ColdHistory | SQLite 已负责存取、排序及去重；真实历史接口权益和覆盖待确认，不能先删除历史数据路径 |
+| 委托身份与成交状态 | trade_gateway.OrderIntentLedger、Session；TradeQuotePolicy.PendingBook | SDK 是委托及成交权威，应用 HTTP 请求身份、重启后的未确认记录尚无已验证的直接替代；不得以删除为由丢弃既有未确认委托 |
+| 逐笔平仓盈亏 | trade_gateway.ClosedProfitTracker、close_profit_points | SDK 账户平仓盈亏不等同逐笔明细；现有推导逻辑待讨论 |
+| SDK 会话退出与恢复 | trade_gateway.drain_session、RecoverySupervisor | 与 SDK 会话生命周期及服务进程有关，不自研新的行情重连或交易补偿 |
+| 旧运行入口 | server/market_gateway.py、trade_gateway.Handler、既有固定版本部署脚本 | 尚未完成最新生产切换，保留正在运行或回退可能依赖的入口；旧 HTTP 模拟入口不再是新 FastAPI 的运行路径 |
+| 图表坐标与交互 | TradingSessionAxis、DirectChartFeed、ProfessionalChartHost、KlineStartupMerge | 现有图表/分页/复盘体验需保留，均非新的行情源或独立撮合算法；不改 TradingChart 上游 |
+| 国内指标组合及脚本 ABI | FuturesIndicatorMath.kdj、qh_lua_formula.c、qihui_talib_bridge.c、FormulaComposition | 官方 TA-Lib 数值原语与 Lua 运行时已接入；KDJ、HMA、DMA、REF、CROSS、国内 SMA 及自定义序列绘图的现行语义未发现可直接等价替代的完整 API |
+| 回测策略业务条件 | ohlc_backtest.py Strategy、FuturesBacktest.swift | Backtrader 原生 broker 负责撮合/手续费/盈亏；用户参数、开平仓信号与止损止盈策略仍是应用业务规则，不将其误称为独立撮合引擎 |
+| 验收、诊断 | KlineDiagnostics、SSEReceiveTrace、现有验收脚本 | 原有验收所需，生产性能及真机尚未验证；暂不改变采样机制或新增诊断 |
+
+## 验证边界
+- 审计依据：rebuild/mature-stack 的 7e1a9828ebfcc52e365d36a4fb80ee6e81f69a03。
+- 离线 CI 46380301063 已成功；最近一次改变客户端源码的 f17884ab21133074e27f1e6aeac57747dbe00201 的 IPA 46379721369 已成功。7e1a982 只删除服务端依赖并更新部署脚本，不改变客户端源码。
+- 历史分时协议、官方均价与新客户端必须匹配；生产服务真实版本、账户权限、实盘只读、内存/时延、真机均未在这一轮验收。不得将 CI 成功视作上线完成。

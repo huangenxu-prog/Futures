@@ -144,3 +144,6 @@
 
 ## 删除服务端已无调用的 Python TA-Lib 依赖
 - 第20批删除服务端早期 indicators.py 后，现行行情、交易、Backtrader 和服务端测试均不再引用 talib。删除 rebuild/requirements.txt 中 TA-Lib==0.6.8 及当前通用隔离部署脚本的 import talib。客户端官方 C TA-Lib、Lua 与回测 Backtrader 完全不变。历史固定版本 cutover_market_20261130.py 仍下载旧锁定 requirements blob 并检查对应旧环境，保留其原样以便历史审计和回退，不用于此次新版本部署。
+
+## 剩余自研与第三方限制统一登记
+- 在 MATURE_STACK_LIMITATIONS.md 增加12类剩余应用层代码及保留原因，明确区分成熟核心、接口适配、业务规则、旧回退入口和待讨论模块。未发现等价成熟组件的部分不自行重写；不删除正在运行或回退可能依赖的旧入口。截止 7e1a982 离线 CI 46380301063 成功；客户端 f17884a 的 IPA 46379721369 成功。生产与真机仍待验收。本提交只更新审计文档。
