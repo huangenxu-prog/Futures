@@ -2,11 +2,12 @@ name: KLineChart client verification
 on:
   push:
     branches: [rebuild/mature-stack]
-    paths: ['ChartAssets/**','App/Views/KLineChartCandidate.swift','App/Views/ProfessionalChartHost.swift','App/Models/KLineIndicatorData.swift','App/Models/ChartDisplaySettings.swift','scripts/KLineIndicatorDataSelfTest.swift','scripts/KLineWindowSelfTest.swift','App/Models/KlineStartupMerge.swift','scripts/*klc*','scripts/prepare-klinechart.sh','project.yml','.github/workflows/klc-client-candidate.yml']
+    paths: ['ChartAssets/**','Vendor/**','App/QihuiappApp.swift','App/Views/KLineChartCandidate.swift','App/Views/ProfessionalChartHost.swift','App/Models/KLineIndicatorData.swift','App/Models/ChartDisplaySettings.swift','scripts/KLineIndicatorDataSelfTest.swift','scripts/KLineWindowSelfTest.swift','App/Models/KlineStartupMerge.swift','scripts/*klc*','scripts/prepare-klinechart.sh','project.yml','.github/workflows/klc-client-candidate.yml']
   workflow_dispatch:
 jobs:
   replay:
     runs-on: macos-26
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,6 +31,7 @@ jobs:
       - run: xcodegen generate
       - run: xcodebuild -project Futures.xcodeproj -scheme Futures -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/klc-dd" CODE_SIGNING_ALLOWED=NO build
       - name: Exercise actual client replay through KLineChart
+        timeout-minutes: 6
         run: bash scripts/test-klc-candidate.sh "$RUNNER_TEMP/klc-dd/Build/Products/Debug-iphonesimulator/Futures.app" "$RUNNER_TEMP/klc-evidence"
       - uses: actions/upload-artifact@v4
         if: always()

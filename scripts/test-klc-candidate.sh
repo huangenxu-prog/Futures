@@ -6,7 +6,10 @@ mkdir -p "$OUT"
 UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; p=[x for xs in d.values() for x in xs if x["name"].startswith("iPhone")]; print(next((x["udid"] for x in p if x["name"]=="iPhone 17"),p[0]["udid"]))')
 BUNDLE=com.huangenxu.futures
 xcrun simctl boot "$UDID" || true
-xcrun simctl bootstatus "$UDID" -b
+python3 - "$UDID" <<'PY'
+import subprocess,sys
+subprocess.run(["xcrun","simctl","bootstatus",sys.argv[1],"-b"],check=True,timeout=180)
+PY
 xcrun simctl terminate "$UDID" "$BUNDLE" || true
 xcrun simctl install "$UDID" "$APP"
 DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)

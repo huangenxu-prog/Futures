@@ -2,6 +2,11 @@ name: iOS Device IPA
 
 on:
   workflow_dispatch:
+    inputs:
+      acceptance_gateway:
+        description: 'Optional isolated HTTPS gateway origin; blank keeps project default'
+        required: false
+        type: string
   push:
     branches: [main, test, rebuild/mature-stack]
     paths:
@@ -103,7 +108,14 @@ jobs:
         run: xcodebuild -resolvePackageDependencies -project Futures.xcodeproj -scheme Futures
 
       - name: Build device archive without signing
+        env:
+          ACCEPTANCE_GATEWAY: ${{ inputs.acceptance_gateway }}
         run: |
+          args=()
+          if [[ -n "$ACCEPTANCE_GATEWAY" ]]; then
+            python3 -c 'import sys,urllib.parse; p=urllib.parse.urlsplit(sys.argv[1]); assert p.scheme=="https" and p.hostname and not p.username and not p.password and p.path in ("", "/") and not p.query and not p.fragment and not any(c.isspace() for c in sys.argv[1]), "expected an isolated HTTPS origin"' "$ACCEPTANCE_GATEWAY"
+            args+=("INFOPLIST_KEY_QIHUI_API_BASE_URL=${ACCEPTANCE_GATEWAY%/}")
+          fi
           xcodebuild \
             -project Futures.xcodeproj \
             -scheme Futures \
@@ -111,12 +123,14 @@ jobs:
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/Futures.xcarchive" \
             CODE_SIGNING_ALLOWED=NO \
-            archive
+            archive ${args[@]+"${args[@]}"}
 
       - name: Package unsigned IPA
         run: |
           APP_PATH="$RUNNER_TEMP/Futures.xcarchive/Products/Applications/Futures.app"
           test -d "$APP_PATH"
+          /usr/libexec/PlistBuddy -c 'Print :QIHUI_API_BASE_URL' "$APP_PATH/Info.plist" > "$RUNNER_TEMP/gateway-origin.txt"
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/source-commit.txt"
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/Futures.app"
           cd "$RUNNER_TEMP/ipa"
@@ -126,6 +140,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Futures-unsigned-ipa
-          path: ${{ runner.temp }}/Futures-unsigned.ipa
+          path: |
+            ${{ runner.temp }}/Futures-unsigned.ipa
+            ${{ runner.temp }}/source-commit.txt
+            ${{ runner.temp }}/gateway-origin.txt
           if-no-files-found: error
           retention-days: 7
