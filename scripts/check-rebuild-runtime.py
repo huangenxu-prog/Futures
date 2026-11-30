@@ -33,4 +33,6 @@ for name in ("ChanStructure.swift", "StructureIndicators.swift"):
 for path in (ROOT / "App").rglob("*.swift"):
     require(not re.search(r"\b(?:ChanStructure|HuntSignals|HuntConfirmation|MultiPeriodHunt|QihuiChanStructure|QihuiHuntPreview)\b", path.read_text()), "retired structure reference: " + str(path))
 subprocess.run(["git", "diff", "--exit-code", BASE, "HEAD", "--", "Vendor/TradingChart"], cwd=ROOT, check=True)
+for path in (ROOT / "App").rglob("*.swift"):
+    require(not re.search(r"\b(?:PaperLedger|PaperOrder|PaperPosition|PaperFill|PaperOrderStatus|PaperPositionSide|PaperFailure)\b", path.read_text()), "retired local simulator reference: " + str(path))
 print("SINGLE_LUA_AND_RETIRED_STRUCTURES_OK")

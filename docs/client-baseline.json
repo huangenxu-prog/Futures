@@ -63,7 +63,8 @@
     "App/Models/ChanStructure.swift": "Owner-approved complete deletion of retired strategy module.",
     "App/Models/StructureIndicators.swift": "Owner-approved complete deletion of retired strategy module.",
     "App/Views/IntradayPane.swift": "Owner-approved removal of cached/HTTP/SSE merging; intraday reads full SDK minute window only, retains existing layout and clearly labelled sample average.",
-    "App/Models/IntradaySession.swift": "Owner-approved removal of cached/HTTP/SSE merging; intraday reads full SDK minute window only, retains existing layout and clearly labelled sample average."
+    "App/Models/IntradaySession.swift": "Owner-approved removal of cached/HTTP/SSE merging; intraday reads full SDK minute window only, retains existing layout and clearly labelled sample average.",
+    "App/Models/PaperTrading.swift": "Owner-approved deletion of local rehearsal ledger and synthetic fills; only existing cloud trade contract metadata and presentation labels retained."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "f85401069563a97b68e573ff065a191be109e79a",
@@ -91,7 +92,7 @@
     "App/Models/MarketPricePrecision.swift": "8b03242b0738b71d5e7ddf78e8c91962e0efa45f",
     "App/Models/MovingAverageConfiguration.swift": "656586794ba5f57af16f427a317240d2ba38f979",
     "App/Models/OpenCandleQuotePolicy.swift": "ebee7b54877ab64a71041c01e344a5d56f70f4f6",
-    "App/Models/PaperTrading.swift": "cf345d3f949d2b777655ebab397e8fa84d4a4cf0",
+    "App/Models/PaperTrading.swift": "45caf140d5ec9e009856f228b9ded61d26b61fbf",
     "App/Models/SSELineBuffer.swift": "d7dea76cda1b43296afdf7716334ff879a1da2a7",
     "App/Models/SSEReceiveTrace.swift": "8bb5e168acd52e8bf375ac61639b53560a2bd41f",
     "App/Models/TradeQuotePolicy.swift": "e08164d779bee369c7f5f55744a6cc2bd08682b2",
