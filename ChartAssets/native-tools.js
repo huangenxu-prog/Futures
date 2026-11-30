@@ -7,7 +7,7 @@ const QihuiNativeTools = (() => {
     const indicatorNames=lib.getSupportedIndicators().filter(n=>n!=="QIHUI_EXTERNAL_VALUES");
     const overlayNames=lib.getSupportedOverlays();
     const titles={fibonacciLine:"黄金分割",horizontalRayLine:"水平射线",horizontalSegment:"水平线段",horizontalStraightLine:"水平线",parallelStraightLine:"平行线",priceChannelLine:"价格通道",priceLine:"价格线",rayLine:"射线",segment:"线段",straightLine:"直线",verticalRayLine:"垂直射线",verticalSegment:"垂直线段",verticalStraightLine:"垂直线",simpleAnnotation:"标注",simpleTag:"标签",brush:"自由画线"};
-    let scope=null, selected=null, pending=null, restoring=false;
+    let scope=null, selected=null, pending=null, restoring=false, migratedIds=new Set();
     function fill(el,values,title,labels={}) {
       el.replaceChildren(new Option(title,""),...values.map(v=>new Option(labels[v]??v,v)));
     }
@@ -17,8 +17,8 @@ const QihuiNativeTools = (() => {
     const ownIndicators=()=>chart.getIndicators().filter(i=>i.id.startsWith(prefix));
     const completed=()=>chart.getOverlays({groupId:group}).filter(o=>o.currentStep===-1);
     function snapshot(){
-      return {indicators:ownIndicators().map(i=>({name:i.name,overlay:i.paneId==="candle_pane",params:i.calcParams})),
-        overlays:completed().map(o=>({id:o.id,name:o.name,points:o.points.map(p=>({timestamp:p.timestamp,value:p.value})),lock:o.lock,visible:o.visible,extendData:o.extendData??null}))
+      return {migratedIds:[...migratedIds],indicators:ownIndicators().map(i=>({name:i.name,overlay:i.paneId==="candle_pane",params:i.calcParams})),
+        overlays:completed().map(o=>({id:o.id,name:o.name,points:o.points.map(p=>({timestamp:p.timestamp,value:p.value})),lock:o.lock,visible:o.visible,styles:o.styles??null,extendData:o.extendData??null}))
           .filter(o=>o.points.length&&o.points.every(p=>Number.isFinite(p.timestamp)&&Number.isFinite(p.value)))};
     }
     function save(){if(scope&&!restoring)report({kind:"nativePreferences",scope,preferences:JSON.stringify(snapshot())});}
@@ -55,6 +55,7 @@ const QihuiNativeTools = (() => {
         scope=next;selected=null;pending=null;
         let saved={};
         try{saved=JSON.parse(raw||"{}");}catch{}
+        migratedIds=new Set(saved.migratedIds??[]);
         for(const i of saved.indicators??[])addIndicator(i.name,i.overlay,i.params);
         for(const o of saved.overlays??[])if(o.points?.length)createDrawing(o.name,o);
       }finally{restoring=false;refresh();}
@@ -118,7 +119,30 @@ const QihuiNativeTools = (() => {
       }finally{restoring=false;refresh();}
       return replayProbe;
     }
-    return {changeScope,probe,indicatorNames,overlayNames};
+    function importLegacy(records, rows){
+      // Only exact semantic mappings and anchors present in the actual window.
+      const map={horizontalLine:["horizontalStraightLine",1],trendLine:["segment",2],
+        ray:["rayLine",2],verticalLine:["verticalStraightLine",1]};
+      const timestamps=new Set(rows.map(b=>b.timestamp));
+      let imported=0, deferred=0, unsupported=0;
+      restoring=true;
+      try{
+        for(const r of records){
+          if(migratedIds.has(r.id))continue;
+          const target=map[r.kind];
+          if(!target||!overlayNames.includes(target[0])||r.points.length!==target[1]){unsupported++;continue;}
+          if(!r.points.every(p=>timestamps.has(p.time*1000)&&Number.isFinite(p.value))){deferred++;continue;}
+          const line={size:r.width,style:r.dash.length?"dashed":"solid",dashedValue:r.dash};
+          if(r.color)line.color=r.color;
+          const id=createDrawing(target[0],{id:r.id,points:r.points.map(p=>({timestamp:p.time*1000,value:p.value})),
+            lock:r.locked,styles:{line}});
+          if(id){migratedIds.add(r.id);imported++;}
+        }
+      }finally{restoring=false;}
+      if(imported){refresh();save();}
+      return {imported,deferred,unsupported};
+    }
+    return {changeScope,probe,indicatorNames,overlayNames,importLegacy};
   }
   return {attach};
 })();

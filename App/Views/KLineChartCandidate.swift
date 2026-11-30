@@ -34,6 +34,19 @@ struct KLineChartCandidate: UIViewRepresentable {
         let maximum: Double?
         let figures: [Figure]
     }
+    struct LegacyDrawing: Encodable, Equatable {
+        let id: String
+        let kind: String
+        let points: [Point]
+        let locked: Bool
+        let color: String?
+        let width: Double
+        let dash: [Double]
+    }
+    struct HistoryPage: Encodable {
+        let bars: [MarketBar]
+        let more: Bool
+    }
     struct Frame: Encodable, Equatable {
         let symbol: String
         let period: Int
@@ -41,6 +54,8 @@ struct KLineChartCandidate: UIViewRepresentable {
         let palette: Palette
         let precision: Int
         let indicators: [Indicator]
+        let hasMoreHistory: Bool
+        let legacyDrawings: [LegacyDrawing]
     }
     let symbol: String
     let period: Int
@@ -48,7 +63,10 @@ struct KLineChartCandidate: UIViewRepresentable {
     let palette: Palette
     let precision: Int
     let indicators: [Indicator]
+    let hasMoreHistory: Bool
+    let legacyDrawings: [LegacyDrawing]
     var onCrosshair: (Int64?) -> Void
+    var onHistory: (Int64) async -> HistoryPage
 
     static func cssColor(_ color: Color?, dark: Bool) -> String {
         let resolved = UIColor(color ?? .white).resolvedColor(with:
@@ -79,10 +97,13 @@ struct KLineChartCandidate: UIViewRepresentable {
     }
     func updateUIView(_ uiView: WKWebView, context: Context) {
         context.coordinator.onCrosshair = onCrosshair
+        context.coordinator.onHistory = onHistory
         context.coordinator.submit(Frame(symbol: symbol, period: period, bars: bars,
-                                         palette: palette, precision: precision, indicators: indicators))
+                                         palette: palette, precision: precision, indicators: indicators,
+                                         hasMoreHistory: hasMoreHistory, legacyDrawings: legacyDrawings))
     }
     static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        coordinator.historyTask?.cancel()
         coordinator.web = nil
         uiView.stopLoading()
         uiView.configuration.userContentController.removeScriptMessageHandler(forName: "chartCandidate")
@@ -90,6 +111,9 @@ struct KLineChartCandidate: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         weak var web: WKWebView?
         var onCrosshair: ((Int64?) -> Void)?
+        var onHistory: ((Int64) async -> HistoryPage)?
+        var historyTask: Task<Void, Never>?
+        private var activeScope: String?
         private var ready = false
         private var sending = false
         private var pending: Frame?
@@ -109,6 +133,7 @@ struct KLineChartCandidate: UIViewRepresentable {
                 sending = true
                 // callAsyncJavaScript passes data as an argument, not executable text.
                 let scope = frame.symbol + "/" + String(frame.period)
+                if activeScope != scope { historyTask?.cancel(); historyTask = nil; activeScope = scope }
                 let preferences = UserDefaults.standard.string(forKey: "qihui.klc.native." + scope) ?? "{}"
                 web.callAsyncJavaScript("const frame=JSON.parse(payload); frame.nativePreferences=preferences; return window.QihuiChart.apply(frame);",
                     arguments: ["payload": json, "preferences": preferences], in: nil, in: .page) { [weak self] result in
@@ -139,13 +164,29 @@ struct KLineChartCandidate: UIViewRepresentable {
             switch kind {
             case "ready": ready = true; drain()
             case "crosshair": onCrosshair?((value["time"] as? NSNumber)?.int64Value)
+            case "history":
+                guard let scope = value["scope"] as? String, scope == activeScope,
+                      let id = value["id"] as? String, let before = (value["before"] as? NSNumber)?.int64Value,
+                      historyTask == nil, let onHistory else { return }
+                historyTask = Task { @MainActor [weak self] in
+                    let page = await onHistory(before)
+                    guard let self, !Task.isCancelled, self.activeScope == scope else { return }
+                    self.historyTask = nil
+                    guard let web = self.web,
+                          let data = try? JSONEncoder().encode(page),
+                          let json = String(data: data, encoding: .utf8) else { return }
+                    web.callAsyncJavaScript("return window.QihuiChart.finishHistory(id, JSON.parse(page));",
+                        arguments: ["id": id, "page": json], in: nil, in: .page) { [weak self] result in
+                        if case .failure(let error) = result {
+                            self?.record(["ok": false, "error": error.localizedDescription])
+                        }
+                    }
+                }
             case "nativePreferences":
                 guard let scope = value["scope"] as? String,
                       let preferences = value["preferences"] as? String,
                       preferences.utf8.count <= 2_000_000,
-                      let frame = sent ?? pending,
-                      scope == frame.symbol + "/" + String(frame.period),
-                      frame.symbol != "REPLAY" else { return }
+                      scope == activeScope, !scope.hasPrefix("REPLAY/") else { return }
                 UserDefaults.standard.set(preferences, forKey: "qihui.klc.native." + scope)
             case "applied", "error": record(value)
             default: break

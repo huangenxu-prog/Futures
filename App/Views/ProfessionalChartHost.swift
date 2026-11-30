@@ -314,7 +314,19 @@ struct ProfessionalChartHost: View {
                     down: KLineChartCandidate.cssColor(theme.candleBearish, dark: colorScheme == .dark),
                     doji: KLineChartCandidate.cssColor(theme.dojiCandleColor, dark: colorScheme == .dark),
                     background: KLineChartCandidate.cssColor(backgroundStyle.surface, dark: colorScheme == .dark)),
-                precision: priceDigits, indicators: candidateIndicators, onCrosshair: { selectedCandleTime = $0 })
+                precision: priceDigits, indicators: candidateIndicators,
+                hasMoreHistory: isInteractive && !isReplay && model.hasMoreHistory,
+                legacyDrawings: candidateLegacyDrawings,
+                onCrosshair: { selectedCandleTime = $0 },
+                onHistory: { before in
+                    guard isInteractive, !isReplay, model.hasMoreHistory,
+                          !model.isLoadingHistory, candidateBars.first?.time == before else {
+                        return .init(bars: [], more: false)
+                    }
+                    await fetchOlderHistory()
+                    guard !Task.isCancelled else { return .init(bars: [], more: false) }
+                    return .init(bars: candidateBars.filter { $0.time < before }, more: model.hasMoreHistory)
+                })
         } else {
             TradingChartView(model: model)
         }
@@ -332,6 +344,22 @@ struct ProfessionalChartHost: View {
                              close: bar.close, preSettlement: nil,
                              volume: Int64(exactly: bar.volume ?? 0) ?? 0,
                              openInterest: bar.openInterest, closeInterest: bar.closeInterest)
+        }
+    }
+
+    // Read the original saved real timestamps without mutating the legacy store.
+    private var candidateLegacyDrawings: [KLineChartCandidate.LegacyDrawing] {
+        guard let data = UserDefaults.standard.data(forKey: drawingsStorageKey),
+              let old = try? JSONDecoder().decode([ChartDrawing].self, from: data) else { return [] }
+        return old.map { drawing in
+            let color = drawing.style.color.map {
+                String(format: "rgba(%d,%d,%d,%.4f)", Int(($0.red*255).rounded()),
+                       Int(($0.green*255).rounded()), Int(($0.blue*255).rounded()), $0.opacity)
+            }
+            return .init(id: "legacy_" + drawing.id.uuidString, kind: drawing.kind.rawValue,
+                         points: drawing.anchors.map {
+                            .init(time: Int64($0.time.timeIntervalSince1970), value: $0.price, color: nil)
+                         }, locked: drawing.isLocked, color: color, width: drawing.style.lineWidth, dash: drawing.style.dash)
         }
     }
 
