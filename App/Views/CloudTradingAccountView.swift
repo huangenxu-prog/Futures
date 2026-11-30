@@ -1644,8 +1644,8 @@ struct TradingCenterView: View {
         })
     }
     private func originalOrderHistory(_ orders: [CloudSnapshot.Order], width: CGFloat) -> some View {
-        let layout = RecordLayout(width: max(width - frozenContractWidth, 340),
-                                  weights: [32, 42, 56, 30, 46, 46, 70])
+        let layout = RecordLayout(width: max(width - frozenContractWidth, 250),
+                                  weights: [32, 44, 57, 62, 72])
         return VStack(spacing: 0) {
             fixedRecords {
                 recordBand(height: recordHeaderHeight) { fixedName("合约", header: true) }
@@ -1657,15 +1657,15 @@ struct TradingCenterView: View {
                 }
             } right: {
                 recordBand(height: recordHeaderHeight) {
-                    recordGrid(layout, ["状态", "开平", "委托价", "手数", "已成交", "剩余量", "时间"], header: true)
+                    recordGrid(layout, ["状态", "开平", "委托价", "成交/委托", "时间"], header: true)
                 }
                 ForEach(orders) { order in
                     recordBand(height: recordRowHeight) {
                         recordGrid(layout, [order.stateText, recordAction(order.direction, order.offset),
-                            tradePrice(order.price, option: false), String(order.quantity),
-                            String(max(0, order.quantity - order.remaining)), String(max(0, order.remaining)),
+                            tradePrice(order.price, option: false),
+                            "\(max(0, order.quantity - order.remaining))/\(order.quantity)",
                             recordTime(order.time_ns)],
-                            colors: [nil, order.direction == "BUY" ? MarketPalette.up : MarketPalette.down, nil, nil, nil, nil, nil])
+                            colors: [nil, order.direction == "BUY" ? MarketPalette.up : MarketPalette.down, nil, nil, nil])
                     }
                     if let reason = rejectionReason(order) {
                         recordBand(height: 23) {
