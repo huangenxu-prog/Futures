@@ -389,9 +389,23 @@ def test_history_prefers_complete_sdk_page_without_archive_merge(tmp_path):
         archived = client.get(url+"&before=12")
         assert [b["close"] for b in archived.json()["bars"]] == [99.]*5
 
-def test_history_does_not_stitch_nonoverlapping_windows():
-    from history import combine_page
-    assert [b["time"] for b in combine_page([bar(1),bar(2)],[bar(10),bar(11)],None,5)]==[10,11]
+def test_history_does_not_stitch_nonoverlapping_windows(tmp_path):
+    from history import Archive
+    source=tmp_path/"source.db"
+    initial=Archive(tmp_path/"unused",source)
+    initial.initialize()
+    initial.save(KEY,[bar(1),bar(2)])
+    archive=Archive(source,tmp_path/"pilot.db")
+    archive.initialize()
+    archive.save(KEY,[bar(10),bar(11)])
+    assert [b["time"] for b in archive.read(KEY,5)]==[10,11]
+    assert [b["time"] for b in archive.read(KEY,5,10)]==[1,2]
+    initial.save(KEY,[bar(20),bar(21)])
+    assert [b["time"] for b in archive.read(KEY,5)]==[1,2,20,21]
+    # Neither archive may be modified by a read.
+    before=source.read_bytes()
+    archive.read(KEY,5)
+    assert source.read_bytes()==before
 
 def test_official_history_import(tmp_path):
     from datetime import datetime,timezone

@@ -18,21 +18,6 @@ ON CONFLICT(symbol,period,ts) DO UPDATE SET
 o=excluded.o,h=excluded.h,l=excluded.l,c=excluded.c,v=excluded.v,
 open_oi=excluded.open_oi,close_oi=excluded.close_oi"""
 
-def combine_page(older,newer,before,count):
-    """Merge overlapping windows only. Prefer current SDK rows on overlap."""
-    a={x["time"]:x for x in older if before is None or x["time"]<before}
-    b={x["time"]:x for x in newer if before is None or x["time"]<before}
-    if not a:
-        merged=b
-    elif not b:
-        merged=a
-    elif a.keys() & b.keys():
-        merged=a|b
-    else:
-        # Without overlap, cannot prove the seam contains no missing bars.
-        merged=b if max(b)>max(a) else a
-    return [merged[t] for t in sorted(merged)[-count:]]
-
 class Archive:
     def __init__(self,source,pilot=None):
         self.source=Path(source).resolve()
@@ -56,19 +41,41 @@ class Archive:
             conn.executemany(UPSERT,[(key[0],key[1],*(b.get(f) for f in FIELDS))
                                      for b in bars])
 
-    @staticmethod
-    def read_one(path,key,count,before):
-        with closing(sqlite3.connect(path.as_uri()+"?mode=ro",uri=True,timeout=1)) as conn:
-            conn.execute("PRAGMA query_only=ON")
-            sql="SELECT ts,o,h,l,c,v,open_oi,close_oi FROM candles WHERE symbol=? AND period=?"
-            args=list(key)
-            if before is not None:
-                sql+=" AND ts<?"
-                args.append(before)
-            rows=conn.execute(sql+" ORDER BY ts DESC LIMIT ?",args+[count]).fetchall()
-        return [dict(zip(FIELDS,row)) for row in reversed(rows)]
-
     def read(self,key,count,before=None):
-        a=self.read_one(self.source,key,count,before) if self.source.exists() else []
-        b=self.read_one(self.pilot,key,count,before) if self.pilot and self.pilot.exists() else []
-        return combine_page(a,b,before,count)
+        # SQLite owns filtering, overlap detection, precedence and ordering.
+        # Both archive files are attached read-only; no migration or copy.
+        columns = "ts,o,h,l,c,v,open_oi,close_oi"
+        empty = "SELECT NULL AS ts,NULL AS o,NULL AS h,NULL AS l,NULL AS c,NULL AS v,NULL AS open_oi,NULL AS close_oi WHERE 0"
+        with closing(sqlite3.connect(":memory:",uri=True,timeout=1)) as conn:
+            pages = {}
+            for alias,path in (("legacy",self.source),("current",self.pilot)):
+                if path is not None and path.exists():
+                    conn.execute("ATTACH DATABASE ? AS "+alias,(path.as_uri()+"?mode=ro",))
+                    pages[alias] = (
+                        "SELECT "+columns+" FROM "+alias+".candles "
+                        "WHERE symbol=:symbol AND period=:period "
+                        "AND (:before IS NULL OR ts<:before) ORDER BY ts DESC LIMIT :count"
+                    )
+                else:
+                    pages[alias] = empty
+            conn.execute("PRAGMA query_only=ON")
+            sql = f"""
+                WITH a AS ({pages['legacy']}), b AS ({pages['current']}),
+                overlap AS (SELECT 1 FROM a JOIN b USING(ts) LIMIT 1),
+                merged AS (
+                    SELECT * FROM b
+                    WHERE NOT EXISTS (SELECT 1 FROM a)
+                       OR EXISTS (SELECT 1 FROM overlap)
+                       OR (SELECT MAX(ts) FROM b)>(SELECT MAX(ts) FROM a)
+                    UNION ALL
+                    SELECT * FROM a
+                    WHERE NOT EXISTS (SELECT 1 FROM b)
+                       OR (EXISTS (SELECT 1 FROM overlap)
+                           AND NOT EXISTS (SELECT 1 FROM b WHERE b.ts=a.ts))
+                       OR (NOT EXISTS (SELECT 1 FROM overlap)
+                           AND (SELECT MAX(ts) FROM a)>=(SELECT MAX(ts) FROM b))
+                )
+                SELECT * FROM merged ORDER BY ts DESC LIMIT :count
+            """
+            rows=conn.execute(sql,dict(symbol=key[0],period=key[1],before=before,count=count)).fetchall()
+        return [dict(zip(FIELDS,row)) for row in reversed(rows)]

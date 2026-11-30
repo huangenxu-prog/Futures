@@ -87,3 +87,7 @@
 ## 历史分页客户端精简
 - `/v1/history` 已按时间升序返回严格早于 before 的非空完整页。客户端删除二次排序、字典去重、历史重试深度状态及旧 retry_after_seconds 协议；仅验证页身份与顺序。回测使用 Swift Array 前置标准操作，图表继续 TradingChart 原生 prependHistory。原有历史根数和时间限制不变。
 - 服务端专业历史接口自身已有 SDK 下载缓存，是否具备所需权限未核实；现有 SQLite 历史归档仍保留，以免删除既有历史覆盖。无生产部署。
+
+## 历史归档 SQL 精简
+- 删除 Python combine_page、双页字典去重与排序；SQLite 以只读 ATTACH、CTE、JOIN、UNION ALL 和 ORDER BY 执行原归档选择规则。保留已有重叠时新库优先、不重叠时较新页优先的规则，保留既有两个数据库与覆盖，不进行生产数据迁移。
+- TqSdk Account.close_profit 是账户级当日平仓盈亏；Trade 文档未提供逐笔期货平仓盈亏。逐笔估算目前是现有业务功能，尚无等价官方字段，暂保留。不增加交易安全功能或更改交易指令。
