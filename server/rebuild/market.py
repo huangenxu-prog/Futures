@@ -27,6 +27,9 @@ from history import Archive, combine_page
 PERIODS = frozenset((60, 180, 300, 600, 900, 1800, 3600, 7200, 86400, 604800))
 SYMBOL = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+[0-9]{3,4}")
 
+WARM_PERIODS = (900, 1800, 3600, 7200, 86400)
+PRODUCT = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+")
+
 def normalize(symbol):
     if not SYMBOL.fullmatch(symbol):
         raise ValueError("invalid symbol")
@@ -200,7 +203,7 @@ def collect(config, store, board, catalog, requests, options, option_requests, a
                         continue
                     wanted.add(key)
                     api.create_task(watch(key))
-                    if key[0] not in exact:
+                    if product_for(key[0]) and key[0] not in exact:
                         exact.add(key[0])
                         api.create_task(watch_exact(api, catalog, key[0], send))
                 api.wait_update(deadline=time.time() + 0.5)
@@ -263,7 +266,14 @@ def create_app(config, *, start_feed=True):
             raise HTTPException(403, "forbidden")
     def key_for(symbol, period):
         try:
-            key = normalize(symbol), period
+            underlying = option_underlying(symbol)
+            if underlying:
+                canonical = normalize(underlying) + symbol[len(underlying):]
+            elif PRODUCT.fullmatch(symbol):
+                canonical = "KQ.m@" + symbol
+            else:
+                canonical = normalize(symbol)
+            key = canonical, period
         except ValueError:
             raise HTTPException(400, "invalid symbol")
         if period not in PERIODS:
@@ -271,14 +281,47 @@ def create_app(config, *, start_feed=True):
         return key
     def payload(symbol, period, bars):
         return {"symbol": symbol, "period": period, "bars": list(bars)}
-    async def require_live(key):
+    def register(key):
         if key not in store.keys:
-            if key[0] not in catalog.contracts:
-                raise HTTPException(503, "contract_not_verified")
-            if len(store.keys) >= config.capacity:
-                raise HTTPException(503, "pilot_capacity_reached")
             store.add(key)
             requests.put(key)
+
+    @app.get("/v1/cache/warm", dependencies=[Depends(authorize)])
+    async def warm(symbol: list[str] = Query(...)):
+        if not 1 <= len(symbol) <= 16:
+            raise HTTPException(400, "invalid_warm_symbols")
+        try:
+            codes = tuple(dict.fromkeys(normalize(code) for code in symbol))
+        except ValueError:
+            raise HTTPException(400, "invalid_warm_symbols")
+        if any(code not in catalog.contracts for code in codes):
+            raise HTTPException(503, "contract_not_verified")
+        accepted = 0
+        for code in codes:
+            previous = len(store.keys)
+            for period in WARM_PERIODS:
+                if len(store.keys) >= config.capacity - 2:
+                    break
+                register((code, period))
+            accepted += int(len(store.keys) > previous)
+        return {"accepted": accepted, "pending": len(store.keys - store.rows.keys())}
+
+    async def require_live(key):
+        if key not in store.keys:
+            code = key[0]
+            underlying = option_underlying(code)
+            if underlying:
+                chain = await option_chain(underlying)
+                if not any(row["code"] == code for row in chain):
+                    raise HTTPException(503, "option_not_verified")
+            elif code.startswith("KQ.m@"):
+                if code[5:] not in catalog.products:
+                    raise HTTPException(503, "product_not_verified")
+            elif code not in catalog.contracts:
+                raise HTTPException(503, "contract_not_verified")
+            if key not in store.keys and len(store.keys) >= config.capacity:
+                raise HTTPException(503, "pilot_capacity_reached")
+            register(key)
         # Bounded startup wait; current snapshots are never discarded to
         # make room for a request. Multiple readers await the same event.
         deadline = asyncio.get_running_loop().time() + 2.0

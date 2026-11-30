@@ -133,3 +133,9 @@ https://fastapi.tiangolo.com/tutorial/server-sent-events/
 - App/、Vendor/、project.yml、生产服务不动。
 - 官方 https://doc.shinnytech.com/tqsdk/latest/usage/backtest.html
   https://doc.shinnytech.com/tqsdk/latest/reference/tqsdk.lib.html
+
+## 阶段11：冻结客户端的自选预热、连续合约和期权图表
+- 起点 6bc09fd，Actions 46349572241 成功，本地基线 55 项通过。
+- GET /v1/cache/warm 接受客户端每批 1–16 个交割月合约，整批验证后向共享会话登记五个既有周期，预留两个交互名额，重复提示不占新名额。
+- 品种图表使用官方 KQ.m@ 连续序列；期权图表先检查官方期权链再登记。HTTP 和 SSE 使用同一个规范键；响应保留手机请求的合约名。
+- 覆盖预热幂等、未知合约拒绝、期权精确匹配、郑商所别名及容量预留。仍需隔离账号验证真实 SDK 和真机首帧。

@@ -372,3 +372,28 @@ def test_official_history_import(tmp_path):
     assert run(SDK(),archive,KEY[0],900,datetime.fromtimestamp(99,timezone.utc),
                datetime.fromtimestamp(103,timezone.utc))==2
     assert [b["time"] for b in archive.read(KEY,5)]==[100,101]
+
+def test_ios_favorite_warm_and_interactive_instruments(tmp_path):
+    app = create_app(Config((KEY,), ACCESS, Path("unused"), tmp_path/"db", capacity=7),
+                     start_feed=False)
+    store = app.state.snapshots
+    with TestClient(app, headers=HEADERS) as client:
+        client.portal.call(app.state.catalog.replace, {"CZCE.MA": {}}, {KEY[0]: {}})
+        warm = "/v1/cache/warm?symbol=CZCE.MA2701&symbol=CZCE.MA701"
+        assert client.get(warm + "&symbol=CZCE.MA705").status_code == 503
+        assert store.keys == {KEY}
+        assert client.get(warm).json() == {"accepted": 1, "pending": 5}
+        assert client.get(warm).json()["accepted"] == 0
+        book = app.state.option_book
+        option = KEY[0] + "P2500"
+        client.portal.call(book.begin, KEY[0])
+        client.portal.call(book.publish, KEY[0], [{"code": option}])
+        def candles(symbol):
+            return client.get("/v1/klines", params={"symbol": symbol, "period": 300})
+        assert candles(KEY[0] + "P9999").json()["detail"] == "option_not_verified"
+        for label, sdk in [("CZCE.MA", "KQ.m@CZCE.MA"), ("CZCE.MA2701P2500", option)]:
+            assert candles(label).json()["detail"] == "kline_not_ready"
+            assert (sdk, 300) in store.keys
+            client.portal.call(store.publish, (sdk, 300), (bar(100),))
+            assert candles(label).json() == {"symbol": label, "period": 300, "bars": [bar(100)]}
+        assert len(store.keys) == 7
