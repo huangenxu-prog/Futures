@@ -7,7 +7,7 @@
 | TqSdk 分时均价 | 滚动 Tick 最大 10000 条；历史全天覆盖不保证 | 用户明确选择 A：保留官方 Tick.average，缺失留空且均价线断开；不补算、不插值。待生产实测覆盖率。 |
 | TqSdk Tick 订阅 | 未找到公开的独立释放序列接口 | 记录会话驻留与实际资源消耗，待生产实测 |
 | TqSdk 交易日 | 当前固定版本内部日期归属函数只处理18点和周末，不覆盖法定节假日；私有接口升级需复核 | 使用现有 SDK 函数，暂不研发补偿 |
-| TqSdk 历史查询 | 专业版权限和真实数据覆盖未确认 | 保留现有历史归档与官方查询 |
+| TqSdk 历史查询 | 专业版权限和真实数据覆盖未确认 | 用户选择 A，保留现有 SQLite 归档与官方查询，待生产验证 |
 | TradingChart | 当前使用日期横轴，未找到原生休市压缩接口 | 保留冻结交互所需时间坐标适配 |
 | TqSdk 交易 | 未找到跨 HTTP 进程重启的持久化请求身份接口、逐笔期货平仓盈亏字段 | 保留已有必要适配，待逐项讨论 |
 | 真机、服务器 | 离线通过不等于生产验收 | 配套部署后测试，不预判结果 |
@@ -22,7 +22,7 @@
 | SDK 与 HTTP 桥接 | server/rebuild/market.py、quotes.py、catalog.py、options.py、production_trade.py；server/trade_gateway.py 的 Session | TqSdk 对象和异步订阅与现有 iOS JSON/SSE 协议之间需要适配；未发现可原样使用的官方同协议网关 |
 | 合约代码、目录及期权标的映射 | quotes.product_for、options.option_underlying、catalog.meta_row | 已使用 SDK 官方目录与期权查询；现有合约输入格式及 JSON 字段仍需映射 |
 | 资金沉淀、资金流向估算 | quotes.board_row | 用户明确选择 A：删除现行服务端估算和客户端展示，不使用替代估算；保留 SDK 持仓及保证金字段。历史回退版本不修改。 |
-| 历史数据归档 | history.Archive、cold_history.ColdHistory | SQLite 已负责存取、排序及去重；真实历史接口权益和覆盖待确认，不能先删除历史数据路径 |
+| 历史数据归档 | history.Archive、cold_history.ColdHistory | 用户明确选择 A：保留天勤＋SQLite 现有历史归档与查询适配，不自行扩展。生产验证历史权益、覆盖及查询速度。 |
 | 委托身份与成交状态 | trade_gateway.OrderIntentLedger、Session；TradeQuotePolicy.PendingBook | SDK 是委托及成交权威，应用 HTTP 请求身份、重启后的未确认记录尚无已验证的直接替代；不得以删除为由丢弃既有未确认委托 |
 | 逐笔平仓盈亏 | 原 trade_gateway.ClosedProfitTracker、close_profit_points | 用户明确选择 A：删除估算、附加订阅、数据库读写及成交列表估算列；保留官方账户平仓盈亏与成交。历史表不删除。 |
 | SDK 会话退出与恢复 | trade_gateway.drain_session、RecoverySupervisor | 与 SDK 会话生命周期及服务进程有关，不自研新的行情重连或交易补偿 |
