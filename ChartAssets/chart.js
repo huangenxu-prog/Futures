@@ -40,9 +40,10 @@
       report({kind:"crosshair",time:Number.isFinite(t)?t/1000:null});
     });
     new ResizeObserver(()=>chart.resize()).observe(el);
-    function style(p) {
-      if (JSON.stringify(p)===JSON.stringify(palette)) return;
-      palette=p;
+    function style(p, preview) {
+      const styleKey=JSON.stringify({palette:p,preview:!!preview});
+      if (styleKey===palette) return;
+      palette=styleKey;
       document.body.style.backgroundColor=p.background;
       document.body.className=p.dark?"dark":"light";
       chart.setStyles(p.dark?"dark":"light");
@@ -52,6 +53,13 @@
           upBorderColor:p.up,downBorderColor:p.down,noChangeBorderColor:p.doji,
           upWickColor:p.up,downWickColor:p.down,noChangeWickColor:p.doji}
       }});
+      // Settings preview only: remove overlapping quote/indicator legends and
+      // price markers. Full charts retain the upstream theme defaults.
+      if(preview) chart.setStyles({
+        candle:{tooltip:{showRule:"none"},priceMark:{show:false,high:{show:false},low:{show:false},last:{show:false,line:{show:false},text:{show:false}}}},
+        indicator:{tooltip:{showRule:"none"},lastValueMark:{show:false,text:{show:false}}},
+        crosshair:{show:false}
+      });
     }
     window.QihuiChart = {
       finishHistory(id,page){
@@ -78,7 +86,7 @@
       try {
         const next=frame.bars.map(cv);
         if(next.some((b,i)=>!Number.isSafeInteger(b.timestamp)||!Number.isFinite(b.close)||(i>0&&next[i-1].timestamp>=b.timestamp))) throw Error("invalid exchange timestamps");
-        style(frame.palette);
+        style(frame.palette,frame.preview);
         const key=frame.symbol+"/"+frame.period+"/"+frame.precision;
         if(history&&current===key){queuedFrame=frame;return true;}
         if(history){history=null;queuedFrame=null;}

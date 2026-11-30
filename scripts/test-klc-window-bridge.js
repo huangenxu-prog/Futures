@@ -2,9 +2,9 @@
 // Exercise the actual bridge script against a minimal public-API harness.
 // This tests transport sequencing, not upstream rendering or touch behavior.
 const assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("node:vm");
-let loader, data=[], reports=[], symbol, resets=0, liveCalls=0;
+let loader, data=[], reports=[], symbol, resets=0, liveCalls=0, styles=[];
 const chart={
-  setLocale(){},setTimezone(){},setBarSpace(){},setOffsetRightDistance(){},setStyles(){},resize(){},
+  setLocale(){},setTimezone(){},setBarSpace(){},setOffsetRightDistance(){},setStyles(s){styles.push(s);},resize(){},
   setDataLoader(x){loader=x;},subscribeAction(){},setPeriod(){},
   setSymbol(s){symbol=s.ticker;this.resetData();},
   resetData(){resets++;loader.unsubscribeBar();loader.getBars({type:"init",callback:r=>data=r.slice()});
@@ -38,5 +38,19 @@ const stale=reports.findLast(r=>r.kind==="history");
 api.apply(frame("C",[bar(4000),bar(4300)]));
 assert.equal(api.finishHistory(stale.id,{bars:[bar(1000)],more:false}),false);
 assert.equal(symbol,"C");assert.deepEqual(Array.from(times()),[4000,4300]);
+assert.equal(reports.filter(r=>r.kind==="error").length,0);
+assert.equal(styles.some(s=>s?.candle?.tooltip?.showRule==="none"),false);
+api.apply({...frame("PREVIEW",[bar(5000),bar(5300)],false),preview:true});
+const previewStyle=styles.at(-1);
+assert.equal(previewStyle.candle.tooltip.showRule,"none");
+assert.equal(previewStyle.indicator.tooltip.showRule,"none");
+assert.equal(previewStyle.candle.priceMark.show,false);
+assert.equal(previewStyle.crosshair.show,false);
+const count=styles.length;
+api.apply({...frame("PREVIEW",[bar(5000),bar(5300,12)],false),preview:true});
+assert.equal(styles.length,count);
+api.apply(frame("D",[bar(6000),bar(6300)],false));
+assert.equal(styles.at(-2),"dark");
+assert.equal(styles.at(-1).candle.tooltip,undefined);
 assert.equal(reports.filter(r=>r.kind==="error").length,0);
 console.log("KLineChart transport: tail update, queued history, real timestamp gaps and stale scope rejection passed");
