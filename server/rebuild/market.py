@@ -22,7 +22,7 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 from quotes import QuoteBoard, product_for, watch_main
 from catalog import Catalog, refresh_catalog, watch_exact
 from options import OptionBook, collect_chain, option_underlying
-from history import Archive, combine_page
+from history import Archive
 from cold_history import ColdHistory
 
 PERIODS = frozenset((60, 180, 300, 600, 900, 1800, 3600, 7200, 86400, 604800))
@@ -506,11 +506,15 @@ def create_app(config, *, start_feed=True):
     async def history(symbol: str, period: int, before: int = Query(gt=0),
                       count: int = Query(300, ge=5, le=300), depth: int = Query(1100, ge=500, le=8964)):
         key = key_for(symbol, period)
+        # Prefer a complete page from the current official SDK serial.
+        # A requested boundary must actually belong to that serial.
+        rows = store.rows.get(key, ())
+        live_page = [row for row in rows if row["time"] < before][-count:]
+        if len(live_page) == count and any(row["time"] == before for row in rows):
+            return payload(symbol, period, live_page)
+        # Never combine SDK rows with an archived page.
         try:
             bars = await asyncio.to_thread(archive.read, key, count, before)
-            # Use live and archive windows only when overlapping; never invent
-            # continuity between disconnected ranges.
-            bars = combine_page(bars,store.rows.get(key,()),before,count)
         except sqlite3.Error:
             raise HTTPException(503, "archive_unavailable")
         if len(bars) < count and cold is not None:
@@ -522,8 +526,7 @@ def create_app(config, *, start_feed=True):
             if not verified or before > time.time() + 1:
                 raise HTTPException(503, "history_boundary_unverified")
             try:
-                downloaded = await cold.page(key, before, count, depth)
-                bars = combine_page(downloaded, bars, before, count)
+                bars = await cold.page(key, before, count, depth)
             except Exception:
                 raise HTTPException(503, "official_history_unavailable")
         # An incomplete archive is not proof of exhausted upstream history.

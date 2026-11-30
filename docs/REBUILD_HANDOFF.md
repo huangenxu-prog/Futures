@@ -58,3 +58,8 @@
 
 ## 删除客户端旧模拟撮合
 - PaperLedger、PaperOrder、PaperPosition、PaperFill 及相关状态/虚拟手续费、保证金、资金与盈亏计算全部删除。保留 PaperContract 与期权描述及界面操作名称。实际交易账户、订单、成交与持仓仍使用 TqSdk/TqKq 云端数据；不改交易网关或已存在真实委托。回归检查禁止旧本地撮合类型重新进入 App。
+
+## 减少历史行情与手机缓存重复路径
+- 详情页不再写入无读取者的手机 K 线缓存。HTTP fetch 删除 mergeCached/localOnly/readyOnly 客户端分支，期权、期限结构与回测最近窗口读取服务端完整 live 响应，不与手机历史合并。GRDB 组件及 DEBUG 分页 fixture 尚保留，不能计为已彻底删除的模块。
+- /v1/history 先取包含请求边界的完整 TqSdk 滚动序列页面，无法满足时使用完整归档页，缺失时走配置的官方历史接口，不再将 live、归档和下载三种窗口混合。数据库内部旧/新归档合并暂保留，不能在未验证专业历史账号权限及完整历史覆盖前直接删除，否则可能破坏现有历史分页与回测。
+- 官方说明：https://doc.shinnytech.com/tqsdk/latest/reference/tqsdk.api.html 和 https://doc.shinnytech.com/tqsdk/latest/profession.html 。滚动序列最大10000根；按日期历史查询依赖专业版权限。现有订阅长度1200保持不变。本批未部署正式环境，须先核对完整窗口版本部署结果，再针对实际运行源码发布历史改动。

@@ -288,7 +288,6 @@ private struct InstrumentDetailPage: View {
     private var chartKey: String { chartSymbol + "/" + period }
     @State private var displayedKey = ""
     @State private var streamRun = UUID()
-    @State private var lastCachedCandleAt: Date?
 
     @AppStorage("qihui.change.basis.v1") private var changeBasis = "settlement"
     private var displayedChange: Double? { selectedContract == nil ? quote?.change(basis: changeBasis) : selectedContract?.change(basis: changeBasis) }
@@ -371,7 +370,6 @@ private struct InstrumentDetailPage: View {
             rawBars = []
             chartFeed.publish(key: chartKey, snapshot: [])
             selectedCandleTime = nil
-            lastCachedCandleAt = nil
             loadError = nil
             loading = isActive && scenePhase == .active
             guard isActive, scenePhase == .active else { return }
@@ -454,13 +452,6 @@ private struct InstrumentDetailPage: View {
             chartFeed.publish(key: chartKey, snapshot: updated)
         }
         KlineDiagnostics.record(event, period: periodSeconds, newest: updated.last, started: applyStarted)
-        // Cache is write-only here; never a source for chart startup.
-        let now = Date()
-        if lastCachedCandleAt == nil ||
-           (changed && now.timeIntervalSince(lastCachedCandleAt!) >= 30) {
-            MarketDataService.cache(updated, symbol: chartSymbol, period: periodSeconds)
-            lastCachedCandleAt = now
-        }
         loadError = nil
         loading = false
         return true

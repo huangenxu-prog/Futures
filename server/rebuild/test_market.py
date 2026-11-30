@@ -370,6 +370,23 @@ def test_archive_isolated_upsert_and_restart(tmp_path):
     with pytest.raises(ValueError):
         Archive(source,source)
 
+def test_history_prefers_complete_sdk_page_without_archive_merge(tmp_path):
+    from history import Archive
+    archive = Archive(tmp_path/"missing", tmp_path/"pilot")
+    archive.initialize()
+    archive.save(KEY, [dict(bar(n), close=99.) for n in range(1, 20)])
+    app = create_app(Config((KEY,), ACCESS, Path("unused"), archive.source, pilot_archive=archive.pilot),
+                     start_feed=False)
+    with TestClient(app, headers=HEADERS) as client:
+        client.portal.call(app.state.snapshots.publish, KEY, tuple(bar(n) for n in range(10, 21)))
+        url = "/v1/history?symbol=CZCE.MA701&period=900&count=5"
+        # A whole page with a known boundary comes straight from the SDK.
+        direct = client.get(url+"&before=20")
+        assert direct.json()["bars"] == [bar(n) for n in range(15,20)]
+        # An incomplete SDK page cannot be stitched with archive rows.
+        archived = client.get(url+"&before=12")
+        assert [b["close"] for b in archived.json()["bars"]] == [99.]*5
+
 def test_history_does_not_stitch_nonoverlapping_windows():
     from history import combine_page
     assert [b["time"] for b in combine_page([bar(1),bar(2)],[bar(10),bar(11)],None,5)]==[10,11]

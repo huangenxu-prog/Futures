@@ -494,7 +494,7 @@ enum MarketDataService {
         let wanted = max(1, count)
         var indexed: [Int64:MarketBar] = [:]
         // Do not treat an archived tail as the latest market snapshot.
-        let recent = try await fetch(symbol:symbol,period:period,count:min(500,max(5,wanted)),mergeCached:false)
+        let recent = try await fetch(symbol:symbol,period:period,count:min(500,max(5,wanted)))
         for bar in recent { indexed[bar.time] = bar }
         guard var before = indexed.keys.min() else { throw MarketDataError.noData }
         var depth = min(8964, max(1200, min(wanted, 8964)))
@@ -514,7 +514,7 @@ enum MarketDataService {
         return Array(indexed.values.sorted { $0.time < $1.time }.suffix(wanted))
     }
 
-    static func fetch(symbol: String, period: Int, count: Int = 100, mergeCached: Bool = true, localOnly: Bool = false, readyOnly: Bool = false) async throws -> [MarketBar] {
+    static func fetch(symbol: String, period: Int, count: Int = 100) async throws -> [MarketBar] {
         let url = try baseURL().appendingPathComponent("v1/klines")
         guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             throw MarketDataError.invalidResponse
@@ -524,11 +524,9 @@ enum MarketDataService {
             URLQueryItem(name: "period", value: String(period)),
             URLQueryItem(name: "count", value: String(count))
         ]
-        if localOnly { parts.queryItems?.append(URLQueryItem(name: "local", value: "1")) }
-        if readyOnly { parts.queryItems?.append(URLQueryItem(name: "ready_only", value: "1")) }
         guard let endpoint = parts.url else { throw MarketDataError.invalidResponse }
         var request = authorizedRequest(url: endpoint)
-        request.timeoutInterval = localOnly ? 4 : 25
+        request.timeoutInterval = 25
         let (data, response) = try await httpSession.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             throw MarketDataError.invalidResponse
@@ -538,25 +536,10 @@ enum MarketDataService {
                 requestedSymbol: symbol, requestedPeriod: period, requirePeriod: false) else {
             throw MarketDataError.invalidResponse
         }
-        // A preview must not accidentally accept a legacy archive response.
-        if readyOnly && responseBars.source != "live" { throw MarketDataError.noData }
+        guard responseBars.source == "live" else { throw MarketDataError.noData }
         let bars = responseBars.bars
         guard !bars.isEmpty else { throw MarketDataError.noData }
-        // The chart startup merges on the main actor with the latest SSE bar.
-        // Return only the requested network page and do not overwrite its cache.
-        if !mergeCached {
-            return Array(bars.sorted { $0.time < $1.time }.suffix(max(1, count)))
-        }
-        // Never destroy a previously hydrated phone history with a short
-        // 2-bar HTTP snapshot or a partial first subscription response.
-        var byTime: [Int64: MarketBar] = [:]
-        for bar in cached(symbol: symbol, period: period) ?? [] {
-            byTime[bar.time] = bar
-        }
-        for bar in bars { byTime[bar.time] = bar }
-        let merged = Array(byTime.values.sorted { $0.time < $1.time }.suffix(500))
-        save(merged, symbol: symbol, period: period)
-        return merged
+        return Array(bars.suffix(max(1,count)))
     }
 }
 

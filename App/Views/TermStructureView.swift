@@ -289,7 +289,7 @@ struct TermStructureView: View {
                Date().timeIntervalSince(attempted) < (dailyFallback[q.code] == nil ? 60 : 300) { continue }
             fallbackAttempt[q.code] = Date()
             do {
-                let bars = try await MarketDataService.fetch(symbol:q.code, period:86400, count:5, mergeCached:false)
+                let bars = try await MarketDataService.fetch(symbol:q.code, period:86400, count:5)
                 guard !Task.isCancelled else { return }
                 if let bar = bars.last(where: { finite($0.close) != nil }) {
                     dailyFallback[q.code] = bar

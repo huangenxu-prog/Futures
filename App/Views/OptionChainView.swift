@@ -301,8 +301,8 @@ private struct OptionDetailView: View {
             underlyingBars = []; optionBars = []; selectedTime = nil; error = nil
             let p = period
             repeat {
-                async let u = try? MarketDataService.fetch(symbol: underlying, period: p, count: 200, mergeCached: false)
-                async let o = try? MarketDataService.fetch(symbol: initial.code, period: p, count: 200, mergeCached: false)
+                async let u = try? MarketDataService.fetch(symbol: underlying, period: p, count: 200)
+                async let o = try? MarketDataService.fetch(symbol: initial.code, period: p, count: 200)
                 let (ub, ob) = await (u, o)
                 guard !Task.isCancelled, period == p else { return }
                 if let ub, !ub.isEmpty { underlyingBars = ub }
