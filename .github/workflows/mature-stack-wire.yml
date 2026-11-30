@@ -1,0 +1,36 @@
+name: Mature stack wire integration
+on:
+  workflow_dispatch:
+  push:
+    branches: [rebuild/mature-stack]
+    paths: ['App/**','Vendor/**','server/rebuild/**','scripts/MarketWireIntegration.swift','scripts/test-lua-formula.sh','scripts/build-talib-host.sh','.github/workflows/mature-stack-wire.yml']
+jobs:
+  server-fixtures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r server/rebuild/requirements.txt -r server/rebuild/requirements-backtest.txt httpx
+      - run: python server/rebuild/generate_wire_fixtures.py "$RUNNER_TEMP/wire"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offline-wire-fixtures
+          path: ${{ runner.temp }}/wire
+          if-no-files-found: error
+  swift-decode:
+    needs: server-fixtures
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: offline-wire-fixtures
+          path: ${{ runner.temp }}/wire
+      - run: bash scripts/build-talib-host.sh
+      - run: bash scripts/test-lua-formula.sh --prepare-ios
+      - name: Decode actual gateway responses with production Swift models
+        run: |
+          swiftc -O -I Vendor/CTALib/Sources/CTALib/include -L "$RUNNER_TEMP/qihui-talib" -I Vendor/CLuaFormula/include -L "$RUNNER_TEMP/qihui-lua" -lqihuilua -lqihuitalib App/ThirdParty/LDSSE/*.swift App/Models/{MarketDataService,MarketBar,FuturesInstrument,PaperTrading,SSELineBuffer,SSEReceiveTrace,KlineStartupMerge,TALibMath,LuaFormulaRuntime,FormulaEngine,FormulaComposition,FuturesBacktest}.swift scripts/MarketWireIntegration.swift -o "$RUNNER_TEMP/wire-test"
+          "$RUNNER_TEMP/wire-test" "$RUNNER_TEMP/wire"

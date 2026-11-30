@@ -147,3 +147,6 @@
 
 ## 剩余自研与第三方限制统一登记
 - 在 MATURE_STACK_LIMITATIONS.md 增加12类剩余应用层代码及保留原因，明确区分成熟核心、接口适配、业务规则、旧回退入口和待讨论模块。未发现等价成熟组件的部分不自行重写；不删除正在运行或回退可能依赖的旧入口。截止 7e1a982 离线 CI 46380301063 成功；客户端 f17884a 的 IPA 46379721369 成功。生产与真机仍待验收。本提交只更新审计文档。
+
+## 第二阶段：跨语言实际响应契约测试
+- 新增 Mature stack wire integration CI。Ubuntu 使用现行 FastAPI ASGI 路由、SDK 形状的离线样本、官方日归属函数、pandas Tick 均价及真实 Backtrader 子进程生成 HTTP/SSE 响应；macOS 直接编译生产 Swift 模型及 LaunchDarkly SSE 解析器，逐字节输入服务端 SSE，验证目录、主力、合约、期权、精确报价、K线/历史、分时缺失均价及回测输出。不是两个独立手写 JSON 样本。无真实 SDK 登录、无实际网络/真机、无生产代码变化。私有 HTTP KlineResponse 未直接调用，K线使用生产 CandlePush 解码与 source 字段检查。实际 CI 待确认。
