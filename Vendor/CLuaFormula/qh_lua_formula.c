@@ -212,9 +212,7 @@ static int extended_indicator(lua_State *L){
         for(int i=0;i<n;i++)d[i]=2*a[i]-b[i];
         if(ok)ok=filtered_series(d,n,root,a,out,TA_WMA);
     }else if(sel==4||sel==5){
-        ok=filtered_series(x,n,p,a,out,TA_EMA)&&filtered_series(a,n,p,b,out,TA_EMA);
-        if(ok&&sel==5)ok=filtered_series(b,n,p,d,out,TA_EMA);
-        if(ok)for(int i=0;i<n;i++)a[i]=sel==4?2*a[i]-b[i]:3*a[i]-3*b[i]+d[i];
+        ok=filtered_series(x,n,p,a,out,sel==4?TA_DEMA:TA_TEMA);
     }else if(sel==6){
         /* Official TA-Lib population standard deviation. */
         for(int i=0;i<n;i++)a[i]=NAN;

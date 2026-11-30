@@ -117,3 +117,6 @@
 
 ## 补齐官方 STDDEV 链接组件
 - 385eb85 离线及 IPA 链接失败：裁剪的 CTALib 原来未编入 TA_STDDEV。本次增加同一锁定上游提交的原始 ta_STDDEV.c，Git blob 与上游完全一致：a799500cb08fb22d78a43c85d7ff81c94d11955c。依赖的 INT_VAR 已存在。无恢复自研补偿、无修改官方算法。
+
+## DEMA/TEMA 直接使用 TA-Lib
+- Lua DEMA/TEMA 删除手工组合 2×EMA−EMA2 与 3×EMA−3×EMA2+EMA3，直接调用 TA_DEMA/TA_TEMA。同一锁定上游 0.6.4 原始 C 文件，Git blob 与上游一致；现有预热和缺失值测试保留。用户要求的双均线公式并非 DEMA/TEMA，未修改。未研发补偿、未部署。
