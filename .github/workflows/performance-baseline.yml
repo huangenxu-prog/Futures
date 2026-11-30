@@ -2,7 +2,7 @@ name: Performance baseline
 on:
   workflow_dispatch:
   push:
-    branches: [test, main]
+    branches: [test, main, rebuild/mature-stack]
     paths:
       - 'benchmarks/**'
       - '.github/workflows/performance-baseline.yml'
@@ -16,9 +16,13 @@ jobs:
           swift --version
           sw_vers
           sysctl -n hw.model hw.memsize hw.ncpu
+      - name: Build pinned numerical runtimes
+        run: |
+          bash scripts/build-talib-host.sh
+          bash scripts/test-lua-formula.sh --prepare-ios
       - name: Compile existing production modules
         run: |
-          swiftc -O App/Models/FormulaEngine.swift App/Models/FormulaComposition.swift App/Models/MovingAverageConfiguration.swift App/Models/FuturesIndicatorMath.swift App/Models/MarketBar.swift App/Models/DirectChartFeed.swift App/Models/KlineStartupMerge.swift App/Models/SSELineBuffer.swift benchmarks/PerformanceBaseline.swift -o /tmp/performance-baseline
+          swiftc -O -I Vendor/CTALib/Sources/CTALib/include -L "$RUNNER_TEMP/qihui-talib" -I Vendor/CLuaFormula/include -L "$RUNNER_TEMP/qihui-lua" -lqihuilua -lqihuitalib App/Models/TALibMath.swift App/Models/LuaFormulaRuntime.swift App/ThirdParty/LDSSE/*.swift App/Models/FormulaEngine.swift App/Models/FormulaComposition.swift App/Models/MovingAverageConfiguration.swift App/Models/FuturesIndicatorMath.swift App/Models/MarketBar.swift App/Models/DirectChartFeed.swift App/Models/KlineStartupMerge.swift App/Models/SSELineBuffer.swift benchmarks/PerformanceBaseline.swift -o /tmp/performance-baseline
       - name: Measure baseline
         shell: bash
         run: |

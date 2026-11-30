@@ -69,7 +69,7 @@ struct BacktestResult: Decodable, Sendable {
 
 enum FuturesBacktest {
     static func mappedSignals(_ source:String,bars:[FormulaBar],long:String,short:String,stop:String, crossA:String="",crossB:String="",reverseCross:Bool=false) throws -> [BacktestSignal] {
-        try mappedSignals(FormulaProgram(source),bars:bars,long:long,short:short,stop:stop,crossA:crossA,crossB:crossB,reverseCross:reverseCross)
+        try mappedSignals(FormulaProgram(luaSource:source),bars:bars,long:long,short:short,stop:stop,crossA:crossA,crossB:crossB,reverseCross:reverseCross)
     }
 
     static func mappedSignals(_ program:FormulaProgram,bars:[FormulaBar],long:String,short:String,stop:String, crossA:String="",crossB:String="",reverseCross:Bool=false) throws -> [BacktestSignal] {
@@ -108,7 +108,7 @@ enum FuturesBacktest {
     }
 
     static func formulaSignals(_ source: String, bars: [FormulaBar]) throws -> [BacktestSignal] {
-        try formulaSignals(FormulaProgram(source),bars:bars)
+        try formulaSignals(FormulaProgram(luaSource:source),bars:bars)
     }
 
     static func formulaSignals(_ program: FormulaProgram, bars: [FormulaBar]) throws -> [BacktestSignal] {
