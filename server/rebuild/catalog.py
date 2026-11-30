@@ -108,11 +108,13 @@ async def discover(api):
         raise RuntimeError("incomplete SDK contract metadata")
     return dict(sorted(products.items())),dict(sorted(contracts.items()))
 
-async def refresh_catalog(api, catalog, send):
+async def refresh_catalog(api, catalog, send, on_products=None):
     while True:
         try:
             products,contracts = await discover(api)
             send(catalog.replace,products,contracts)
+            if on_products:
+                on_products(products)
             await asyncio.sleep(3600)
         except asyncio.CancelledError:
             raise

@@ -55,6 +55,11 @@ class QuoteBoard:
         self.rows = {}
         self.event = asyncio.Event()
 
+    def configure(self, products):
+        self.products = frozenset(products)
+        self.rows = {p: row for p, row in self.rows.items() if p in self.products}
+        self.notify()
+
     def publish(self, product, row):
         if product not in self.products:
             return

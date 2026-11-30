@@ -138,13 +138,14 @@ class Snapshots:
     def session(self):
         self.sessions += 1
 
-def collect(config, store, board, catalog, requests, options, option_requests, archive, loop, stop):
+def collect(config, store, board, catalog, requests, quote_requests, options, option_requests, archive, loop, stop):
     """Official asynchronous subscription pattern; no synchronous batch loop."""
     from tqsdk import TqApi, TqAuth, TqSim
     def send(fn, *args):
         if not stop.is_set():
             loop.call_soon_threadsafe(fn, *args)
     wanted = set(config.keys)
+    exact = {s for s, _ in config.keys}
     while not stop.is_set():
         api = None
         try:
@@ -179,10 +180,16 @@ def collect(config, store, board, catalog, requests, options, option_requests, a
                     send(store.fail, key, type(exc).__name__)
             for key in wanted:
                 api.create_task(watch(key))
-            for product in board.products:
-                api.create_task(watch_main(api, product, board, send))
-            api.create_task(refresh_catalog(api, catalog, send))
-            exact = {s for s, _ in wanted}
+            main_tasks = {}
+            def configure_products(products):
+                active = set(products)
+                send(board.configure, active)
+                for product in main_tasks.keys() - active:
+                    main_tasks.pop(product).cancel()
+                for product in active - main_tasks.keys():
+                    main_tasks[product] = api.create_task(watch_main(api, product, board, send))
+            configure_products({product_for(s) for s, _ in config.keys})
+            api.create_task(refresh_catalog(api, catalog, send, configure_products))
             for symbol in sorted(exact):
                 api.create_task(watch_exact(api, catalog, symbol, send))
             while not stop.is_set():
@@ -192,6 +199,14 @@ def collect(config, store, board, catalog, requests, options, option_requests, a
                     except queue.Empty:
                         break
                     api.create_task(collect_chain(api, options, underlying, send))
+                while True:
+                    try:
+                        symbol = quote_requests.get_nowait()
+                    except queue.Empty:
+                        break
+                    if symbol not in exact:
+                        exact.add(symbol)
+                        api.create_task(watch_exact(api, catalog, symbol, send))
                 # Standard queue bridges the ASGI and SDK threads. Only the
                 # SDK thread creates SDK tasks. New keys never reset old ones.
                 while True:
@@ -203,9 +218,6 @@ def collect(config, store, board, catalog, requests, options, option_requests, a
                         continue
                     wanted.add(key)
                     api.create_task(watch(key))
-                    if product_for(key[0]) and key[0] not in exact:
-                        exact.add(key[0])
-                        api.create_task(watch_exact(api, catalog, key[0], send))
                 api.wait_update(deadline=time.time() + 0.5)
         except Exception as exc:
             for key in wanted:
@@ -242,6 +254,8 @@ def create_app(config, *, start_feed=True):
     archive = Archive(config.archive,config.pilot_archive)
     store = Snapshots(config.keys)
     requests = queue.SimpleQueue()
+    quote_requests = queue.SimpleQueue()
+    quote_symbols = {s for s, _ in config.keys}
     board = QuoteBoard(tuple(sorted({product_for(s) for s, _ in config.keys})))
     catalog = Catalog()
     options = OptionBook()
@@ -255,7 +269,7 @@ def create_app(config, *, start_feed=True):
                 raise ValueError('separate pilot archive required')
             await asyncio.to_thread(archive.initialize)
             thread = threading.Thread(target=collect,
-                args=(config, store, board, catalog, requests, options, option_requests, archive, asyncio.get_running_loop(), stop), daemon=True)
+                args=(config, store, board, catalog, requests, quote_requests, options, option_requests, archive, asyncio.get_running_loop(), stop), daemon=True)
             thread.start()
         try:
             yield
@@ -268,6 +282,7 @@ def create_app(config, *, start_feed=True):
     app.state.quote_board = board
     app.state.catalog = catalog
     app.state.subscription_requests = requests
+    app.state.quote_requests = quote_requests
     app.state.option_book = options
     app.state.option_requests = option_requests
 
@@ -379,8 +394,15 @@ def create_app(config, *, start_feed=True):
             canonical = normalize(symbol)
         except ValueError:
             raise HTTPException(400, "invalid_contract")
+        if canonical not in catalog.contracts:
+            raise HTTPException(503, "contract_quote_unavailable")
+        if canonical not in quote_symbols:
+            if len(quote_symbols) >= config.capacity:
+                raise HTTPException(503, "quote_capacity_reached")
+            quote_symbols.add(canonical)
+            quote_requests.put(canonical)
         row = catalog.quotes.get(canonical)
-        if not row or canonical not in catalog.contracts:
+        if not row:
             raise HTTPException(503, "contract_quote_unavailable")
         # Preserve requested identity: iOS checks exact equality.
         # Pilot is display-only; do not route trade tickets through it.

@@ -412,3 +412,23 @@ def test_candle_frames_preserve_earlier_corrections_and_skipped_ticks():
     assert frame(initial, corrected)["bars"] == list(corrected)
     skipped = initial[2:] + (bar(10), bar(11))
     assert frame(initial, skipped)["bars"] == list(skipped)
+
+def test_quote_only_demand_and_catalog_product_removal(tmp_path):
+    app = create_app(Config((KEY,), ACCESS, Path("unused"), tmp_path/"db", capacity=2),
+                     start_feed=False)
+    new = "CZCE.MA705"
+    with TestClient(app, headers=HEADERS) as client:
+        client.portal.call(app.state.catalog.replace, {"CZCE.MA": {}}, {KEY[0]: {}, new: {}})
+        url = "/v1/quote?symbol=CZCE.MA2705"
+        assert client.get(url).status_code == 503
+        assert app.state.quote_requests.get_nowait() == new
+        assert client.get(url).status_code == 503
+        assert app.state.quote_requests.empty() and app.state.subscription_requests.empty()
+        client.portal.call(app.state.catalog.quote, new, dict(code=new, time="10:00:00"))
+        assert client.get(url).json()["code"] == "CZCE.MA2705"
+        board = app.state.quote_board
+        client.portal.call(board.configure, {"DCE.m", "CZCE.MA"})
+        client.portal.call(board.publish, "DCE.m", dict(code="DCE.m2701", time="10:00:00"))
+        assert "DCE.m" in client.get("/v1/product-quotes?product=DCE.m").json()
+        client.portal.call(board.configure, {"CZCE.MA"})
+        assert "DCE.m" not in board.rows
