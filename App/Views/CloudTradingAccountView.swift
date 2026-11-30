@@ -207,20 +207,35 @@ private final class CloudTradeSession: ObservableObject {
     private var trackedFeedbackKey: String?
     private var feedbackTask: Task<Void, Never>?
     @Published private(set) var lastFilledOrderID: String?
-    private func showFeedback(_ message: String, transient: Bool = false) {
+    @Published private(set) var successTitle: String?
+    private func showFeedback(_ message: String, transient: Bool = false, success: String? = nil) {
         feedbackTask?.cancel()
         actionMessage = message
+        successTitle = success
         guard transient else { return }
         feedbackTask = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(3)) } catch { return }
-            guard let self, self.actionMessage == message, self.pendingOrder == nil else { return }
-            self.actionMessage = nil
+            do { try await Task.sleep(for: .seconds(success == nil ? 3.0 : 2.0)) } catch { return }
+            guard let self, self.actionMessage == message else { return }
+            self.successTitle = nil
+            if self.pendingOrder == nil { self.actionMessage = nil }
         }
+    }
+    private func confirmedOrderDetail(_ order: CloudSnapshot.Order, quantity: Int) -> String {
+        let direction = order.direction == "BUY" ? "买入" : "卖出"
+        let offset = order.offset == "OPEN" ? "开仓" : (order.offset == "CLOSETODAY" ? "平今" : "平仓")
+        return order.symbol + "\n" + direction + offset + "，\(quantity)手"
     }
     private func reconcile(_ data: CloudSnapshot) {
         if let id = awaitingCancelID, let order = data.orders?.first(where: { $0.id == id }), order.terminal {
             awaitingCancelID = nil
-            showFeedback("委托状态：" + order.stateText, transient: order.display_state == "CANCELED" || order.display_state == "PARTIAL_CANCELED" || order.display_state == "FILLED")
+            switch order.presentationState {
+            case "CANCELED", "PARTIAL_CANCELED":
+                showFeedback(confirmedOrderDetail(order, quantity: order.remaining) + "未成交部分已撤销", transient: true, success: "撤单成功")
+            case "FILLED" where order.quantity > 0 && order.remaining == 0:
+                showFeedback(confirmedOrderDetail(order, quantity: order.quantity), transient: true, success: "委托已成交")
+            default:
+                showFeedback("委托状态：" + order.stateText)
+            }
         }
         // Reconcile each persisted intent independently. An unknown earlier
         // order must not prevent a later matching record from being cleared.
@@ -251,17 +266,18 @@ private final class CloudTradeSession: ObservableObject {
         case "FILLED" where order.quantity > 0 && order.remaining == 0:
             lastFilledOrderID = id
             trackedOrderID = nil
-            showFeedback(prefix + "全部成交 \(filled)手", transient: true)
+            showFeedback(confirmedOrderDetail(order, quantity: filled), transient: true,
+                         success: order.offset == "OPEN" ? "开仓成功" : "平仓成功")
         case "PARTIAL":
-            showFeedback(prefix + "部分成交 \(filled)/\(order.quantity)手", transient: true)
+            showFeedback(confirmedOrderDetail(order, quantity: filled) + " / 共\(order.quantity)手", transient: true, success: "部分成交")
         case "ALIVE":
-            showFeedback(prefix + "已挂单", transient: true)
+            showFeedback(confirmedOrderDetail(order, quantity: order.quantity), transient: true, success: "下单成功 · 已挂单")
         case "REJECTED":
             trackedOrderID = nil
             showFeedback(prefix + "拒单" + (order.message.isEmpty ? "" : " · " + order.message))
         case "CANCELED", "PARTIAL_CANCELED":
             trackedOrderID = nil
-            showFeedback(prefix + order.stateText, transient: true)
+            showFeedback(confirmedOrderDetail(order, quantity: order.remaining) + "未成交部分已撤销", transient: true, success: "撤单成功")
         default:
             if order.terminal { trackedOrderID = nil }
             showFeedback(prefix + order.stateText + (order.message.isEmpty ? "" : " · " + order.message))
@@ -273,7 +289,7 @@ private final class CloudTradeSession: ObservableObject {
         savedPendingAddress = address
         pendingBook = TradeQuotePolicy.PendingBook()
         pendingOrder = nil; pendingStoreReadable = false
-        feedbackTask?.cancel(); actionMessage = nil; awaitingCancelID = nil
+        feedbackTask?.cancel(); actionMessage = nil; successTitle = nil; awaitingCancelID = nil
         if !isLive {
             let stored = TradeKeychain.read(address, kind: "pending")
             if stored.readable, let book = TradeQuotePolicy.PendingBook.restore(stored.value) {
@@ -463,7 +479,7 @@ private final class CloudTradeSession: ObservableObject {
             _ = TradeKeychain.remove(activeAddress, kind: "session")
         }
         generation = UUID(); refreshRequest = nil; lastPollStarted = nil; snapshotRequestStarted = nil; snapshot = nil; signedIn = false; latencyMS = nil
-        feedbackTask?.cancel(); actionMessage = nil; trackedOrderID = nil; trackedFeedbackKey = nil; lastFilledOrderID = nil; awaitingCancelID = nil
+        feedbackTask?.cancel(); actionMessage = nil; successTitle = nil; trackedOrderID = nil; trackedFeedbackKey = nil; lastFilledOrderID = nil; awaitingCancelID = nil
         token = nil; endpoint = nil; accessKey = ""; error = nil
         defer { busy = false }
         if let url, let session {
@@ -623,6 +639,28 @@ struct TradingCenterView: View {
             .safeAreaInset(edge: .top, spacing: 0) {
                 if quickOnly { quickHeader }
             }
+            .overlay {
+                if session.signedIn, let title = session.successTitle,
+                   let message = session.actionMessage,
+                   pendingAction == nil, cancelID == nil, closingSide == nil {
+                    VStack(spacing: 10) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 34, weight: .regular))
+                            .foregroundStyle(Color.green)
+                        Text(title).font(.headline).foregroundStyle(MarketPalette.ink)
+                        Text(message).font(.subheadline).foregroundStyle(MarketPalette.muted)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.horizontal, 24).padding(.vertical, 20)
+                    .frame(maxWidth: 300)
+                    .background(MarketPalette.raised, in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(MarketPalette.divider))
+                    .shadow(radius: 8)
+                    .padding(.horizontal, 20)
+                    .accessibilityElement(children: .combine)
+                    .allowsHitTesting(false)
+                }
+            }
             .toolbar(quickOnly ? .hidden : .visible, for: .navigationBar)
             .navigationTitle(quickOnly ? "快捷开仓" : (session.signedIn ? (session.isLive ? "实盘交易" : "模拟交易") : (defaultMode == "live_readonly" ? "实盘交易" : "模拟交易")))
             .navigationBarTitleDisplayMode(.inline)
@@ -666,8 +704,8 @@ struct TradingCenterView: View {
             }
             .task(id: quickFilledID) {
                 guard let id = quickFilledID else { return }
-                do { try await Task.sleep(for: .seconds(1)) } catch { return }
-                guard quickFilledID == id, !session.busy, pendingAction == nil, closingSide == nil else { return }
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                guard quickFilledID == id, !session.busy, pendingAction == nil, closingSide == nil, cancelID == nil else { return }
                 dismiss()
             }
             .confirmationDialog("确认已在快期核对委托结果？", isPresented: $unlock) {
@@ -780,7 +818,7 @@ struct TradingCenterView: View {
                         } else if quickOnly { quickOrderPanel } else { orderPanel }
                         if !quickOnly { Divider(); recordsPanel }
 
-                    if let message = session.actionMessage { Text(message).font(.caption).foregroundStyle(MarketPalette.ink).lineLimit(3).padding(.vertical, 5) }
+                    if session.successTitle == nil, let message = session.actionMessage { Text(message).font(.caption).foregroundStyle(MarketPalette.ink).lineLimit(3).padding(.vertical, 5) }
                     if session.pendingOrder != nil {
                         Button("已核对官方委托，解除锁定") {
                             unlockOrderID = session.pendingOrder
