@@ -10,6 +10,10 @@ esac
 unit="qihui-rebuild-$service.service"
 exec 9>"$root/deploy.lock"
 flock -x 9
+if [[ -d "/etc/systemd/system/$unit.d" ]]; then
+  echo "Refusing generic rollback of an overridden unit; use the verified cutover-specific rollback." >&2
+  exit 3
+fi
 systemctl stop "$unit"
 previous=$(readlink "$root/previous" || true)
 if [[ -z $previous ]]; then

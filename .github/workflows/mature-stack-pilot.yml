@@ -31,6 +31,11 @@ jobs:
         run: pip install -r server/rebuild/requirements.txt -r server/rebuild/requirements-backtest.txt pytest httpx
       - name: Verify isolated Lua and TA-Lib native runtime
         run: bash scripts/test-lua-formula.sh
+      - name: Verify isolated deployment syntax and Backtrader worker fixture
+        run: |
+          bash -n server/rebuild/ops/deploy.sh
+          bash -n server/rebuild/ops/rollback.sh
+          python server/rebuild/ops/accept_backtest.py --offline-worker server/rebuild/backtest_worker.py
       - name: Run offline contract tests
         run: |
           cd server/rebuild
