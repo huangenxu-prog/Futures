@@ -501,74 +501,21 @@ struct FormulaProgram: Sendable {
 
     private static func finite(_ x: Double) -> Double? { x.isFinite ? x : nil }
 
-    private static func exponential(_ x: [Double?], alpha: Double) -> [Double?] {
-        var previous: Double?
-        return x.map { v in
-            guard let v else { previous = nil; return nil }
-            previous = finite(previous.map { $0 + alpha*(v-$0) } ?? v)
-            return previous
-        }
-    }
-
     private static func weightedAverage(_ x: [Double?], period p: Int) -> [Double?] {
         TALibMath.calculate(x, period: p, function: .wma)
     }
 
-    // A two-stack sliding aggregate combines centered moments, never
-    // E[x*x] - E[x]*E[x]. Removing an old observation does not subtract
-    // nearly equal large sums. Each observation is moved at most once: O(n)
-    // time and O(min(n,p)) memory, with no fabricated partial windows.
-    private struct VarianceMoments {
-        var count = 0
-        var mean = 0.0
-        var m2 = 0.0
-        init() {}
-        init(_ value: Double?) {
-            if let value, value.isFinite { count = 1; mean = value }
-        }
-        func merged(_ other: Self) -> Self {
-            if count == 0 { return other }
-            if other.count == 0 { return self }
-            let total = count + other.count
-            let delta = other.mean - mean
-            let weight = Double(other.count) / Double(total)
-            var result = Self()
-            result.count = total
-            result.mean = mean + delta * weight
-            result.m2 = m2 + other.m2 + delta * delta * (Double(count) * weight)
-            return result
-        }
-    }
-
     private static func rollingDeviation(_ x: [Double?], period p: Int,
                                          sample: Bool = false, variance: Bool = false) -> [Double?] {
-        let denominator = p - (sample ? 1 : 0)
-        guard denominator > 0, p <= x.count else { return Array(repeating: nil, count: x.count) }
-        typealias Entry = (value: Double?, aggregate: VarianceMoments)
-        var front: [Entry] = [], back: [Entry] = []
-        var result = [Double?]()
-        result.reserveCapacity(x.count)
-        for (i, value) in x.enumerated() {
-            if i >= p {
-                if front.isEmpty {
-                    while let entry = back.popLast() {
-                        let aggregate = VarianceMoments(entry.value).merged(front.last?.aggregate ?? VarianceMoments())
-                        front.append((entry.value, aggregate))
-                    }
-                }
-                _ = front.popLast()
-            }
-            let aggregate = (back.last?.aggregate ?? VarianceMoments()).merged(VarianceMoments(value))
-            back.append((value, aggregate))
-            let moments = (front.last?.aggregate ?? VarianceMoments()).merged(aggregate)
-            if moments.count == p, moments.m2.isFinite, moments.m2 >= 0 {
-                let value = moments.m2 / Double(denominator)
-                result.append(finite(variance ? value : sqrt(value)))
-            } else {
-                result.append(nil)
-            }
+        guard p > 0, p <= x.count, !sample || p > 1 else {
+            return Array(repeating:nil,count:x.count)
         }
-        return result
+        let factor = sample ? Double(p)/Double(p-1) : 1.0
+        return TALibMath.calculate(x, period:p, function:.variance).map { value in
+            guard let value else { return nil }
+            let scaled = value*factor
+            return finite(variance ? scaled : sqrt(scaled))
+        }
     }
 
     private static func period(_ expr: FormulaExpr, zero: Bool = false) throws -> Int {
@@ -889,18 +836,7 @@ struct FormulaProgram: Sendable {
                 }
             }
             if fn == "WILDER" {
-                var count = 0, sum = 0.0
-                var previous: Double?
-                return x.map { v in
-                    guard let v else { count = 0; sum = 0; previous = nil; return nil }
-                    if let old = previous {
-                        previous = finite(old+(v-old)/Double(p))
-                    } else {
-                        count += 1; sum += v
-                        if count == p { previous = finite(sum/Double(p)) }
-                    }
-                    return previous
-                }
+                return TALibMath.smooth(x, alpha:1/Double(p), seedPeriod:p)
             }
             if fn == "#WHEMA" {
                 // WH8 documented EMA warmup uses available observations.
@@ -918,38 +854,14 @@ struct FormulaProgram: Sendable {
             }
             if fn == "EMA" { return TALibMath.calculate(x, period: p, function: .ema) }
             if fn == "SMA" {
-                var alpha = 2.0 / Double(p+1)
-                if fn == "SMA" {
-                    let m = try period(args[2])
-                    guard m <= p else { throw FormulaFailure("SMA 的权重 M 不能大于 N") }
-                    alpha = Double(m) / Double(p)
-                }
-                // Formula convention: first defined value initializes the recurrence.
-                // Chinese SMA with arbitrary M/N is a platform-specific recurrence.
-                return exponential(x,alpha:alpha)
+                let m = try period(args[2])
+                guard m <= p else { throw FormulaFailure("SMA 的权重 M 不能大于 N") }
+                return TALibMath.smooth(x, alpha:Double(m)/Double(p))
             }
             if fn == "HHV" { return TALibMath.calculate(x, period: p, function: .maximum) }
             if fn == "LLV" { return TALibMath.calculate(x, period: p, function: .minimum) }
-            if ["HHVBARS","LLVBARS"].contains(fn) {
-                let highest = fn == "HHV" || fn == "HHVBARS"
-                let distance = fn == "HHVBARS" || fn == "LLVBARS"
-                var queue: [Int] = [], head = 0, missing = 0
-                return x.indices.map { i in
-                    if x[i] == nil { missing += 1 }
-                    if i >= p, x[i-p] == nil { missing -= 1 }
-                    while head < queue.count, queue[head] <= i-p { head += 1 }
-                    if let value = x[i] {
-                        while queue.count > head {
-                            guard let last = queue.last, let tail = x[last],
-                                  highest ? tail <= value : tail >= value else { break }
-                            queue.removeLast()
-                        }
-                        queue.append(i)
-                    }
-                    guard i >= p-1, missing == 0, head < queue.count else { return nil }
-                    return distance ? Double(i-queue[head]) : x[queue[head]]
-                }
-            }
+            if fn == "HHVBARS" { return TALibMath.calculate(x, period:p, function:.highestDistance) }
+            if fn == "LLVBARS" { return TALibMath.calculate(x, period:p, function:.lowestDistance) }
             if ["STD","#SAMPLESTD","#SAMPLEVAR","#POPVAR"].contains(fn) {
                 return rollingDeviation(x, period:p, sample:fn == "#SAMPLESTD" || fn == "#SAMPLEVAR",
                                         variance:fn == "#SAMPLEVAR" || fn == "#POPVAR")

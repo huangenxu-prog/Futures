@@ -17,6 +17,23 @@ struct TALibMathSelfTest {
         check(.maximum,[nil,20,30,nil,nil,50,60])
         check(.minimum,[nil,10,20,nil,nil,40,50])
         check(.sum,[nil,30,50,nil,nil,90,110])
+        check(.variance,[nil,25,25,nil,nil,25,25])
+        check(.highestDistance,[nil,0,0,nil,nil,0,0])
+        check(.lowestDistance,[nil,1,1,nil,nil,1,1])
+        let simple: [Double?] = [1,2,3,4,nil,6,7]
+        let smooth = TALibMath.smooth(simple,alpha:1.0/3)
+        precondition(abs(smooth[1]!-4.0/3)<1e-10 && smooth[4] == nil && smooth[5] == 6)
+        let wilder = TALibMath.smooth(simple,alpha:1.0/3,seedPeriod:3)
+        precondition(wilder[0] == nil && wilder[1] == nil && wilder[2] == 2)
+        precondition(abs(wilder[3]!-8.0/3)<1e-10 && wilder[6] == nil)
+        let high: [Double?] = [100_000_000,100_000_001,100_000_002]
+        let variance = TALibMath.calculate(high,period:3,function:.variance)
+        precondition(abs(variance[2]!-2.0/3)<1e-10)
+        let long = (0..<20_000).map { Optional(Double(100_000 + ($0*17)%137)) }
+        let started = ProcessInfo.processInfo.systemUptime
+        let rolling = TALibMath.calculate(long,period:500,function:.variance)
+        precondition(rolling.compactMap{$0}.count == 19_501 && rolling.compactMap{$0}.allSatisfy{$0.isFinite && $0 >= 0})
+        print("TA-Lib centered VAR 20,000 bars / 500 period: \((ProcessInfo.processInfo.systemUptime-started)*1000) ms")
         let bars = (0..<1000).map { Double(5000 + ($0 * 17) % 137) }
         func reference(_ x: [Double], _ n: Int) -> [Double] {
             var previous = x[0]

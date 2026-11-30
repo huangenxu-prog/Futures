@@ -226,3 +226,9 @@ https://fastapi.tiangolo.com/tutorial/server-sent-events/
 - 用户明确优先成熟算法，旧数值实现冲突时不保留。新增同一官方 TA-Lib 0.6.4 的 ATR/TRANGE/SAR/MINUS_DM 原版 C 源码；FuturesIndicatorMath.atr/sar 直接调用 TA_ATR/TA_SAR，移除旧循环。ATR 暖机改用官方前 N 根无输出，SAR 初始方向、反转、加速因子遵循官方算法；数值可能与旧版不同，不更改绘制及参数界面。
 - KDJ 的最高最低和 K/D 平滑使用同一 TA-Lib MAX/MIN/EMA，删除旧单调队列及递推实现，保留国内 KDJ 指标组成及 J=3K-2D（无标准 TA-Lib KDJ）。更新实际链接测试，保持末根更新不影响前面输出的检查。
 - 上阶段 C 核心/公式/策略专项测试已通过，GRDB IPA已通过。阶段26待完整构建和真机验收。无需服务器变更。公式解释及其他平台特有算法尚非全面替换。
+
+## 阶段27：继续删除通用自研数值计算
+- 官方 TA-Lib 0.6.4 增加原版 VAR/MAXINDEX/MININDEX。FormulaEngine 固定周期 HHVBARS/LLVBARS 采用官方索引，重复最高最低值的并列选择以库的规则为准。
+- 原滚动方差双栈、固定极值位置队列、中国 SMA 固定系数循环、Wilder 循环移除。STD/VAR 使用官方 VAR；独立窗口居中避免大数小波动精度损失，按原用户公式定义转换总体/样本口径。居中增加计算量，需真机确认，增加20,000根/500周期计时测试但不设未经验证的性能阈值。
+- Wilder 和任意固定 M/N 使用官方内部 EMA 核心 TA_INT_EMA，通过固定版本 C 适配桥传入系数，均值种子由官方 SMA 提供。上游源码不修改；桥仅做数据输入/输出适配。文华渐进 EMA、动态 DMA、动态周期极值、公式解析/交易/回测/缠论仍未全面替换。界面、动画、分页、操作不变；无服务器变更。
+- 阶段26 TA-Lib、公式、ATR/SAR/KDJ 专项 Swift 测试已成功；本阶段仍需CI和真机验收。
