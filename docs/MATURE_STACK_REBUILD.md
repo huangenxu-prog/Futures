@@ -79,3 +79,18 @@ https://fastapi.tiangolo.com/tutorial/server-sent-events/
 - 真实行情持续写入性能、旧库实际索引、SDK 历史字段与权限、断线恢复均待实机验证。
 - 期权上一轮 CI 46348095027 已通过。
 - 官方文档 https://doc.shinnytech.com/tqsdk/latest/reference/tqsdk.api.html
+
+## 阶段7：交易只读候选服务
+- 历史阶段两个 CI 已通过：46348324229、46348363247。
+- TqSim 为默认账户，TqKq 云模拟必须显式确认隔离会话；不导入 TqAccount。
+- 直接使用 SDK get_account/get_position/get_order/get_trade；不重建撮合、资金账本或 OMS。
+- FastAPI + Pydantic 数据模型仅做现有快照 JSON 字段映射；保留 SDK 原始订单状态及不确定标志。
+- 试验 API 使用独立认证头，read_only，simulation_orders=false；无 login/order/cancel 路由，不是生产协议的完整替换。
+- 无真实账号联调，无提交任何模拟或实际订单。旧交易服务、旧防重复提交与平仓保护保持原样。
+- 尚未实现原客户端登录、平今平昨容量、撤单状态证据、资金核对、模拟委托验收与持久化防重放。
+- VeighNa TqSdk 插件是数据服务接口，未证实能替代现有 TqKq/TqAccount 交易接入，不引入额外 OMS 桥接。
+- 独立试验命令（需要合法隔离会话、独立密钥）：在 server/rebuild/ 中
+  uvicorn trade:app_factory --factory --host 127.0.0.1 --port 18766 --workers 1
+- 环境变量 QIHUI_TRADE_PILOT_KEY、TQ_AUTH_FILE；默认 local_sim，cloud_sim 需 QIHUI_TRADE_PILOT_ALLOW_CLOUD=1。
+- 真实 SDK 快照完整性、静默行情下的快照时效和断线语义需实测，不能生产部署。
+- 官方 https://doc.shinnytech.com/tqsdk/latest/usage/trade.html
