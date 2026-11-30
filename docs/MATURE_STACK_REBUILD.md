@@ -209,3 +209,9 @@ https://fastapi.tiangolo.com/tutorial/server-sent-events/
 - 选用 LaunchDarkly swift-eventsource 3.4.0 原版 UTF8LineParser / EventParser / Types，直接纳入客户端编译，保留许可证。只替换协议解析，自研逐行提取器不再运行；按标准空行分隔完整事件，支持跨字节 UTF-8、CRLF、多行 data 和心跳。
 - 不引入上游网络连接管理：保留 Apple URLSession、禁止重定向、原有退避重连及按序 JSON 解码，以免泄漏网关密钥或改变重连交互。新适配层不重新实现 SSE 语法。无 UI、动画、分页或操作变化。
 - 更新独立 Swift SSE 测试和冻结文件清单，待 CI 与真机验收。此阶段不需要重启服务器。
+
+## 阶段24：客户端缓存 GRDB 替换
+- 固定 GRDB.swift 7.12.0，实际接入 MarketDataService 的缓存读写，删除旧逐合约 JSON 文件读写路径，不导入旧缓存。新库仅为可重建行情缓存，不作为权威首帧，不涉及交易账本或自选设置。
+- GRDB DatabaseQueue / DatabaseMigrator / SQLite 事务负责连接、串行化、迁移和原子更新。以合约原始字符串与周期为主键，每个快照保留现有 MarketBar Codable 结构；拒绝逆序、重复或倒退尾部写入，最多256组最近写入快照。写入仍在原后台队列；缓存故障不阻断行情。
+- 新增使用实际 GRDB 的独立 Swift 持久化测试，覆盖同时间修订、键隔离、拒绝倒退、重开数据库和容量限制；两个 iOS 工作流运行该测试后打包。project.yml 仅允许精确依赖增量，冻结 UI、分页、动画及操作不变。
+- 上一轮 LaunchDarkly 解析器专项 Swift 测试和服务端 CI 已成功。当前 GRDB 集成仍需构建与真机验收，不需服务端更新。

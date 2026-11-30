@@ -75,30 +75,22 @@ enum MarketDataService {
     }
     private static let httpSession = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
     private static let cacheWriter = DispatchQueue(label: "qihui.kline.cache-writer", qos: .utility)
-    private static func cacheURL(symbol: String, period: Int) -> URL? {
+    // Versioned disposable cache: legacy per-contract JSON files are not
+    // imported or rendered. The current SDK snapshot remains authoritative.
+    private static let snapshotStore: MarketSnapshotStore? = {
         guard let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
-        let safeSymbol = symbol.unicodeScalars.map {
-            CharacterSet.alphanumerics.contains($0) ? String($0) : "_"
-        }.joined()
-        return directory.appendingPathComponent("qihui_klines_\(safeSymbol)_\(period).json")
-    }
+        return try? MarketSnapshotStore(path: directory.appendingPathComponent("qihui_market_snapshots_v2.sqlite").path)
+    }()
 
-    // Persist an authoritative SSE snapshot for an immediate next visit.
-    // Callers throttle writes; never write each market tick to flash storage.
     static func cache(_ bars: [MarketBar], symbol: String, period: Int) {
         guard !bars.isEmpty else { return }
         save(bars, symbol: symbol, period: period)
     }
 
     static func cached(symbol: String, period: Int) -> [MarketBar]? {
-        guard let url = cacheURL(symbol: symbol, period: period),
-              let data = try? Data(contentsOf: url),
-              let bars = try? JSONDecoder().decode([MarketBar].self, from: data),
-              !bars.isEmpty else { return nil }
-        return bars.sorted { $0.time < $1.time }
+        try? snapshotStore?.read(symbol: symbol, period: period)
     }
 
-    /// Read and decode disk history outside the UI actor.
     static func cachedAsync(symbol: String, period: Int) async -> [MarketBar]? {
         await Task.detached(priority: .utility) {
             cached(symbol: symbol, period: period)
@@ -106,12 +98,8 @@ enum MarketDataService {
     }
 
     private static func save(_ bars: [MarketBar], symbol: String, period: Int) {
-        guard let url = cacheURL(symbol: symbol, period: period) else { return }
-        // Preserve write ordering; encoding and atomic file replacement must
-        // not block the main-actor SSE callback or the chart render pass.
         cacheWriter.async {
-            guard let data = try? JSONEncoder().encode(bars) else { return }
-            try? data.write(to: url, options: .atomic)
+            try? snapshotStore?.save(bars, symbol: symbol, period: period)
         }
     }
 

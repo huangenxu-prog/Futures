@@ -7,6 +7,9 @@ options:
 packages:
   TradingChart:
     path: Vendor/TradingChart
+  GRDB:
+    url: https://github.com/groue/GRDB.swift.git
+    exactVersion: 7.12.0
 settings:
   base:
     SWIFT_VERSION: "5.9"
@@ -20,6 +23,8 @@ targets:
     dependencies:
       - package: TradingChart
         product: TradingChart
+      - package: GRDB
+        product: GRDB
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.huangenxu.futures

@@ -6,7 +6,7 @@
     "App/Models/TradeQuotePolicy.swift": "Exchange chronology and confirmed-contract checks; SDK working-state presentation validation; persistent confirmed intent/account and SDK acknowledgement reconciliation, no layout or command eligibility policy change except existing protection record integrity; atomic multi-intent persistence and per-record reconciliation/manual review, retain existing sequential HTTP mutation and UI layout",
     "App/Models/FormulaEngine.swift": "Native STD numerical stability only; population denominator, window and missing semantics preserved; independent two-pass reference regression; additive pure pointwise math and inclusive BETWEEN, no existing formula semantics changed; explicit restricted compiler dialect and stable fixed-window statistics, WH fixed EMA warmup; WH8 dynamic window and sequence semantics, conservative missing-value policy; import color and supported stick/text drawing AST mapping; original rendering unchanged; explicit formula dialect/parameter persistence and unified compilation path, minimal authorized editor picker/parameters",
     "App/Models/KlineStartupMerge.swift": "Reject explicit mismatched HTTP candle response symbol/period before merge or cache; historical strict period unchanged; no rendering or SSE changes Monthly chart explicit 300 bar budget, broad 100-year age ceiling; no formula or backtest change.",
-    "App/Models/MarketDataService.swift": "Reject explicit mismatched HTTP candle response symbol/period before merge or cache; historical strict period unchanged; no rendering or SSE changes",
+    "App/Models/MarketDataService.swift": "GRDB market snapshot cache integration or third-party license only; no UI/interaction changes.",
     "App/Models/ChartDisplaySettings.swift": "explicit formula dialect/parameter persistence and unified compilation path, minimal authorized editor picker/parameters",
     "App/Models/FormulaIndicator.swift": "explicit formula dialect/parameter persistence and unified compilation path, minimal authorized editor picker/parameters",
     "App/Models/FuturesBacktest.swift": "explicit formula dialect/parameter persistence and unified compilation path, minimal authorized editor picker/parameters",
@@ -21,7 +21,8 @@
     "App/ThirdParty/LDSSE/UTF8LineParser.swift": "Mature SSE parser replacement, upstream 3.4.0 unmodified sources or integration/license only; no UI/interaction changes.",
     "App/ThirdParty/LDSSE/Types.swift": "Mature SSE parser replacement, upstream 3.4.0 unmodified sources or integration/license only; no UI/interaction changes.",
     "App/Models/SSELineBuffer.swift": "Mature SSE parser replacement, upstream 3.4.0 unmodified sources or integration/license only; no UI/interaction changes.",
-    "App/Resources/ThirdPartyNotices.txt": "Mature SSE parser replacement, upstream 3.4.0 unmodified sources or integration/license only; no UI/interaction changes."
+    "App/Resources/ThirdPartyNotices.txt": "GRDB market snapshot cache integration or third-party license only; no UI/interaction changes.",
+    "App/Models/MarketSnapshotStore.swift": "GRDB market snapshot cache integration or third-party license only; no UI/interaction changes."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "f85401069563a97b68e573ff065a191be109e79a",
@@ -46,7 +47,7 @@
     "App/Models/KlineDiagnostics.swift": "ef868334d05dfeeef210be74a9ee8684cb2f9824",
     "App/Models/KlineStartupMerge.swift": "afd7b6a959086ed27f631726ba26c3f31781dbb8",
     "App/Models/MarketBar.swift": "96a496c5c02e1eca8fd17629b5666ac2db5e8d66",
-    "App/Models/MarketDataService.swift": "33624e68c107b5faea7dab526393d97d9ae67de7",
+    "App/Models/MarketDataService.swift": "8bd6cc946bd7d0309a85d30d742c6d4e2ea9bd28",
     "App/Models/MarketPricePrecision.swift": "8b03242b0738b71d5e7ddf78e8c91962e0efa45f",
     "App/Models/MovingAverageConfiguration.swift": "656586794ba5f57af16f427a317240d2ba38f979",
     "App/Models/OpenCandleQuotePolicy.swift": "ebee7b54877ab64a71041c01e344a5d56f70f4f6",
@@ -57,7 +58,7 @@
     "App/Models/TradeQuotePolicy.swift": "e08164d779bee369c7f5f55744a6cc2bd08682b2",
     "App/Models/TradingSessionAxis.swift": "f819a03f1242f6f286a6eaf9befe3c9a6c588603",
     "App/QihuiappApp.swift": "a042b21ad4ccc62ed44861e142394f2eb7d47253",
-    "App/Resources/ThirdPartyNotices.txt": "9397dcbc664699dbbbbc834d21d62e4b574756b9",
+    "App/Resources/ThirdPartyNotices.txt": "150a6e2c57013a4f1e0535fced75f2a7d9e4061e",
     "App/Views/AppearanceSettingsView.swift": "61e7bfcd79877ad38c42020f84c16ce75d6e8630",
     "App/Views/BuiltInIndicatorEditor.swift": "5544719680507b47bc595dae6e03950a446296f8",
     "App/Views/ChartPreviewView.swift": "fc7bec8ab1b519375447479da576ee6ec43d6c13",
@@ -178,6 +179,7 @@
     "Vendor/TradingChart/Sources/TradingChartIndicators/Volume.swift": "e18e8701d67d678c13ada90cdbb50ca17b6e0b66",
     "App/ThirdParty/LDSSE/EventParser.swift": "54ec3bb936f74638d597ec7d8b5b3ad4a1a413f7",
     "App/ThirdParty/LDSSE/UTF8LineParser.swift": "545cd540bdbc6bb105a9122ef3884c58e58c6958",
-    "App/ThirdParty/LDSSE/Types.swift": "336b30e9146b1f5a22fc81bcd5580cbd44fe4aa0"
+    "App/ThirdParty/LDSSE/Types.swift": "336b30e9146b1f5a22fc81bcd5580cbd44fe4aa0",
+    "App/Models/MarketSnapshotStore.swift": "8e493bf6545dd354f82474101436d4290ad63f7e"
   }
 }

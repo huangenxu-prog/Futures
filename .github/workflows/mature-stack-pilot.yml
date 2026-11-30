@@ -16,8 +16,15 @@ jobs:
           python-version: "3.11"
       - name: Verify frozen UI and declared data-path changes
         run: |
-          git diff --exit-code 4486d81521b5bc53f6227c9d4be8923615c3b678 HEAD -- App Vendor project.yml ':(exclude)App/Models/KlineStartupMerge.swift' ':(exclude)App/Models/MarketDataService.swift' ':(exclude)App/Views/InstrumentDetailView.swift' ':(exclude)App/Models/SSELineBuffer.swift' ':(exclude)App/ThirdParty/LDSSE/**' ':(exclude)App/Resources/ThirdPartyNotices.txt'
+          git diff --exit-code 4486d81521b5bc53f6227c9d4be8923615c3b678 HEAD -- App Vendor project.yml ':(exclude)App/Models/KlineStartupMerge.swift' ':(exclude)App/Models/MarketDataService.swift' ':(exclude)App/Views/InstrumentDetailView.swift' ':(exclude)App/Models/SSELineBuffer.swift' ':(exclude)App/ThirdParty/LDSSE/**' ':(exclude)App/Resources/ThirdPartyNotices.txt' ':(exclude)App/Models/MarketSnapshotStore.swift' ':(exclude)project.yml'
           python3 scripts/check-client-baseline.py
+          python3 - <<'PY'
+          import subprocess
+          from pathlib import Path
+          old = subprocess.check_output(["git", "show", "4486d81521b5bc53f6227c9d4be8923615c3b678:project.yml"], text=True)
+          expected = old.replace("    path: Vendor/TradingChart\n", "    path: Vendor/TradingChart\n  GRDB:\n    url: https://github.com/groue/GRDB.swift.git\n    exactVersion: 7.12.0\n", 1).replace("        product: TradingChart\n", "        product: TradingChart\n      - package: GRDB\n        product: GRDB\n", 1)
+          assert Path("project.yml").read_text() == expected, "unexpected project configuration change"
+          PY
       - name: Install pilot dependencies
         run: pip install -r server/rebuild/requirements.txt pytest httpx
       - name: Run offline contract tests
