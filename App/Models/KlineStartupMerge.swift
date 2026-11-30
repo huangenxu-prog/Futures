@@ -59,6 +59,7 @@ enum ChartHistoryBudget {
         case 7200: return (90,300)
         case 86400: return (365,300)
         case 604800: return (1826,300)
+        case 2592000: return (36525,300)
         default: return (30,500)
         }
     }
