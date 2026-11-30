@@ -23,6 +23,7 @@ from quotes import QuoteBoard, product_for, watch_main
 from catalog import Catalog, refresh_catalog, watch_exact
 from options import OptionBook, collect_chain, option_underlying
 from history import Archive, combine_page
+from cold_history import ColdHistory
 
 PERIODS = frozenset((60, 180, 300, 600, 900, 1800, 3600, 7200, 86400, 604800))
 SYMBOL = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+[0-9]{3,4}")
@@ -51,6 +52,7 @@ class Config:
     archive: Path
     capacity: int = 128
     pilot_archive: Path | None = None
+    history_auth: Path | None = None
 
     @classmethod
     def from_env(cls):
@@ -63,7 +65,9 @@ class Config:
             raise ValueError("invalid access configuration")
         return cls(keys, access, Path(os.environ["TQ_AUTH_FILE"]),
                    Path(os.environ["QIHUI_REBUILD_ARCHIVE"]),
-                   pilot_archive=Path(os.environ["QIHUI_REBUILD_PILOT_ARCHIVE"]))
+                   pilot_archive=Path(os.environ["QIHUI_REBUILD_PILOT_ARCHIVE"]),
+                   history_auth=Path(os.environ["QIHUI_REBUILD_HISTORY_AUTH_FILE"])
+                   if os.environ.get("QIHUI_REBUILD_HISTORY_AUTH_FILE") else None)
 
 def convert(serial):
     """Reject interior gaps, duplicate times and incomplete SDK windows."""
@@ -252,6 +256,7 @@ def create_app(config, *, start_feed=True):
     if not len(config.keys) <= config.capacity <= 128:
         raise ValueError('pilot subscription capacity must be within 128')
     archive = Archive(config.archive,config.pilot_archive)
+    cold = ColdHistory(config.history_auth, archive, convert) if config.history_auth else None
     store = Snapshots(config.keys)
     requests = queue.SimpleQueue()
     quote_requests = queue.SimpleQueue()
@@ -275,6 +280,8 @@ def create_app(config, *, start_feed=True):
             yield
         finally:
             stop.set()
+            if cold:
+                await cold.close()
             if thread:
                 await asyncio.to_thread(thread.join, 5)
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -503,6 +510,19 @@ def create_app(config, *, start_feed=True):
             bars = combine_page(bars,store.rows.get(key,()),before,count)
         except sqlite3.Error:
             raise HTTPException(503, "archive_unavailable")
+        if len(bars) < count and cold is not None:
+            code = key[0]
+            root = option_underlying(code)
+            verified = (code in catalog.contracts or
+                        (code.startswith("KQ.m@") and code[5:] in catalog.products) or
+                        (root and any(row["code"] == code for row in options.rows.get(root, ()))))
+            if not verified or before > time.time() + 1:
+                raise HTTPException(503, "history_boundary_unverified")
+            try:
+                downloaded = await cold.page(key, before, count, depth)
+                bars = combine_page(downloaded, bars, before, count)
+            except Exception:
+                raise HTTPException(503, "official_history_unavailable")
         # An incomplete archive is not proof of exhausted upstream history.
         if len(bars) < count:
             raise HTTPException(503, "archive_page_incomplete")

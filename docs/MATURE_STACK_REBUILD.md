@@ -186,3 +186,9 @@ https://fastapi.tiangolo.com/tutorial/server-sent-events/
 - 实际交易适配固定为 TqKq 云模拟。复用现有已验证的期汇账户映射、SDK 单线程会话、SQLite 意图账本、撤单状态证据及平今平昨容量字段。未导入新的撮合、资金账本或 VeighNa OMS。已有 TqSim 与只读候选入口仍可分别离线测试。模拟下单和撤单收到本地受理时明确返回 broker_acknowledged=false；未知状态不自动重放。
 - 默认关闭；另用 bash server/rebuild/ops/deploy.sh sim，配置 /etc/qihui-rebuild/sim.env（参考 sim.env.example，0600），启用仅针对隔离模拟账户，systemctl restart qihui-rebuild-sim.service。独立端口 18766、目录 /opt/qihui-rebuild-sim 和 /var/lib/qihui-rebuild-sim。回滚用 bash server/rebuild/ops/rollback.sh sim。行情部署不启动交易。SDK 线程失效后旧 bearer 失效，客户端重新登录、按官方快照和已有意图账本对账；未引入自动重发。
 - 现有 SDK 业务适配将缺失或不足的平仓容量标为警示并交给模拟柜台裁定；未更改其既有口径。新增 HTTP 验证包含失败认证、模式、非法手数、登录/快照/下单/撤单/退出。全部使用测试替身，不调用任何账户。云模拟实际订单回报、部分成交与断线需后续隔离验收。
+
+## 阶段20：历史分页自动补载
+- 模拟协议阶段 6eed96f，本地重建 62 项及既有交易安全 43 项通过。
+- /v1/history 先查询只读来源、独立 WAL 和共享实时窗口。仍不足且配置了独立历史权限时，由单线程持有自己的 TqApi，执行官方 get_kline_data_series。相同在途分页合并、最多 4 个不同在途请求、HTTP 等待上限 25 秒。已完成记录落入 WAL，后续访问不再请求 SDK。时间范围每次最多 366 天，不把不完整窗口误判为上市边界。
+- 实时行情线程不执行同步历史下载。此功能选配：历史账号需支持 tq_dl 和独立会话。用 systemctl edit qihui-rebuild-market.service 在 [Service] 中添加 LoadCredential=history-auth.json:/etc/qihui-rebuild/history-auth.json，凭据文件同前，重启仅该隔离服务。非 systemd 环境设置 QIHUI_REBUILD_HISTORY_AUTH_FILE。未配置时保留只读历史及已有实时窗口，返回明确的不可用状态。
+- /v1/history 的 HTTP 并发、官方接口参数、独立 SDK 线程、历史库写入/复用、关闭均有离线回归。未验证真实账号的数据完整度和下载时延。
