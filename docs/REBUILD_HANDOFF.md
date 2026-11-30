@@ -120,3 +120,7 @@
 
 ## DEMA/TEMA 直接使用 TA-Lib
 - Lua DEMA/TEMA 删除手工组合 2×EMA−EMA2 与 3×EMA−3×EMA2+EMA3，直接调用 TA_DEMA/TA_TEMA。同一锁定上游 0.6.4 原始 C 文件，Git blob 与上游一致；现有预热和缺失值测试保留。用户要求的双均线公式并非 DEMA/TEMA，未修改。未研发补偿、未部署。
+
+## 清理服务端早期指标候选实现
+- 删除 server/rebuild/indicators.py 及只针对该候选的 test_indicators.py。经检查现行 market、production_trade、ios_sim、backtest_http、backtest_worker、ohlc_backtest、backtest、catalog、quotes、options、history、cold_history 等运行路径均未引用该候选模块；正式公式和图表指标继续使用客户端 Lua/TA-Lib 与 TradingChart。保留正式 TA-Lib/Lua 自检及 Backtrader 测试；不修改指标语义和用户界面。
+- Python TA-Lib 安装依赖暂保留，以便既有部署验收脚本继续运行，不因删除候选模块擅自修改生产依赖。历史文档保留过去验证记录。
