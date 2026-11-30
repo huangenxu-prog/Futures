@@ -94,7 +94,9 @@ async def collect_chain(api,book,underlying,send):
         if not codes:
             send(book.publish,underlying,[])
             return
-        quotes=await asyncio.gather(*(api.get_quote(code) for code in codes))
+        quotes = await api.get_quote_list(codes)
+        if len(quotes) != len(codes):
+            raise RuntimeError("incomplete_quote_batch")
         async with api.register_update_notify(quotes) as changes:
             while True:
                 rows=[option_row(code,underlying,q) for code,q in zip(codes,quotes)]

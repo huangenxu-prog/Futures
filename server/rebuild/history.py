@@ -69,6 +69,6 @@ class Archive:
         return [dict(zip(FIELDS,row)) for row in reversed(rows)]
 
     def read(self,key,count,before=None):
-        a=self.read_one(self.source,key,count,before)
+        a=self.read_one(self.source,key,count,before) if self.source.exists() else []
         b=self.read_one(self.pilot,key,count,before) if self.pilot and self.pilot.exists() else []
         return combine_page(a,b,before,count)

@@ -315,9 +315,10 @@ def test_option_sdk_discovery():
         async def query_options(self,underlying,expired):
             assert underlying==KEY[0] and expired is False
             return ["CZCE.MA701P2500"]
-        async def get_quote(self,symbol):
-            return SimpleNamespace(underlying_symbol=KEY[0],expired=False,option_class="PUT",
-                                   strike_price=2500.,last_price=30.)
+        async def get_quote_list(self,codes):
+            assert codes == ["CZCE.MA701P2500"]
+            return [SimpleNamespace(underlying_symbol=KEY[0],expired=False,option_class="PUT",
+                                    strike_price=2500.,last_price=30.)]
         def register_update_notify(self,quotes):
             return Changes()
     async def run():
@@ -432,3 +433,12 @@ def test_quote_only_demand_and_catalog_product_removal(tmp_path):
         assert "DCE.m" in client.get("/v1/product-quotes?product=DCE.m").json()
         client.portal.call(board.configure, {"CZCE.MA"})
         assert "DCE.m" not in board.rows
+
+def test_fresh_install_can_page_independent_wal_without_source_copy(tmp_path):
+    from history import Archive
+    source = tmp_path / "absent.db"
+    archive = Archive(source, tmp_path / "pilot.db")
+    archive.initialize()
+    archive.save(KEY, [bar(n) for n in range(100, 108)])
+    assert [b["time"] for b in archive.read(KEY, 5, 106)] == list(range(101,106))
+    assert not source.exists()

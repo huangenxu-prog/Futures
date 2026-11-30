@@ -159,3 +159,7 @@ https://fastapi.tiangolo.com/tutorial/server-sent-events/
 - 本地 Python 3.12 全套 59 项通过。100 次暖请求（含 HTTP、JSON 解码和结果校验）P50 47.90 ms、P95 52.56 ms、最大 91.32 ms。测试机器、上游和网络均不同于腾讯云和手机，尚不能签收线上 100 ms 或真机 1 秒。
 - 前三次阶段 CI 分别为 46350120804、46350230962、46350338683，均成功。IPA 工作流提交 b8f02ec。
 - 运行：在 server/rebuild 执行 python -m pytest -qs test_market_switches.py。阶段交接继续以本分支实际 HEAD 为准。
+
+## 阶段15：期权链和空归档环境
+- 阶段14 10ec40a。期权链改为官方可等待的 get_quote_list 批量订阅，数量不匹配拒绝发布。
+- 未拷入旧历史库的隔离环境可以直接分页读取独立 WAL，读取不会创建原库。已有源库损坏或读取异常仍报错。
