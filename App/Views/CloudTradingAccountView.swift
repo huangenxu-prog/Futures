@@ -95,7 +95,7 @@ private struct CloudSnapshot: Decodable {
         var stateText: String {
             guard quantity > 0, remaining >= 0, remaining <= quantity else { return "数量异常" }
             switch presentationState {
-            case "ALIVE": return "挂单"
+            case "ALIVE": return "未成"
             case "PARTIAL": return "部分成交"
             case "FILLED": return "已成"
             case "CANCELED": return "已撤"
@@ -176,6 +176,25 @@ private final class CloudTradeSession: ObservableObject {
     private var trackedOrderID: String?
     private var trackedFeedbackKey: String?
     private var feedbackTask: Task<Void, Never>?
+    private var mutationRefreshTask: Task<Void, Never>?
+    var actionFeedbackTint: Color {
+        guard let message = actionMessage else { return MarketPalette.raised }
+        if message.contains("全部成交") || message.contains("部分成交") { return MarketPalette.up }
+        if message.contains("拒单") || message.contains("未确认") { return MarketPalette.up }
+        return MarketPalette.raised
+    }
+    private func reconcileSoon() {
+        mutationRefreshTask?.cancel()
+        let current = generation
+        mutationRefreshTask = Task { [weak self] in
+            let until = ProcessInfo.processInfo.systemUptime + 3
+            while !Task.isCancelled && ProcessInfo.processInfo.systemUptime < until {
+                do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
+                guard let self, self.generation == current, self.signedIn else { return }
+                await self.refresh(fast: true)
+            }
+        }
+    }
     @Published private(set) var lastFilledOrderID: String?
     private func showFeedback(_ message: String, transient: Bool = false) {
         feedbackTask?.cancel()
@@ -266,6 +285,7 @@ private final class CloudTradeSession: ObservableObject {
             showFeedback("提交结果未确认，请查看委托列表，勿重复下单。编号：" + id)
         }
         await refresh(afterMutation: true)
+        reconcileSoon()
         return id
     }
     func cancel(_ id: String) async {
@@ -282,6 +302,7 @@ private final class CloudTradeSession: ObservableObject {
             showFeedback("撤单结果未确认，请核对委托状态")
         }
         await refresh(afterMutation: true)
+        reconcileSoon()
     }
     private let http: URLSession = {
         let config = URLSessionConfiguration.ephemeral
@@ -339,11 +360,11 @@ private final class CloudTradeSession: ObservableObject {
             }
         }
     }
-    func refresh(afterMutation: Bool = false) async {
+    func refresh(afterMutation: Bool = false, fast: Bool = false) async {
         guard let url = endpoint, let token, signedIn, !Task.isCancelled else { return }
         let started = ProcessInfo.processInfo.systemUptime
         guard TradeQuotePolicy.shouldPoll(afterMutation: afterMutation, mutating: mutating,
-            inFlight: refreshRequest != nil, lastStarted: lastPollStarted, now: started) else { return }
+            inFlight: refreshRequest != nil, lastStarted: lastPollStarted, now: started, minimumInterval: fast ? 0.2 : 0.8) else { return }
         let current = generation
         let requestID = UUID()
         refreshRequest = requestID
@@ -519,10 +540,33 @@ struct TradingCenterView: View {
             }
             .scrollContentBackground(.hidden)
             .disabled(pendingAction != nil || cancelID != nil || closingSide != nil)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let side = closingSide { closingBar(side) }
-                else if let id = cancelID { cancelConfirmationBar(id) }
-                else if let action = pendingAction { orderConfirmationBar(action) }
+            .overlay {
+                if pendingAction != nil || cancelID != nil || closingSide != nil {
+                    ZStack {
+                        Color.black.opacity(0.55).ignoresSafeArea()
+                        ViewThatFits(in: .vertical) {
+                            confirmationContent
+                            ScrollView { confirmationContent }
+                        }
+                        .frame(maxWidth: 370)
+                        .padding(.horizontal, 24)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityAddTraits(.isModal)
+                }
+            }
+            .overlay(alignment: .top) {
+                if let message = session.actionMessage {
+                    Text(message)
+                        .font(.subheadline.weight(.medium))
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 18).padding(.vertical, 10)
+                        .background(session.actionFeedbackTint, in: Capsule())
+                        .padding(.horizontal, 12).padding(.top, 4)
+                        .allowsHitTesting(false)
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
             }
             .background(MarketPalette.background)
             .safeAreaInset(edge: .top, spacing: 0) {
@@ -677,7 +721,6 @@ struct TradingCenterView: View {
                         } else if quickOnly { quickOrderPanel } else { orderPanel }
                         if !quickOnly { Divider(); recordsPanel }
 
-                    if let message = session.actionMessage { Text(message).font(.caption).foregroundStyle(MarketPalette.ink).lineLimit(3).padding(.vertical, 5) }
                     if !session.isLive && !session.snapshotUsable {
                         Text("账户快照待更新，委托结果以SDK回报为准").font(.caption).foregroundStyle(Color.yellow)
                     }
@@ -966,9 +1009,9 @@ struct TradingCenterView: View {
             openingLimitNotice
             tradeQuoteNotice
             HStack(spacing: 8) {
-                tradeButton("开多", color: MarketPalette.up, title: selected?.isOption == true ? "买开" : "买多")
+                tradeButton("开多", color: MarketPalette.up, title: selected?.isOption == true ? "买开" : ((selectedPosition?.long ?? 0) > 0 ? "加多" : ((selectedPosition?.short ?? 0) > 0 ? "锁仓" : "买多")))
                 if !quickOnly || selected?.isOption != true {
-                    tradeButton("开空", color: MarketPalette.down, title: selected?.isOption == true ? "卖开" : "卖空")
+                    tradeButton("开空", color: MarketPalette.down, title: selected?.isOption == true ? "卖开" : ((selectedPosition?.short ?? 0) > 0 ? "加空" : ((selectedPosition?.long ?? 0) > 0 ? "锁仓" : "卖空")))
                 }
                 if !quickOnly || selected?.isOption == true { unifiedCloseButton }
             }
@@ -1356,8 +1399,18 @@ struct TradingCenterView: View {
                 ForEach(["持仓","挂单","委托","成交"], id: \.self) { item in
                     Button { tab = item; expandedHolding = nil } label: {
                         VStack(spacing: 5) {
-                            Text(item).font(.subheadline.weight(tab == item ? .semibold : .regular))
-                                .foregroundStyle(tab == item ? MarketPalette.ink : MarketPalette.muted)
+                            HStack(spacing: 3) {
+                                Text(item).font(.subheadline.weight(tab == item ? .semibold : .regular))
+                                    .foregroundStyle(tab == item ? MarketPalette.ink : MarketPalette.muted)
+                                if item == "挂单" {
+                                    let count = (session.snapshot?.orders ?? []).filter { $0.potentiallyOpen }.count
+                                    if count > 0 {
+                                        Text(String(count)).font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(.white).padding(3)
+                                            .background(MarketPalette.up, in: Capsule())
+                                    }
+                                }
+                            }
                             Rectangle().fill(tab == item ? MarketPalette.accent : Color.clear).frame(width: 30, height: 2)
                         }.frame(maxWidth: .infinity).padding(.top, 5)
                     }.buttonStyle(.plain)
@@ -1387,140 +1440,160 @@ struct TradingCenterView: View {
         }.padding(.top, 5).frame(maxHeight: .infinity, alignment: .top)
     }
 
+    private func fixedRecords<Left: View, Right: View>(
+        @ViewBuilder left: () -> Left, @ViewBuilder right: () -> Right
+    ) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            VStack(spacing: 0, content: left)
+                .frame(width: frozenContractWidth)
+            ScrollView(.horizontal, showsIndicators: false) {
+                VStack(spacing: 0, content: right)
+            }
+        }
+    }
+    private func fixedName(_ name: String, header: Bool = false, bold: Bool = false) -> some View {
+        recordCell(name, width: frozenContractWidth)
+            .foregroundStyle(header ? MarketPalette.muted : MarketPalette.ink)
+            .fontWeight(bold ? .semibold : .regular)
+    }
     private func compactPositions(_ positions: [CloudSnapshot.Position], width: CGFloat) -> some View {
-        let layout = RecordLayout(width: width, weights: [112, 66, 80, 88])
         let held = positions.filter { $0.long > 0 || $0.short > 0 }
+        let layout = RecordLayout(width: max(width - frozenContractWidth, 335), weights: [32, 36, 36, 78, 85, 68])
+        let lots = held.reduce(0) { $0 + $1.long + $1.short }
+        let count = held.reduce(0) { $0 + ($1.long > 0 ? 1 : 0) + ($1.short > 0 ? 1 : 0) }
+        let profits = held.flatMap { position -> [Double?] in
+            [true, false].compactMap { long -> Double?? in
+                guard (long ? position.long : position.short) > 0 else { return nil }
+                return .some(positionProfit(position, long: long))
+            }
+        }
+        let total = held.isEmpty ? 0 : TradeQuotePolicy.completeMoneyTotal(profits)
         return VStack(spacing: 0) {
-            recordBand(height: recordHeaderHeight) {
-                recordGrid(layout, ["合约 / 多空", "手数/可平", "开仓均价", "浮盈"], header: true)
+            fixedRecords {
+                recordBand(height: recordHeaderHeight) { fixedName("合约", header: true) }
+                ForEach(held) { position in
+                    if position.long > 0 { fixedPositionName(position, long: true) }
+                    if position.short > 0 { fixedPositionName(position, long: false) }
+                }
+                recordBand(height: recordRowHeight) { fixedName("合计(\(count))", bold: true) }
+            } right: {
+                recordBand(height: recordHeaderHeight) {
+                    recordGrid(layout, ["多空", "手数", "可用", "开仓均价", "浮动盈亏", "市值"], header: true)
+                }
+                ForEach(held) { position in
+                    if position.long > 0 { positionFields(position, long: true, layout: layout) }
+                    if position.short > 0 { positionFields(position, long: false, layout: layout) }
+                }
+                recordBand(height: recordRowHeight) {
+                    recordGrid(layout, ["", String(lots), "", "", money(total, suffix: false), ""],
+                               colors: [nil, nil, nil, nil, MarketPalette.movement(total), nil], bold: true)
+                }
             }
-            ForEach(held) { p in
-                if p.long > 0 { compactPositionRow(p, long: true, layout: layout) }
-                if p.short > 0 { compactPositionRow(p, long: false, layout: layout) }
-            }
-            compactPositionTotal(held, layout: layout)
             if held.isEmpty { Text("暂无持仓").font(.caption).foregroundStyle(.secondary) }
         }
     }
-    private func compactPositionRow(_ p: CloudSnapshot.Position, long: Bool, layout: RecordLayout) -> some View {
+    private func positionProfit(_ p: CloudSnapshot.Position, long: Bool) -> Double? {
+        (long ? p.float_profit_long : p.float_profit_short) ?? ((p.long == 0 || p.short == 0) ? p.float_profit : nil)
+    }
+    private func fixedPositionName(_ p: CloudSnapshot.Position, long: Bool) -> some View {
+        recordBand(height: recordRowHeight, selected: expandedHolding == p.symbol + (long ? "/long" : "/short")) {
+            Button { selectPosition(p, long: long) } label: {
+                fixedName(contractName(p.symbol)).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+        }
+    }
+    private func positionFields(_ p: CloudSnapshot.Position, long: Bool, layout: RecordLayout) -> some View {
         let qty = long ? p.long : p.short
         let frozen = long ? p.frozen_long : p.frozen_short
         let average = long ? p.open_price_long : p.open_price_short
-        let profit = (long ? p.float_profit_long : p.float_profit_short) ?? ((p.long == 0 || p.short == 0) ? p.float_profit : nil)
-        let selectedRow = expandedHolding == p.symbol + (long ? "/long" : "/short")
-        return recordBand(height: recordRowHeight, selected: selectedRow) {
+        let profit = positionProfit(p, long: long)
+        let marketValue = long ? p.market_value_long : p.market_value_short
+        return recordBand(height: recordRowHeight, selected: expandedHolding == p.symbol + (long ? "/long" : "/short")) {
             Button { selectPosition(p, long: long) } label: {
-                HStack(spacing: layout.gap) {
-                    HStack(spacing: 3) {
-                        Text(contractName(p.symbol)).font(.system(size: 13, weight: .medium))
-                            .lineLimit(1).truncationMode(.tail)
-                        Text(long ? "多" : "空").font(.system(size: 13))
-                            .foregroundStyle(long ? MarketPalette.up : MarketPalette.down).fixedSize()
-                    }.frame(width: layout.widths[0], alignment: .leading)
-                    Text(String(qty) + "/" + (frozen.map { String(max(0, qty-$0)) } ?? "--"))
-                        .frame(width: layout.widths[1])
-                    Text(average.map { $0.formatted(.number.precision(.fractionLength(2))) } ?? "--")
-                        .frame(width: layout.widths[2])
-                    Text(money(profit, suffix: false)).foregroundStyle(MarketPalette.movement(profit))
-                        .frame(width: layout.widths[3])
-                }.font(.system(size: 13)).monospacedDigit().lineLimit(1)
-                    .foregroundStyle(MarketPalette.ink).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel(contractName(p.symbol) + (long ? " 多" : " 空"))
-        }
-    }
-    private func compactPositionTotal(_ positions: [CloudSnapshot.Position], layout: RecordLayout) -> some View {
-        let lots = positions.reduce(0) { $0 + $1.long + $1.short }
-        var closable = 0
-        var completeClosable = true
-        var profit = 0.0
-        var completeProfit = true
-        for p in positions {
-            for long in [true, false] {
-                let qty = long ? p.long : p.short
-                guard qty > 0 else { continue }
-                if let frozen = long ? p.frozen_long : p.frozen_short {
-                    closable += max(0, qty - frozen)
-                } else { completeClosable = false }
-                let sideProfit = (long ? p.float_profit_long : p.float_profit_short)
-                    ?? ((p.long == 0 || p.short == 0) ? p.float_profit : nil)
-                if let sideProfit, sideProfit.isFinite { profit += sideProfit } else { completeProfit = false }
-            }
-        }
-        let total: Double? = completeProfit && profit.isFinite ? profit : nil
-        let quantity = String(lots) + "/" + (completeClosable ? String(closable) : "--")
-        return recordBand(height: recordRowHeight) {
-            recordGrid(layout, ["合计", quantity, "", money(total, suffix: false)],
-                       colors: [nil, nil, nil, MarketPalette.movement(total)], bold: true)
+                recordGrid(layout, [long ? "多" : "空", String(qty),
+                    frozen.map { String(max(0, qty-$0)) } ?? "--",
+                    average.map { $0.formatted(.number.precision(.fractionLength(1...2))) } ?? "--",
+                    money(profit, suffix: false), money(marketValue, suffix: false)],
+                    colors: [long ? MarketPalette.up : MarketPalette.down, nil, nil, nil, MarketPalette.movement(profit), nil])
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain)
         }
     }
     private func compactFills(_ fills: [CloudSnapshot.Fill], width: CGFloat) -> some View {
-        let layout = RecordLayout(width: width, weights: [93, 32, 53, 28, 65])
+        let layout = RecordLayout(width: max(width - frozenContractWidth, 252), weights: [42, 70, 55, 85])
         return VStack(spacing: 0) {
-            recordBand(height: recordHeaderHeight) {
-                recordGrid(layout, ["合约", "开平", "成交价", "手数", "时间"], header: true)
-            }
-            ForEach(fills) { f in
-                recordBand(height: recordRowHeight) {
-                    recordGrid(layout, [contractName(f.symbol), recordAction(f.direction, f.offset),
-                        f.price?.formatted() ?? "", String(f.quantity),
-                        recordTime(f.time_ns)], colors: [nil, f.direction == "BUY" ? MarketPalette.up : MarketPalette.down,
-                        nil, nil, nil])
+            fixedRecords {
+                recordBand(height: recordHeaderHeight) { fixedName("合约", header: true) }
+                ForEach(fills) { fill in
+                    recordBand(height: recordRowHeight) { fixedName(contractName(fill.symbol)) }
+                }
+            } right: {
+                recordBand(height: recordHeaderHeight) {
+                    recordGrid(layout, ["开平", "成交价", "成交量", "成交时间"], header: true)
+                }
+                ForEach(fills) { fill in
+                    recordBand(height: recordRowHeight) {
+                        recordGrid(layout, [recordAction(fill.direction, fill.offset), fill.price.map { priceText($0) } ?? "--",
+                            String(fill.quantity), recordTime(fill.time_ns)],
+                            colors: [fill.direction == "BUY" ? MarketPalette.up : MarketPalette.down, nil, nil, nil])
+                    }
                 }
             }
-            if !fills.isEmpty {
-                recordBand(height: recordRowHeight) {
-                    recordGrid(layout, ["合计", "", "", String(fills.reduce(0) { $0 + $1.quantity }), ""], bold: true)
-                }
-            } else { Text("暂无成交或未取得数据").font(.caption).foregroundStyle(.secondary) }
+            if fills.isEmpty { Text("暂无成交或未取得数据").font(.caption).foregroundStyle(.secondary) }
         }
     }
-
     private func rejectionReason(_ order: CloudSnapshot.Order) -> String? {
         guard order.display_state == "REJECTED" || order.display_state == "FINISHED" else { return nil }
         let message = order.message.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         return message.isEmpty ? nil : message
     }
-
     private func compactOrders(_ orders: [CloudSnapshot.Order], width: CGFloat) -> some View {
         let pending = tab == "挂单"
-        let layout = RecordLayout(width: width, weights: pending ? [88, 30, 32, 52, 27, 32, 65] : [92, 32, 32, 56, 30, 46, 46])
-        let headings = pending ? ["合约", "状态", "开平", "委托价", "手数", "操作", "时间"] :
-            ["合约", "状态", "开平", "委托价", "手数", "已成交", "剩余量"]
+        let layout = RecordLayout(width: max(width - frozenContractWidth, pending ? 312 : 270),
+                                  weights: pending ? [42, 42, 65, 50, 75, 38] : [42, 42, 65, 50, 75])
         return VStack(spacing: 0) {
-            recordBand(height: recordHeaderHeight) { recordGrid(layout, headings, header: true) }
-            ForEach(orders) { o in
-                recordBand(height: recordRowHeight) {
-                    compactOrderRow(o, layout: layout, pending: pending)
+            fixedRecords {
+                recordBand(height: recordHeaderHeight) { fixedName("合约", header: true) }
+                ForEach(orders) { order in
+                    recordBand(height: recordRowHeight) { fixedName(contractName(order.symbol)) }
+                    if rejectionReason(order) != nil {
+                        recordBand(height: 23) { fixedName("拒单原因") }
+                    }
                 }
-                if let reason = rejectionReason(o) {
-                    recordBand(height: 23) {
-                        Text(reason).font(.system(size: 13)).foregroundStyle(MarketPalette.up)
-                            .lineLimit(1).truncationMode(.tail).frame(width: width, alignment: .leading)
-                    }.accessibilityLabel(reason)
+            } right: {
+                recordBand(height: recordHeaderHeight) {
+                    recordGrid(layout, ["状态", "开平", "委托价", "数量", "时间"] + (pending ? ["操作"] : []), header: true)
+                }
+                ForEach(orders) { order in
+                    recordBand(height: recordRowHeight) {
+                        let values = [order.stateText, recordAction(order.direction, order.offset),
+                                      order.price.map { priceText($0) } ?? "--",
+                                      "\(max(0, order.quantity-order.remaining))/\(order.quantity)", recordTime(order.time_ns)]
+                        HStack(spacing: layout.gap) {
+                            ForEach(values.indices, id: \.self) { i in
+                                recordCell(values[i], width: layout.widths[i], alignment: .center)
+                                    .foregroundStyle(i == 1 ? (order.direction == "BUY" ? MarketPalette.up : MarketPalette.down) : MarketPalette.ink)
+                            }
+                            if pending {
+                                Button("撤单", role: .destructive) { cancelID = order.id }
+                                    .font(.system(size: 13)).buttonStyle(.plain)
+                                    .foregroundStyle(MarketPalette.up)
+                                    .frame(width: layout.widths[5], height: recordRowHeight)
+                                    .disabled(session.busy || session.isLive || !order.potentiallyOpen)
+                                    .accessibilityLabel("撤单 " + contractName(order.symbol))
+                            }
+                        }
+                    }
+                    if let reason = rejectionReason(order) {
+                        recordBand(height: 23) {
+                            Text(reason).font(.system(size: 13)).foregroundStyle(MarketPalette.up)
+                                .lineLimit(1).truncationMode(.tail)
+                                .frame(width: layout.widths.reduce(0,+) + layout.gap * CGFloat(layout.widths.count-1), alignment: .leading)
+                        }.accessibilityLabel(reason)
+                    }
                 }
             }
             if orders.isEmpty { Text(pending ? "暂无挂单" : "暂无委托或未取得数据").font(.caption).foregroundStyle(.secondary) }
-        }
-    }
-    private func compactOrderRow(_ o: CloudSnapshot.Order, layout: RecordLayout, pending: Bool) -> some View {
-        let common = [contractName(o.symbol), o.stateText, recordAction(o.direction, o.offset),
-                      o.price?.formatted() ?? "", String(o.quantity)]
-        let values = common + (pending ? ["撤单", recordTime(o.time_ns)] : [String(max(0, o.quantity - o.remaining)), String(max(0, o.remaining))])
-        return HStack(spacing: layout.gap) {
-            ForEach(values.indices, id: \.self) { i in
-                if pending && i == 5 {
-                    Button("撤单", role: .destructive) { cancelID = o.id }
-                        .font(.system(size: 13)).lineLimit(1).buttonStyle(.plain)
-                        .foregroundStyle(MarketPalette.up)
-                        .frame(width: layout.widths[i], height: recordRowHeight)
-                        .contentShape(Rectangle())
-                        .disabled(session.busy || session.isLive || !o.potentiallyOpen)
-                        .accessibilityLabel("撤单 " + contractName(o.symbol))
-                } else {
-                    recordCell(values[i], width: layout.widths[i], alignment: i == 0 ? .leading : .center)
-                        .foregroundStyle(i == 2 ? (o.direction == "BUY" ? MarketPalette.up : MarketPalette.down) : MarketPalette.ink)
-                }
-            }
         }
     }
 
@@ -1550,8 +1623,12 @@ struct TradingCenterView: View {
         IndicatorKeyboard.dismiss()
         if selected?.symbol != p.symbol { selectHolding(p.symbol) }
         closePrice = effectivePrice(buy: !long).map { String($0) } ?? ""
-        closeToday = false
         closeQuantity = max(1, selectedQuantity)
+        let yesterday = long ? p.close_long_his : p.close_short_his
+        let today = long ? p.close_long_today : p.close_short_today
+        closeToday = (p.symbol.hasPrefix("SHFE.") || p.symbol.hasPrefix("INE."))
+            && p.split_close_capacity_supported == true
+            && (yesterday ?? 0) < closeQuantity && (today ?? 0) >= closeQuantity
         closeConfirm = false
         closingSymbol = p.symbol
         closingSide = long
@@ -1579,8 +1656,15 @@ struct TradingCenterView: View {
         guard (!quickOnly || selected?.option != nil), closingSide == long, session.canTrade,
               TradeQuotePolicy.matchesConfirmedContract(confirmed: closingSymbol, selected: selected?.symbol),
               closingQuantityAllowed(closeQuantity) else { return false }
+        if let available = availableForCloseOffset(long), closeQuantity > available { return false }
         return validPrice(Double(closePrice))
     }
+    @ViewBuilder private var confirmationContent: some View {
+        if let side = closingSide { closingBar(side) }
+        else if let id = cancelID { cancelConfirmationBar(id) }
+        else if let action = pendingAction { orderConfirmationBar(action) }
+    }
+
     private func confirmationRow<Content: View>(_ label: String, @ViewBuilder value: () -> Content) -> some View {
         HStack(spacing: 12) {
             Text(label).foregroundStyle(MarketPalette.muted)
@@ -1591,17 +1675,18 @@ struct TradingCenterView: View {
 
     private func confirmationCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         VStack(spacing: 4, content: content)
-            .padding(12).background(MarketPalette.background, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(MarketPalette.divider))
+            .padding(.vertical, 4)
     }
 
     private func confirmationPanel<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(spacing: 12) {
-            Text(title).font(.headline).frame(maxWidth: .infinity)
+        VStack(alignment: .leading, spacing: 14) {
+            Text(title).font(.title3.weight(.medium)).frame(maxWidth: .infinity)
+            Text("交易明细").font(.subheadline).foregroundStyle(MarketPalette.muted)
+            Text("当前交易账户：模拟账户").font(.subheadline)
             content()
-        }.padding(16).frame(maxWidth: .infinity)
-            .background(MarketPalette.raised, in: RoundedRectangle(cornerRadius: 18))
-            .overlay(RoundedRectangle(cornerRadius: 18).stroke(MarketPalette.divider))
+        }.padding(20).frame(maxWidth: .infinity)
+            .background(MarketPalette.raised, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(MarketPalette.divider))
     }
 
     private func confirmationButtons(_ title: String, tint: Color, enabled: Bool,
@@ -1609,11 +1694,11 @@ struct TradingCenterView: View {
         HStack(spacing: 12) {
             Button(action: cancel) {
                 Text("取消").font(.system(size: 16, weight: .medium)).frame(maxWidth: .infinity).frame(height: 44)
-                    .foregroundStyle(MarketPalette.accent)
-                    .background(MarketPalette.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+                    .foregroundStyle(MarketPalette.ink)
+                    .background(MarketPalette.muted.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
             }.buttonStyle(.plain)
             Button(action: confirm) {
-                Text(title).font(.system(size: 16, weight: .medium)).frame(maxWidth: .infinity).frame(height: 44)
+                Text("确认").font(.system(size: 16, weight: .medium)).frame(maxWidth: .infinity).frame(height: 44)
                     .foregroundStyle(.white)
                     .background(tint.opacity(enabled ? 0.9 : 0.3), in: RoundedRectangle(cornerRadius: 9))
             }.buttonStyle(.plain).disabled(!enabled)
@@ -1683,7 +1768,7 @@ struct TradingCenterView: View {
         let direction = long ? "SELL" : "BUY"
         let offset = requiresSplit && closeToday ? "CLOSETODAY" : "CLOSE"
         let price = closePrice, qty = String(closeQuantity)
-        closingSide = nil; closingSymbol = nil; closeConfirm = false; tab = "委托"
+        closingSide = nil; closingSymbol = nil; closeConfirm = false
         quickSubmittedID = nil
         Task {
             let id = await session.submit(symbol: symbol, direction: direction, offset: offset, price: price, quantity: qty)
@@ -1711,14 +1796,14 @@ struct TradingCenterView: View {
         }
     }
     private func orderConfirmationBar(_ action: String) -> some View {
-        confirmationPanel("确认模拟委托") {
+        confirmationPanel("是否确认下单") {
             confirmationCard {
                 if let draft = openingDraft {
-                    confirmationRow("合约") { Text(contractName(draft.symbol)) }
-                    confirmationRow("方向") { Text(draft.title) }
-                    Divider()
-                    confirmationRow("委托价格") { Text(draft.price) }
-                    confirmationRow("委托手数") { Text("\(draft.quantity) 手") }
+                    Text(contractName(draft.symbol) + "，" + (Double(draft.price).map { priceText($0) } ?? draft.price))
+                        .font(.body).frame(maxWidth: .infinity, alignment: .leading)
+                    Text((draft.action == "开多" ? "买入开仓" : "卖出开仓") + "，\(draft.quantity)手")
+                        .font(.body).foregroundStyle(draft.action == "开多" ? MarketPalette.up : MarketPalette.down)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     if let c = selected, c.symbol == draft.symbol, c.isOption {
                         let amount = TradeQuotePolicy.premium(price: Double(draft.price), multiplier: c.multiplier, quantity: draft.quantity)
                         confirmationRow(draft.action == "开多" ? "预计支付权利金" : "预计收取权利金") {
@@ -1741,7 +1826,7 @@ struct TradingCenterView: View {
     private func submitConfirmed(_ action: String) {
         guard pendingAction == action, let draft = openingDraft, validDraft(action) else { return }
         let direction = action == "开多" ? "BUY" : "SELL"
-        pendingAction = nil; openingDraft = nil; tab = "委托"
+        pendingAction = nil; openingDraft = nil
         Task {
             let id = await session.submit(symbol: draft.symbol, direction: direction, offset: "OPEN", price: draft.price, quantity: String(draft.quantity))
             if quickOnly { quickSubmittedID = id }
