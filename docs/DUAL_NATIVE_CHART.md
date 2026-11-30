@@ -13,3 +13,6 @@ The native renderer's existing HTKLineDrawProtocol now receives timestamp-aligne
 
 ## Parameter and color adaptation
 CandleKit's public initializer is unlabeled (fixed prior CI compile error). Each renderer has its own stored native parameters and six-color indicator palette, accessible from the existing indicator settings button. NativeKLineView uses the author example's indicator computations with configurable defaults; CandleKit uses its native parameter catalog. Upstream Apache-2.0 and MIT license texts are included in the packaged app. Pending: build, native drawings, CandleKit doji, device tests.
+
+## Drawing persistence and doji styling
+NativeKLineView stores completed upstream drawing objects in timestamp/price coordinates, keyed by contract and period. CandleKit doji color uses a narrowly scoped optional native style property and its original normal/reveal batching. Native codec skips unchanged chart inputs; it is never instantiated by CandleKit. Both native renderers remain mutually exclusive. Build and real-device acceptance are required; the patches are not evidence of runtime success.

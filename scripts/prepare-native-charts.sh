@@ -8,7 +8,7 @@ clone_exact() {
   local url="$1" sha="$2" dir="$3"
   if [ ! -d "$dir/.git" ]; then git clone "$url" "$dir"; fi
   git -C "$dir" fetch origin "$sha"
-  git -C "$dir" checkout --detach "$sha"
+  git -C "$dir" checkout --detach --force "$sha"
   test "$(git -C "$dir" rev-parse HEAD)" = "$sha"
 }
 clone_exact https://github.com/LalanaChami/CandleKit.git 834f5618578757da9095c6ed11bb91e20476cb4e "$dest/CandleKit"
@@ -201,6 +201,87 @@ final class QihuiFormulaDraw:NSObject,HTKLineDrawProtocol {
     }
 }
 ''')
+# Persist only completed original drawing objects, using upstream value
+# coordinates (timestamp/price), not view pixels or a second drawing engine.
+replace_exact("NativeKLineContainerView.swift","    public var optionList: String? {",'''    public var qihuiDrawingChanged: ((Data) -> Void)?
+    public func qihuiDrawingData() -> Data? {
+        let complete = klineView.drawContext.drawItemList.filter {
+            $0.drawType != .none && $0.pointList.count == $0.drawType.count
+        }
+        let records: [[String:Any]] = complete.map { item in
+            var r:CGFloat=0,g:CGFloat=0,b:CGFloat=0,a:CGFloat=1
+            item.drawColor.getRed(&r,green:&g,blue:&b,alpha:&a)
+            return ["tool":item.drawType.rawValue,"points":item.pointList.map{[Double($0.x),Double($0.y)]},
+                    "color":[Double(r),Double(g),Double(b),Double(a)],"width":Double(item.drawLineHeight),
+                    "dashWidth":Double(item.drawDashWidth),"dashSpace":Double(item.drawDashSpace),"locked":item.drawIsLock]
+        }
+        return try? JSONSerialization.data(withJSONObject:records,options:[.sortedKeys])
+    }
+    public func qihuiRestoreDrawingData(_ data:Data) {
+        guard let records=try? JSONSerialization.jsonObject(with:data) as? [[String:Any]] else{return}
+        let restored=records.prefix(500).compactMap { record -> HTDrawItem? in
+            guard let raw=record["tool"] as? Int,let tool=HTDrawType(rawValue:raw),tool != .none,
+                  let points=record["points"] as? [[Double]],points.count==tool.count,
+                  points.allSatisfy({$0.count==2 && $0.allSatisfy{$0.isFinite}}),
+                  let first=points.first else{return nil}
+            let item=HTDrawItem(tool,CGPoint(x:first[0],y:first[1]))
+            item.pointList=points.map{CGPoint(x:$0[0],y:$0[1])}
+            if let rgba=record["color"] as? [Double],rgba.count==4,rgba.allSatisfy({$0.isFinite && $0>=0 && $0<=1}) {
+                item.drawColor=UIColor(red:rgba[0],green:rgba[1],blue:rgba[2],alpha:rgba[3])
+            }
+            item.drawLineHeight=max(0.5,min(10,record["width"] as? CGFloat ?? 1))
+            item.drawDashWidth=max(0,min(100,record["dashWidth"] as? CGFloat ?? 1))
+            item.drawDashSpace=max(0,min(100,record["dashSpace"] as? CGFloat ?? 0))
+            item.drawIsLock=record["locked"] as? Bool ?? false
+            return item
+        }
+        configManager.shouldReloadDrawItemIndex=HTDrawState.showPencil.rawValue
+        configManager.drawType = .none
+        klineView.drawContext.drawItemList=restored
+        klineView.setNeedsDisplay()
+    }
+    public var optionList: String? {''')
+replace_exact("NativeKLineContainerView.swift","        klineView.drawContext.touchesGesture(location, translation, state)","""        klineView.drawContext.touchesGesture(location, translation, state)
+        if state == .ended,let data=qihuiDrawingData(){qihuiDrawingChanged?(data)}""")
+# CandleKit has no distinct doji setting at the pinned revision. Add one
+# optional color to its native style, and use its existing batched geometry
+# for dojis in both normal and reveal-animation render paths.
+ck=root/"CandleKit/Sources/CandleKit"
+def replace_candle(path,old,new,count=1):
+    p=ck/path
+    content=p.read_text()
+    if content.count(old)!=count:
+        raise RuntimeError("CandleKit patch mismatch: "+path+" "+old[:60])
+    p.write_text(content.replace(old,new))
+replace_candle("Configuration.swift","    public var downColor: Color","    public var downColor: Color\n    public var dojiColor: Color? = nil")
+replace_candle("BaseLayer.swift","        var dimFallingWicks = Path()","""        var dimFallingWicks = Path()
+        var dojis=Path()
+        var dimDojis=Path()""")
+replace_candle("BaseLayer.swift","            let isDimmed = focusedCandleIndex != nil && focusedCandleIndex != index","""            let isDimmed = focusedCandleIndex != nil && focusedCandleIndex != index
+            if candle.open == candle.close && style.dojiColor != nil {
+                if isDimmed {
+                    dimDojis.addRect(wick)
+                    if drawsBodies{dimDojis.addRect(body)}
+                } else {
+                    dojis.addRect(wick)
+                    if drawsBodies{dojis.addRect(body)}
+                }
+                continue
+            }""")
+replace_candle("BaseLayer.swift","        context.fill(risingWicks, with: .color(style.upColor))","""        if let color=style.dojiColor{context.fill(dojis,with:.color(color))}
+        context.fill(risingWicks, with: .color(style.upColor))""")
+replace_candle("BaseLayer.swift","            context.fill(dimRisingWicks, with: .color(style.upColor.opacity(dimOpacity)))","""            if let color=style.dojiColor{context.fill(dimDojis,with:.color(color.opacity(dimOpacity)))}
+            context.fill(dimRisingWicks, with: .color(style.upColor.opacity(dimOpacity)))""")
+replace_candle("BaseLayer.swift","        var hollowBodies  = [Path](repeating: Path(), count: buckets)","""        var hollowBodies  = [Path](repeating: Path(), count: buckets)
+        var dojis = [Path](repeating: Path(), count: buckets)""")
+replace_candle("BaseLayer.swift","            let body    = CGRect(x: bodyLeft / scale, y: bodyTop, width: bodyWidth / scale, height: bodyH)","""            let body    = CGRect(x: bodyLeft / scale, y: bodyTop, width: bodyWidth / scale, height: bodyH)
+            if candle.open == candle.close && style.dojiColor != nil {
+                dojis[bucket].addRect(CGRect(x:wickX,y:highY,width:wickPts,height:max(lowY-highY,pixels.hairline)))
+                if drawsBodies{dojis[bucket].addRect(body)}
+                continue
+            }""")
+replace_candle("BaseLayer.swift","            bucketContext.opacity *= opacity","""            bucketContext.opacity *= opacity
+            if let color=style.dojiColor{bucketContext.fill(dojis[bucket],with:.color(color))}""")
 (out/"Package.swift").write_text('''// swift-tools-version: 5.9
 import PackageDescription
 let package = Package(

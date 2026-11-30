@@ -13,7 +13,7 @@
     "App/Views/FormulaComposerView.swift": "explicit formula dialect/parameter persistence and unified compilation path, minimal authorized editor picker/parameters Direct standard Lua/TA-Lib routing, remove compatibility EMA, no layout changes; C/Swift assertions updated; CI pending.",
     "App/Views/FormulaEditorView.swift": "Single Lua authored formula runtime and approved editor/strategy syntax change; no chart layout or Chan/hunting change.",
     "App/Views/StrategyBacktestView.swift": "Single Lua authored formula runtime and approved editor/strategy syntax change; no chart layout or Chan/hunting change.",
-    "App/Views/ProfessionalChartHost.swift": "Owner-approved dual native chart adapter, original indicator settings entry and per-engine parameter/palette storage; pending device validation.",
+    "App/Views/ProfessionalChartHost.swift": "Owner-approved native drawing persistence and doji style, unchanged paging/gateway; requires CI and device acceptance.",
     "App/Views/InstrumentDetailView.swift": "Owner-approved performance regression A/B: remove extra active archive preview task, keep cache-only adjacent preview, off-main cache read, authoritative SSE and incomplete-stream fallback. Owner-approved opt-in v2 performance timing only, no business behavior change. Remove HTTP preview, hydration and cross-source startup merge; SSE-only full-frame replacement and delta application; unchanged UI and pager. Remove client delta reconstruction; validate and assign complete SDK windows only. Owner-approved removal of runtime phone-cache merge and write-only chart snapshot path; direct SDK responses; existing UI unchanged. Owner explicitly selected A: remove estimated funds and fund flow fields/display only.",
     "App/Models/KlineDiagnostics.swift": " Owner-approved opt-in v2 performance timing only, no business behavior change. Build-only syntax fix: extract bundle version and build strings before interpolation. Remove old engine diagnostic observer; chart-only reset.",
     "Vendor/TradingChart/Sources/TradingChart/Model/TradingChartModel.swift": "Owner-approved deletion of retired chart component.",
@@ -178,7 +178,7 @@
     "Vendor/TradingChart/Sources/TradingChartIndicators/Volume.swift": "Owner-approved deletion of retired chart component.",
     "App/Models/KLineIndicatorData.swift": " Owner-approved single KLineChart engine, no old preference migration.",
     "App/Models/QihuiChartEngine.swift": "Owner-approved native chart evaluation adapters and engine selection; no outer layout, market or trade changes; staged, not accepted.",
-    "App/Views/QihuiNativeChartSurface.swift": "Owner-approved dual native chart adapter, original indicator settings entry and per-engine parameter/palette storage; pending device validation.",
+    "App/Views/QihuiNativeChartSurface.swift": "Owner-approved native drawing persistence and doji style, unchanged paging/gateway; requires CI and device acceptance.",
     "App/Views/QihuiSettingsView.swift": "Owner-approved native chart evaluation adapters and engine selection; no outer layout, market or trade changes; staged, not accepted.",
     "App/Views/QihuiEngineParameterView.swift": "Owner-approved dual native chart adapter, original indicator settings entry and per-engine parameter/palette storage; pending device validation."
   },
@@ -225,7 +225,7 @@
     "App/Views/LightMarketView.swift": "a321e2db161898b8cd2ce059a51b4fc9b336970c",
     "App/Views/MarketHomeView.swift": "50dd5e82331ac9c862bcfdcc4c219dfbdeafdd96",
     "App/Views/OptionChainView.swift": "4bcd0b7e85522e4834f24ab674afe0193e302295",
-    "App/Views/ProfessionalChartHost.swift": "bce2e36c655734194e796a7ef217f46f109d73cd",
+    "App/Views/ProfessionalChartHost.swift": "574d973266c2d4846e9347b38eace0e7cbf3241c",
     "App/Views/QihuiPageStack.swift": "4fd4abbc988ada18c0b102d3bdde653afce751fa",
     "App/Views/QihuiSettingsView.swift": "cf56e71160ae5f59220b1e88f759502baa11426d",
     "App/Views/StrategyBacktestView.swift": "3377fe715c484ccc87f58a9b064c8b91edbdc270",
@@ -277,7 +277,7 @@
     "App/Views/KLineChartCandidate.swift": "4b74f1fcd2d49a0c46cb8d266c12b361b6faf077",
     "App/Models/KLineIndicatorData.swift": "707bbdbd2edc4ec20cea11b5d53e68ac8df64c31",
     "App/Models/QihuiChartEngine.swift": "8face6ed316734951bc2f1a837b2321193a39a5e",
-    "App/Views/QihuiNativeChartSurface.swift": "34496b1cdca0b7e73708533168246b097910739b",
+    "App/Views/QihuiNativeChartSurface.swift": "3ea6272fdb991c8bb1429f6d36782720c8cccc97",
     "App/Views/QihuiEngineParameterView.swift": "766b3c2faa8f51f31ab322185ffbda38a6a37d7d"
   }
 }

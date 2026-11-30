@@ -95,11 +95,11 @@ struct ProfessionalChartHost: View {
                     onHistory:{before in await older(before)}).frame(maxHeight:.infinity)
             } else {
                 QihuiNativeChartSurface(engine:engine,symbol:symbol,period:period,bars:window,palette:palette,
-                    precision:priceDigits,main:nativeMain,sub:nativeSub,nativeTool:nativeTool,nativeCommand:nativeCommand,
+                    precision:priceDigits,main:nativeMain,sub:nativeSub,nativeTool:nativeTool,nativeCommand:nativeCommand,nativeDrawingKey:"qihui.native-chart.native.drawings.v1."+symbol+"."+String(period),
                     nativeFormulas:nativeFormulas,nativeParameters:QihuiNativePreferences.values(nativeParameterData),indicatorColors:indicatorColors,candleIndicators:candleIndicators,candleVolume:candleVolume,more:more,
                     onCrosshair:{selectedCandleTime=$0},onHistory:{before in _ = await older(before)},
                     candleDrawings:$candleDrawings,candleTool:$candleTool,candleSelected:$candleSelected)
-                    .id(engine).frame(maxHeight:.infinity)
+                    .id(engine.rawValue+":"+symbol+":"+String(period)).frame(maxHeight:.infinity)
             }
             if !output.errors.isEmpty {
                 Text(output.errors.joined(separator:"；")).font(.caption2).foregroundStyle(MarketPalette.muted)
