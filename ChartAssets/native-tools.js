@@ -91,7 +91,16 @@ const QihuiNativeTools = (() => {
     $("native-cancel").onclick=()=>{if(pending)chart.removeOverlay({id:pending});pending=null;};
     $("native-remove-drawing").onclick=()=>{if(selected)chart.removeOverlay({id:selected});selected=null;refresh();save();};
     $("native-lock-drawing").onclick=()=>{const o=chart.getOverlays({id:selected})[0];if(o){chart.overrideOverlay({id:o.id,lock:!o.lock});save();}};
-    $("native-clear").onclick=()=>{if(confirm("清空当前合约的官方画线？")){chart.removeOverlay({groupId:group});selected=null;pending=null;refresh();save();}};
+    let clearArmed=false;
+    $("native-clear").onclick=()=>{
+      if(!clearArmed){
+        clearArmed=true;$("native-clear").textContent="确认清空";
+        setTimeout(()=>{clearArmed=false;$("native-clear").textContent="清空画线";},4000);
+        return;
+      }
+      clearArmed=false;$("native-clear").textContent="清空画线";
+      chart.removeOverlay({groupId:group});selected=null;pending=null;refresh();save();
+    };
     $("native-live").onclick=()=>chart.scrollToRealTime();
     refresh();
     let replayProbe=null;
