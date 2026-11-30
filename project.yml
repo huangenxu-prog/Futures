@@ -21,6 +21,8 @@ targets:
     platform: iOS
     sources:
       - path: App
+      - path: ChartAssets
+        type: folder
     dependencies:
       - package: TradingChart
         product: TradingChart

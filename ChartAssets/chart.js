@@ -1,0 +1,81 @@
+"use strict";
+(() => {
+  const report = data => window.webkit?.messageHandlers?.chartCandidate?.postMessage(data);
+  const error = e => report({kind:"error",ok:false,error:String(e)});
+  window.addEventListener("error", e => error(e.message));
+  try {
+    const el = document.getElementById("chart");
+    const chart = window.klinecharts.init(el);
+    if (!chart) throw Error("KLineChart init failed");
+    let rows=[], live=null, current=null, palette=null, frames=0;
+    const cv = b => ({timestamp:b.time*1000,open:b.open,high:b.high,low:b.low,close:b.close,volume:b.volume});
+    const same = (a,b) => a && b && a.timestamp===b.timestamp && a.open===b.open && a.high===b.high && a.low===b.low && a.close===b.close && a.volume===b.volume;
+    function period(value) {
+      if (value >= 2592000) return {type:"month",span:Math.max(1,Math.round(value/2592000))};
+      if (value >= 604800) return {type:"week",span:Math.round(value/604800)};
+      if (value >= 86400) return {type:"day",span:Math.round(value/86400)};
+      if (value >= 3600 && value%3600===0) return {type:"hour",span:value/3600};
+      return value%60===0 ? {type:"minute",span:value/60} : {type:"second",span:value};
+    }
+    chart.setTimezone("Asia/Shanghai");
+    chart.setBarSpace(7);
+    chart.setOffsetRightDistance(5);
+    chart.setDataLoader({
+      getBars: ({type,callback}) => callback(type==="init" ? rows : [],false),
+      subscribeBar: ({callback}) => { live=callback; },
+      unsubscribeBar: () => { live=null; }
+    });
+    chart.subscribeAction("onCrosshairChange", state => {
+      const t=state?.kLineData?.timestamp;
+      report({kind:"crosshair",time:Number.isFinite(t)?t/1000:null});
+    });
+    new ResizeObserver(()=>chart.resize()).observe(el);
+    function style(p) {
+      if (JSON.stringify(p)===JSON.stringify(palette)) return;
+      palette=p;
+      document.body.style.backgroundColor=p.background;
+      chart.setStyles(p.dark?"dark":"light");
+      chart.setStyles({candle:{
+        type:p.hollow?"candle_up_stroke":"candle_solid",
+        bar:{compareRule:"current_open",upColor:p.up,downColor:p.down,noChangeColor:p.doji,
+          upBorderColor:p.up,downBorderColor:p.down,noChangeBorderColor:p.doji,
+          upWickColor:p.up,downWickColor:p.down,noChangeWickColor:p.doji},
+        priceMark:{last:{text:{show:false}}}
+      }});
+    }
+    window.QihuiChart = {apply(frame) {
+      try {
+        const next=frame.bars.map(cv);
+        if(next.some((b,i)=>!Number.isSafeInteger(b.timestamp)||!Number.isFinite(b.close)||(i>0&&next[i-1].timestamp>=b.timestamp))) throw Error("invalid exchange timestamps");
+        style(frame.palette);
+        const key=frame.symbol+"/"+frame.period+"/"+frame.precision;
+        let mode="none";
+        if(current!==key){
+          const old=current;
+          current=key;rows=next;
+          if(!old || old.split("/")[1]!==String(frame.period)) chart.setPeriod(period(frame.period));
+          chart.setSymbol({ticker:frame.symbol,pricePrecision:frame.precision,volumePrecision:0});
+          chart.scrollToRealTime();
+          mode="initial";
+        } else if(next.length && rows.length && live &&
+                  ((next.length===rows.length && next.slice(0,-1).every((b,i)=>same(b,rows[i])) && next.at(-1).timestamp===rows.at(-1).timestamp) ||
+                   (next.length===rows.length+1 && rows.every((b,i)=>same(b,next[i]))))) {
+          if(!same(next.at(-1),rows.at(-1))){live(next.at(-1));mode="tail";}
+          rows=next;
+        } else if(next.length!==rows.length || next.some((b,i)=>!same(b,rows[i]))) {
+          const range=chart.getVisibleRange(), anchor=rows[Math.max(0,Math.min(rows.length-1,Math.floor(range.to)-1))]?.timestamp;
+          const atEdge=!rows.length || range.to>=rows.length;
+          rows=next;chart.resetData();
+          if(atEdge) chart.scrollToRealTime(); else if(anchor) chart.scrollToTimestamp(anchor);
+          mode="snapshot";
+        }
+        const actual=chart.getDataList(), last=next.at(-1);
+        if(actual.length!==next.length || (last && !same(actual.at(-1),last))) throw Error("chart data mismatch");
+        report({kind:"applied",ok:true,symbol:frame.symbol,period:frame.period,rows:next.length,
+          time:last?last.timestamp/1000:null,volume:last?.volume??null,close:last?.close??null,mode,frames:++frames});
+        return true;
+      } catch(e){error(e);throw e;}
+    }};
+    report({kind:"ready"});
+  } catch(e){error(e);}
+})();

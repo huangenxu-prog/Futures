@@ -191,7 +191,7 @@ struct ProfessionalChartHost: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            TradingChartView(model: model)
+            chartSurface
                 .frame(maxHeight: .infinity)
             if let status = formulaStatus {
                 Text(status)
@@ -298,6 +298,40 @@ struct ProfessionalChartHost: View {
             historyTask?.cancel()
             historyTask = nil
             model.activeDrawingTool = nil
+        }
+    }
+
+    // Migration-only integration path. The production default stays native
+    // until indicator, drawing, paging and gesture parity has been accepted.
+    @ViewBuilder private var chartSurface: some View {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-qihui-klc-candidate") {
+            KLineChartCandidate(
+                symbol: symbol, period: period, bars: candidateBars,
+                palette: .init(
+                    dark: colorScheme == .dark, hollow: hollowRising,
+                    up: KLineChartCandidate.cssColor(theme.candleBullish, dark: colorScheme == .dark),
+                    down: KLineChartCandidate.cssColor(theme.candleBearish, dark: colorScheme == .dark),
+                    doji: KLineChartCandidate.cssColor(theme.dojiCandleColor, dark: colorScheme == .dark),
+                    background: KLineChartCandidate.cssColor(backgroundStyle.surface, dark: colorScheme == .dark)),
+                precision: priceDigits, onCrosshair: { selectedCandleTime = $0 })
+        } else {
+            TradingChartView(model: model)
+        }
+        #else
+        TradingChartView(model: model)
+        #endif
+    }
+
+    // Temporary bridge to the existing historical window. Only actual
+    // exchange timestamps cross the web boundary; KLineChart spaces bars.
+    private var candidateBars: [MarketBar] {
+        (model.series.candles ?? []).compactMap { bar in
+            guard let time = sessionAxis.actualTime(for: bar.time) else { return nil }
+            return MarketBar(time: time, open: bar.open, high: bar.high, low: bar.low,
+                             close: bar.close, preSettlement: nil,
+                             volume: Int64(exactly: bar.volume ?? 0) ?? 0,
+                             openInterest: bar.openInterest, closeInterest: bar.closeInterest)
         }
     }
 

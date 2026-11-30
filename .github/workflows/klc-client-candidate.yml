@@ -1,0 +1,30 @@
+name: KLineChart client candidate
+on:
+  push:
+    branches: [rebuild/mature-stack]
+    paths: ['ChartAssets/**','App/Views/KLineChartCandidate.swift','App/Views/ProfessionalChartHost.swift','scripts/*klc*','scripts/prepare-klinechart.sh','project.yml','.github/workflows/klc-client-candidate.yml']
+  workflow_dispatch:
+jobs:
+  replay:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python3 scripts/check-client-baseline.py
+      - run: brew install xcodegen
+      - run: bash scripts/build-talib-host.sh
+      - run: bash scripts/test-lua-formula.sh --prepare-ios
+      - run: bash scripts/prepare-klinechart.sh
+      - run: swift scripts/generate-app-icon.swift
+      - run: xcodegen generate
+      - run: xcodebuild -project Futures.xcodeproj -scheme Futures -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/klc-dd" CODE_SIGNING_ALLOWED=NO build
+      - name: Exercise actual client replay through KLineChart
+        run: bash scripts/test-klc-candidate.sh "$RUNNER_TEMP/klc-dd/Build/Products/Debug-iphonesimulator/Futures.app" "$RUNNER_TEMP/klc-evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: klc-client-candidate-evidence
+          path: ${{ runner.temp }}/klc-evidence
+          if-no-files-found: ignore
