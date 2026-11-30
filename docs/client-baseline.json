@@ -26,7 +26,7 @@
     "App/Models/TALibMath.swift": "Pinned TA-Lib VAR, extremum-index and fixed coefficient smoothing integration; no UI/interaction changes. Owner-approved removal of custom variance compensation; use unmodified official TA_VAR/TA_STDDEV.",
     "Vendor/CTALib/LICENSE": "Official TA-Lib C v0.6.4 integration, source or license; no UI or interaction changes.",
     "Vendor/CTALib/Package.swift": "Official TA-Lib C v0.6.4 integration, source or license; no UI or interaction changes.",
-    "Vendor/CTALib/README.md": "Pinned TA-Lib VAR, extremum-index and fixed coefficient smoothing integration; no UI/interaction changes.",
+    "Vendor/CTALib/README.md": "Document direct upstream VAR/STDDEV and remove obsolete centered-window description.",
     "Vendor/CTALib/Sources/CTALib/include/module.modulemap": "Pinned TA-Lib VAR, extremum-index and fixed coefficient smoothing integration; no UI/interaction changes.",
     "Vendor/CTALib/Sources/CTALib/include/ta_common.h": "Official TA-Lib C v0.6.4 integration, source or license; no UI or interaction changes.",
     "Vendor/CTALib/Sources/CTALib/include/ta_defs.h": "Official TA-Lib C v0.6.4 integration, source or license; no UI or interaction changes.",
@@ -70,7 +70,8 @@
     "App/DetailPagerFixture.swift": " Owner-approved removal of unused local market cache; DEBUG UI fixture uses complete stream window, no production mock path.",
     "App/Models/KlineCorrectionPolicy.swift": "Owner-approved removal of obsolete correction algorithm.",
     "App/Models/CloudOrderState.swift": "Owner-approved removal: no call sites anywhere in current App Swift sources; old standalone test only.",
-    "App/Models/OpenCandleQuotePolicy.swift": "Owner-approved removal: no call sites anywhere in current App Swift sources; old standalone test only."
+    "App/Models/OpenCandleQuotePolicy.swift": "Owner-approved removal: no call sites anywhere in current App Swift sources; old standalone test only.",
+    "Vendor/CTALib/Sources/CTALib/ta_STDDEV.c": "Unmodified official TA-Lib 0.6.4 STDDEV source; same pinned upstream commit and exact Git blob."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "f85401069563a97b68e573ff065a191be109e79a",
@@ -226,7 +227,7 @@
     "App/Models/TALibMath.swift": "1eee76c058d72f29339eb6e47e9065ec0d8f36b0",
     "Vendor/CTALib/LICENSE": "1cadab5eba08f6a4ffeab9a10951976599b658bc",
     "Vendor/CTALib/Package.swift": "6d6cff983d1dd40bbdd3d2e7cf056f947997bfa7",
-    "Vendor/CTALib/README.md": "78890c6c1c0a8d7bc669adb77fdeb38948a33945",
+    "Vendor/CTALib/README.md": "cdd7a7c929d95cc14a50567f5c10b754101361ba",
     "Vendor/CTALib/Sources/CTALib/include/module.modulemap": "36e7cc3ee186853826ff6b8271fa6e7592a2cdc8",
     "Vendor/CTALib/Sources/CTALib/include/ta_common.h": "2679a5bd99be0dd70b64860457596f1c7293b86f",
     "Vendor/CTALib/Sources/CTALib/include/ta_defs.h": "bae153c96bd99bf91317a63e98526e539a7f2319",
@@ -257,6 +258,7 @@
     "Vendor/CLuaFormula/qh_lua_formula.c": "9381a46bd7d47263777fafb316006726b9dcc0a2",
     "App/Models/LuaFormulaRuntime.swift": "e0cf4c3a478217c8001ec5821ba712744a9584d5",
     "Vendor/CLuaFormula/Package.swift": "ab4aea090439e6cf75a03f5619eae61cfe818b58",
-    "Vendor/CLuaFormula/include/module.modulemap": "9a86f70303cfd1b180d702b707f74176f1026a17"
+    "Vendor/CLuaFormula/include/module.modulemap": "9a86f70303cfd1b180d702b707f74176f1026a17",
+    "Vendor/CTALib/Sources/CTALib/ta_STDDEV.c": "a799500cb08fb22d78a43c85d7ff81c94d11955c"
   }
 }

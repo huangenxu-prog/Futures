@@ -114,3 +114,6 @@
 ## 删除 TA-Lib 方差自研补偿
 - Swift VAR 直接调用官方 TA_VAR，Lua STD 直接调用官方 TA_STDDEV；删除 QH_CENTERED_VAR 逐窗口中心化与专属 O(N×P) 工作量计数。不修改官方数学内核。原高价低波动精度专项测试改为与官方输出逐值一致，普通数值测试保留。
 - 待讨论缺陷：官方 VAR 对高绝对价格、小波动可能发生浮点消减误差，旧自研补偿已按用户要求删除，不引入替代补偿。QH_EMA_ALPHA 仍仅封装官方 TA_INT_EMA 的显式 alpha，用于已有 M/N 指标语义；不是独立算法。
+
+## 补齐官方 STDDEV 链接组件
+- 385eb85 离线及 IPA 链接失败：裁剪的 CTALib 原来未编入 TA_STDDEV。本次增加同一锁定上游提交的原始 ta_STDDEV.c，Git blob 与上游完全一致：a799500cb08fb22d78a43c85d7ff81c94d11955c。依赖的 INT_VAR 已存在。无恢复自研补偿、无修改官方算法。
