@@ -324,9 +324,10 @@ enum MarketDataService {
         var trading_day: Int64? = nil
         var session_start: Int64? = nil
         var session_complete: Bool? = nil
+        var averages: [Double?]? = nil
         var phoneEpoch: Double? = nil
         var phoneUptime: Double? = nil
-        private enum CodingKeys: String, CodingKey { case symbol, bars, bar, diag, trading_day, session_start, session_complete }
+        private enum CodingKeys: String, CodingKey { case symbol, bars, bar, diag, trading_day, session_start, session_complete, averages }
     }
 
     // Reads real server-sent events. Heartbeats carry no data and are ignored.

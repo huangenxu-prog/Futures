@@ -515,3 +515,14 @@ def test_minute_session_uses_sdk_trading_day():
     next_night = bar(ts("2026-11-23T21:00"))
     assert intraday_session([monday, next_night])["session_start"] == next_night["time"]
     assert intraday_session([]) == {}
+
+
+def test_official_tick_averages_only():
+    import pandas as pd
+    from market import minute_averages
+    ticks = pd.DataFrame({"datetime": [0, 60_000_000_000, 90_000_000_000,
+                                          180_000_000_000, 181_000_000_000],
+                          "average": [0., 100., 101., float("nan"), 103.]})
+    assert minute_averages(ticks) == {60: 101., 180: 103.}
+    assert 120 not in minute_averages(ticks)
+    assert minute_averages(ticks.iloc[:0]) == {}

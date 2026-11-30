@@ -10,13 +10,12 @@ struct IntradayPane: View {
     @State private var bars: [MarketBar] = []
     @State private var status = "加载中"
     @State private var selected: Int?
-    @State private var historyReady = false
+    @State private var averages: [Double?] = []
     @State private var tradingDay: Int64?
     private var session: [MarketBar] { bars }
 
     var body: some View {
         let data = session
-        let averages = IntradaySession.averages(data)
         let reference = previousSettlement.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         VStack(alignment:.leading,spacing:3) {
             Divider()
@@ -37,7 +36,7 @@ struct IntradayPane: View {
                 IntradayCanvas(bars:data,averages:averages,reference:reference,selected:$selected)
                 HStack(spacing:6) {
                     Text("分钟价").foregroundStyle(MarketPalette.accent)
-                    Text(historyReady ? "估算均价" : "样本均价").foregroundStyle(.orange)
+                    Text(averages.allSatisfy({ $0 == nil }) ? "均价缺失" : (averages.contains(nil) ? "均价不全" : "官方均价")).foregroundStyle(.orange)
                     if let reference { Text("昨结 \(reference.formatted())") }
                     Spacer(minLength:0)
                     if let selected, data.indices.contains(selected) {
@@ -52,7 +51,7 @@ struct IntradayPane: View {
             bars = []
             tradingDay = nil
             selected = nil
-            historyReady = false
+            averages = []
             status = "加载中"
             guard scenePhase == .active, isActive else { return }
             await load()
@@ -67,15 +66,18 @@ struct IntradayPane: View {
                     guard !Task.isCancelled,event.symbol == symbol else { return }
                     guard let full = event.bars, !full.isEmpty, event.bar == nil else { return }
                     guard let day = event.trading_day, let start = event.session_start,
-                          let complete = event.session_complete,
-                          full.contains(where: { $0.time == start }) else {
+                          let offset = full.firstIndex(where: { $0.time == start }) else {
                         status = "交易日数据未就绪"
                         return
                     }
                     if tradingDay != day { selected = nil }
                     tradingDay = day
-                    bars = full.filter { $0.time >= start }
-                    historyReady = complete
+                    bars = Array(full[offset...])
+                    if let values = event.averages, values.count == full.count {
+                        averages = Array(values[offset...])
+                    } else {
+                        averages = Array(repeating: nil, count: bars.count)
+                    }
                     if let selected, !session.indices.contains(selected) { self.selected = nil }
                     retryDelay = 3
                     status = "已连接"

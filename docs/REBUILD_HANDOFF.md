@@ -102,3 +102,7 @@
 
 ## 分时交易日归属由 SDK 负责
 - 60秒 SSE 增加 trading_day、session_start、session_complete，由已锁定的 TqSdk 3.10.6 自身 `_get_trading_day_from_timestamp` 计算，删除 Swift 18点/周末日界算法。SDK 私有函数并非稳定公开接口，当前锁定版本使用并通过专项测试；升级时必须复核。它只处理18点和周末，不识别法定节假日；公开 get_trading_calendar 只提供日期是否开市，完整假日归属尚未接入。分时均价依然是明确标注的估算，未宣称官方均价。新客户端分时页依赖新服务端元数据，须先部署匹配服务端；其他周期 SSE 不变。
+
+## 分时均价使用天勤 Tick.average
+- 60秒行情订阅附加官方 get_tick_serial(data_length=10000)，使用 pandas groupby().last() 选取每分钟最后一笔有效官方日均价。SSE averages 与 bars 一一对应；删除 Swift close*volume 自研估算。没有 Tick 覆盖的分钟返回 null，不外推、不拼接、不伪造，原价线保持完整；现有均价标签显示官方均价/均价不全/均价缺失，原布局不变。
+- 仅限已订阅的分钟序列，新增官方 Tick 订阅可能增加内存与网络负载；滚动最多10000条，不能保证全天均价。完整历史 Tick 需要专业版，尚未验证真实账户和服务器性能。新服务端需与新版客户端匹配，未部署。

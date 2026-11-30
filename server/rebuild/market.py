@@ -110,12 +110,24 @@ def intraday_session(rows):
         "session_complete": start > 0,
     }
 
+def minute_averages(serial):
+    """Select last valid official Tick.average per exchange minute, not VWAP math."""
+    import numpy as np
+    frame = serial.loc[:, ["datetime", "average"]]
+    frame = frame.loc[np.isfinite(frame.datetime) & (frame.datetime > 0)
+                      & np.isfinite(frame.average) & (frame.average > 0)]
+    if frame.empty:
+        return {}
+    minute = (frame.datetime.astype("int64") // 60_000_000_000) * 60
+    return {int(ts): float(value) for ts, value in frame.groupby(minute, sort=False).average.last().items()}
+
 class Snapshots:
     """Small API adapter: all access takes place on the ASGI event loop."""
     def __init__(self, keys):
         self.keys = set(keys)
         self.rows = {}
         self.last_time = {}
+        self.averages = {}
         self.events = {key: asyncio.Event() for key in keys}
         self.errors = {}
         self.sessions = 0
@@ -139,6 +151,12 @@ class Snapshots:
         self.errors.pop(key, None)
         self.notify(key)
 
+    def publish_averages(self, key, values):
+        if self.averages.get(key, {}) == values:
+            return
+        self.averages[key] = values
+        self.notify(key)
+
     def notify(self, key):
         old = self.events[key]
         self.events[key] = asyncio.Event()
@@ -146,6 +164,7 @@ class Snapshots:
 
     def invalidate(self, key):
         self.rows.pop(key, None)
+        self.averages.pop(key, None)
         self.notify(key)
 
     def fail(self, key, error):
@@ -173,8 +192,25 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
             auth = json.loads(config.auth.read_text(encoding="utf-8"))
             api = TqApi(account=TqSim(), auth=TqAuth(auth["username"], auth["password"]))
             send(store.session)
+            async def watch_averages(key):
+                try:
+                    serial = await api.get_tick_serial(key[0], data_length=10000)
+                    async with api.register_update_notify(serial) as updates:
+                        if api.is_serial_ready(serial):
+                            send(store.publish_averages, key, minute_averages(serial))
+                        async for _ in updates:
+                            if api.is_serial_ready(serial):
+                                send(store.publish_averages, key, minute_averages(serial))
+                            else:
+                                send(store.publish_averages, key, {})
+                except Exception:
+                    # Missing Tick permission must not stop the price series.
+                    send(store.publish_averages, key, {})
+
             async def watch(key):
                 saved_tail = None
+                if key[1] == 60:
+                    api.create_task(watch_averages(key))
                 try:
                     serial = await api.get_kline_serial(key[0], duration_seconds=key[1], data_length=1200)
                     async def refresh():
@@ -557,12 +593,14 @@ def create_app(config, *, start_feed=True):
             if not rows:
                 return
             current = rows[-count:]
-            if current != last:
-                data = payload(symbol, period, current)
-                if period == 60:
-                    data.update(intraday_session(current))
+            data = payload(symbol, period, current)
+            if period == 60:
+                data.update(intraday_session(current))
+                averages = store.averages.get(key, {})
+                data["averages"] = [averages.get(row["time"]) for row in current]
+            if data != last:
                 yield ServerSentEvent(data=data)
-                last = current
+                last = data
             await event.wait()
 
     return app
