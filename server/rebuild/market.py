@@ -19,6 +19,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from quotes import QuoteBoard, product_for, watch_main
+from catalog import Catalog, refresh_catalog, watch_exact
 
 PERIODS = frozenset((60, 180, 300, 600, 900, 1800, 3600, 7200, 86400, 604800))
 SYMBOL = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+[0-9]{3,4}")
@@ -123,7 +124,7 @@ class Snapshots:
     def session(self):
         self.sessions += 1
 
-def collect(config, store, board, loop, stop):
+def collect(config, store, board, catalog, loop, stop):
     """Official asynchronous subscription pattern; no synchronous batch loop."""
     from tqsdk import TqApi, TqAuth, TqSim
     def send(fn, *args):
@@ -153,6 +154,9 @@ def collect(config, store, board, loop, stop):
                 api.create_task(watch(key))
             for product in board.products:
                 api.create_task(watch_main(api, product, board, send))
+            api.create_task(refresh_catalog(api, catalog, send))
+            for symbol in sorted({s for s, _ in config.keys}):
+                api.create_task(watch_exact(api, catalog, symbol, send))
             while not stop.is_set():
                 api.wait_update(deadline=time.time() + 0.5)
         except Exception as exc:
@@ -161,6 +165,7 @@ def collect(config, store, board, loop, stop):
         finally:
             send(store.reset)
             send(board.reset)
+            send(catalog.reset_quotes)
             if api is not None:
                 try:
                     api.close()
@@ -184,13 +189,14 @@ def read_archive(path, key, count, before=None):
 def create_app(config, *, start_feed=True):
     store = Snapshots(config.keys)
     board = QuoteBoard(tuple(sorted({product_for(s) for s, _ in config.keys})))
+    catalog = Catalog()
     @asynccontextmanager
     async def lifespan(app):
         stop = threading.Event()
         thread = None
         if start_feed:
             thread = threading.Thread(target=collect,
-                args=(config, store, board, asyncio.get_running_loop(), stop), daemon=True)
+                args=(config, store, board, catalog, asyncio.get_running_loop(), stop), daemon=True)
             thread.start()
         try:
             yield
@@ -201,6 +207,7 @@ def create_app(config, *, start_feed=True):
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.snapshots = store
     app.state.quote_board = board
+    app.state.catalog = catalog
 
     def authorize(x_qihui_market_access: str = Header(default="")):
         if not hmac.compare_digest(x_qihui_market_access.encode(), config.access.encode()):
@@ -226,7 +233,38 @@ def create_app(config, *, start_feed=True):
         return {"ok": True, "kline_cache": {"mode": "official-async-pilot",
                 "tracked": len(store.keys), "ready": len(store.rows),
                 "sdk_sessions": store.sessions, "errors": len(store.errors)},
-                "quote_feed": {"products": len(board.rows), "expected_products": len(board.products)}}
+                "quote_feed": {"products": len(board.rows), "expected_products": len(board.products)},
+                "catalog": {"products": len(catalog.products), "contracts": len(catalog.contracts),
+                            "exact_quotes": len(catalog.quotes), "error": catalog.error}}
+
+    @app.get("/v1/catalog", dependencies=[Depends(authorize)])
+    async def get_catalog():
+        if not catalog.products:
+            raise HTTPException(503, "catalog_unavailable")
+        return list(catalog.products.values())
+
+    @app.get("/v1/contracts", dependencies=[Depends(authorize)])
+    async def contracts(product: str):
+        if not catalog.products:
+            raise HTTPException(503, "catalog_unavailable")
+        if product not in catalog.products:
+            raise HTTPException(400, "invalid_product")
+        # Directory entries can be metadata-only. Never invent quote prices.
+        return [dict(meta, **catalog.quotes.get(code, {})) for code, meta in
+                catalog.contracts.items() if product_for(code) == product]
+
+    @app.get("/v1/quote", dependencies=[Depends(authorize)])
+    async def exact_quote(symbol: str):
+        try:
+            canonical = normalize(symbol)
+        except ValueError:
+            raise HTTPException(400, "invalid_contract")
+        row = catalog.quotes.get(canonical)
+        if not row or canonical not in catalog.contracts:
+            raise HTTPException(503, "contract_quote_unavailable")
+        # Preserve requested identity: iOS checks exact equality.
+        # Pilot is display-only; do not route trade tickets through it.
+        return dict(row, code=symbol)
 
     @app.get("/v1/main-contracts", dependencies=[Depends(authorize)])
     async def main_contracts():

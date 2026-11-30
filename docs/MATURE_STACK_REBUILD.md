@@ -42,3 +42,12 @@ https://fastapi.tiangolo.com/tutorial/server-sent-events/
 - 新代码未部署；离线测试不能替代官方账号真实连接和主力切换验收。
 - 参考 https://doc.shinnytech.com/tqsdk/latest/advanced/multi_strategy.html
   及 https://doc.shinnytech.com/tqsdk/latest/quickstart.html 。
+
+## 阶段3：官方合约目录与指定合约报价（候选）
+- 使用官方 await query_quotes / query_symbol_info，六交易所未到期 FUTURE 合约，不维护手工品种表。
+- 元数据分批获取且目录整体更新；数据不完整不覆盖原目录。
+- 新增 /v1/catalog、/v1/contracts、/v1/quote；现有客户端成功响应字段不变。
+- 合约目录可能仅有元数据，缺少的盘口价格不填造；指定合约报价只支持配置中的实时订阅，未知或未就绪返回503，不允许用主力报价替代。
+- 目录覆盖范围不等于实时订阅范围。新主力K线自动切换、按需合约订阅、期权、冷历史补齐仍未完成。
+- 不得把试验报价作为实盘交易验证数据；尚无真实账号/网络连接验收。
+- 官方 API: https://doc.shinnytech.com/tqsdk/latest/reference/tqsdk.api.html

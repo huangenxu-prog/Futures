@@ -167,3 +167,63 @@ def test_quote_sse_wire_format(tmp_path):
 def test_czce_alias_rejects_old_decade():
     with pytest.raises(ValueError):
         normalize("CZCE.MA1701")
+
+def test_sdk_catalog_uses_async_metadata():
+    from catalog import discover
+    class Frame:
+        def itertuples(self,index=False):
+            return iter([SimpleNamespace(instrument_id="MA701",exchange_id="CZCE",
+                instrument_name="甲醇701",expired=False,delivery_year=2027,delivery_month=1,
+                price_tick=1.,volume_multiple=10.),
+                SimpleNamespace(instrument_id="lc2701",exchange_id="GFEX",instrument_name="碳酸锂2701",
+                expired=False,delivery_year=2027,delivery_month=1,price_tick=50.,volume_multiple=1.)])
+    class SDK:
+        async def query_quotes(self,**kwargs):
+            assert kwargs["ins_class"] == "FUTURE" and kwargs["expired"] is False
+            return [KEY[0],OTHER[0]]
+        async def query_symbol_info(self,symbols):
+            assert set(symbols)=={KEY[0],OTHER[0]}
+            return Frame()
+    products,contracts=asyncio.run(discover(SDK()))
+    assert products["CZCE.MA"]["name"]=="甲醇"
+    assert contracts[KEY[0]]["month"]=="2701"
+    assert contracts[OTHER[0]]["priceTick"]==50.
+
+def test_catalog_and_exact_quote_http(tmp_path):
+    from catalog import exact_row
+    app=create_app(Config((KEY,OTHER),ACCESS,Path("unused"),tmp_path/"unused"),start_feed=False)
+    with TestClient(app) as client:
+        catalog=app.state.catalog
+        assert client.get("/v1/catalog",headers=HEADERS).status_code==503
+        meta=dict(code=KEY[0],month="2701",priceTick=1.,volumeMultiple=10.)
+        client.portal.call(catalog.replace,{"CZCE.MA":{"id":"CZCE.MA","name":"甲醇","exchange":"CZCE"}},
+                          {KEY[0]:meta})
+        assert client.get("/v1/catalog").status_code==403
+        assert client.get("/v1/catalog",headers=HEADERS).json()[0]["name"]=="甲醇"
+        assert client.get("/v1/contracts?product=CZCE.MA",headers=HEADERS).json()==[meta]
+        url="/v1/quote?symbol=CZCE.MA2701"
+        assert client.get(url,headers=HEADERS).status_code==503
+        q=SimpleNamespace(datetime="2026-11-30 10:00:00",delivery_year=2027,delivery_month=1,
+                          last_price=2500.,price_tick=1.,volume_multiple=10.,expired=False,
+                          upper_limit=2700.,open_min_limit_order_volume=2.)
+        row=exact_row(KEY[0],q)
+        assert row["openMinLimitVolume"]==2
+        client.portal.call(catalog.quote,KEY[0],row)
+        assert client.get(url,headers=HEADERS).json()==dict(row,code="CZCE.MA2701")
+        assert client.get("/v1/quote?symbol=CZCE.MA705",headers=HEADERS).status_code==503
+        assert client.get("/v1/contracts?product=CZCE.MA",headers=HEADERS).json()[0]["last"]==2500.
+        client.portal.call(catalog.reset_quotes)
+        assert client.get(url,headers=HEADERS).status_code==503
+
+def test_partial_metadata_is_not_catalog():
+    from catalog import discover
+    class Frame:
+        def itertuples(self,index=False):
+            return iter([])
+    class SDK:
+        async def query_quotes(self,**kwargs):
+            return [KEY[0]]
+        async def query_symbol_info(self,symbols):
+            return Frame()
+    with pytest.raises(RuntimeError,match="incomplete"):
+        asyncio.run(discover(SDK()))

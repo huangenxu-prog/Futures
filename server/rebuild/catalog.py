@@ -1,0 +1,135 @@
+"""Official SDK contract discovery and exact quote adapter, pilot only.
+
+Catalog metadata is read via documented asynchronous query APIs. The
+configured exact quote set is fixed; HTTP reads do not create subscriptions.
+No trading interface is exposed.
+"""
+import asyncio
+import math
+import re
+
+from quotes import board_row, finite, product_for
+
+EXCHANGES = ("CFFEX", "SHFE", "DCE", "CZCE", "INE", "GFEX")
+
+def meta_row(item, allowed):
+    code = getattr(item, "instrument_id", "")
+    exchange = getattr(item, "exchange_id", "")
+    if not isinstance(code, str) or not isinstance(exchange, str):
+        return None
+    if "." not in code:
+        code = exchange + "." + code
+    product = product_for(code)
+    if code not in allowed or not product or exchange != product.split(".")[0]:
+        return None
+    if bool(getattr(item, "expired", True)):
+        return None
+    year, month = getattr(item,"delivery_year",0), getattr(item,"delivery_month",0)
+    if not (finite(year) and finite(month) and 2000 <= year <= 2099
+            and 1 <= month <= 12 and int(month) == month and int(year) == year):
+        return None
+    row = {"code": code, "month": f"{int(year)%100:02d}{int(month):02d}"}
+    for field, name in (("price_tick","priceTick"),("volume_multiple","volumeMultiple")):
+        value = getattr(item, field, None)
+        if finite(value) and value > 0:
+            row[name] = float(value)
+    name = getattr(item,"instrument_name","")
+    if not isinstance(name,str):
+        name = ""
+    name = re.sub(r"[0-9]{3,4}$","",name).strip()
+    return product, row, name or product.split(".")[1]
+
+def exact_row(symbol, quote):
+    row = board_row(symbol, quote)
+    if not row:
+        return None
+    for field,name in (("price_tick","priceTick"),("volume_multiple","volumeMultiple"),
+                       ("upper_limit","upperLimit"),("lower_limit","lowerLimit"),
+                       ("margin","referenceMargin"),("commission","referenceCommission")):
+        value = getattr(quote,field,None)
+        if finite(value) and value > 0:
+            row[name] = float(value)
+    for field,name in (("open_min_limit_order_volume","openMinLimitVolume"),
+                       ("open_max_limit_order_volume","openMaxLimitVolume"),
+                       ("min_limit_order_volume","minLimitVolume"),
+                       ("max_limit_order_volume","maxLimitVolume"),
+                       ("open_limit","dailyOpenLimit")):
+        value = getattr(quote,field,None)
+        if finite(value) and 0 < value <= 2147483647 and int(value) == value:
+            row[name] = int(value)
+    return row if row.get("priceTick") and row.get("volumeMultiple") else None
+
+class Catalog:
+    # State is owned by ASGI loop; no SDK objects cross thread boundary.
+    def __init__(self):
+        self.products = {}
+        self.contracts = {}
+        self.quotes = {}
+        self.error = None
+
+    def replace(self, products, contracts):
+        self.products = products
+        self.contracts = contracts
+        self.quotes = {s:q for s,q in self.quotes.items() if s in contracts}
+        self.error = None
+
+    def fail(self, name):
+        self.error = name
+
+    def quote(self, symbol, row):
+        if row is None:
+            self.quotes.pop(symbol,None)
+        elif row["code"] == symbol:
+            old = self.quotes.get(symbol)
+            if not old or row["time"] >= old["time"]:
+                self.quotes[symbol] = row
+
+    def reset_quotes(self):
+        self.quotes.clear()
+
+async def discover(api):
+    codes = sorted(set(await api.query_quotes(ins_class="FUTURE",
+                       exchange_id=list(EXCHANGES), expired=False)))
+    allowed = {s for s in codes if product_for(s)}
+    if not allowed:
+        raise RuntimeError("empty SDK catalog")
+    products, contracts = {}, {}
+    ordered = sorted(allowed)
+    for offset in range(0,len(ordered),48):
+        frame = await api.query_symbol_info(ordered[offset:offset+48])
+        for item in frame.itertuples(index=False):
+            parsed = meta_row(item,allowed)
+            if parsed:
+                product, row, name = parsed
+                contracts[row["code"]] = row
+                products.setdefault(product, {"id":product,"name":name,"exchange":product.split(".")[0]})
+    # No partial replacement of a previously complete catalog.
+    if set(contracts) != allowed:
+        raise RuntimeError("incomplete SDK contract metadata")
+    return dict(sorted(products.items())),dict(sorted(contracts.items()))
+
+async def refresh_catalog(api, catalog, send):
+    while True:
+        try:
+            products,contracts = await discover(api)
+            send(catalog.replace,products,contracts)
+            await asyncio.sleep(3600)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            send(catalog.fail,type(exc).__name__)
+            await asyncio.sleep(15)
+
+async def watch_exact(api,catalog,symbol,send):
+    while True:
+        try:
+            quote = await api.get_quote(symbol)
+            async with api.register_update_notify(quote) as changes:
+                while True:
+                    send(catalog.quote,symbol,exact_row(symbol,quote))
+                    await changes.recv()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            send(catalog.quote,symbol,None)
+            await asyncio.sleep(3)
