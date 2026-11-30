@@ -128,3 +128,7 @@
 ## 删除早期只读交易候选网关
 - 删除 server/rebuild/trade.py 与 test_trade.py。该模块是明确非生产的早期 TqSim/TqKq 只读验证，没有下单或撤单接口；现有隔离测试服务使用 ios_sim:app_factory，正式模拟交易使用 production_trade:app_factory 和共享 trade_gateway.py，均不引用此候选。现有正式模拟交易及实盘只读入口不修改，相关测试保留。
 - TqBacktest/TargetPosTask 独立历史回放候选仍是官方能力验证入口，与 Backtrader OHLC 回测语义不同，本轮不删除或改造，列为待讨论事项。
+
+## 统一隔离模拟交易与正式模拟交易 HTTP 入口
+- 删除 ios_sim.py 内重复的 FastAPI 路由、Pydantic 模型、登录、快照、委托、撤单及会话关闭逻辑，隔离服务直接使用 production_trade.create_app。保留隔离环境独立访问密钥、状态目录、意图账本、审计文件、显式启用和禁止自动登录。正式模拟服务代码不变，实盘只读入口不变。测试保留共享正式协议专项测试，并验证隔离入口确实引用正式工厂且配置独立。
+- 隔离环境随正式入口使用 snapshot_age_ms 而非旧 sdk_update_age_ms 判断请求快照；不新增补偿或交易规则。未部署服务器。
