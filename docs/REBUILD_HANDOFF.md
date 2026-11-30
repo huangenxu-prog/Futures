@@ -124,3 +124,7 @@
 ## 清理服务端早期指标候选实现
 - 删除 server/rebuild/indicators.py 及只针对该候选的 test_indicators.py。经检查现行 market、production_trade、ios_sim、backtest_http、backtest_worker、ohlc_backtest、backtest、catalog、quotes、options、history、cold_history 等运行路径均未引用该候选模块；正式公式和图表指标继续使用客户端 Lua/TA-Lib 与 TradingChart。保留正式 TA-Lib/Lua 自检及 Backtrader 测试；不修改指标语义和用户界面。
 - Python TA-Lib 安装依赖暂保留，以便既有部署验收脚本继续运行，不因删除候选模块擅自修改生产依赖。历史文档保留过去验证记录。
+
+## 删除早期只读交易候选网关
+- 删除 server/rebuild/trade.py 与 test_trade.py。该模块是明确非生产的早期 TqSim/TqKq 只读验证，没有下单或撤单接口；现有隔离测试服务使用 ios_sim:app_factory，正式模拟交易使用 production_trade:app_factory 和共享 trade_gateway.py，均不引用此候选。现有正式模拟交易及实盘只读入口不修改，相关测试保留。
+- TqBacktest/TargetPosTask 独立历史回放候选仍是官方能力验证入口，与 Backtrader OHLC 回测语义不同，本轮不删除或改造，列为待讨论事项。
