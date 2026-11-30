@@ -170,3 +170,13 @@ https://fastapi.tiangolo.com/tutorial/server-sent-events/
 ## 阶段17：指定合约首次请求
 - 冷报价请求在已验证合约的事件上等待最多两秒，首包到达即可响应；共用订阅，其他合约的更新不会唤醒该请求。重连清除等待者，读取前复核目录身份。
 - 会话恢复阶段 87f56b0 的 CI 46350805371 通过。冻结客户端 IPA 的 CI 46350371540 通过；Actions 产物 15346410748，ZIP SHA256 为 8633e888a21283ff01833708f4b0e12bc585fa0ea7fe167b63ea6b1cbd078402，已下载校验。
+
+## 独立部署、环境变量、验收及回滚（阶段18）
+- 固定仅隔离行情服务。Linux/systemd、Python 3.11+、venv、flock；部署脚本在干净重建分支上以 root 运行。脚本创建自己的 /opt/qihui-rebuild 和 qihui-rebuild-market.service，不调用生产服务，不发布外网入口。
+- 在独立主机执行：
+  1. bash server/rebuild/ops/deploy.sh；从当前提交的 Git 树安装不可变 release 和专属 venv，只暂存，不启动。
+  2. 创建 /etc/qihui-rebuild（root:root 0700），按 ops/market.env.example 写 market.env，权限 0600。QIHUI_REBUILD_KEYS 为预热交割月与秒周期的 JSON 数组，QIHUI_MARKET_ACCESS_KEY 至少 32 位 ASCII 且匹配客户端，QIHUI_REBUILD_ARCHIVE 指向有只读权限的离线副本（可不存在），QIHUI_REBUILD_PILOT_ARCHIVE 指向 /var/lib/qihui-rebuild 内的新库。tq-auth.json 仅包含 username、password，0600。systemd LoadCredential 在启动时注入 TQ_AUTH_FILE，无需将密码放入命令行。
+  3. 确认测试账号可用后 systemctl restart qihui-rebuild-market.service，然后 systemctl is-active qihui-rebuild-market.service。独立服务只绑定 127.0.0.1:18765。手机联调时另设隔离 HTTPS，不调整现网转发。严禁把此服务的接口用于实盘校验。
+  4. 在该主机受保护的 shell 中导出匹配的 QIHUI_MARKET_ACCESS_KEY，然后 python3 server/rebuild/ops/accept_market.py --symbols DCE.m2701 SHFE.rb2701（替换为当时真实挂牌合约）。脚本发出 100 次切换、核验响应身份/时间顺序和 SDK 会话数，打印 P50/P95/max；任意超 100 ms 或会话重建时非零退出。测试的是服务器接口，首屏与跳 K 需要另在手机录像核对。
+  5. 回滚用 bash server/rebuild/ops/rollback.sh；有上一版时恢复上个独立 release 与 unit 并启动；首次安装时仅停止。保留独立历史库。生产的反向代理、服务及历史库均不参与本流程。将来若修改试验库的不兼容 schema，需额外做离线备份迁移，当前部署无此迁移。
+- 离线校验脚本语法、验收 CLI。未执行目标机器部署。市场阶段17 f6befe7 本地 61 项通过。

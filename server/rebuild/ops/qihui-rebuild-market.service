@@ -1,0 +1,20 @@
+[Unit]
+Description=Qihui isolated market acceptance service
+After=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=qihui-rebuild
+WorkingDirectory=/var/lib/qihui-rebuild
+Environment=HOME=/var/lib/qihui-rebuild
+EnvironmentFile=/etc/qihui-rebuild/market.env
+LoadCredential=tq-auth.json:/etc/qihui-rebuild/tq-auth.json
+ExecStart=/opt/qihui-rebuild/current/start-market
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+UMask=0077

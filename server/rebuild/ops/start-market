@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+release=$(dirname "$(readlink -f "$0")")
+export TQ_AUTH_FILE="${CREDENTIALS_DIRECTORY:?}/tq-auth.json"
+exec "$release/venv/bin/python" -m uvicorn market:app_factory --app-dir "$release/server/rebuild" --factory --host 127.0.0.1 --port 18765 --workers 1
