@@ -15,7 +15,7 @@
     "App/Views/StrategyBacktestView.swift": "explicit formula dialect/parameter persistence and unified compilation path, minimal authorized editor picker/parameters",
     "App/Views/ProfessionalChartHost.swift": "Owner-approved performance regression A/B: restore Friday per-period date/bar/depth paging, preserve exhausted-cursor guard; renderer, indicator and pager unchanged. Owner-approved opt-in v2 performance timing only, no business behavior change.",
     "App/Views/InstrumentDetailView.swift": "Owner-approved performance regression A/B: remove extra active archive preview task, keep cache-only adjacent preview, off-main cache read, authoritative SSE and incomplete-stream fallback. Owner-approved opt-in v2 performance timing only, no business behavior change.",
-    "App/Models/KlineDiagnostics.swift": " Owner-approved opt-in v2 performance timing only, no business behavior change.",
+    "App/Models/KlineDiagnostics.swift": " Owner-approved opt-in v2 performance timing only, no business behavior change. Build-only syntax fix: extract bundle version and build strings before interpolation.",
     "Vendor/TradingChart/Sources/TradingChart/Model/TradingChartModel.swift": " Owner-approved opt-in v2 performance timing only, no business behavior change."
   },
   "files": {
@@ -38,7 +38,7 @@
     "App/Models/FuturesInstrument.swift": "0143dd4d50fa338813c298e7b8958ccadc5ff74b",
     "App/Models/IntradaySession.swift": "c4e64c020139510347022d5d0c9a90049dcc815f",
     "App/Models/KlineCorrectionPolicy.swift": "86b545203162a9dfeca41fbee4840f5a0470149c",
-    "App/Models/KlineDiagnostics.swift": "86d5403236ce555f1e89e74443d50a5acdb3085f",
+    "App/Models/KlineDiagnostics.swift": "ef868334d05dfeeef210be74a9ee8684cb2f9824",
     "App/Models/KlineStartupMerge.swift": "11962c4ded1aea10dd559a02cda9b4dee9551cb9",
     "App/Models/MarketBar.swift": "96a496c5c02e1eca8fd17629b5666ac2db5e8d66",
     "App/Models/MarketDataService.swift": "6fba9b8230a23d9c86ddc1900beb52eba6945d22",

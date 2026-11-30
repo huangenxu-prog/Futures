@@ -184,9 +184,11 @@ final class DevicePerformanceCapture: NSObject {
             let ordered = values.sorted()
             return "\(name)_samples=\(ordered.count) \(name)_p50_ms=\(percentile(0.5, ordered)) \(name)_p95_ms=\(percentile(0.95, ordered)) \(name)_p99_ms=\(percentile(0.99, ordered)) \(name)_max_ms=\(percentile(1, ordered))"
         }
+        let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "na"
+        let buildVersion = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "na"
         let header = [
             "QIHUI DEVICE PERFORMANCE v2",
-            "app_version=\(Bundle.main.infoDictionary?[\"CFBundleShortVersionString\"] as? String ?? \"na\") build=\(Bundle.main.infoDictionary?[\"CFBundleVersion\"] as? String ?? \"na\")",
+            "app_version=\(appVersion) build=\(buildVersion)",
             "iOS=\(UIDevice.current.systemVersion) cores=\(ProcessInfo.processInfo.activeProcessorCount)",
             "display_link_samples=\(sorted.count) total_intervals=\(totalFrames) p50_ms=\(percentile(0.5, sorted)) p95_ms=\(percentile(0.95, sorted)) p99_ms=\(percentile(0.99, sorted)) max_ms=\(percentile(1, sorted))",
             phaseSummary("swipe", swipeFrames),
