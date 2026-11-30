@@ -85,3 +85,45 @@ def standard_macd(close,fast=12,slow=26,signal=9):
     if not 2<=fast<slow or signal<2:
         raise ValueError("invalid MACD parameters")
     return talib.MACD(x,fastperiod=fast,slowperiod=slow,signalperiod=signal)
+
+
+def hma(values,n):
+    n=period(n)
+    x=array(values)
+    return wma(2*wma(x,max(1,n//2))-wma(x,n),max(1,int(np.sqrt(n))))
+
+def dema(values,n):
+    first=ema(values,n)
+    return 2*first-ema(first,n)
+
+def tema(values,n):
+    first=ema(values,n)
+    second=ema(first,n)
+    return 3*first-3*second+ema(second,n)
+
+def wilder(values,n):
+    n=period(n)
+    def calculate(v):
+        out=np.full(len(v),np.nan)
+        if len(v)>=n:
+            out[n-1:]=pd.Series(np.r_[np.mean(v[:n]),v[n:]]).ewm(alpha=1/n,adjust=False).mean().to_numpy()
+        return out
+    return segmented(array(values),calculate)
+
+def extrema(values,n,highest=True):
+    n=period(n)
+    x=array(values)
+    if n==1:
+        return x.copy()
+    return segmented(x,lambda v:(talib.MAX if highest else talib.MIN)(v,timeperiod=n))
+
+def rolling_sum(values,n):
+    n=period(n)
+    x=array(values)
+    return x.copy() if n==1 else segmented(x,lambda v:talib.SUM(v,timeperiod=n))
+
+def rolling_std(values,n,sample=False):
+    # Pandas rolling variance is preferable to E[x*x]-E[x]^2 for
+    # high-price nearly-flat instruments. Full valid windows only.
+    n=period(n)
+    return pd.Series(array(values)).rolling(n,min_periods=n).std(ddof=1 if sample else 0).to_numpy()

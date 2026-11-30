@@ -121,3 +121,15 @@ https://fastapi.tiangolo.com/tutorial/server-sent-events/
 - App、Vendor、project.yml 与生产服务均不变。
 - 参考 https://github.com/TA-Lib/ta-lib-python/releases/tag/v0.6.8
   https://github.com/mpquant/MyTT/blob/main/MyTT.py
+
+## 阶段10：扩展指标与官方回测候选
+- 基础指标 CI 46349245879 已通过。
+- HMA、DEMA、TEMA 采用既有 TA-Lib/Pandas 原语组合，保留期汇初始化；Wilder 使用满窗均值种子及 Pandas ewm。
+- HHV/LLV/SUM 使用 TA-Lib，STD/VAR 的总体与样本口径需保持区别，本阶段提供 rolling_std。缺值窗口不填补。
+- 新增独立 backtest.py：TqBacktest + TqSim + TargetPosTask，输入已确认K线时间及目标净持仓；只在下一根形成后执行，不跳过错过的信号、不重复处理时间、不使用真实账户。
+- SDK 原生 tqsdk_stat 作为回测统计来源；最终空仓目标必须明确输入且实际达成，未完成则拒绝报告。
+- 现有 OHLC 回测含用户指定费率、滑点、风险预算、保本、同根止损优先、结构退出等特殊规则。官方回放成交机制不同；当前候选仅为已确认信号的历史回放，未替代 Swift FuturesBacktest.run，不能宣传结果等价。
+- 尚无真实 SDK 回放验收，公式到信号适配、风险与费用模型、端末强平、回撤统计口径、完整策略一致性均待验证。
+- App/、Vendor/、project.yml、生产服务不动。
+- 官方 https://doc.shinnytech.com/tqsdk/latest/usage/backtest.html
+  https://doc.shinnytech.com/tqsdk/latest/reference/tqsdk.lib.html

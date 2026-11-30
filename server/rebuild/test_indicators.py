@@ -85,3 +85,43 @@ def test_invalid_inputs():
     with pytest.raises(ValueError): ma([1,float("inf")],2)
     with pytest.raises(ValueError): chinese_sma([1,2],2,3)
     with pytest.raises(ValueError): atr([1],[2],[1],1)
+
+
+@pytest.mark.parametrize("n",[2,5,20,50,500])
+def test_extended_native_averages(n):
+    from indicators import hma,dema,tema,wilder
+    x=prices()
+    a=swift_exponential(x,2/(n+1))
+    b=swift_exponential(a,2/(n+1))
+    c=swift_exponential(b,2/(n+1))
+    same(dema(x,n),2*a-b)
+    same(tema(x,n),3*a-3*b+c)
+    h=swift_window(x,max(1,n//2),True)
+    l=swift_window(x,n,True)
+    same(hma(x,n),swift_window(2*h-l,max(1,int(math.sqrt(n))),True))
+    out=np.full(len(x),np.nan)
+    count=0
+    seed=0.
+    previous=None
+    for i,v in enumerate(x):
+        if not math.isfinite(v):
+            count,seed,previous=0,0.,None
+        elif previous is not None:
+            previous+=(v-previous)/n
+            out[i]=previous
+        else:
+            count+=1
+            seed+=v
+            if count==n:
+                previous=seed/n
+                out[i]=previous
+    same(wilder(x,n),out)
+
+def test_rolling_functions_and_std_semantics():
+    from indicators import extrema,rolling_sum,rolling_std
+    x=np.array([1.,2.,3.,np.nan,3.,4.,5.])
+    same(extrema(x,3),[np.nan,np.nan,3,np.nan,np.nan,np.nan,5])
+    same(extrema(x,3,False),[np.nan,np.nan,1,np.nan,np.nan,np.nan,3])
+    same(rolling_sum(x,3),[np.nan,np.nan,6,np.nan,np.nan,np.nan,12])
+    same(rolling_std(x,3),[np.nan,np.nan,np.sqrt(2/3),np.nan,np.nan,np.nan,np.sqrt(2/3)])
+    same(rolling_std(x,3,True),[np.nan,np.nan,1,np.nan,np.nan,np.nan,1])
