@@ -15,16 +15,20 @@ struct SSELineBufferSelfTest {
         precondition(received.allSatisfy { $0.epoch == 2 && $0.uptime == 20 })
         print("Decoded SSE frames preserve arrival order and final-chunk timestamps")
 
-        var buffer = SSELineBuffer()
+        let buffer = SSELineBuffer()
         precondition(buffer.append(Data(": connected\n\nda".utf8)).isEmpty)
         precondition(buffer.append(Data("ta: {\"a\":".utf8)).isEmpty)
-        let first = buffer.append(Data("1}\n\n: heartbeat\r\n\r\ndata: {\"a\":2}\r\n".utf8))
+        let first = buffer.append(Data("1}\n\n: heartbeat\r\n\r\ndata: {\"a\":2}\r\n\r\n".utf8))
         precondition(first.map { String(decoding: $0, as: UTF8.self) } == ["{\"a\":1}", "{\"a\":2}"])
         let bytes = Array("data: {\"name\":\"棉花\"}\n\n".utf8)
         var delivered: [Data] = []
         for byte in bytes { delivered += buffer.append(Data([byte])) }
         precondition(delivered.count == 1)
         precondition(String(decoding: delivered[0], as: UTF8.self) == "{\"name\":\"棉花\"}")
-        print("SSE fragmented and combined transport chunks: OK")
+        precondition(buffer.append(Data("data: one\n".utf8)).isEmpty)
+        let multiline = buffer.append(Data("data: two\r\n\r\n".utf8))
+        precondition(multiline.map { String(decoding: $0, as: UTF8.self) } == ["one\ntwo"])
+        precondition(buffer.append(Data(": heartbeat\n\n".utf8)).isEmpty)
+        print("SSE fragmented, multiline and combined transport chunks: OK")
     }
 }

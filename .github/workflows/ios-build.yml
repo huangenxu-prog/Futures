@@ -71,7 +71,7 @@ jobs:
 
       - name: Verify immediate SSE line parsing
         run: |
-          swiftc App/Models/SSELineBuffer.swift scripts/SSELineBufferSelfTest.swift -o /tmp/sse-line-test
+          swiftc App/ThirdParty/LDSSE/*.swift App/Models/SSELineBuffer.swift scripts/SSELineBufferSelfTest.swift -o /tmp/sse-line-test
           /tmp/sse-line-test
 
       - name: Verify futures price formatting

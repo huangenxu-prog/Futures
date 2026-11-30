@@ -1,21 +1,31 @@
 import Foundation
 
-/// Qihui's gateway emits one JSON payload per SSE data line. TCP/HTTP
-/// chunks may split a line at any byte or contain multiple complete lines.
-struct SSELineBuffer {
-    private var pending = Data()
+/// Adapter around LaunchDarkly swift-eventsource 3.4.0's unmodified
+/// UTF8LineParser and EventParser. Network ownership stays with URLSession
+/// so redirects carrying the private gateway key remain forbidden.
+private final class SSEPayloadHandler: EventHandler {
+    var messages: [Data] = []
+    func onOpened() {}
+    func onClosed() {}
+    func onComment(comment: String) {}
+    func onError(error: Error) {}
+    func onMessage(eventType: String, messageEvent: MessageEvent) {
+        guard !messageEvent.data.isEmpty else { return }
+        messages.append(Data(messageEvent.data.utf8))
+    }
+}
 
-    mutating func append(_ chunk: Data) -> [Data] {
-        pending.append(chunk)
-        var messages: [Data] = []
-        while let newline = pending.firstIndex(of: 10) {
-            let line = String(decoding: pending[..<newline], as: UTF8.self)
-            pending.removeSubrange(...newline)
-            guard line.hasPrefix("data:") else { continue }
-            let body = line.dropFirst(5).trimmingCharacters(in: .whitespacesAndNewlines)
-            if !body.isEmpty { messages.append(Data(body.utf8)) }
-        }
-        return messages
+/// One parser per serial network delegate. Dispatch only complete SSE events.
+final class SSELineBuffer {
+    private let handler = SSEPayloadHandler()
+    private let lines = UTF8LineParser()
+    private lazy var parser = EventParser(handler: handler, initialEventId: "", initialRetry: 1)
+
+    func append(_ chunk: Data) -> [Data] {
+        for line in lines.append(chunk) { parser.parse(line: line) }
+        let result = handler.messages
+        handler.messages.removeAll(keepingCapacity: true)
+        return result
     }
 }
 
@@ -30,7 +40,7 @@ struct SSEDecodedFrame<Value: Sendable>: Sendable {
 /// Delivers each complete JSON frame at the time its final chunk arrives.
 /// Called exclusively from a serial URLSession delegate queue.
 struct SSEFrameDecoder<Value: Decodable & Sendable> {
-    private var lines = SSELineBuffer()
+    private let lines = SSELineBuffer()
     private let decoder = JSONDecoder()
     private var sequence = 0
 

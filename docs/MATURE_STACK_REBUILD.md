@@ -203,3 +203,9 @@ https://fastapi.tiangolo.com/tutorial/server-sent-events/
 - 新进入合约/周期时不先渲染未验证磁盘快照。相邻页只从 ready_only=1 且 source=live 的服务端响应预览；冷页沿用原加载状态，活跃页直接等待 SSE。此取舍消除旧缓存闪现，但冷首屏可能等网络。
 - 首帧全窗按权威时间区间替换，只有存在重叠才保留早期前缀；拒绝旧窗口内残余时间戳及尾部之后旧数据。HTTP 与 SSE 并发合并仍以最新 SSE 为先；相同数组不发布。保留分页、TradingChart、布局、颜色、手势、指标等原代码。
 - 仅允许 App/Models/KlineStartupMerge.swift、App/Models/MarketDataService.swift、App/Views/InstrumentDetailView.swift 的明确数据路径改动；更新这三项客户端基线哈希，其他冻结路径保持基准。增加 Swift 权威窗口回归，需构建及真机验收。必须先部署阶段21服务端，再验收新IPA。
+
+## 阶段23：替换自研 SSE 协议解析
+- 生产环境阶段21已通过实际24组预热验证，SDK会话1。阶段22 IPA构建成功，仍待手机安装验收。
+- 选用 LaunchDarkly swift-eventsource 3.4.0 原版 UTF8LineParser / EventParser / Types，直接纳入客户端编译，保留许可证。只替换协议解析，自研逐行提取器不再运行；按标准空行分隔完整事件，支持跨字节 UTF-8、CRLF、多行 data 和心跳。
+- 不引入上游网络连接管理：保留 Apple URLSession、禁止重定向、原有退避重连及按序 JSON 解码，以免泄漏网关密钥或改变重连交互。新适配层不重新实现 SSE 语法。无 UI、动画、分页或操作变化。
+- 更新独立 Swift SSE 测试和冻结文件清单，待 CI 与真机验收。此阶段不需要重启服务器。

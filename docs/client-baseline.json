@@ -16,7 +16,12 @@
     "App/Views/ProfessionalChartHost.swift": "Owner-approved performance regression A/B: restore Friday per-period date/bar/depth paging, preserve exhausted-cursor guard; renderer, indicator and pager unchanged. Owner-approved opt-in v2 performance timing only, no business behavior change.",
     "App/Views/InstrumentDetailView.swift": "Owner-approved performance regression A/B: remove extra active archive preview task, keep cache-only adjacent preview, off-main cache read, authoritative SSE and incomplete-stream fallback. Owner-approved opt-in v2 performance timing only, no business behavior change.",
     "App/Models/KlineDiagnostics.swift": " Owner-approved opt-in v2 performance timing only, no business behavior change. Build-only syntax fix: extract bundle version and build strings before interpolation.",
-    "Vendor/TradingChart/Sources/TradingChart/Model/TradingChartModel.swift": " Owner-approved opt-in v2 performance timing only, no business behavior change."
+    "Vendor/TradingChart/Sources/TradingChart/Model/TradingChartModel.swift": " Owner-approved opt-in v2 performance timing only, no business behavior change.",
+    "App/ThirdParty/LDSSE/EventParser.swift": "Mature SSE parser replacement, upstream 3.4.0 unmodified sources or integration/license only; no UI/interaction changes.",
+    "App/ThirdParty/LDSSE/UTF8LineParser.swift": "Mature SSE parser replacement, upstream 3.4.0 unmodified sources or integration/license only; no UI/interaction changes.",
+    "App/ThirdParty/LDSSE/Types.swift": "Mature SSE parser replacement, upstream 3.4.0 unmodified sources or integration/license only; no UI/interaction changes.",
+    "App/Models/SSELineBuffer.swift": "Mature SSE parser replacement, upstream 3.4.0 unmodified sources or integration/license only; no UI/interaction changes.",
+    "App/Resources/ThirdPartyNotices.txt": "Mature SSE parser replacement, upstream 3.4.0 unmodified sources or integration/license only; no UI/interaction changes."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "f85401069563a97b68e573ff065a191be109e79a",
@@ -46,13 +51,13 @@
     "App/Models/MovingAverageConfiguration.swift": "656586794ba5f57af16f427a317240d2ba38f979",
     "App/Models/OpenCandleQuotePolicy.swift": "ebee7b54877ab64a71041c01e344a5d56f70f4f6",
     "App/Models/PaperTrading.swift": "cf345d3f949d2b777655ebab397e8fa84d4a4cf0",
-    "App/Models/SSELineBuffer.swift": "86dfadec95ebd214e567337d03bb5b7097cea2a9",
+    "App/Models/SSELineBuffer.swift": "d7dea76cda1b43296afdf7716334ff879a1da2a7",
     "App/Models/SSEReceiveTrace.swift": "8bb5e168acd52e8bf375ac61639b53560a2bd41f",
     "App/Models/StructureIndicators.swift": "af4bf7ee0ac584a778d9298b66cc7ee1e905dcc5",
     "App/Models/TradeQuotePolicy.swift": "e08164d779bee369c7f5f55744a6cc2bd08682b2",
     "App/Models/TradingSessionAxis.swift": "f819a03f1242f6f286a6eaf9befe3c9a6c588603",
     "App/QihuiappApp.swift": "a042b21ad4ccc62ed44861e142394f2eb7d47253",
-    "App/Resources/ThirdPartyNotices.txt": "5d8f8645e494b2dc647773823b100b1136511e61",
+    "App/Resources/ThirdPartyNotices.txt": "9397dcbc664699dbbbbc834d21d62e4b574756b9",
     "App/Views/AppearanceSettingsView.swift": "61e7bfcd79877ad38c42020f84c16ce75d6e8630",
     "App/Views/BuiltInIndicatorEditor.swift": "5544719680507b47bc595dae6e03950a446296f8",
     "App/Views/ChartPreviewView.swift": "fc7bec8ab1b519375447479da576ee6ec43d6c13",
@@ -170,6 +175,9 @@
     "Vendor/TradingChart/Sources/TradingChartIndicators/MovingAverages.swift": "fadbe780092fdc954105e1b55667ac4b027e077e",
     "Vendor/TradingChart/Sources/TradingChartIndicators/RSI.swift": "d953f9569a25a741c7cad31f363a2da94fa59ab3",
     "Vendor/TradingChart/Sources/TradingChartIndicators/TradingChartIndicators.docc/TradingChartIndicators.md": "941bdbe5850d363bdc1587bc9db8c7681e52b205",
-    "Vendor/TradingChart/Sources/TradingChartIndicators/Volume.swift": "e18e8701d67d678c13ada90cdbb50ca17b6e0b66"
+    "Vendor/TradingChart/Sources/TradingChartIndicators/Volume.swift": "e18e8701d67d678c13ada90cdbb50ca17b6e0b66",
+    "App/ThirdParty/LDSSE/EventParser.swift": "54ec3bb936f74638d597ec7d8b5b3ad4a1a413f7",
+    "App/ThirdParty/LDSSE/UTF8LineParser.swift": "545cd540bdbc6bb105a9122ef3884c58e58c6958",
+    "App/ThirdParty/LDSSE/Types.swift": "336b30e9146b1f5a22fc81bcd5580cbd44fe4aa0"
   }
 }
