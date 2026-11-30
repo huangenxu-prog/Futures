@@ -24,7 +24,7 @@
 | 资金沉淀、资金流向估算 | quotes.board_row | 用户明确选择 A：删除现行服务端估算和客户端展示，不使用替代估算；保留 SDK 持仓及保证金字段。历史回退版本不修改。 |
 | 历史数据归档 | history.Archive、cold_history.ColdHistory | SQLite 已负责存取、排序及去重；真实历史接口权益和覆盖待确认，不能先删除历史数据路径 |
 | 委托身份与成交状态 | trade_gateway.OrderIntentLedger、Session；TradeQuotePolicy.PendingBook | SDK 是委托及成交权威，应用 HTTP 请求身份、重启后的未确认记录尚无已验证的直接替代；不得以删除为由丢弃既有未确认委托 |
-| 逐笔平仓盈亏 | trade_gateway.ClosedProfitTracker、close_profit_points | SDK 账户平仓盈亏不等同逐笔明细；现有推导逻辑待讨论 |
+| 逐笔平仓盈亏 | 原 trade_gateway.ClosedProfitTracker、close_profit_points | 用户明确选择 A：删除估算、附加订阅、数据库读写及成交列表估算列；保留官方账户平仓盈亏与成交。历史表不删除。 |
 | SDK 会话退出与恢复 | trade_gateway.drain_session、RecoverySupervisor | 与 SDK 会话生命周期及服务进程有关，不自研新的行情重连或交易补偿 |
 | 旧运行入口 | server/market_gateway.py、trade_gateway.Handler、既有固定版本部署脚本 | 尚未完成最新生产切换，保留正在运行或回退可能依赖的入口；旧 HTTP 模拟入口不再是新 FastAPI 的运行路径 |
 | 图表坐标与交互 | TradingSessionAxis、DirectChartFeed、ProfessionalChartHost、KlineStartupMerge | 现有图表/分页/复盘体验需保留，均非新的行情源或独立撮合算法；不改 TradingChart 上游 |

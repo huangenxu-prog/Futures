@@ -152,63 +152,30 @@ class SnapshotTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_order(dict(order, **patch))
 
-class ClosedProfitTests(unittest.TestCase):
-    def test_partial_and_full_close(self):
-        from trade_gateway import close_profit_points
-        p = {"symbol": "CZCE.SR701", "long": 3, "open_price_long": 10}
-        q = {"symbol": "CZCE.SR701", "long": 2, "open_price_long": 11}
-        f = {"symbol": p["symbol"], "direction": "SELL", "offset": "CLOSE", "quantity": 1, "price": 18}
-        self.assertEqual(close_profit_points([p], [q], [f]), [(f, 10)])
-        f = dict(f, quantity=3)
-        self.assertEqual(close_profit_points([p], [], [f]), [(f, 24)])
-        self.assertEqual(close_profit_points([p], [q], [f]), [])
-        self.assertEqual(close_profit_points([p], [], [f, f]), [])
-
-    def test_short_and_missing_cost(self):
-        from trade_gateway import close_profit_points
-        p = {"symbol": "DCE.m2701", "short": 2, "open_price_short": 20}
-        f = {"symbol": p["symbol"], "direction": "BUY", "offset": "CLOSE", "quantity": 2, "price": 15}
-        self.assertEqual(close_profit_points([p], [], [f]), [(f, 10)])
-        self.assertEqual(close_profit_points([], [], [f]), [])
-        self.assertEqual(close_profit_points([dict(p, open_price_short=None)], [], [f]), [])
-
-    def test_invalid_position_snapshot_breaks_profit_baseline(self):
-        from trade_gateway import ClosedProfitTracker
-        from unittest.mock import Mock
-        ledger = Mock()
-        ledger.closed_profit.return_value = None
-        api = Mock()
-        tracker = ClosedProfitTracker(ledger, "test")
-        account = Obj(balance=10000, available=9000)
-        symbol = "CZCE.SR701"
-        original = Obj(pos_long=3, pos_short=0, open_price_long=10)
-        tracker.update(api, snapshot(account, {symbol: original}))
-        self.assertIsNotNone(tracker.previous)
-        invalid = snapshot(account, {symbol: Obj(pos_long=float("nan"), pos_short=0)})
-        self.assertIsNone(invalid)
-        tracker.update(api, invalid)
-        self.assertIsNone(tracker.previous)
-        self.assertEqual(tracker.pending, {})
+class FillCommissionTests(unittest.TestCase):
+    def test_closed_fill_keeps_official_account_profit_without_estimate(self):
+        account = Obj(balance=10000, available=9000, close_profit=125.5)
         fill = Obj(order_id="o", exchange_id="CZCE", instrument_id="SR701",
                    direction="SELL", offset="CLOSE", price=18, volume=3, trade_date_time=1)
-        recovered = snapshot(account, {}, fills={"f": fill})
-        tracker.update(api, recovered)
-        self.assertNotIn("calculated_close_profit", recovered["fills"][0])
-        ledger.save_closed_profit.assert_not_called()
-        api.create_task.assert_not_called()
+        data = snapshot(account, {}, fills={"f": fill})
+        self.assertEqual(data["account"]["close_profit"], 125.5)
+        self.assertEqual(data["fills"][0]["quantity"], 3)
+        self.assertNotIn("calculated_close_profit", data["fills"][0])
 
-    def test_persistence_and_account_isolation(self):
-        import tempfile, os
+    def test_existing_ledger_table_is_not_modified(self):
+        import tempfile, os, sqlite3
         from trade_gateway import OrderIntentLedger
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "ledger.sqlite3")
+            with sqlite3.connect(path) as db:
+                db.execute("CREATE TABLE closed_profits (account TEXT, fill_key TEXT, profit REAL)")
+                db.execute("INSERT INTO closed_profits VALUES ('a', 'f', 12.5)")
             ledger = OrderIntentLedger(path)
-            ledger.save_closed_profit("a", "fill", 12.5)
-            ledger.save_closed_profit("a", "fill", 99)
-            self.assertEqual(OrderIntentLedger(path).closed_profit("a", "fill"), 12.5)
-            self.assertIsNone(ledger.closed_profit("b", "fill"))
+            with sqlite3.connect(path) as db:
+                self.assertEqual(db.execute("SELECT * FROM closed_profits").fetchall(), [("a", "f", 12.5)])
+                self.assertIn("intents", {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")})
+            self.assertFalse(hasattr(ledger, "save_closed_profit"))
 
-class FillCommissionTests(unittest.TestCase):
     def test_explicit_fee_only(self):
         from trade_gateway import fill_row
         base = dict(order_id="o", exchange_id="CZCE", instrument_id="MA701",

@@ -12,7 +12,7 @@ struct TradeWireIntegration {
         precondition(data.trade_mode == "simulation" && data.simulation_orders == true)
         precondition(data.order_submission_enabled == true && data.snapshot_age_ms == 5)
         precondition(data.account.balance == 100000 && first.account.available == 80000)
-        precondition(data.account.risk_ratio == nil && data.account.commission == 12)
+        precondition(data.account.risk_ratio == nil && data.account.commission == 12 && data.account.close_profit == 125.5)
         precondition(data.positions.count == 1 && data.positions[0].symbol == "SHFE.rb2701")
         let position = data.positions[0]
         precondition(position.long == 3 && position.frozen_long == 1)
@@ -27,7 +27,7 @@ struct TradeWireIntegration {
         precondition(orders["terminal"]?.message == "SDK原始消息")
         precondition(orders["terminal"]?.potentiallyOpen == false)
         precondition(data.fills?.count == 1 && data.fills?.first?.quantity == 3)
-        precondition(data.fills?.first?.commission == nil)
+        precondition(data.fills?.first?.commission == nil && data.fills?.first?.offset == "CLOSE")
         print("SWIFT_TRADE_WIRE_INTEGRATION_OK")
     }
 }

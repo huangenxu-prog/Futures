@@ -37,7 +37,7 @@ def test_production_transport_without_sdk(tmp_path, monkeypatch):
             return self.credentials==(username,password)
         def read(self):
             account=NS(balance=100000., available=80000., margin=20000.,
-                       risk_ratio=float("nan"), commission=12.)
+                       risk_ratio=float("nan"), commission=12., close_profit=125.5)
             position=NS(pos_long=3,pos_short=0,volume_long_frozen=1,volume_short_frozen=0,
                         pos_long_today=2,pos_long_his=1,volume_long_frozen_today=1,
                         volume_long_frozen_his=0,pos_short_today=0,pos_short_his=0,
@@ -54,7 +54,7 @@ def test_production_transport_without_sdk(tmp_path, monkeypatch):
                     "filled":order("FINISHED",0,is_dead=True),
                     "rejected":order("FINISHED",3,is_dead=True,is_error=True)}
             fills={"fill1":NS(order_id="filled",exchange_id="SHFE",instrument_id="rb2701",
-                               direction="BUY",offset="OPEN",price=2500.,volume=3,
+                               direction="SELL",offset="CLOSE",price=2500.,volume=3,
                                trade_date_time=1796000000000000000)}
             data=sdk.snapshot(account,{"SHFE.rb2701":position},orders,fills)
             return dict(data,trade_mode="simulation",simulation_orders=True,
@@ -90,6 +90,8 @@ def test_production_transport_without_sdk(tmp_path, monkeypatch):
         bearer={"Authorization":"Bearer "+login.json()["token"]}
         snapshot_reply=c.get(base+"snapshot",headers=bearer)
         assert snapshot_reply.json()["snapshot"]==login.json()["snapshot"]
+        assert snapshot_reply.json()["snapshot"]["account"]["close_profit"] == 125.5
+        assert "calculated_close_profit" not in snapshot_reply.json()["snapshot"]["fills"][0]
         fixture_dir=os.environ.get("QIHUI_WIRE_FIXTURE_DIR")
         if fixture_dir:
             out=Path(fixture_dir)
