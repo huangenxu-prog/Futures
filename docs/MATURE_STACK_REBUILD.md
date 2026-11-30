@@ -106,3 +106,18 @@ https://fastapi.tiangolo.com/tutorial/server-sent-events/
 - 生产网关防重复下单、平今平昨容量与撤单证据保持原样；尚未迁移完整客户端交易协议。
 - 官方 https://doc.shinnytech.com/tqsdk/latest/usage/trade.html
   https://doc.shinnytech.com/tqsdk/latest/usage/backtest.html
+
+## 阶段9：成熟数值指标库候选
+- 上一阶段模拟执行 CI 46348953094 通过。
+- 选用 TA-Lib Python 0.6.8（包含 C 库的 wheel）及 Pandas ewm（TqSdk 已使用 Pandas）。
+- MA、WMA 直接调用 TA-Lib；EMA/SMA 使用 Pandas 一阶递推接口。缺值按连续有效段隔离，保持当前 Swift 初始化和缺值重置规则。
+- 现有 LINE1=EMA(EMA(C,20),50)、LINE2=EMA(C,50) 作为独立对拍项目；不改变周期或初始化。
+- ATR 的首根 H-L 及首 N 根种子与 TA-Lib 默认 ATR 不同，使用 TA-Lib TRANGE + Pandas ewm 做必要语义适配。
+- 标准 MACD 仅作为第三方标准语义接口，不宣称与现有 TradingChart 或国内终端完全一致。
+- 对拍测试是根据冻结 Swift 数值逻辑编写的独立标量参考，并非运行 Swift 原实现或通达信/文华/期货通终端逐根对拍。
+- KDJ/SAR、复杂公式解析、HMA/DEMA/TEMA、平台语义、缠论与回测尚未迁移。
+- MyTT 与 Pandas ewm 在 EMA 上一致；不为重复功能加入整个库。其余国内函数需逐项验收与许可核查。
+- 未接入手机渲染路径，不新增远程指标 API，不引入手机实时请求延迟；需另行验证 iOS 本地成熟数值库集成方案。
+- App、Vendor、project.yml 与生产服务均不变。
+- 参考 https://github.com/TA-Lib/ta-lib-python/releases/tag/v0.6.8
+  https://github.com/mpquant/MyTT/blob/main/MyTT.py
