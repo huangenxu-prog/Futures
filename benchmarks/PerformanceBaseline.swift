@@ -23,13 +23,13 @@ struct PerformanceBaseline {
     @MainActor static func main() throws {
         let dual = try FormulaProgram(luaSource:"plot('LINE1',EMA(EMA(C,20),50),'auto',1) plot('LINE2',EMA(C,50),'auto',1)")
         let macd = try FormulaProgram(luaSource:"local d=EMA(C,12)-EMA(C,26) local a=EMA(d,9) plot('DIF',d,'auto',1) plot('DEA',a,'auto',1) plot('HIST',2*(d-a),'auto',1,'histogram')")
-        let custom = try FormulaProgram(luaSource:"plot('A',WMA(C,120),'auto',1) plot('B',HHV(H,120)-LLV(L,120),'auto',1) plot('D',SUM(CROSS(C,MA(C,20)),50),'auto',1)")
+        let custom = try FormulaProgram(luaSource:"plot('A',WMA(C,120),'auto',1) plot('B',HHV(H,120)-LLV(L,120),'auto',1) local m=MA(C,20) local flags={} for i=1,N do if m[i] then flags[i]=C[i]>m[i] and 1 or 0 else flags[i]=false end end plot('D',SUM(flags,50),'auto',1)")
         for n in [200,500,1200,8964] {
             let bars = (0..<n).map { i -> MarketBar in
                 let c = 3000 + sin(Double(i)/17)*50 + Double(i%13)
                 return MarketBar(time: 1700000000+Int64(i)*300, open:c-1,high:c+3,low:c-3,close:c,preSettlement:nil,volume:Int64(100+i))
             }
-            let formula = bars.map { FormulaBar(open:$0.open,high:$0.high,low:$0.low,close:$0.close,volume:$0.volume.map(Double.init)) }
+            let formula = bars.map { FormulaBar(open:$0.open,high:$0.high,low:$0.low,close:$0.close,volume:Double($0.volume)) }
             let ohlc = bars.map { FuturesIndicatorMath.OHLC(high:$0.high,low:$0.low,close:$0.close) }
             for (name,program) in [("dual_ema",dual),("macd_formula",macd),("custom",custom)] {
                 try measure(name,bars:n,iterations:100) {
