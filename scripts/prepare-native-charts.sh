@@ -69,6 +69,13 @@ old='IndicatorPlot(key: "histogram", name: "Histogram", values: result.histogram
 new='IndicatorPlot(key: "histogram", name: "MACD柱", values: result.histogram.map { $0.map { 2 * $0 } },'
 if content.count(old)!=1: raise RuntimeError("MACD histogram patch mismatch")
 p.write_text(content.replace(old,new).replace('key: "macd", name: "MACD", values: result.line','key: "macd", name: "DIFF", values: result.line').replace('key: "signal", name: "Signal", values: result.signal','key: "signal", name: "DEA", values: result.signal'))
+# Domestic display abbreviation only; retain native identifier and algorithm.
+content=p.read_text()
+old='public var shortLabel: String { "BB '
+new='public var shortLabel: String { "BOLL '
+if content.count(old)!=1: raise RuntimeError("BOLL label mismatch")
+p.write_text(content.replace(old,new))
+
 # Use the existing native pane title position; selected bar or latest candle.
 replace_candle("BaseLayer.swift","""        context.draw(
             ChartText.label(first.label, color: style.axisLabelColor, emphasized: true),
