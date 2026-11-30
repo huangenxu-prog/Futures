@@ -589,7 +589,7 @@ def test_production_capacity_config_and_interactive_reserve(tmp_path, monkeypatc
         monkeypatch.setenv(key,value)
     cfg = Config.from_env()
     assert cfg.capacity == 640 and cfg.warm_limit == 128
-    monkeypatch.setenv("QIHUI_MARKET_MAX_LIVE_SERIES","641")
+    monkeypatch.setenv("QIHUI_MARKET_MAX_LIVE_SERIES","1025")
     with pytest.raises(ValueError):
         Config.from_env()
     monkeypatch.setenv("QIHUI_MARKET_MAX_LIVE_SERIES","640")
@@ -620,3 +620,44 @@ def test_production_capacity_config_and_interactive_reserve(tmp_path, monkeypatc
             h=(await client.get("/health")).json()["kline_cache"]
             assert h["tracked"]==150 and h["ready"]==150 and h["max_live_series"]==640 and h["warm_ceiling"]==128
     asyncio.run(run())
+
+
+def test_all_main_warm_six_periods_and_capacity():
+    from market import main_warm_batch, MAIN_WARM_PERIODS
+    # 89 distinct product identifiers; no real SDK connection.
+    codes = ["DCE."+chr(97+i//26)+chr(97+i%26)+"2701" for i in range(89)]
+    products = {s[:-4]: {"code": s} for s in codes}
+    board = SimpleNamespace(rows=products)
+    catalog = SimpleNamespace(contracts={s:{} for s in codes})
+    tracked = {(codes[0],p) for p in MAIN_WARM_PERIODS}
+    tracked.add(("SHFE.rb2705",1800))
+    admitted = set()
+    added = []
+    def register(k):
+        assert k not in tracked
+        tracked.add(k)
+        added.append(k)
+    assert main_warm_batch(board,catalog,tracked,admitted,1024,534)==6
+    assert all(p==1800 for _,p in added)
+    for _ in range(100):
+        main_warm_batch(board,catalog,tracked,admitted,register,1024,534)
+    assert admitted == {(s,p) for s in codes for p in MAIN_WARM_PERIODS}
+    assert len(tracked)==535
+    assert len(added)==528
+    assert main_warm_batch(board,catalog,tracked,admitted,1024,534)==0
+    assert len(tracked)<1024
+    # Unverified quote must not create a subscription.
+    board.rows["CZCE.fake"]={"code":"CZCE.FAKE701"}
+    assert main_warm_batch(board,catalog,tracked,set(),1024,534)==0
+    assert ("CZCE.FAKE701",1800) not in tracked
+
+
+def test_all_main_mode_reserves_warm_budget(tmp_path):
+    app = create_app(Config((KEY,),ACCESS,Path("unused"),tmp_path/"source",
+                            capacity=1024,warm_limit=534,warm_all_main=True),start_feed=False)
+    with TestClient(app,headers=HEADERS) as client:
+        client.portal.call(app.state.catalog.replace,{"CZCE.MA":{}},{KEY[0]:{}})
+        assert client.get("/v1/cache/warm",params={"symbol":KEY[0]}).json()["accepted"]==0
+        assert app.state.snapshots.keys=={KEY}
+        h=client.get("/health").json()["kline_cache"]
+        assert h["max_live_series"]==1024 and h["warm_ceiling"]==534 and h["warm_all_main"] is True

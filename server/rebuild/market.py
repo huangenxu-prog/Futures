@@ -29,7 +29,10 @@ PERIODS = frozenset((60, 180, 300, 600, 900, 1800, 3600, 7200, 86400, 604800))
 SYMBOL = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+[0-9]{3,4}")
 
 WARM_PERIODS = (900, 1800, 3600, 7200, 86400)
-MAX_LIVE_SERIES = 640
+MAX_LIVE_SERIES = 1024
+MAIN_WARM_PERIODS = (1800, 900, 300, 3600, 7200, 86400)
+MAIN_WARM_BATCH = 6
+MAIN_WARM_MIN_AVAILABLE_KIB = 1024 * 1024
 PRODUCT = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+")
 
 def normalize(symbol):
@@ -55,6 +58,7 @@ class Config:
     pilot_archive: Path | None = None
     history_auth: Path | None = None
     warm_limit: int | None = None
+    warm_all_main: bool = False
 
     @classmethod
     def from_env(cls):
@@ -72,6 +76,7 @@ class Config:
         return cls(keys, access, Path(os.environ["TQ_AUTH_FILE"]),
                    Path(os.environ["QIHUI_REBUILD_ARCHIVE"]),
                    capacity=capacity, warm_limit=warm_limit,
+                   warm_all_main=os.environ.get("QIHUI_MARKET_WARM_ALL_MAIN") == "1",
                    pilot_archive=Path(os.environ["QIHUI_REBUILD_PILOT_ARCHIVE"]),
                    history_auth=Path(os.environ["QIHUI_REBUILD_HISTORY_AUTH_FILE"])
                    if os.environ.get("QIHUI_REBUILD_HISTORY_AUTH_FILE") else None)
@@ -313,6 +318,37 @@ def read_archive(path,key,count,before=None):
     # Compatibility helper for existing offline tests.
     return Archive(path).read(key,count,before)
 
+def main_warm_batch(board, catalog, tracked, admitted, register, capacity, limit, batch=MAIN_WARM_BATCH):
+    """Admit only official current main contracts; prioritize 30m across products."""
+    codes = sorted({row["code"] for row in board.rows.values() if row["code"] in catalog.contracts})
+    added = 0
+    for period in MAIN_WARM_PERIODS:
+        for code in codes:
+            key = (code, period)
+            if key in admitted:
+                continue
+            if len(admitted) >= limit:
+                return added
+            if key not in tracked:
+                if len(tracked) >= capacity or added >= batch:
+                    return added
+                register(key)
+                added += 1
+            admitted.add(key)
+    return added
+
+
+def main_warm_memory_ok():
+    # Fail closed if a Linux host cannot report available memory. This guard
+    # affects automatic warming only, never an already active subscription.
+    try:
+        line = next(x for x in Path("/proc/meminfo").read_text().splitlines()
+                    if x.startswith("MemAvailable:"))
+        return int(line.split()[1]) >= MAIN_WARM_MIN_AVAILABLE_KIB
+    except (OSError, ValueError, StopIteration, IndexError):
+        return False
+
+
 def create_app(config, *, start_feed=True):
     if not 1 <= len(config.keys) <= config.capacity <= MAX_LIVE_SERIES:
         raise ValueError('invalid live subscription capacity')
@@ -330,10 +366,17 @@ def create_app(config, *, start_feed=True):
     catalog = Catalog()
     options = OptionBook()
     option_requests = queue.SimpleQueue()
+    main_warmed = set()
+    async def warm_main_loop():
+        while True:
+            if main_warm_memory_ok():
+                main_warm_batch(board, catalog, store.keys, main_warmed, register, config.capacity, warm_ceiling)
+            await asyncio.sleep(1)
     @asynccontextmanager
     async def lifespan(app):
         stop = threading.Event()
         thread = None
+        warmer = None
         if start_feed:
             if config.pilot_archive is None:
                 raise ValueError('separate pilot archive required')
@@ -341,9 +384,14 @@ def create_app(config, *, start_feed=True):
             thread = threading.Thread(target=collect,
                 args=(config, store, board, catalog, requests, quote_requests, options, option_requests, average_requests, archive, asyncio.get_running_loop(), stop), daemon=True)
             thread.start()
+            if config.warm_all_main:
+                warmer = asyncio.create_task(warm_main_loop())
         try:
             yield
         finally:
+            if warmer:
+                warmer.cancel()
+                await asyncio.gather(warmer, return_exceptions=True)
             stop.set()
             if cold:
                 await cold.close()
@@ -397,6 +445,10 @@ def create_app(config, *, start_feed=True):
             raise HTTPException(400, "invalid_warm_symbols")
         if any(code not in catalog.contracts for code in codes):
             raise HTTPException(503, "contract_not_verified")
+        # All-main warming owns the preheat budget; a watchlist request must
+        # not crowd out the official mains. Direct chart requests remain active.
+        if config.warm_all_main:
+            return {"accepted": 0, "pending": len(store.keys - store.rows.keys())}
         accepted = 0
         for code in codes:
             previous = len(store.keys)
@@ -443,6 +495,7 @@ def create_app(config, *, start_feed=True):
         return {"ok": True, "kline_cache": {"mode": "official-async-pilot",
                 "tracked": len(store.keys), "ready": len(store.rows),
                 "max_live_series": config.capacity, "warm_ceiling": warm_ceiling,
+                "warm_all_main": config.warm_all_main, "main_warmed": len(main_warmed),
                 "sdk_sessions": store.sessions, "errors": len(store.errors)},
                 "quote_feed": {"products": len(board.rows), "expected_products": len(board.products)},
                 "catalog": {"products": len(catalog.products), "contracts": len(catalog.contracts),
