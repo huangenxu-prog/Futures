@@ -76,7 +76,7 @@ jobs:
 
       - name: Verify parallel cached-history and SSE merge
         run: |
-          swiftc App/Models/KlineStartupMerge.swift scripts/KlineStartupMergeSelfTest.swift -o /tmp/kline-startup-merge-test
+          swiftc App/Models/MarketBar.swift App/Models/KlineStartupMerge.swift scripts/KlineStartupMergeSelfTest.swift -o /tmp/kline-startup-merge-test
           /tmp/kline-startup-merge-test
       - name: Generate app icon asset
         run: swift scripts/generate-app-icon.swift

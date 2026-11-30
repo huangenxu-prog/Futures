@@ -80,8 +80,10 @@ def convert(serial):
                 return ()
             continue
         ident, ts = int(row.id), int(row.datetime) // 1_000_000_000
-        if ts <= 0 or row.volume < 0 or (last_id is not None and
-                (ident != last_id + 1 or ts <= result[-1]["time"])):
+        if (ts <= 0 or ident != row.id or row.volume < 0 or int(row.volume) != row.volume
+                or row.high < max(row.open, row.close) or row.low > min(row.open, row.close)
+                or (last_id is not None and
+                    (ident != last_id + 1 or ts <= result[-1]["time"]))):
             return ()
         bar = dict(time=ts, open=float(row.open), high=float(row.high),
                    low=float(row.low), close=float(row.close), volume=int(row.volume))
