@@ -46,9 +46,8 @@ struct PerformanceBaseline {
             try measure("json_decode",bars:n,iterations:30) { Double(try JSONDecoder().decode([MarketBar].self,from:encoded).count) }
             let window = Array(bars.suffix(200))
             measure("sse_full_window",bars:n,iterations:100) {
-                let result = KlineStreamWindow.apply(existing:window,full:window,delta:nil,requireFull:true,timestamp:{$0.time})
-                precondition(result?.bars == window)
-                return Double(result!.bars.count)
+                precondition(KlineStreamWindow.validate(window,previous:window,timestamp:{$0.time}))
+                return Double(window.count)
             }
             var altered = bars
             let b = bars.last!

@@ -16,35 +16,15 @@ enum KlineStartupMerge {
 
 }
 
-/// Decoder for the existing SSE protocol, not a multi-source merge.
-/// Full frames replace the window exactly. Delta frames may only update
-/// its last timestamp or append a newer SDK candle.
+/// Validation only. The SDK's complete window is used as received.
 enum KlineStreamWindow {
-    static func apply<Bar>(
-        existing: [Bar], full: [Bar]?, delta: Bar?, requireFull: Bool,
-        timestamp: (Bar) -> Int64
-    ) -> (bars: [Bar], tailOnly: Bool)? {
-        if let full {
-            guard delta == nil, !full.isEmpty, full.count <= KlineStartupMerge.initialCount,
-                  timestamp(full[0]) > 0,
-                  zip(full, full.dropFirst()).allSatisfy({ timestamp($0.0) < timestamp($0.1) }),
-                  existing.last.map({ timestamp(full.last!) >= timestamp($0) }) ?? true else { return nil }
-            return (full, false)
-        }
-        guard !requireFull, let delta, let last = existing.last else { return nil }
-        let time = timestamp(delta), previous = timestamp(last)
-        guard time >= previous else { return nil }
-        var next = existing
-        if time == previous { next[next.count-1] = delta }
-        else {
-            next.append(delta)
-            if next.count > KlineStartupMerge.initialCount { next.removeFirst() }
-        }
-        return (next, true)
+    static func validate<Bar>(_ full: [Bar], previous: [Bar], timestamp: (Bar) -> Int64) -> Bool {
+        guard !full.isEmpty, full.count <= KlineStartupMerge.initialCount,
+              timestamp(full[0]) > 0,
+              zip(full, full.dropFirst()).allSatisfy({ timestamp($0.0) < timestamp($0.1) }) else { return false }
+        return previous.last.map { timestamp(full.last!) >= timestamp($0) } ?? true
     }
 }
-
-
 
 /// Limits discretionary chart paging, not the backtest endpoint or indicator warm-up.
 enum ChartHistoryBudget {

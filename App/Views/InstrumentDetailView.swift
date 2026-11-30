@@ -380,17 +380,12 @@ private struct InstrumentDetailPage: View {
             let key = chartKey
             var retryDelay = 1.0
             while !Task.isCancelled && streamRun == run {
-                // Every connection must establish a full authoritative window
-                // before any delta may modify it.
-                var receivedFull = false
+                // Every SSE event contains the SDK's full authoritative window.
                 do {
                     try await MarketDataService.streamCandles(symbol: symbol, period: seconds, count: KlineStartupMerge.initialCount) { event in
                         guard !Task.isCancelled, streamRun == run,
                               chartKey == key, chartSymbol == symbol, periodSeconds == seconds else { return }
-                        if applyLiveCandle(event, requireFull: !receivedFull) {
-                            receivedFull = true
-                            retryDelay = 1
-                        }
+                        if applyLiveCandle(event) { retryDelay = 1 }
                     }
                 } catch is CancellationError {
                     return
@@ -448,17 +443,15 @@ private struct InstrumentDetailPage: View {
     }
     @MainActor
     @discardableResult
-    private func applyLiveCandle(_ event: MarketDataService.CandlePush, requireFull: Bool) -> Bool {
+    private func applyLiveCandle(_ event: MarketDataService.CandlePush) -> Bool {
         guard event.symbol == chartSymbol, displayedKey == chartKey else { return false }
         let applyStarted = ProcessInfo.processInfo.systemUptime
-        guard let frame = KlineStreamWindow.apply(
-            existing: rawBars, full: event.bars, delta: event.bar,
-            requireFull: requireFull, timestamp: { $0.time }) else { return false }
-        let updated = frame.bars
+        guard let updated = event.bars, event.bar == nil,
+              KlineStreamWindow.validate(updated, previous: rawBars, timestamp: { $0.time }) else { return false }
         let changed = rawBars != updated
         if changed {
             rawBars = updated
-            chartFeed.publish(key: chartKey, snapshot: updated, tailOnly: frame.tailOnly)
+            chartFeed.publish(key: chartKey, snapshot: updated)
         }
         KlineDiagnostics.record(event, period: periodSeconds, newest: updated.last, started: applyStarted)
         // Cache is write-only here; never a source for chart startup.
