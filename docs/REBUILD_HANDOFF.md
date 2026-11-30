@@ -132,3 +132,6 @@
 ## 统一隔离模拟交易与正式模拟交易 HTTP 入口
 - 删除 ios_sim.py 内重复的 FastAPI 路由、Pydantic 模型、登录、快照、委托、撤单及会话关闭逻辑，隔离服务直接使用 production_trade.create_app。保留隔离环境独立访问密钥、状态目录、意图账本、审计文件、显式启用和禁止自动登录。正式模拟服务代码不变，实盘只读入口不变。测试保留共享正式协议专项测试，并验证隔离入口确实引用正式工厂且配置独立。
 - 隔离环境随正式入口使用 snapshot_age_ms 而非旧 sdk_update_age_ms 判断请求快照；不新增补偿或交易规则。未部署服务器。
+
+## 清理 Swift 旧公式数值封装
+- 逐文件扫描 App 下全部 Swift 源码，TALibMath 的实际调用仅为 FuturesIndicatorMath 的 KDJ MAX/MIN/EMA 及 TA_Initialize（LuaFormulaRuntime 和 ATR/SAR 也使用初始化）。删除无调用的 Swift MA/WMA/SUM/VAR、最高最低索引与 smooth 封装及其独立测试。保留 KDJ 所需的既有 EMA 种子语义、官方源码、Lua 公式引擎和正式运行测试。无用户功能变化，无新增自研代码，无部署。
