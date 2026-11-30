@@ -4,7 +4,7 @@ import CTALib
 /// Local official TA-Lib functions with Qihui's existing warm-up and nil rules.
 enum TALibMath {
     enum Function: Equatable { case ma, wma, ema, maximum, minimum, sum }
-    private static let initialized = TA_Initialize() == TA_SUCCESS
+    static let initialized = TA_Initialize() == TA_SUCCESS
 
     static func calculate(_ values: [Double?], period: Int, function: Function) -> [Double?] {
         var result = [Double?](repeating: nil, count: values.count)

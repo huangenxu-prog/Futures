@@ -9,7 +9,7 @@ struct FuturesIndicatorSelfTest {
         typealias Bar = FuturesIndicatorMath.OHLC
         let bars = [Bar(high:11,low:9,close:10),Bar(high:13,low:11,close:12),Bar(high:14,low:12,close:13)]
         let atr = FuturesIndicatorMath.atr(bars,period:2)
-        precondition(atr[0] == nil); near(atr[1],2.5); near(atr[2],2.25)
+        precondition(atr[0] == nil && atr[1] == nil); near(atr[2],2.5)
         let kdj = FuturesIndicatorMath.kdj(bars,period:2,kPeriod:3,dPeriod:3)
         precondition(kdj.k[0] == nil)
         near(kdj.k[1],50+25.0/3); near(kdj.d[1],50+25.0/9)
@@ -18,7 +18,7 @@ struct FuturesIndicatorSelfTest {
         near(FuturesIndicatorMath.kdj(flat,period:9,kPeriod:3,dPeriod:3).j.last!,50)
         near(FuturesIndicatorMath.atr(flat,period:14).last!,0)
         let sar = FuturesIndicatorMath.sar(bars,step:0.02,maximum:0.2)
-        precondition(sar[0] == nil); near(sar[1],9); near(sar[2],9)
+        precondition(sar[0] == nil); near(sar[1],9); near(sar[2],9.08)
         let reverse = bars + [Bar(high:10,low:7,close:8)]
         near(FuturesIndicatorMath.sar(reverse,step:0.02,maximum:0.2).last!,14)
         // Replacing the unfinished bar must not change earlier outputs.
@@ -34,6 +34,6 @@ struct FuturesIndicatorSelfTest {
         let out = FuturesIndicatorMath.kdj(long,period:500,kPeriod:3,dPeriod:3)
         precondition(out.j.compactMap{$0}.count == 8501)
         precondition(out.j.compactMap{$0}.allSatisfy{$0.isFinite})
-        print("KDJ, ATR, SAR: numerical fixtures, warm-up, reversal and live replacement passed")
+        print("TA-Lib ATR/SAR standard warm-up and reversal; KDJ library composition and live replacement passed")
     }
 }

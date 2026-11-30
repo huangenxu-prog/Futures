@@ -23,10 +23,10 @@
     "App/Models/SSELineBuffer.swift": "Mature SSE parser replacement, upstream 3.4.0 unmodified sources or integration/license only; no UI/interaction changes.",
     "App/Resources/ThirdPartyNotices.txt": "Official TA-Lib C v0.6.4 integration, source or license; no UI or interaction changes.",
     "App/Models/MarketSnapshotStore.swift": "GRDB market snapshot cache integration or third-party license only; no UI/interaction changes.",
-    "App/Models/TALibMath.swift": "Official TA-Lib C v0.6.4 integration, source or license; no UI or interaction changes.",
+    "App/Models/TALibMath.swift": "Official TA-Lib ATR/SAR and KDJ numerical core replacement; no UI/interaction changes.",
     "Vendor/CTALib/LICENSE": "Official TA-Lib C v0.6.4 integration, source or license; no UI or interaction changes.",
     "Vendor/CTALib/Package.swift": "Official TA-Lib C v0.6.4 integration, source or license; no UI or interaction changes.",
-    "Vendor/CTALib/README.md": "Official TA-Lib C v0.6.4 integration, source or license; no UI or interaction changes.",
+    "Vendor/CTALib/README.md": "Official TA-Lib ATR/SAR and KDJ numerical core replacement; no UI/interaction changes.",
     "Vendor/CTALib/Sources/CTALib/include/module.modulemap": "Official TA-Lib C v0.6.4 integration, source or license; no UI or interaction changes.",
     "Vendor/CTALib/Sources/CTALib/include/ta_common.h": "Official TA-Lib C v0.6.4 integration, source or license; no UI or interaction changes.",
     "Vendor/CTALib/Sources/CTALib/include/ta_defs.h": "Official TA-Lib C v0.6.4 integration, source or license; no UI or interaction changes.",
@@ -42,7 +42,12 @@
     "Vendor/CTALib/Sources/CTALib/ta_SMA.c": "Official TA-Lib C v0.6.4 integration, source or license; no UI or interaction changes.",
     "Vendor/CTALib/Sources/CTALib/ta_SUM.c": "Official TA-Lib C v0.6.4 integration, source or license; no UI or interaction changes.",
     "Vendor/CTALib/Sources/CTALib/ta_WMA.c": "Official TA-Lib C v0.6.4 integration, source or license; no UI or interaction changes.",
-    "Vendor/CTALib/Sources/CTALib/ta_global.c": "Official TA-Lib C v0.6.4 integration, source or license; no UI or interaction changes."
+    "Vendor/CTALib/Sources/CTALib/ta_global.c": "Official TA-Lib C v0.6.4 integration, source or license; no UI or interaction changes.",
+    "App/Models/FuturesIndicatorMath.swift": "Official TA-Lib ATR/SAR and KDJ numerical core replacement; no UI/interaction changes.",
+    "Vendor/CTALib/Sources/CTALib/ta_ATR.c": "Official TA-Lib ATR/SAR and KDJ numerical core replacement; no UI/interaction changes.",
+    "Vendor/CTALib/Sources/CTALib/ta_MINUS_DM.c": "Official TA-Lib ATR/SAR and KDJ numerical core replacement; no UI/interaction changes.",
+    "Vendor/CTALib/Sources/CTALib/ta_SAR.c": "Official TA-Lib ATR/SAR and KDJ numerical core replacement; no UI/interaction changes.",
+    "Vendor/CTALib/Sources/CTALib/ta_TRANGE.c": "Official TA-Lib ATR/SAR and KDJ numerical core replacement; no UI/interaction changes."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "f85401069563a97b68e573ff065a191be109e79a",
@@ -60,7 +65,7 @@
     "App/Models/FormulaEngine.swift": "665eef3709e04349160b81e18cdd42f42fb1168a",
     "App/Models/FormulaIndicator.swift": "2f83eba0eba1c8e772eafe7a81fbc7926a44ceec",
     "App/Models/FuturesBacktest.swift": "3740aa463377601c09610f5eee8df28c04eefa64",
-    "App/Models/FuturesIndicatorMath.swift": "54134bc359c0e070521a7ce8983c4d7438b7c9ff",
+    "App/Models/FuturesIndicatorMath.swift": "7be2ea554f19779928efe95b4bd34d51a4c6820b",
     "App/Models/FuturesInstrument.swift": "0143dd4d50fa338813c298e7b8958ccadc5ff74b",
     "App/Models/IntradaySession.swift": "c4e64c020139510347022d5d0c9a90049dcc815f",
     "App/Models/KlineCorrectionPolicy.swift": "86b545203162a9dfeca41fbee4840f5a0470149c",
@@ -201,10 +206,10 @@
     "App/ThirdParty/LDSSE/UTF8LineParser.swift": "545cd540bdbc6bb105a9122ef3884c58e58c6958",
     "App/ThirdParty/LDSSE/Types.swift": "336b30e9146b1f5a22fc81bcd5580cbd44fe4aa0",
     "App/Models/MarketSnapshotStore.swift": "8e493bf6545dd354f82474101436d4290ad63f7e",
-    "App/Models/TALibMath.swift": "32fc002fbf87c9665ebf3ce22a5c87a9046f157a",
+    "App/Models/TALibMath.swift": "91b4fec1e8c586760562feed23da3ae4f013ad3f",
     "Vendor/CTALib/LICENSE": "1cadab5eba08f6a4ffeab9a10951976599b658bc",
     "Vendor/CTALib/Package.swift": "6d6cff983d1dd40bbdd3d2e7cf056f947997bfa7",
-    "Vendor/CTALib/README.md": "fee7a13cb7f7cae50bf0167dea69f7bde7f46c8f",
+    "Vendor/CTALib/README.md": "09046e864b225ff3260c62f30fb34c61644ebd72",
     "Vendor/CTALib/Sources/CTALib/include/module.modulemap": "47214d99f3beb4dd29eac37ef6ea46ad32b7b403",
     "Vendor/CTALib/Sources/CTALib/include/ta_common.h": "2679a5bd99be0dd70b64860457596f1c7293b86f",
     "Vendor/CTALib/Sources/CTALib/include/ta_defs.h": "bae153c96bd99bf91317a63e98526e539a7f2319",
@@ -220,6 +225,10 @@
     "Vendor/CTALib/Sources/CTALib/ta_SMA.c": "1982c7469ecd9a6a13c7f2b6ad3bc40322b7940d",
     "Vendor/CTALib/Sources/CTALib/ta_SUM.c": "4bbdc3cd41639616f26e3ae243abc2c1bbbed3fb",
     "Vendor/CTALib/Sources/CTALib/ta_WMA.c": "c1f6ff808e5405f183d7322522d6fc9b37179d3d",
-    "Vendor/CTALib/Sources/CTALib/ta_global.c": "53965cfb8a98aed601387947b9c94f452d131325"
+    "Vendor/CTALib/Sources/CTALib/ta_global.c": "53965cfb8a98aed601387947b9c94f452d131325",
+    "Vendor/CTALib/Sources/CTALib/ta_ATR.c": "178d8afe82a3903f3574384aba4597af34118141",
+    "Vendor/CTALib/Sources/CTALib/ta_MINUS_DM.c": "9f12466474d9b7022f150277385311eab229143f",
+    "Vendor/CTALib/Sources/CTALib/ta_SAR.c": "2b48d81d914c68c0effd43e9829a51937010b8d2",
+    "Vendor/CTALib/Sources/CTALib/ta_TRANGE.c": "d454dbdf1fe62b5cf80d76bddd1e423d69e4c53d"
   }
 }

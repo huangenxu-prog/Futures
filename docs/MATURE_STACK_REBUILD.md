@@ -221,3 +221,8 @@ https://fastapi.tiangolo.com/tutorial/server-sent-events/
 - FormulaEngine 实际调用 TA_SMA/WMA/EMA/MAX/MIN/SUM，HMA/DEMA/TEMA 复用原语；固定周期布尔计数用 SUM。保留用户双均线定义，首值 EMA 使用常量前缀交给库计算；固定窗口周期边界采用20,000，与图表最大计算根数一致；超限返回无值。无第二套通用数值算法。
 - 尚未替换中国 SMA 任意 M/N、文华渐进 EMA、Wilder、动态窗口、稳定方差、HHVBARS/LLVBARS 距离及 KDJ/ATR/SAR。不宣称全部指标已替换。新增真实 C 库链接测试及双均线逐根对拍；iOS 构建待验证。
 - UI、动画、TradingChart、分页不变。GRDB 上轮 IPA及CI均已成功；此阶段不重启服务器。
+
+## 阶段26：删除自研 ATR / SAR / KDJ 数值内核
+- 用户明确优先成熟算法，旧数值实现冲突时不保留。新增同一官方 TA-Lib 0.6.4 的 ATR/TRANGE/SAR/MINUS_DM 原版 C 源码；FuturesIndicatorMath.atr/sar 直接调用 TA_ATR/TA_SAR，移除旧循环。ATR 暖机改用官方前 N 根无输出，SAR 初始方向、反转、加速因子遵循官方算法；数值可能与旧版不同，不更改绘制及参数界面。
+- KDJ 的最高最低和 K/D 平滑使用同一 TA-Lib MAX/MIN/EMA，删除旧单调队列及递推实现，保留国内 KDJ 指标组成及 J=3K-2D（无标准 TA-Lib KDJ）。更新实际链接测试，保持末根更新不影响前面输出的检查。
+- 上阶段 C 核心/公式/策略专项测试已通过，GRDB IPA已通过。阶段26待完整构建和真机验收。无需服务器变更。公式解释及其他平台特有算法尚非全面替换。

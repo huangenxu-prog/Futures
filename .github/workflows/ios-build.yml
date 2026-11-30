@@ -54,7 +54,7 @@ jobs:
 
       - name: Verify futures indicator calculations
         run: |
-          swiftc -O App/Models/FuturesIndicatorMath.swift scripts/FuturesIndicatorSelfTest.swift -o /tmp/futures-indicators
+          swiftc -O -I Vendor/CTALib/Sources/CTALib/include -L "$RUNNER_TEMP/qihui-talib" -lqihuitalib App/Models/TALibMath.swift App/Models/FuturesIndicatorMath.swift scripts/FuturesIndicatorSelfTest.swift -o /tmp/futures-indicators
           /tmp/futures-indicators
 
       - name: Verify direct live chart delivery
