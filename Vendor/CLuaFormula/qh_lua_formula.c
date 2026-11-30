@@ -3,6 +3,7 @@
 #include "lauxlib.h"
 #include "ta_common.h"
 #include "ta_func.h"
+#include "qihui_talib_bridge.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,6 +14,7 @@
 #define HOOK_LIMIT 3000
 typedef struct {
     size_t allocated;
+    size_t variance_work;
     int hooks, calls, count, used, capacity;
     const double *bars;
     QHLuaPlot *plots;
@@ -114,6 +116,103 @@ static int indicator(lua_State *L) {
     }
     return 1;
 }
+/* Keep the original raw Lua EMA (TA-Lib default seed). QH_EMA uses the
+   existing Qihui first-value seed for generated formulas. Every gap resets. */
+static int smooth_series(const double *x,int count,int seed_period,double alpha,
+                         double *y,double *scratch,double *out) {
+    for(int i=0;i<count;i++)y[i]=NAN;
+    for(int start=0;start<count;){
+        if(!isfinite(x[start])){start++;continue;}
+        int end=start+1;while(end<count&&isfinite(x[end]))end++;
+        if(end-start>=seed_period){
+            int seed=start+seed_period-1,begin=0,n=0;
+            double value=x[start];
+            if(seed_period>1){
+                if(TA_SMA(0,seed_period-1,x+start,seed_period,&begin,&n,&value)!=TA_SUCCESS||n!=1)return 0;
+            }
+            scratch[0]=scratch[1]=value;
+            for(int i=seed+1;i<end;i++)scratch[i-seed+1]=x[i];
+            if(QH_EMA_ALPHA(scratch,end-seed+1,alpha,&begin,&n,out)!=TA_SUCCESS||begin!=1||n!=end-seed)return 0;
+            for(int i=0;i<n;i++)y[seed+i]=out[i];
+            y[seed]=value;
+        }
+        start=end;
+    }
+    return 1;
+}
+static int weighted_series(const double *x,int count,int p,double *y,double *out) {
+    for(int i=0;i<count;i++)y[i]=NAN;
+    for(int start=0;start<count;){
+        if(!isfinite(x[start])){start++;continue;}
+        int end=start+1;while(end<count&&isfinite(x[end]))end++;
+        if(p==1){for(int i=start;i<end;i++)y[i]=x[i];}
+        else if(end-start>=p){
+            int begin=0,n=0;
+            if(TA_WMA(0,end-start-1,x+start,p,&begin,&n,out)!=TA_SUCCESS||
+               begin<0||n<0||begin+n>end-start)return 0;
+            for(int i=0;i<n;i++)y[start+begin+i]=out[i];
+        }
+        start=end;
+    }
+    return 1;
+}
+static int extended_indicator(lua_State *L){
+    Context *c=context(L);
+    if(++c->calls>128)return luaL_error(L,"indicator call limit");
+    luaL_checktype(L,1,LUA_TTABLE);
+    lua_Integer raw=luaL_checkinteger(L,2);
+    if(raw<1||raw>QH_LUA_MAX_BARS)return luaL_error(L,"invalid period");
+    int p=(int)raw,n=c->count,sel=(int)lua_tointeger(L,lua_upvalueindex(1));
+    double alpha=2.0/(p+1);
+    if(sel==1){
+        lua_Integer m=luaL_checkinteger(L,3);
+        if(m<1||m>p)return luaL_error(L,"invalid SMA weight");
+        alpha=(double)m/p;
+    }
+    if(sel==2)alpha=1.0/p;
+    /* Bounded scratch, owned by the Lua VM even on allocation failure. */
+    size_t stride=(size_t)n+2;
+    double *buf=lua_newuserdatauv(L,6*stride*sizeof(double),0);
+    double *x=buf,*a=x+stride,*b=a+stride,*d=b+stride,*scratch=d+stride,*out=scratch+stride;
+    for(int i=0;i<n;i++){lua_rawgeti(L,1,i+1);x[i]=number_or_nan(L,-1);lua_pop(L,1);}
+    int ok=1;
+    if(sel<=2){
+        ok=smooth_series(x,n,sel==2?p:1,alpha,a,scratch,out);
+    }else if(sel==3){
+        int half=p/2>0?p/2:1,root=(int)sqrt((double)p);
+        ok=weighted_series(x,n,half,a,out)&&weighted_series(x,n,p,b,out);
+        for(int i=0;i<n;i++)d[i]=2*a[i]-b[i];
+        if(ok)ok=weighted_series(d,n,root,a,out);
+    }else if(sel==4||sel==5){
+        ok=smooth_series(x,n,1,alpha,a,scratch,out)&&smooth_series(a,n,1,alpha,b,scratch,out);
+        if(ok&&sel==5)ok=smooth_series(b,n,1,alpha,d,scratch,out);
+        if(ok)for(int i=0;i<n;i++)a[i]=sel==4?2*a[i]-b[i]:3*a[i]-3*b[i]+d[i];
+    }else if(sel==6){
+        /* Centered population variance uses the existing TA-Lib adapter.
+           Bound its O(window * count) work across the entire VM invocation. */
+        for(int i=0;i<n;i++)a[i]=NAN;
+        for(int start=0;start<n;){
+            if(!isfinite(x[start])){start++;continue;}
+            int end=start+1;while(end<n&&isfinite(x[end]))end++;
+            if(p==1){for(int i=start;i<end;i++)a[i]=0;}
+            else if(end-start>=p){
+                size_t work=(size_t)p*(end-start-p+1);
+                if(work>30000000u-c->variance_work)return luaL_error(L,"STD work limit");
+                c->variance_work+=work;
+                int begin=0,k=0;
+                if(QH_CENTERED_VAR(x+start,end-start,p,&begin,&k,out)!=TA_SUCCESS||
+                   begin<0||k<0||begin+k>end-start){ok=0;break;}
+                for(int i=0;i<k;i++)a[start+begin+i]=sqrt(out[i]);
+            }
+            start=end;
+        }
+    }else ok=0;
+    if(!ok)return luaL_error(L,"extended TA-Lib calculation failed");
+    lua_createtable(L,n,0);
+    int table=lua_gettop(L);
+    for(int i=0;i<n;i++){push_value(L,a[i]);lua_rawseti(L,table,i+1);}
+    return 1;
+}
 /* Constant or series arguments are explicit; false/nil denotes a missing sample. */
 static double sample(lua_State *L,int arg,int i) {
     if(lua_istable(L,arg)){
@@ -196,6 +295,10 @@ static int execute(lua_State *L) {
         lua_pushinteger(L,k);lua_pushcclosure(L,indicator,1);lua_setglobal(L,names[k]);
     }
     lua_getglobal(L,"WMA");lua_setglobal(L,"EMA2");
+    const char *extended[]={"QH_EMA","SMA","WILDER","HMA","DEMA","TEMA","STD"};
+    for(int k=0;k<7;k++){
+        lua_pushinteger(L,k);lua_pushcclosure(L,extended_indicator,1);lua_setglobal(L,extended[k]);
+    }
     const char *pointwise_names[]={"ABS","REF","DMA"};
     for(int k=0;k<3;k++){
         lua_pushinteger(L,k);lua_pushcclosure(L,pointwise,1);lua_setglobal(L,pointwise_names[k]);
