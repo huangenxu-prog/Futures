@@ -82,6 +82,10 @@ jobs:
         run: |
           swiftc App/Models/KlineStartupMerge.swift scripts/KlineStartupMergeSelfTest.swift -o /tmp/kline-startup-merge-test
           /tmp/kline-startup-merge-test
+      - name: Verify independent KLineChart formula and TA-Lib output
+        run: |
+          swiftc -O -I Vendor/CTALib/Sources/CTALib/include -L "$RUNNER_TEMP/qihui-talib" -I Vendor/CLuaFormula/include -L "$RUNNER_TEMP/qihui-lua" -lqihuilua -lqihuitalib App/Models/TALibMath.swift App/Models/LuaFormulaRuntime.swift App/Models/FormulaEngine.swift App/Models/FormulaComposition.swift App/Models/MovingAverageConfiguration.swift App/Models/FuturesIndicatorMath.swift App/Models/MarketBar.swift App/Models/ChartDisplaySettings.swift App/Models/KLineIndicatorData.swift scripts/KLineIndicatorDataSelfTest.swift -o "$RUNNER_TEMP/klc-indicator-test"
+          "$RUNNER_TEMP/klc-indicator-test"
       - name: Generate app icon asset
         run: swift scripts/generate-app-icon.swift
 

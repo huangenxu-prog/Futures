@@ -1,8 +1,8 @@
-name: KLineChart client candidate
+name: KLineChart client verification
 on:
   push:
     branches: [rebuild/mature-stack]
-    paths: ['ChartAssets/**','App/Views/KLineChartCandidate.swift','App/Views/ProfessionalChartHost.swift','scripts/*klc*','scripts/prepare-klinechart.sh','project.yml','.github/workflows/klc-client-candidate.yml']
+    paths: ['ChartAssets/**','App/Views/KLineChartCandidate.swift','App/Views/ProfessionalChartHost.swift','App/Models/KLineIndicatorData.swift','App/Models/ChartDisplaySettings.swift','scripts/KLineIndicatorDataSelfTest.swift','scripts/*klc*','scripts/prepare-klinechart.sh','project.yml','.github/workflows/klc-client-candidate.yml']
   workflow_dispatch:
 jobs:
   replay:
@@ -16,6 +16,10 @@ jobs:
       - run: brew install xcodegen
       - run: bash scripts/build-talib-host.sh
       - run: bash scripts/test-lua-formula.sh --prepare-ios
+      - name: Verify independent KLineChart formula and TA-Lib output
+        run: |
+          swiftc -O -I Vendor/CTALib/Sources/CTALib/include -L "$RUNNER_TEMP/qihui-talib" -I Vendor/CLuaFormula/include -L "$RUNNER_TEMP/qihui-lua" -lqihuilua -lqihuitalib App/Models/TALibMath.swift App/Models/LuaFormulaRuntime.swift App/Models/FormulaEngine.swift App/Models/FormulaComposition.swift App/Models/MovingAverageConfiguration.swift App/Models/FuturesIndicatorMath.swift App/Models/MarketBar.swift App/Models/ChartDisplaySettings.swift App/Models/KLineIndicatorData.swift scripts/KLineIndicatorDataSelfTest.swift -o "$RUNNER_TEMP/klc-indicator-test"
+          "$RUNNER_TEMP/klc-indicator-test"
       - run: bash scripts/prepare-klinechart.sh
       - run: node --check ChartAssets/native-tools.js && node --check ChartAssets/indicators.js && node scripts/test-klc-indicator-bridge.js
       - run: swift scripts/generate-app-icon.swift
