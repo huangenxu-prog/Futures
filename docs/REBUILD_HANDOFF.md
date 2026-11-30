@@ -74,3 +74,7 @@
 ## 图表序列更新使用 TradingChart 原生能力
 - 删除自研 KlineCorrectionPolicy 及其判定分支，完整 SDK 窗口由 ChartSeries 正规化，原生 prepend 保留更早历史；原生 upsert 的结果与完整窗口一致时直接 update，否则 setSeries 原生替换。测试直接编译现有 TradingChartCore 源码，覆盖滚动、新末根及前根修正。TradingChart 源码本身未改。
 - 当前图表为连续日期轴，没有原生非交易时段压缩能力；为保持无休市空白的交互体验，TradingSessionAxis 暂保留。官方 Tick.average 与 get_trading_calendar 可用于分时数据改造，尚未接入；不把估算均价宣称为官方均价。未部署正式环境。
+
+## 清理无调用旧状态策略
+- 全量扫描当前 App 61 个 Swift 文件，CloudOrderState 与 OpenCandleQuotePolicy 均仅在自身定义处出现，独立测试之外无调用。删除两份源码和专属测试，更新冻结清单和构建检查。现有交易展示及报价、SSE 行情路径不变。
+- 分时均价尚未切换：官方 Tick.average 是对应 Tick 时刻的当日均价，不可用当前均价伪造历史曲线；滚动 Tick 数据最多10000条，完整历史 Tick 查询需要专业版。官方日历接口与现有分钟序列的实际联调仍待完成。保留现有明确标注的估算均价和日界判定，不新增猜测算法。

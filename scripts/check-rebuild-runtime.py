@@ -35,4 +35,6 @@ for path in (ROOT / "App").rglob("*.swift"):
 subprocess.run(["git", "diff", "--exit-code", BASE, "HEAD", "--", "Vendor/TradingChart"], cwd=ROOT, check=True)
 for path in (ROOT / "App").rglob("*.swift"):
     require(not re.search(r"\b(?:PaperLedger|PaperOrder|PaperPosition|PaperFill|PaperOrderStatus|PaperPositionSide|PaperFailure)\b", path.read_text()), "retired local simulator reference: " + str(path))
+for name in ("CloudOrderState.swift", "OpenCandleQuotePolicy.swift"):
+    require(not (ROOT / "App/Models" / name).exists(), "retired unused policy: " + name)
 print("SINGLE_LUA_AND_RETIRED_STRUCTURES_OK")

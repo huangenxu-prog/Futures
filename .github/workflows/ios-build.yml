@@ -45,10 +45,6 @@ jobs:
           swiftc App/Models/PaperTrading.swift scripts/PaperTradingSelfTest.swift -o /tmp/paper-trading-test
           /tmp/paper-trading-test
 
-      - name: Verify cloud trade order states
-        run: |
-          swiftc App/Models/CloudOrderState.swift scripts/CloudOrderStateSelfTest.swift -o /tmp/cloud-order-state-test
-          /tmp/cloud-order-state-test
 
       - name: Verify sandboxed formula engine
         run: |
@@ -70,10 +66,6 @@ jobs:
           swiftc App/Models/TradeQuotePolicy.swift scripts/TradeQuotePolicySelfTest.swift -o /tmp/trade-quote-policy-test
           /tmp/trade-quote-policy-test
 
-      - name: Verify open candle quote time boundary
-        run: |
-          swiftc App/Models/OpenCandleQuotePolicy.swift scripts/OpenCandleQuoteSelfTest.swift -o /tmp/open-candle-quote-test
-          /tmp/open-candle-quote-test
 
       - name: Verify immediate SSE line parsing
         run: |

@@ -68,7 +68,9 @@
     "App/Views/OptionChainView.swift": " Owner-approved removal of runtime phone-cache merge and write-only chart snapshot path; direct SDK responses; existing UI unchanged.",
     "App/Views/TermStructureView.swift": " Owner-approved removal of runtime phone-cache merge and write-only chart snapshot path; direct SDK responses; existing UI unchanged.",
     "App/DetailPagerFixture.swift": " Owner-approved removal of unused local market cache; DEBUG UI fixture uses complete stream window, no production mock path.",
-    "App/Models/KlineCorrectionPolicy.swift": "Owner-approved removal of obsolete correction algorithm."
+    "App/Models/KlineCorrectionPolicy.swift": "Owner-approved removal of obsolete correction algorithm.",
+    "App/Models/CloudOrderState.swift": "Owner-approved removal: no call sites anywhere in current App Swift sources; old standalone test only.",
+    "App/Models/OpenCandleQuotePolicy.swift": "Owner-approved removal: no call sites anywhere in current App Swift sources; old standalone test only."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "f85401069563a97b68e573ff065a191be109e79a",
@@ -76,7 +78,6 @@
     "App/ContentView.swift": "96f260b5668729d31cfd200634a01d8ed864f4d6",
     "App/DetailPagerFixture.swift": "5ce31e7313e351798067d2d58f27818689c465da",
     "App/Models/ChartDisplaySettings.swift": "05583adaf72d893c2b597b62f0a3952e7ef9ad5f",
-    "App/Models/CloudOrderState.swift": "f6d5c97e323b4ed1a7aef036ada451ed380dd574",
     "App/Models/CompactMarketQuantity.swift": "c059b45103818e39c685aa67380fb6ccbc79a378",
     "App/Models/DirectChartFeed.swift": "da4b971223a86de0f18712174092d03aa05d909e",
     "App/Models/ExtendedIndicators.swift": "d17e53200d65457cafa8cc9c15224a64d3a72e56",
@@ -94,7 +95,6 @@
     "App/Models/MarketDataService.swift": "c8688f79b39c35905676d1deeb6cfdd1ea476b5d",
     "App/Models/MarketPricePrecision.swift": "8b03242b0738b71d5e7ddf78e8c91962e0efa45f",
     "App/Models/MovingAverageConfiguration.swift": "656586794ba5f57af16f427a317240d2ba38f979",
-    "App/Models/OpenCandleQuotePolicy.swift": "ebee7b54877ab64a71041c01e344a5d56f70f4f6",
     "App/Models/PaperTrading.swift": "45caf140d5ec9e009856f228b9ded61d26b61fbf",
     "App/Models/SSELineBuffer.swift": "d7dea76cda1b43296afdf7716334ff879a1da2a7",
     "App/Models/SSEReceiveTrace.swift": "8bb5e168acd52e8bf375ac61639b53560a2bd41f",
