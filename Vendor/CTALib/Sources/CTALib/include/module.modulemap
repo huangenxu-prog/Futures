@@ -1,0 +1,5 @@
+module CTALib {
+    header "ta_common.h"
+    header "ta_func.h"
+    export *
+}

@@ -215,3 +215,9 @@ https://fastapi.tiangolo.com/tutorial/server-sent-events/
 - GRDB DatabaseQueue / DatabaseMigrator / SQLite 事务负责连接、串行化、迁移和原子更新。以合约原始字符串与周期为主键，每个快照保留现有 MarketBar Codable 结构；拒绝逆序、重复或倒退尾部写入，最多256组最近写入快照。写入仍在原后台队列；缓存故障不阻断行情。
 - 新增使用实际 GRDB 的独立 Swift 持久化测试，覆盖同时间修订、键隔离、拒绝倒退、重开数据库和容量限制；两个 iOS 工作流运行该测试后打包。project.yml 仅允许精确依赖增量，冻结 UI、分页、动画及操作不变。
 - 上一轮 LaunchDarkly 解析器专项 Swift 测试和服务端 CI 已成功。当前 GRDB 集成仍需构建与真机验收，不需服务端更新。
+
+## 阶段25：iOS 本地 TA-Lib 数值核心
+- 官方 TA-Lib C v0.6.4 固定提交 43f9d5042ecc4bd367941846494ad907bf20ea50；不修改上游 C 算法。本地 SwiftPM 子集，保留许可证。
+- FormulaEngine 实际调用 TA_SMA/WMA/EMA/MAX/MIN/SUM，HMA/DEMA/TEMA 复用原语；固定周期布尔计数用 SUM。保留用户双均线定义，首值 EMA 使用常量前缀交给库计算；固定窗口周期边界采用20,000，与图表最大计算根数一致；超限返回无值。无第二套通用数值算法。
+- 尚未替换中国 SMA 任意 M/N、文华渐进 EMA、Wilder、动态窗口、稳定方差、HHVBARS/LLVBARS 距离及 KDJ/ATR/SAR。不宣称全部指标已替换。新增真实 C 库链接测试及双均线逐根对拍；iOS 构建待验证。
+- UI、动画、TradingChart、分页不变。GRDB 上轮 IPA及CI均已成功；此阶段不重启服务器。

@@ -30,9 +30,12 @@ jobs:
           swiftc App/Models/TradingSessionAxis.swift scripts/SessionAxisSelfTest.swift -o /tmp/trading-session-axis-test
           /tmp/trading-session-axis-test
 
+      - name: Build and verify upstream TA-Lib numerical core
+        run: bash scripts/build-talib-host.sh
+
       - name: Verify strategy and structure calculations
         run: |
-          swiftc -O App/Models/FormulaEngine.swift App/Models/FormulaComposition.swift App/Models/ChanStructure.swift App/Models/FuturesBacktest.swift scripts/StrategySelfTest.swift -o /tmp/strategy-test
+          swiftc -O -I Vendor/CTALib/Sources/CTALib/include -L "$RUNNER_TEMP/qihui-talib" -lqihuitalib App/Models/TALibMath.swift App/Models/FormulaEngine.swift App/Models/FormulaComposition.swift App/Models/ChanStructure.swift App/Models/FuturesBacktest.swift scripts/StrategySelfTest.swift -o /tmp/strategy-test
           /tmp/strategy-test
           swiftc App/Models/MarketBar.swift App/Models/IntradaySession.swift scripts/IntradaySessionSelfTest.swift -o /tmp/intraday-test
           /tmp/intraday-test
@@ -46,7 +49,7 @@ jobs:
 
       - name: Verify sandboxed formula engine
         run: |
-          swiftc -O App/Models/FormulaEngine.swift App/Models/FormulaComposition.swift App/Models/MovingAverageConfiguration.swift scripts/FormulaEngineSelfTest.swift -o /tmp/formula-engine
+          swiftc -O -I Vendor/CTALib/Sources/CTALib/include -L "$RUNNER_TEMP/qihui-talib" -lqihuitalib App/Models/TALibMath.swift App/Models/FormulaEngine.swift App/Models/FormulaComposition.swift App/Models/MovingAverageConfiguration.swift scripts/FormulaEngineSelfTest.swift -o /tmp/formula-engine
           /tmp/formula-engine
 
       - name: Verify futures indicator calculations

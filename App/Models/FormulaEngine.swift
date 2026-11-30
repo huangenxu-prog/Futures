@@ -510,23 +510,8 @@ struct FormulaProgram: Sendable {
         }
     }
 
-    // Weighted rolling sum: each existing sample loses one unit of
-    // weight when the window advances, then the newest gains weight N.
     private static func weightedAverage(_ x: [Double?], period p: Int) -> [Double?] {
-        var sum = 0.0, weighted = 0.0, missing = 0
-        let denominator = Double(p)*Double(p+1)/2
-        return x.indices.map { i in
-            if i >= p {
-                weighted -= sum
-                if let old = x[i-p] { sum -= old } else { missing -= 1 }
-            }
-            if let value = x[i] {
-                sum += value
-                weighted += Double(min(i+1,p))*value
-            } else { missing += 1 }
-            guard i >= p-1, missing == 0 else { return nil }
-            return finite(weighted/denominator)
-        }
+        TALibMath.calculate(x, period: p, function: .wma)
     }
 
     // A two-stack sliding aggregate combines centered moments, never
@@ -889,15 +874,15 @@ struct FormulaProgram: Sendable {
                 return weightedAverage(x,period:p)
             }
             if fn == "DEMA" || fn == "TEMA" {
-                let e1 = exponential(x,alpha:2/Double(p+1))
-                let e2 = exponential(e1,alpha:2/Double(p+1))
+                let e1 = TALibMath.calculate(x, period: p, function: .ema)
+                let e2 = TALibMath.calculate(e1, period: p, function: .ema)
                 if fn == "DEMA" {
                     return zip(e1,e2).map { a,b in
                         guard let a, let b else { return nil }
                         return finite(2*a-b)
                     }
                 }
-                let e3 = exponential(e2,alpha:2/Double(p+1))
+                let e3 = TALibMath.calculate(e2, period: p, function: .ema)
                 return e1.indices.map { i in
                     guard let a = e1[i], let b = e2[i], let c = e3[i] else { return nil }
                     return finite(3*a-3*b+c)
@@ -931,7 +916,8 @@ struct FormulaProgram: Sendable {
                     return previous
                 }
             }
-            if fn == "EMA" || fn == "SMA" {
+            if fn == "EMA" { return TALibMath.calculate(x, period: p, function: .ema) }
+            if fn == "SMA" {
                 var alpha = 2.0 / Double(p+1)
                 if fn == "SMA" {
                     let m = try period(args[2])
@@ -939,10 +925,12 @@ struct FormulaProgram: Sendable {
                     alpha = Double(m) / Double(p)
                 }
                 // Formula convention: first defined value initializes the recurrence.
-                // This is distinct from the bundled TA-Lib EMA initialization.
+                // Chinese SMA with arbitrary M/N is a platform-specific recurrence.
                 return exponential(x,alpha:alpha)
             }
-            if ["HHV","LLV","HHVBARS","LLVBARS"].contains(fn) {
+            if fn == "HHV" { return TALibMath.calculate(x, period: p, function: .maximum) }
+            if fn == "LLV" { return TALibMath.calculate(x, period: p, function: .minimum) }
+            if ["HHVBARS","LLVBARS"].contains(fn) {
                 let highest = fn == "HHV" || fn == "HHVBARS"
                 let distance = fn == "HHVBARS" || fn == "LLVBARS"
                 var queue: [Int] = [], head = 0, missing = 0
@@ -966,30 +954,16 @@ struct FormulaProgram: Sendable {
                 return rollingDeviation(x, period:p, sample:fn == "#SAMPLESTD" || fn == "#SAMPLEVAR",
                                         variance:fn == "#SAMPLEVAR" || fn == "#POPVAR")
             }
-            // Rolling sum, count and weighted mean in O(n).
-            let booleanWindow = ["COUNT","EXIST","EVERY"].contains(fn)
-            var sum = 0.0, weighted = 0.0, missing = 0
-            return x.indices.map { i in
-                let value = x[i].map { booleanWindow ? ($0 != 0 ? 1.0 : 0.0) : $0 }
-                if i >= p {
-                    weighted -= sum
-                    if let old = x[i-p].map({ booleanWindow ? ($0 != 0 ? 1.0 : 0.0) : $0 }) {
-                        sum -= old
-                    } else { missing -= 1 }
-                }
-                if let value {
-                    sum += value
-                    weighted += Double(min(i+1,p))*value
-                } else { missing += 1 }
-                guard i >= p-1, missing == 0 else { return nil }
-                switch fn {
-                case "MA": return finite(sum/Double(p))
-                case "SUM", "COUNT": return finite(sum)
-                case "EXIST": return sum > 0 ? 1 : 0
-                case "EVERY": return sum == Double(p) ? 1 : 0
-                case "WMA": return finite(weighted/(Double(p)*Double(p+1)/2))
-                default: return nil
-                }
+            // Fixed-window numerical and boolean aggregates use TA-Lib.
+            if fn == "MA" { return TALibMath.calculate(x, period: p, function: .ma) }
+            if fn == "SUM" { return TALibMath.calculate(x, period: p, function: .sum) }
+            let counts = TALibMath.calculate(x.map { $0.map { $0 == 0 ? 0.0 : 1.0 } },
+                                              period: p, function: .sum)
+            switch fn {
+            case "COUNT": return counts
+            case "EXIST": return counts.map { $0.map { $0 > 0 ? 1 : 0 } }
+            case "EVERY": return counts.map { $0.map { $0 == Double(p) ? 1 : 0 } }
+            default: return Array(repeating: nil, count: n)
             }
         }
     }

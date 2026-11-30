@@ -7,6 +7,8 @@ options:
 packages:
   TradingChart:
     path: Vendor/TradingChart
+  CTALib:
+    path: Vendor/CTALib
   GRDB:
     url: https://github.com/groue/GRDB.swift.git
     exactVersion: 7.12.0
@@ -23,6 +25,8 @@ targets:
     dependencies:
       - package: TradingChart
         product: TradingChart
+      - package: CTALib
+        product: CTALib
       - package: GRDB
         product: GRDB
     settings:
