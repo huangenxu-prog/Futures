@@ -12,18 +12,42 @@ struct KLineChartCandidate: UIViewRepresentable {
         let doji: String
         let background: String
     }
+    struct Point: Encodable, Equatable {
+        let time: Int64
+        let value: Double
+        let color: String?
+    }
+    struct Figure: Encodable, Equatable {
+        let name: String
+        let kind: String
+        let color: String
+        let width: Double
+        let dash: [Double]
+        let baseline: Double
+        let points: [Point]
+    }
+    struct Indicator: Encodable, Equatable {
+        let id: String
+        let name: String
+        let overlay: Bool
+        let minimum: Double?
+        let maximum: Double?
+        let figures: [Figure]
+    }
     struct Frame: Encodable, Equatable {
         let symbol: String
         let period: Int
         let bars: [MarketBar]
         let palette: Palette
         let precision: Int
+        let indicators: [Indicator]
     }
     let symbol: String
     let period: Int
     let bars: [MarketBar]
     let palette: Palette
     let precision: Int
+    let indicators: [Indicator]
     var onCrosshair: (Int64?) -> Void
 
     static func cssColor(_ color: Color?, dark: Bool) -> String {
@@ -56,7 +80,7 @@ struct KLineChartCandidate: UIViewRepresentable {
     func updateUIView(_ uiView: WKWebView, context: Context) {
         context.coordinator.onCrosshair = onCrosshair
         context.coordinator.submit(Frame(symbol: symbol, period: period, bars: bars,
-                                         palette: palette, precision: precision))
+                                         palette: palette, precision: precision, indicators: indicators))
     }
     static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
         coordinator.web = nil

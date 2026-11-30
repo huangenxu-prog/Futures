@@ -1,0 +1,15 @@
+"use strict";
+const assert=require("node:assert/strict"), bridge=require("../ChartAssets/indicators.js");
+const data=[{timestamp:1000},{timestamp:2000},{timestamp:9000}];
+const fig=[{points:[{time:2,value:0},{time:9,value:-5,color:"#ff0000"}]},{points:[{time:1,value:2.5}]}];
+assert.deepEqual(bridge.project(data,fig),[{v1:2.5},{v0:0},{v0:-5,c0:"#ff0000"}]);
+let registered,items=new Map();
+const chart={createIndicator(o){items.set(o.id,o);return o.id;},overrideIndicator(o){items.set(o.id,o);return true;},removeIndicator({id}){items.delete(id);}};
+const a=bridge.attach(chart,{registerIndicator(t){registered=t;}});
+const i={id:"formula",name:"F",overlay:true,figures:[{...fig[0],kind:"line",name:"A",color:"#fff",width:2,dash:[5,3],baseline:0}]};
+assert.equal(a.sync([i]),1);
+assert.deepEqual(registered.calc(data,items.get("formula")),[{},{v0:0},{v0:-5,c0:"#ff0000"}]);
+assert.equal(items.get("formula").paneId,"candle_pane");
+assert.equal(items.get("formula").figures[0].styles({}).size,2);
+assert.equal(a.sync([]),0);assert.equal(items.size,0);
+console.log("KLineChart timestamp and indicator transport checks passed");

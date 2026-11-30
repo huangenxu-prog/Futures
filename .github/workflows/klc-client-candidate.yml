@@ -17,6 +17,7 @@ jobs:
       - run: bash scripts/build-talib-host.sh
       - run: bash scripts/test-lua-formula.sh --prepare-ios
       - run: bash scripts/prepare-klinechart.sh
+      - run: node --check ChartAssets/indicators.js && node scripts/test-klc-indicator-bridge.js
       - run: swift scripts/generate-app-icon.swift
       - run: xcodegen generate
       - run: xcodebuild -project Futures.xcodeproj -scheme Futures -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/klc-dd" CODE_SIGNING_ALLOWED=NO build

@@ -13,7 +13,7 @@
     "App/Views/FormulaComposerView.swift": "explicit formula dialect/parameter persistence and unified compilation path, minimal authorized editor picker/parameters Direct standard Lua/TA-Lib routing, remove compatibility EMA, no layout changes; C/Swift assertions updated; CI pending.",
     "App/Views/FormulaEditorView.swift": "Single Lua authored formula runtime and approved editor/strategy syntax change; no chart layout or Chan/hunting change.",
     "App/Views/StrategyBacktestView.swift": "Single Lua authored formula runtime and approved editor/strategy syntax change; no chart layout or Chan/hunting change.",
-    "App/Views/ProfessionalChartHost.swift": "Owner-approved deletion of homegrown correction/rolling-window decision policy; use native TradingChart ChartSeries prepend/upsert/equality and setSeries, unchanged layout and time coordinate adapter. Owner-approved removal of redundant history dictionary/sort and legacy retry/depth expansion; standard ordered pages and native prepend. Owner-approved KLineChart migration stage 1; DEBUG-only candidate, real timestamps and configured colors, old production renderer preserved pending parity and CI.",
+    "App/Views/ProfessionalChartHost.swift": "Owner-approved deletion of homegrown correction/rolling-window decision policy; use native TradingChart ChartSeries prepend/upsert/equality and setSeries, unchanged layout and time coordinate adapter. Owner-approved removal of redundant history dictionary/sort and legacy retry/depth expansion; standard ordered pages and native prepend. Owner-approved KLineChart migration stage 1; DEBUG-only candidate, real timestamps and configured colors, old production renderer preserved pending parity and CI. Stage 2: display existing numerical outputs by exchange timestamp, preserve formula runtime; candidate only.",
     "App/Views/InstrumentDetailView.swift": "Owner-approved performance regression A/B: remove extra active archive preview task, keep cache-only adjacent preview, off-main cache read, authoritative SSE and incomplete-stream fallback. Owner-approved opt-in v2 performance timing only, no business behavior change. Remove HTTP preview, hydration and cross-source startup merge; SSE-only full-frame replacement and delta application; unchanged UI and pager. Remove client delta reconstruction; validate and assign complete SDK windows only. Owner-approved removal of runtime phone-cache merge and write-only chart snapshot path; direct SDK responses; existing UI unchanged. Owner explicitly selected A: remove estimated funds and fund flow fields/display only.",
     "App/Models/KlineDiagnostics.swift": " Owner-approved opt-in v2 performance timing only, no business behavior change. Build-only syntax fix: extract bundle version and build strings before interpolation.",
     "Vendor/TradingChart/Sources/TradingChart/Model/TradingChartModel.swift": " Owner-approved opt-in v2 performance timing only, no business behavior change.",
@@ -74,7 +74,7 @@
     "Vendor/CTALib/Sources/CTALib/ta_STDDEV.c": "Unmodified official TA-Lib 0.6.4 STDDEV source; same pinned upstream commit and exact Git blob.",
     "Vendor/CTALib/Sources/CTALib/ta_DEMA.c": "Original pinned TA-Lib 0.6.4 source; verified upstream blob.",
     "Vendor/CTALib/Sources/CTALib/ta_TEMA.c": "Original pinned TA-Lib 0.6.4 source; verified upstream blob.",
-    "App/Views/KLineChartCandidate.swift": " Owner-approved KLineChart migration stage 1; DEBUG-only candidate, real timestamps and configured colors, old production renderer preserved pending parity and CI."
+    "App/Views/KLineChartCandidate.swift": " Owner-approved KLineChart migration stage 1; DEBUG-only candidate, real timestamps and configured colors, old production renderer preserved pending parity and CI. Stage 2: display existing numerical outputs by exchange timestamp, preserve formula runtime; candidate only."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "f85401069563a97b68e573ff065a191be109e79a",
@@ -126,7 +126,7 @@
     "App/Views/LiveCandleProbeView.swift": "b4c158eb1e68788a0d6fab691e861aa6c3e8b92e",
     "App/Views/MarketHomeView.swift": "50dd5e82331ac9c862bcfdcc4c219dfbdeafdd96",
     "App/Views/OptionChainView.swift": "4bcd0b7e85522e4834f24ab674afe0193e302295",
-    "App/Views/ProfessionalChartHost.swift": "c70282a57b2633c037a5ebf903f2e138fc892819",
+    "App/Views/ProfessionalChartHost.swift": "f4d9c4bf6238c57deb91b303a1b0cf8277cc3841",
     "App/Views/QihuiPageStack.swift": "4fd4abbc988ada18c0b102d3bdde653afce751fa",
     "App/Views/QihuiSettingsView.swift": "c023771d5da9f2fd54a59971c6c999b5a2ee844e",
     "App/Views/StrategyBacktestView.swift": "3377fe715c484ccc87f58a9b064c8b91edbdc270",
@@ -265,6 +265,6 @@
     "Vendor/CTALib/Sources/CTALib/ta_STDDEV.c": "a799500cb08fb22d78a43c85d7ff81c94d11955c",
     "Vendor/CTALib/Sources/CTALib/ta_DEMA.c": "631a845932f463ce1c7449bbb8f3152367b77bd6",
     "Vendor/CTALib/Sources/CTALib/ta_TEMA.c": "9d0a2b386b99da93f9e31a1131c3488f8ddb4b3f",
-    "App/Views/KLineChartCandidate.swift": "d9db5ad94485d0f8496705e44c88154e866d0c38"
+    "App/Views/KLineChartCandidate.swift": "5100923898abfbd9730dcb352599fac0ca809bb7"
   }
 }

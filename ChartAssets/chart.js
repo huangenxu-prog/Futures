@@ -7,7 +7,8 @@
     const el = document.getElementById("chart");
     const chart = window.klinecharts.init(el);
     if (!chart) throw Error("KLineChart init failed");
-    let rows=[], live=null, current=null, palette=null, frames=0;
+    let rows=[], live=null, current=null, palette=null, frames=0, tailUpdates=0;
+    const indicators=QihuiIndicatorBridge.attach(chart,window.klinecharts);
     const cv = b => ({timestamp:b.time*1000,open:b.open,high:b.high,low:b.low,close:b.close,volume:b.volume});
     const same = (a,b) => a && b && a.timestamp===b.timestamp && a.open===b.open && a.high===b.high && a.low===b.low && a.close===b.close && a.volume===b.volume;
     function period(value) {
@@ -69,10 +70,12 @@
           if(atEdge) chart.scrollToRealTime(); else if(anchor) chart.scrollToTimestamp(anchor);
           mode="snapshot";
         }
+        const indicatorCount=indicators.sync(frame.indicators??[]);
+        if(mode==="tail")tailUpdates++;
         const actual=chart.getDataList(), last=next.at(-1);
         if(actual.length!==next.length || (last && !same(actual.at(-1),last))) throw Error("chart data mismatch");
         report({kind:"applied",ok:true,symbol:frame.symbol,period:frame.period,rows:next.length,
-          time:last?last.timestamp/1000:null,volume:last?.volume??null,close:last?.close??null,mode,frames:++frames});
+          time:last?last.timestamp/1000:null,volume:last?.volume??null,close:last?.close??null,mode,frames:++frames,tailUpdates,indicatorCount});
         return true;
       } catch(e){error(e);throw e;}
     }};

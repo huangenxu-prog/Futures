@@ -314,7 +314,7 @@ struct ProfessionalChartHost: View {
                     down: KLineChartCandidate.cssColor(theme.candleBearish, dark: colorScheme == .dark),
                     doji: KLineChartCandidate.cssColor(theme.dojiCandleColor, dark: colorScheme == .dark),
                     background: KLineChartCandidate.cssColor(backgroundStyle.surface, dark: colorScheme == .dark)),
-                precision: priceDigits, onCrosshair: { selectedCandleTime = $0 })
+                precision: priceDigits, indicators: candidateIndicators, onCrosshair: { selectedCandleTime = $0 })
         } else {
             TradingChartView(model: model)
         }
@@ -332,6 +332,52 @@ struct ProfessionalChartHost: View {
                              close: bar.close, preSettlement: nil,
                              volume: Int64(exactly: bar.volume ?? 0) ?? 0,
                              openInterest: bar.openInterest, closeInterest: bar.closeInterest)
+        }
+    }
+
+    // Transfer the established calculation outputs, not JavaScript reimplementations.
+    private var candidateIndicators: [KLineChartCandidate.Indicator] {
+        let colors = theme.indicatorPalette.map { KLineChartCandidate.cssColor($0, dark: colorScheme == .dark) }
+        var base = 0
+        return model.indicators.compactMap { indicator in
+            guard let output = model.output(for: indicator.id) else { return nil }
+            func css(_ color: ChartColor?, slot: Int = 0) -> String {
+                if let color {
+                    return String(format: "rgba(%d,%d,%d,%.4f)", Int((color.red*255).rounded()),
+                        Int((color.green*255).rounded()), Int((color.blue*255).rounded()), color.opacity)
+                }
+                return colors.isEmpty ? "#aaaaaa" : colors[(base + max(0, slot)) % colors.count]
+            }
+            var figures: [KLineChartCandidate.Figure] = []
+            for line in output.lines {
+                let points = line.values.compactMap { value -> KLineChartCandidate.Point? in
+                    guard value.value.isFinite, let time = sessionAxis.actualTime(for: value.time) else { return nil }
+                    return .init(time: time, value: value.value, color: nil)
+                }
+                figures.append(.init(name: line.name, kind: "line", color: css(line.style.color, slot: line.paletteSlot),
+                                     width: line.style.width, dash: line.style.dash, baseline: 0, points: points))
+            }
+            let up = KLineChartCandidate.cssColor(MarketPalette.up, dark: colorScheme == .dark)
+            let down = KLineChartCandidate.cssColor(MarketPalette.down, dark: colorScheme == .dark)
+            let neutral = KLineChartCandidate.cssColor(CandleAppearance.defaultDoji, dark: colorScheme == .dark)
+            for histogram in output.histograms {
+                let points = histogram.bars.compactMap { bar -> KLineChartCandidate.Point? in
+                    guard bar.value.isFinite, let time = sessionAxis.actualTime(for: bar.time) else { return nil }
+                    let color = bar.color.map { css($0) } ?? (bar.tone == .positive ? up : bar.tone == .negative ? down : neutral)
+                    return .init(time: time, value: bar.value, color: color)
+                }
+                figures.append(.init(name: histogram.name, kind: "bar", color: neutral,
+                                     width: 1, dash: [], baseline: histogram.baseline, points: points))
+            }
+            for level in output.levels where level.value.isFinite {
+                let points = candidateBars.map { KLineChartCandidate.Point(time: $0.time, value: level.value, color: nil) }
+                figures.append(.init(name: "", kind: "line", color: css(level.color), width: 1,
+                                     dash: level.dash, baseline: 0, points: points))
+            }
+            base += max(1, (output.lines.map(\.paletteSlot).max() ?? 0) + 1)
+            return .init(id: indicator.id, name: indicator.displayName, overlay: indicator.placement == .overlay,
+                         minimum: output.fixedRange?.lowerBound, maximum: output.fixedRange?.upperBound,
+                         figures: figures)
         }
     }
 
