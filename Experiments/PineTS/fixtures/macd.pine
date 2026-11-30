@@ -1,0 +1,12 @@
+//@version=6
+indicator("MACD", overlay=false)
+[diff, dea, hist] = ta.macd(close, 12, 26, 9)
+m = 2 * hist
+c = m >= 0 ? (m >= m[1] ? #FF5B5B : #805C60) : (m <= m[1] ? #23C6C8 : #466D70)
+plot(m, "MACD", color=c, style=plot.style_histogram, linewidth=2)
+plot(diff, "DIFF", color=color.white)
+plot(dea, "DEA", color=color.yellow)
+hline(0, "Zero", color=color.gray)
+// Test glyph rendering data only. These example triggers do not claim to reproduce the user's missing original signal formula.
+plotchar(ta.crossover(diff, dea), title="Sun", char="☀", location=location.bottom, color=color.yellow)
+plotchar(ta.crossunder(diff, dea), title="Moon", char="☾", location=location.top, color=color.aqua)

@@ -1,0 +1,28 @@
+name: PineTS replacement contract
+on:
+  push:
+    branches: [rebuild/pinets-pilot]
+    paths: ['Experiments/PineTS/**', '.github/workflows/pinets-pilot.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fetch pinned upstream browser bundle
+        run: |
+          curl -fL --retry 3 --max-time 120 https://github.com/LuxAlgo/PineTS/releases/download/v0.14.0/pinets.min.browser.js -o "$RUNNER_TEMP/pinets.js"
+          echo "0566f4af419ec9cbed3f7dbcd8957d051c85948ea388cd6c528fa9af6e517259  $RUNNER_TEMP/pinets.js" | shasum -a 256 -c -
+      - name: Browser-bundle contract in Node
+        run: node Experiments/PineTS/probe-node.cjs "$RUNNER_TEMP/pinets.js"
+      - name: Apple JavaScriptCore contract
+        if: always()
+        run: |
+          swiftc Experiments/PineTS/probe-jsc.swift -framework JavaScriptCore -o "$RUNNER_TEMP/pinets-jsc"
+          "$RUNNER_TEMP/pinets-jsc" "$RUNNER_TEMP/pinets.js" Experiments/PineTS

@@ -1,0 +1,16 @@
+//@version=6
+indicator("Trend stop", overlay=true)
+tt = (ta.highest(high, 1) + ta.highest(high, 2) + ta.highest(high, 3) + ta.highest(high, 5) + ta.highest(high, 8)) / 5
+nn = (ta.lowest(low, 1) + ta.lowest(low, 2) + ta.lowest(low, 3) + ta.lowest(low, 5) + ta.lowest(low, 8)) / 5
+t1 = high < high[2] and high[1] < high[2] and high[2] > 0
+n1 = low > low[2] and low[1] > low[2] and low[2] > 0
+t2 = ta.valuewhen(t1, high[2], 0)
+n2 = ta.valuewhen(n1, low[2], 0)
+y1 = close > t2 ? -1 : close < n2 ? 1 : 0
+tny = nz(ta.valuewhen(y1 != 0, y1, 0), 0)
+sell = ta.crossover(tny, 0)
+buy = ta.crossunder(tny, 0)
+plot(tny <= 0 ? nn : tt, "Stop", color=#FF00FF, linewidth=3, style=plot.style_circles)
+plotshape(sell ? tt : na, title="Sell", style=shape.labeldown, location=location.absolute, color=color.blue, text="卖", textcolor=color.white)
+plotshape(buy ? nn : na, title="Buy", style=shape.labelup, location=location.absolute, color=color.yellow, text="买", textcolor=color.black)
+barcolor(tny >= 0 ? #23C6C8 : #FF5B5B, title="TrendColor")
