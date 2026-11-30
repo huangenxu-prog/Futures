@@ -93,6 +93,8 @@ private struct DetailPager: UIViewControllerRepresentable {
         var parent: DetailPager
         weak var pager: UIPageViewController?
         private var transitioning = false
+        private let diagnosticDrag = UUID()
+        private let diagnosticTransition = UUID()
         private var dragOrigin: String?
         private var pendingDrag: (id: String, offset: Int)?
         var activeID: String
@@ -105,6 +107,8 @@ private struct DetailPager: UIViewControllerRepresentable {
 
         func host(for item: FuturesInstrument) -> UIHostingController<AnyView> {
             if let existing = hosts[item.id] { return existing }
+            let started = DevicePerformanceCapture.shared.beginTiming()
+            defer { DevicePerformanceCapture.shared.endTiming("pager_host_create", started, detail: "page=\(item.id)") }
             let host = UIHostingController(rootView: root(for: item))
             host.safeAreaRegions = []
             host.view.backgroundColor = .clear
@@ -125,6 +129,7 @@ private struct DetailPager: UIViewControllerRepresentable {
             guard !transitioning, id == activeID, let pager, let visible = pager.viewControllers?.first,
                   let next = neighbor(of: visible, offset: offset) else { return }
             transitioning = true
+            DevicePerformanceCapture.shared.beginSwipe(diagnosticTransition, kind: "programmatic")
             pager.setViewControllers([next], direction: offset > 0 ? .forward : .reverse, animated: true) { [weak self] _ in
                 self?.finishTransition()
             }
@@ -147,9 +152,11 @@ private struct DetailPager: UIViewControllerRepresentable {
         @objc func trackPageDrag(_ pan: UIPanGestureRecognizer) {
             switch pan.state {
             case .began:
+                DevicePerformanceCapture.shared.beginSwipe(diagnosticDrag, kind: "drag")
                 dragOrigin = activeID
                 pendingDrag = nil
             case .ended:
+                DevicePerformanceCapture.shared.endSwipe(diagnosticDrag, kind: "drag")
                 defer { dragOrigin = nil }
                 let delta = pan.translation(in: pan.view)
                 guard let id = dragOrigin, let view = pan.view,
@@ -158,6 +165,7 @@ private struct DetailPager: UIViewControllerRepresentable {
                 pendingDrag = (id, delta.y < 0 ? 1 : -1)
                 DispatchQueue.main.async { [weak self] in self?.completePendingDrag() }
             case .failed, .cancelled:
+                DevicePerformanceCapture.shared.endSwipe(diagnosticDrag, kind: "drag_cancelled")
                 dragOrigin = nil
             default: break
             }
@@ -172,10 +180,14 @@ private struct DetailPager: UIViewControllerRepresentable {
         private func finishTransition() {
             transitioning = false
             guard let visible = pager?.viewControllers?.first,
-                  let id = hosts.first(where: { $0.value === visible })?.key else { return }
+                  let id = hosts.first(where: { $0.value === visible })?.key else {
+                DevicePerformanceCapture.shared.endSwipe(diagnosticTransition, kind: "transition_no_visible")
+                return
+            }
             activeID = id
             refresh()
             keepNeighbors()
+            DevicePerformanceCapture.shared.endSwipe(diagnosticTransition, kind: "transition")
             completePendingDrag()
         }
 
@@ -195,6 +207,8 @@ private struct DetailPager: UIViewControllerRepresentable {
         }
 
         func refresh() {
+            let started = DevicePerformanceCapture.shared.beginTiming()
+            defer { DevicePerformanceCapture.shared.endTiming("pager_refresh", started, detail: "hosts=\(hosts.count) transitioning=\(transitioning)") }
             for (id, host) in hosts {
                 guard let item = parent.pages.first(where: { $0.id == id }) else { continue }
                 host.rootView = root(for: item)
@@ -219,6 +233,7 @@ private struct DetailPager: UIViewControllerRepresentable {
 
         func pageViewController(_ pager: UIPageViewController, willTransitionTo pendingViewControllers: [UIViewController]) {
             transitioning = true
+            DevicePerformanceCapture.shared.beginSwipe(diagnosticTransition, kind: "native")
         }
 
         func pageViewController(_ pager: UIPageViewController, didFinishAnimating finished: Bool,

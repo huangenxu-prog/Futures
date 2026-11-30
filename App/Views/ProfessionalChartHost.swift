@@ -30,6 +30,8 @@ struct ProfessionalChartHost: View {
 
 
     @State private var model: TradingChartModel = {
+        let started = DevicePerformanceCapture.shared.beginTiming()
+        defer { DevicePerformanceCapture.shared.endTiming("chart_init", started) }
         var configuration = TradingChartConfiguration()
         configuration.viewport.candleVisibleBars = 52
         configuration.viewport.minVisibleBars = 5
@@ -240,6 +242,8 @@ struct ProfessionalChartHost: View {
         .tradingChartStrings(chartStrings)
         .background(backgroundStyle.surface)
         .onAppear {
+            let started = DevicePerformanceCapture.shared.beginTiming()
+            defer { DevicePerformanceCapture.shared.endTiming("chart_appear", started, detail: "symbol=\(symbol) period=\(period) active=\(isInteractive)") }
             model.indicatorUpdateInterval = isReplay ? 0 : 5
             model.onVerticalSwipe = isReplay ? nil : onVerticalSwipe
             model.style = .candles
@@ -406,6 +410,8 @@ struct ProfessionalChartHost: View {
 
     @MainActor
     private func attachChartFeed() {
+        let started = DevicePerformanceCapture.shared.beginTiming()
+        defer { DevicePerformanceCapture.shared.endTiming("chart_attach", started, detail: "symbol=\(symbol) period=\(period)") }
         feed.attach(key: feedKey, owner: feedOwner, fallback: bars,
                     receiveTail: { incoming in
             synchronizeTail(incoming)
@@ -590,10 +596,18 @@ struct ProfessionalChartHost: View {
                 // Never change the backtest endpoint's limit.
                 let depthLimit = min(8964, max(500, historyBudget + 300))
                 historyDepth = min(depthLimit, max(historyDepth, model.series.count + requested))
-                let page = try await MarketDataService.fetchOlderPage(
-                    symbol: symbol, period: period, before: before,
-                    count: max(5, requested), depth: historyDepth
-                )
+                let page: (bars: [MarketBar], retryAfter: Int?)
+                let requestStarted = DevicePerformanceCapture.shared.beginTiming()
+                do {
+                    page = try await MarketDataService.fetchOlderPage(
+                        symbol: symbol, period: period, before: before,
+                        count: max(5, requested), depth: historyDepth
+                    )
+                    DevicePerformanceCapture.shared.endTiming("history_request", requestStarted, detail: "symbol=\(symbol) period=\(period) depth=\(historyDepth) requested=\(requested) returned=\(page.bars.count) retry=\(page.retryAfter ?? 0)")
+                } catch {
+                    DevicePerformanceCapture.shared.endTiming("history_request", requestStarted, detail: "symbol=\(symbol) period=\(period) depth=\(historyDepth) failed=true cancelled=\(Task.isCancelled)")
+                    throw error
+                }
                 try Task.checkCancellation()
                 let older = Array(page.bars.filter { $0.time >= historyCutoff }.suffix(min(requested, remainingHistory)))
                 if older.isEmpty && !page.bars.isEmpty { model.hasMoreHistory = false; return }

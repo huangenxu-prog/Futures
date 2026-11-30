@@ -2,6 +2,7 @@ import Foundation
 import OSLog
 import UIKit
 import Darwin
+import TradingChart
 
 /// Sampled diagnostics only. No market or account data is uploaded from iOS.
 @MainActor
@@ -64,6 +65,10 @@ final class DevicePerformanceCapture: NSObject {
     private var previousCPU: Double?
     private var startTime: Double = 0
     private var frames: [Double] = []
+    private var swipeFrames: [Double] = []
+    private var otherFrames: [Double] = []
+    private var swipeTokens: Set<UUID> = []
+    private var swipeTouchedSinceFrame = false
     private var resources: [String] = []
     private var events: [String] = []
     private var totalFrames = 0
@@ -74,6 +79,10 @@ final class DevicePerformanceCapture: NSObject {
     func start() {
         guard !running else { return }
         frames.removeAll(keepingCapacity: true)
+        swipeFrames.removeAll(keepingCapacity: true)
+        otherFrames.removeAll(keepingCapacity: true)
+        swipeTokens.removeAll()
+        swipeTouchedSinceFrame = false
         resources.removeAll(keepingCapacity: true)
         events.removeAll(keepingCapacity: true)
         totalFrames = 0; droppedEvents = 0; droppedResources = 0
@@ -84,10 +93,16 @@ final class DevicePerformanceCapture: NSObject {
         // Do not request a higher refresh rate than the app normally uses.
         link.add(to: .main, forMode: .common)
         displayLink = link
+        TradingChartModel.indicatorTimingObserver = { [weak self] elapsed, bars, count in
+            self?.record(String(format: "indicator_compute_ms=%.3f bars=%d indicators=%d", elapsed, bars, count))
+        }
     }
     func stop() {
         displayLink?.invalidate()
         displayLink = nil
+        TradingChartModel.indicatorTimingObserver = nil
+        swipeTokens.removeAll()
+        swipeTouchedSinceFrame = false
         previousFrame = nil
     }
     func record(_ line: String) {
@@ -95,9 +110,29 @@ final class DevicePerformanceCapture: NSObject {
         guard events.count < 12000 else { droppedEvents += 1; return }
         events.append(String(format: "t=%.3f %@", ProcessInfo.processInfo.systemUptime-startTime, line))
     }
+    // No formatting or clock sampling for the added timers when capture is off.
+    func beginTiming() -> Double? {
+        running ? ProcessInfo.processInfo.systemUptime : nil
+    }
+    func endTiming(_ name: String, _ started: Double?, detail: @autoclosure () -> String = "") {
+        guard running, let started, started >= startTime else { return }
+        let elapsed = (ProcessInfo.processInfo.systemUptime - started) * 1000
+        record(String(format: "%@_ms=%.3f %@", name, elapsed, detail()))
+    }
+    func beginSwipe(_ token: UUID, kind: String) {
+        guard running, swipeTokens.insert(token).inserted else { return }
+        swipeTouchedSinceFrame = true
+        record("swipe_begin kind=\(kind)")
+    }
+    func endSwipe(_ token: UUID, kind: String) {
+        guard running, swipeTokens.remove(token) != nil else { return }
+        swipeTouchedSinceFrame = true
+        record("swipe_end kind=\(kind)")
+    }
     @objc private func tick(_ link: CADisplayLink) {
         guard UIApplication.shared.applicationState == .active else {
             previousFrame = nil; previousCPU = nil
+            swipeTokens.removeAll(); swipeTouchedSinceFrame = false
             return
         }
         let now = ProcessInfo.processInfo.systemUptime
@@ -105,10 +140,18 @@ final class DevicePerformanceCapture: NSObject {
             let interval = (link.timestamp - previousFrame) * 1000
             if interval > 0 {
                 totalFrames += 1
-                if frames.count < 120000 { frames.append(interval) }
+                let duringSwipe = !swipeTokens.isEmpty || swipeTouchedSinceFrame
+                if frames.count < 120000 {
+                    frames.append(interval)
+                    if duringSwipe { swipeFrames.append(interval) } else { otherFrames.append(interval) }
+                }
+                if interval >= 50 {
+                    record(String(format: "slow_frame_ms=%.3f phase=%@", interval, duringSwipe ? "swipe" : "other"))
+                }
             }
         }
         previousFrame = link.timestamp
+        swipeTouchedSinceFrame = false
         guard now - previousResourceTime >= 5 else { return }
         let elapsed = now - previousResourceTime
         previousResourceTime = now
@@ -133,14 +176,21 @@ final class DevicePerformanceCapture: NSObject {
     }
     func report() -> String {
         let sorted = frames.sorted()
-        func percentile(_ p: Double) -> String {
-            guard !sorted.isEmpty else { return "na" }
-            return String(format: "%.3f", sorted[min(sorted.count-1, max(0, Int(ceil(Double(sorted.count)*p))-1))])
+        func percentile(_ p: Double, _ values: [Double]) -> String {
+            guard !values.isEmpty else { return "na" }
+            return String(format: "%.3f", values[min(values.count-1, max(0, Int(ceil(Double(values.count)*p))-1))])
+        }
+        func phaseSummary(_ name: String, _ values: [Double]) -> String {
+            let ordered = values.sorted()
+            return "\(name)_samples=\(ordered.count) \(name)_p50_ms=\(percentile(0.5, ordered)) \(name)_p95_ms=\(percentile(0.95, ordered)) \(name)_p99_ms=\(percentile(0.99, ordered)) \(name)_max_ms=\(percentile(1, ordered))"
         }
         let header = [
-            "QIHUI DEVICE PERFORMANCE v1",
+            "QIHUI DEVICE PERFORMANCE v2",
+            "app_version=\(Bundle.main.infoDictionary?[\"CFBundleShortVersionString\"] as? String ?? \"na\") build=\(Bundle.main.infoDictionary?[\"CFBundleVersion\"] as? String ?? \"na\")",
             "iOS=\(UIDevice.current.systemVersion) cores=\(ProcessInfo.processInfo.activeProcessorCount)",
-            "display_link_samples=\(sorted.count) total_intervals=\(totalFrames) p50_ms=\(percentile(0.5)) p95_ms=\(percentile(0.95)) p99_ms=\(percentile(0.99)) max_ms=\(percentile(1))",
+            "display_link_samples=\(sorted.count) total_intervals=\(totalFrames) p50_ms=\(percentile(0.5, sorted)) p95_ms=\(percentile(0.95, sorted)) p99_ms=\(percentile(0.99, sorted)) max_ms=\(percentile(1, sorted))",
+            phaseSummary("swipe", swipeFrames),
+            phaseSummary("other", otherFrames),
             "display-link timing is not actual rendered FPS; CPU percentage is relative to one core.",
             "resource_samples=\(resources.count) dropped=\(droppedResources) events=\(events.count) dropped=\(droppedEvents)"
         ]
