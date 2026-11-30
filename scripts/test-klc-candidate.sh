@@ -8,7 +8,7 @@ BUNDLE=com.huangenxu.futures
 xcrun simctl boot "$UDID" || true
 python3 - "$UDID" <<'PY'
 import subprocess,sys
-subprocess.run(["xcrun","simctl","bootstatus",sys.argv[1],"-b"],check=True,timeout=180)
+subprocess.run(["xcrun","simctl","bootstatus",sys.argv[1],"-b"],check=True,timeout=600)
 PY
 xcrun simctl terminate "$UDID" "$BUNDLE" || true
 xcrun simctl install "$UDID" "$APP"
