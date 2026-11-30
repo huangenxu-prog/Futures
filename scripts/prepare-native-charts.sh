@@ -61,4 +61,34 @@ p=root/"CandleKit/Sources/CandleKitCore/Indicators/Tier2Indicators.swift"
 content=p.read_text()
 if content.count("Williams %R") < 2: raise RuntimeError("WR label mismatch")
 p.write_text(content.replace("Williams %R","WR"))
+# Chinese futures convention: scale only the native MACD histogram,
+# leaving EMA seeding, DIFF, DEA, and all other indicator math untouched.
+p=root/"CandleKit/Sources/CandleKitCore/Indicators/StandardIndicators.swift"
+content=p.read_text()
+old='IndicatorPlot(key: "histogram", name: "Histogram", values: result.histogram,'
+new='IndicatorPlot(key: "histogram", name: "MACD柱", values: result.histogram.map { $0.map { 2 * $0 } },'
+if content.count(old)!=1: raise RuntimeError("MACD histogram patch mismatch")
+p.write_text(content.replace(old,new).replace('key: "macd", name: "MACD", values: result.line','key: "macd", name: "DIFF", values: result.line').replace('key: "signal", name: "Signal", values: result.signal','key: "signal", name: "DEA", values: result.signal'))
+# Use the existing native pane title position; selected bar or latest candle.
+replace_candle("BaseLayer.swift","""        context.draw(
+            ChartText.label(first.label, color: style.axisLabelColor, emphasized: true),
+            at: CGPoint(x: pane.layout.plot.minX + 6, y: pane.layout.plot.minY + 4),
+            anchor: .topLeading
+        )""","""        var title = first.label
+        if first.label.hasPrefix("MACD "),
+           let diff = first.result.plot("macd"),
+           let dea = first.result.plot("signal"),
+           let histogram = first.result.plot("histogram") {
+            let index = focusedCandleIndex ?? (frame.candles.count - 1)
+            func value(_ values: [Double?]) -> String {
+                guard values.indices.contains(index), let v=values[index],v.isFinite else {return "--"}
+                return String(format: "%.2f", v)
+            }
+            title += "  DIFF: " + value(diff.values) + "  DEA: " + value(dea.values) + "  MACD柱: " + value(histogram.values)
+        }
+        context.draw(
+            ChartText.label(title, color: style.axisLabelColor, emphasized: true),
+            at: CGPoint(x: pane.layout.plot.minX + 6, y: pane.layout.plot.minY + 4),
+            anchor: .topLeading
+        )""")
 PY

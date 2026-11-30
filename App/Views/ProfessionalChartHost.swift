@@ -30,6 +30,6 @@ struct ProfessionalChartHost: View {
 
 enum QihuiToolbarTint {
     static func color(main:Bool,active:Bool)->Color {
-        QihuiNativeChartSurface.color(main ? (active ? "#B5A17A":"#786D57") : (active ? "#83A9C7":"#536778"))
+        active ? MarketPalette.accent : MarketPalette.muted
     }
 }
