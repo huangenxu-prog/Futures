@@ -296,6 +296,9 @@ def create_app(config, *, start_feed=True):
     def authorize(x_qihui_market_access: str = Header(default="")):
         if not hmac.compare_digest(x_qihui_market_access.encode(), config.access.encode()):
             raise HTTPException(403, "forbidden")
+    from backtest_http import register_backtest
+    register_backtest(app, authorize)
+
     def key_for(symbol, period):
         try:
             underlying = option_underlying(symbol)

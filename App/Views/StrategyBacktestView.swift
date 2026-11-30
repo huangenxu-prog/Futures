@@ -223,7 +223,7 @@ struct StrategyBacktestView: View {
                         LabeledContent("最大回撤",value:result.maxDrawdown.formatted(.percent.precision(.fractionLength(2))))
                         LabeledContent("拒绝入场",value:String(result.rejected))
                         LabeledContent("同根止盈止损冲突",value:String(result.ambiguous))
-                        Text("每边1跳滑点；未计入手续费及保证金限制").font(.caption).foregroundStyle(.secondary)
+                        Text("每边1跳滑点；手续费为0；采用Backtrader撮合及资金限制").font(.caption).foregroundStyle(.secondary)
                         if result.trades.count < 30 { Text("交易样本较少").font(.caption).foregroundStyle(.orange) }
                         Text(coverage).font(.caption).foregroundStyle(.secondary)
                         Chart(Array(result.equity.enumerated()),id:\.offset) { item in
@@ -384,11 +384,16 @@ struct StrategyBacktestView: View {
                 phase = "计算信号与模拟成交"
                 let calculation = Task.detached(priority:.utility) {
                     let signals = try useMapping ? FuturesBacktest.mappedSignals(compiled,bars:bars,long:useCross ? "":long,short:useCross ? "":short,stop:stop,crossA:useCross ? a:"",crossB:useCross ? b:"",reverseCross:direction) : FuturesBacktest.formulaSignals(code,bars:bars)
-                    return (try FuturesBacktest.run(bars:bars,signals:signals,p:p,startIndex:startIndex),"")
+                    let replay = closed.map { FuturesBacktest.ReplayBar(time:$0.time,open:$0.open,high:$0.high,low:$0.low,close:$0.close,volume:Double($0.volume)) }
+                    return try FuturesBacktest.request(bars:replay,signals:signals,p:p,startIndex:startIndex)
                 }
-                let (value,researchNote) = try await withTaskCancellationHandler {
+                let payload = try await withTaskCancellationHandler {
                     try await calculation.value
                 } onCancel: { calculation.cancel() }
+                try Task.checkCancellation()
+                let response = try await MarketDataService.executeBacktest(payload)
+                let value = response.result
+                let researchNote = response.note
                 try Task.checkCancellation()
                 resultTimes = closed.map(\.time)
                 result = value

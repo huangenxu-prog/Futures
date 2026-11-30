@@ -7,43 +7,27 @@ struct StrategySelfTest {
     static func main() throws {
         let bars = [bar(100,101,99,100),bar(101,104,100,103),bar(103,110,102,109),bar(108,109,107,108)]
         let p = BacktestParameters(multiplier:10,tick:1,marginRate:0.1,feePerSide:2,slippageTicks:0,lots:1,stopRisk:50,targetR:1)
-        let result = try FuturesBacktest.run(bars:bars,signals:[BacktestSignal(long:true),.init(),.init(),.init()],p:p)
-        precondition(result.trades.count == 1)
-        precondition(result.trades[0].entryIndex == 1 && result.trades[0].exitIndex == 2)
-        // 50 yuan net budget, 4 yuan fees: four ticks risk, then
-        // a five-tick gross target to achieve at least 1R net.
-        precondition(result.final == 50_046 && result.winRate == 1)
-        let both = [bars[0],bar(101,110,90,101),bars[2],bars[3]]
-        let adverse = try FuturesBacktest.run(bars:both,signals:[.init(long:true),.init(),.init(),.init()],p:p)
-        precondition(adverse.ambiguous == 1 && adverse.final == 49_956)
-        var protect = p
-        protect.targetR = 0
-        protect.breakEvenAfterProfit = true
-        let protectBars = [bars[0],bar(101,105,100,104),bar(104,105,100,101),bars[3]]
-        let protected = try FuturesBacktest.run(bars:protectBars,signals:[.init(long:true),.init(),.init(),.init()],p:protect)
-        precondition(protected.trades.count == 1)
-        precondition(protected.trades[0].reason == "盈利回撤归零")
-        precondition(protected.final == 50_006)
-        let expensiveStop = try FuturesBacktest.run(bars:bars,signals:[.init(long:true,stopPrice:96),.init(),.init(),.init()],p:p)
-        precondition(expensiveStop.rejected == 1 && expensiveStop.trades.isEmpty)
+        let replay = bars.enumerated().map { i,b in FuturesBacktest.ReplayBar(time:Int64(100+i*60),open:b.open,high:b.high,low:b.low,close:b.close,volume:1) }
+        let request = try FuturesBacktest.request(bars:replay,signals:[.init(long:true),.init(),.init(),.init()],p:p,startIndex:0)
+        let encoded = try JSONEncoder().encode(request)
+        precondition(!encoded.isEmpty)
         let signals = try FuturesBacktest.formulaSignals("LONG:C>O; EXIT:C<O;",bars:bars)
         precondition(!signals[0].long && signals[1].long)
         let missing = try FuturesBacktest.formulaSignals("LONG:MA(C,3)>0;",bars:bars)
         precondition(missing[0].unavailableInput == "LONG")
         precondition(missing[2].unavailableInput == nil)
         do {
-            _ = try FuturesBacktest.run(bars:bars,signals:missing,p:p)
+            _ = try FuturesBacktest.request(bars:replay,signals:missing,p:p,startIndex:0)
             preconditionFailure("missing signal silently interpreted as false")
         } catch is FormulaFailure {}
         let missingMapped = try FuturesBacktest.mappedSignals("A:MA(C,3); B:C;",bars:bars,long:"",short:"",stop:"",crossA:"A",crossB:"B")
         precondition(missingMapped[1].unavailableInput != nil && missingMapped[3].unavailableInput == nil)
         let zeros = try FuturesBacktest.formulaSignals("LONG:0;",bars:bars)
-        let noTrades = try FuturesBacktest.run(bars:bars,signals:zeros,p:p)
-        precondition(noTrades.trades.isEmpty && zeros.allSatisfy { $0.unavailableInput == nil })
+        precondition(zeros.allSatisfy { $0.unavailableInput == nil && !$0.long && !$0.short })
         let missingStop = try FuturesBacktest.formulaSignals("LONG:1; STOP:DRAWNULL;",bars:bars)
         precondition(missingStop[0].stopPrice?.isNaN == true)
         do {
-            _ = try FuturesBacktest.run(bars:bars,signals:missingStop,p:p)
+            _ = try FuturesBacktest.request(bars:replay,signals:missingStop,p:p,startIndex:0)
             preconditionFailure("missing structural stop silently replaced")
         } catch is FormulaFailure {}
         let line = try FormulaProgram("A:EMA(C,2);")
@@ -88,13 +72,13 @@ struct StrategySelfTest {
         broken[2] = bar(103,104,94,101)
         let invalid = HuntConfirmation.calculate(broken,candidates:raw)
         precondition(invalid.invalidated == 1 && invalid.confirmed == 0)
-        let directional = try FuturesBacktest.run(bars:bars,signals:[.init(long:true),.init(exitLong:true),.init(),.init()],p:protect)
-        precondition(directional.trades.first?.reason == "结构失效")
-        let warmed = try FuturesBacktest.run(bars:bars,signals:[.init(long:true),.init(),.init(),.init()],p:p,startIndex:1)
-        precondition(warmed.trades.isEmpty && warmed.final == p.initial && warmed.equity.count == 3)
-        precondition(result.trades[0].plannedRisk == 44 && result.trades[0].fees == 4)
-        precondition(result.trades[0].initialStop == 97 && result.trades[0].initialTarget == 106)
-        precondition(abs(result.trades[0].realizedR-46.0/44.0) < 1e-9)
-        print("Backtest warmup exclusion, trade audit, net risk, causal retest and timeframe alignment checks passed")
+        let warmed = try FuturesBacktest.request(bars:replay,signals:[.init(long:true),.init(),.init(),.init()],p:p,startIndex:1)
+        precondition(!warmed.signals[0].long && warmed.startIndex == 1)
+        let json = """
+        {"engine":"Backtrader","note":"fixture","initial":50000,"final":50000,"trades":[],"equity":[50000,50000,50000],"maxDrawdown":0,"rejected":0,"ambiguous":0,"marginCalls":0}
+        """
+        let decoded = try JSONDecoder().decode(FuturesBacktest.ReplayResponse.self,from:Data(json.utf8))
+        precondition(decoded.engine == "Backtrader" && decoded.result.final == 50000)
+        print("Remote Backtrader contract, signal validation, causal retest and timeframe alignment passed")
     }
 }

@@ -470,6 +470,26 @@ enum MarketDataService {
 
     /// Read-only backtest: seed with the gateway SDK snapshot, then page the archive.
     /// The SDK depth is a per-query bound, not a total archive limit.
+    static func executeBacktest(_ payload: FuturesBacktest.ReplayRequest) async throws -> FuturesBacktest.ReplayResponse {
+        let url = try baseURL().appendingPathComponent("v1/backtest/run")
+        var request = authorizedRequest(url:url,timeoutInterval:135,cachePolicy:.reloadIgnoringLocalCacheData)
+        request.httpMethod = "POST"
+        request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+        request.httpBody = try JSONEncoder().encode(payload)
+        let (data,response) = try await httpSession.data(for:request)
+        guard let http = response as? HTTPURLResponse else { throw MarketDataError.invalidResponse }
+        guard http.statusCode == 200 else {
+            if http.statusCode == 429 { throw FormulaFailure("回测服务繁忙，请稍后重试") }
+            throw FormulaFailure("Backtrader 回测失败（HTTP \(http.statusCode)）")
+        }
+        let value = try JSONDecoder().decode(FuturesBacktest.ReplayResponse.self,from:data)
+        guard value.engine == "Backtrader", value.result.equity.count == payload.bars.count-payload.startIndex,
+              value.result.trades.allSatisfy({ $0.entryIndex >= payload.startIndex && $0.exitIndex >= $0.entryIndex && $0.exitIndex < payload.bars.count && $0.plannedRisk > 0 }) else {
+            throw MarketDataError.invalidResponse
+        }
+        return value
+    }
+
     static func backtestHistory(symbol: String, period: Int, count: Int) async throws -> [MarketBar] {
         let wanted = max(1, count)
         var indexed: [Int64:MarketBar] = [:]

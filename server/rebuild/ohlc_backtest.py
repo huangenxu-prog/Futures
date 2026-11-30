@@ -150,10 +150,17 @@ def run(request:Request):
             if i<=request.startIndex: return
             signal=request.signals[i-1]
             r=self.active
+            # Only count a same-bar conflict for already submitted protection;
+            # this is diagnostic, never an input to order placement.
+            if r and self.position and not r["closing"] and r["initialTarget"] is not None and all(o.alive() for o in r["protective"]) and len(r["protective"])==2:
+                high,low=float(self.data.high[0]),float(self.data.low[0])
+                if (low<=r["stop"] and high>=r["initialTarget"]) if r["side"]>0 else (high>=r["stop"] and low<=r["initialTarget"]):
+                    self.ambiguous+=1
             if i==last:
-                if r and self.position: self.flatten(r,"样本结束平仓")
+                if r and self.position and not r["closing"]: self.flatten(r,"样本结束平仓")
                 return
             if r and self.position:
+                if r["closing"]: return
                 opposite=signal.short if r["side"]>0 else signal.long
                 structure=signal.exitLong if r["side"]>0 else signal.exitShort
                 if signal.exit or opposite or structure:
