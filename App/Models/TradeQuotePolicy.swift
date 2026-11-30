@@ -135,6 +135,18 @@ enum TradeQuotePolicy {
         return false
     }
 
+    // Ticket presentation only. The first selected-contract request may be
+    // pending even when a display-only cached quote is present.
+    static func ticketWarning(completed: Bool, failed: Bool, timestampKnown: Bool,
+                              currentOrPaused: Bool, metadataReady: Bool) -> String? {
+        guard completed else { return nil }
+        if failed { return "报价查询失败" }
+        if !timestampKnown { return "报价时间未知，请核对价格" }
+        if !currentOrPaused { return "报价陈旧或时间异常" }
+        if !metadataReady { return "合约参数不完整" }
+        return nil
+    }
+
     static func isFresh(_ stamp: Stamp?, now: Date = Date()) -> Bool {
         guard let stamp else { return false }
         let age = now.timeIntervalSince(stamp.date)

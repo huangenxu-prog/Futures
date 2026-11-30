@@ -524,6 +524,7 @@ struct TradingCenterView: View {
     @State private var fundingStamp: TradeQuotePolicy.Stamp?
     @State private var tradeMetadataReady = false
     @State private var quoteError = false
+    @State private var selectedQuoteCompleted = false
     @State private var showAccount = false
     @State private var openedInitial = false
     var favoriteIDs: [String] = []
@@ -662,6 +663,7 @@ struct TradingCenterView: View {
                     pendingAction = nil; openingDraft = nil; quickSubmittedID = nil; cancelID = nil; closingSide = nil; closingSymbol = nil; closeConfirm = false
                     recentTradeQuotes.removeAll(); expandedHolding = nil
                     quoteStamp = nil; quoteFromSSE = false; fundingStamp = nil; tradeMetadataReady = false; quoteError = false
+                    selectedQuoteCompleted = false
                     selected = nil; detailedQuote = nil; optionQuote = nil; openedInitial = false
                 }
             }
@@ -1028,8 +1030,15 @@ struct TradingCenterView: View {
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(MarketPalette.divider))
         }.buttonStyle(.plain).disabled(quickOnly)
     }
+    private var ticketQuoteWarning: String? {
+        guard selected != nil else { return nil }
+        return TradeQuotePolicy.ticketWarning(completed: selectedQuoteCompleted,
+            failed: quoteError, timestampKnown: quoteStamp != nil,
+            currentOrPaused: quoteCurrentOrPaused(quoteStamp), metadataReady: tradeMetadataReady)
+    }
     private var tradeLatestLine: some View {
-        HStack(spacing: 4) {
+        let warning = ticketQuoteWarning
+        return HStack(spacing: 4) {
             Text("最新价").foregroundStyle(MarketPalette.muted)
             Text(tradePrice(selected?.last, option: selected?.isOption == true)).foregroundStyle(quoteColor(selected?.last))
             Spacer(minLength: 2)
@@ -1037,6 +1046,17 @@ struct TradingCenterView: View {
             Text(quoteChange.map { ($0 > 0 ? "+" : "") + tradePrice($0, option: selected?.isOption == true) + "/" + quoteChangeText } ?? "--")
                 .foregroundStyle(MarketPalette.movement(quoteChange))
         }.font(.system(size: 12)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
+            // Keep the existing quote-line height even when an actual warning is shown.
+            // The complete warning remains in the confirmation dialog.
+            .opacity(warning == nil ? 1 : 0)
+            .overlay {
+                if let warning {
+                    Text(warning).font(.system(size: 12)).foregroundStyle(Color.yellow)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityLabel(warning)
+                }
+            }
     }
     private var sharedTradeControls: some View {
         VStack(spacing: 8) {
@@ -1069,7 +1089,6 @@ struct TradingCenterView: View {
                 unifiedCloseButton
             }
             openingLimitNotice
-            tradeQuoteNotice
         }
     }
     private var perLotMargin: String {
@@ -1212,6 +1231,7 @@ struct TradingCenterView: View {
         if next > 0 { priceMode = .limit; selectedPrice = priceText(next) }
     }
     private func choose(_ c: PaperContract) {
+        selectedQuoteCompleted = false
         detailedQuote = nil; optionQuote = nil; expandedHolding = nil
         selected = c; selectedPrice = c.last.flatMap { $0.isFinite && $0 > 0 ? String($0) : nil } ?? ""
         priceMode = .opponent; selectedQuantity = 1; closeToday = false; quoteStamp = nil; quoteFromSSE = false; fundingStamp = nil; tradeMetadataReady = false; quoteError = false; selectionRequest = UUID()
@@ -1397,11 +1417,13 @@ struct TradingCenterView: View {
                                                                optionDetails: optionQuote, received: received)
             }
             quoteError = false
+            selectedQuoteCompleted = true
             if priceMode != .limit, selectedPrice.isEmpty, let last = selected?.last, last.isFinite, last > 0 { selectedPrice = String(last) }
             // Never replace a confirmed limit price on a quote update.
         } catch {
             guard !Task.isCancelled, selectionRequest == request, selected?.symbol == c.symbol else { return }
             quoteError = true
+            selectedQuoteCompleted = true
         }
     }
     private let frozenContractWidth: CGFloat = 100

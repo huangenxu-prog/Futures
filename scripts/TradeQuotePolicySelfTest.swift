@@ -20,6 +20,13 @@ import Foundation
         precondition(!TradeQuotePolicy.isFresh(c, now: c.date.addingTimeInterval(60)))
         precondition(!TradeQuotePolicy.isFresh(c, now: c.date.addingTimeInterval(-1)))
         precondition(!TradeQuotePolicy.isFresh(nil))
+        precondition(TradeQuotePolicy.ticketWarning(completed:false, failed:false, timestampKnown:false, currentOrPaused:false, metadataReady:false) == nil)
+        precondition(TradeQuotePolicy.ticketWarning(completed:false, failed:false, timestampKnown:true, currentOrPaused:false, metadataReady:false) == nil)
+        precondition(TradeQuotePolicy.ticketWarning(completed:true, failed:true, timestampKnown:true, currentOrPaused:true, metadataReady:true) == "报价查询失败")
+        precondition(TradeQuotePolicy.ticketWarning(completed:true, failed:false, timestampKnown:false, currentOrPaused:false, metadataReady:true) != nil)
+        precondition(TradeQuotePolicy.ticketWarning(completed:true, failed:false, timestampKnown:true, currentOrPaused:false, metadataReady:true) != nil)
+        precondition(TradeQuotePolicy.ticketWarning(completed:true, failed:false, timestampKnown:true, currentOrPaused:true, metadataReady:false) != nil)
+        precondition(TradeQuotePolicy.ticketWarning(completed:true, failed:false, timestampKnown:true, currentOrPaused:true, metadataReady:true) == nil)
         let night = TradeQuotePolicy.stamp("2026-11-30 23:00:00")!
         let later = TradeQuotePolicy.stamp("2026-11-30 23:17:00")!.date
         precondition(TradeQuotePolicy.isNormalSessionPause(night, symbol: "CZCE.MA701", now: later))
