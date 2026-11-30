@@ -91,6 +91,23 @@ enum TradeQuotePolicy {
         }
         var isEmpty: Bool { records.isEmpty && legacyID == nil }
     }
+    static func acceptsRevision(_ incoming: Int?, previous: Int?) -> Bool {
+        guard let previous else { return incoming.map { $0 >= 0 } ?? true }
+        guard let incoming else { return false }
+        return incoming >= previous
+    }
+
+    static func allCloseFillsPresent(_ fills: [(String, Int)], expected: Int) -> Bool {
+        guard expected > 0 else { return false }
+        var remaining = expected
+        var seen = Set<String>()
+        for (id, lots) in fills {
+            guard !id.isEmpty, seen.insert(id).inserted, lots > 0, lots <= remaining else { return false }
+            remaining -= lots
+        }
+        return remaining == 0
+    }
+
     struct Stamp: Comparable {
         let key: String
         let date: Date

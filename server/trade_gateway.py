@@ -196,7 +196,7 @@ def close_capacity(positions, symbol, direction, offset):
 
 
 def snapshot(account, positions, orders=None, fills=None):
-    fields = ("balance", "available", "margin", "float_profit", "close_profit", "commission", "market_value", "risk_ratio", "frozen_margin", "frozen_commission", "premium")
+    fields = ("balance", "available", "margin", "float_profit", "close_profit", "commission", "market_value", "risk_ratio", "frozen_margin", "frozen_commission", "frozen_premium", "premium")
     data = {field: number(getattr(account, field, None)) for field in fields}
     if data["balance"] is None or data["available"] is None:
         return None
@@ -484,14 +484,16 @@ class Session:
                             self.inflight -= 1
                         done.set()
                 updated = api.wait_update(deadline=time.time() + 0.10)
-                if not updated and self.data is not None and time.monotonic() < next_reconcile:
+                if updated:
+                    with self.data_lock:
+                        self.sdk_update_monotonic = time.monotonic()
+                if (self.data is not None and time.monotonic() < next_reconcile
+                        and not (updated and (api.is_changing([account, positions, orders, fills])
+                                             or (profit_tracker and profit_tracker.pending)))):
                     # The SDK owner is responsive. No entity changed on this timeout.
                     with self.data_lock:
                         self.snapshot_monotonic = time.monotonic()
                     continue
-                if updated:
-                    with self.data_lock:
-                        self.sdk_update_monotonic = time.monotonic()
                 data = snapshot(account, positions, orders, fills)
                 if profit_tracker is not None:
                     try:

@@ -54,7 +54,7 @@ private struct CloudSnapshot: Decodable {
         let margin: Double?
         let float_profit: Double?
         let close_profit: Double?
-        let commission, market_value, risk_ratio, frozen_margin, frozen_commission, premium: Double?
+        let commission, market_value, risk_ratio, frozen_margin, frozen_commission, frozen_premium, premium: Double?
     }
     struct Position: Decodable, Identifiable {
         let symbol: String
@@ -89,12 +89,15 @@ private struct CloudSnapshot: Decodable {
             status == "ALIVE" && !terminal && quantity > 0 && remaining > 0 && remaining <= quantity
         }
         var presentationState: String? {
-            TradeQuotePolicy.confirmedWorkingDisplay(display: display_state, status: status, quantity: quantity,
+            if display_state == "ALIVE", status == "ALIVE", !terminal, is_error != true,
+               is_online != true, exchange_order_id?.isEmpty == false, remaining == quantity { return "ACCEPTED" }
+            return TradeQuotePolicy.confirmedWorkingDisplay(display: display_state, status: status, quantity: quantity,
                 remaining: remaining, isOnline: is_online, isDead: is_dead, isError: is_error)
         }
         var stateText: String {
             guard quantity > 0, remaining >= 0, remaining <= quantity else { return "数量异常" }
             switch presentationState {
+            case "ACCEPTED": return "已受理"
             case "ALIVE": return "挂单"
             case "PARTIAL": return "部分成交"
             case "FILLED": return "已成"
@@ -207,7 +210,7 @@ private final class CloudTradeSession: ObservableObject {
         return true
     }
     func allowManualLogin() { manualLogout = false; retryAfter = .distantPast }
-    private var awaitingCancelID: String?
+    private var awaitingCancelIDs: Set<String> = []
     private var trackedOrders: [String: TradeQuotePolicy.PendingIntent] = [:]
     private var feedbackKeys: [String: String] = [:]
     private struct ReversePlan {
@@ -237,10 +240,8 @@ private final class CloudTradeSession: ObservableObject {
             return
         }
         let fills = (data.fills ?? []).filter { $0.order_id == intent.id }
-        guard Set(fills.map(\.id)).count == fills.count,
-              fills.allSatisfy({ $0.symbol == intent.symbol && $0.direction == intent.direction &&
-                                 $0.offset == intent.offset && $0.quantity > 0 }),
-              fills.reduce(0, { $0 + $1.quantity }) == intent.quantity,
+        guard fills.allSatisfy({ $0.symbol == intent.symbol && $0.direction == intent.direction && $0.offset == intent.offset }),
+              TradeQuotePolicy.allCloseFillsPresent(fills.map { ($0.id, $0.quantity) }, expected: intent.quantity),
               !pendingBook.contains(account: activeUsername, id: intent.id), snapshotUsable, canTrade else { return }
         reversePlan = nil
         _ = await submit(symbol: intent.symbol, direction: intent.direction, offset: "OPEN",
@@ -265,8 +266,9 @@ private final class CloudTradeSession: ObservableObject {
         "\(title),合约:\(order.symbol),手数:\(quantity)"
     }
     private func reconcile(_ data: CloudSnapshot) {
-        if let id = awaitingCancelID, trackedOrders[id] == nil, let order = data.orders?.first(where: { $0.id == id }), order.terminal {
-            awaitingCancelID = nil
+        for id in Array(awaitingCancelIDs) {
+            guard trackedOrders[id] == nil, let order = data.orders?.first(where: { $0.id == id }), order.terminal else { continue }
+            awaitingCancelIDs.remove(id)
             switch order.presentationState {
             case "CANCELED", "PARTIAL_CANCELED":
                 showFeedback(tradeNotice("撤单通知", order: order, quantity: order.remaining), transient: true, success: "撤单通知")
@@ -305,7 +307,7 @@ private final class CloudTradeSession: ObservableObject {
             if order.terminal {
                 feedbackKeys.removeValue(forKey: id)
                 trackedOrders.removeValue(forKey: id)
-                if awaitingCancelID == id { awaitingCancelID = nil }
+                awaitingCancelIDs.remove(id)
             }
             report(order, filled: filled)
         }
@@ -318,6 +320,8 @@ private final class CloudTradeSession: ObservableObject {
             showFeedback(tradeNotice("成交通知", order: order, quantity: filled), transient: true, success: "成交通知")
         case "PARTIAL":
             showFeedback(tradeNotice("部分成交", order: order, quantity: filled), transient: true, success: "部分成交")
+        case "ACCEPTED":
+            showFeedback(tradeNotice("委托受理", order: order, quantity: order.quantity), transient: true, success: "委托受理")
         case "ALIVE":
             showFeedback(tradeNotice("挂单通知", order: order, quantity: order.quantity), transient: true, success: "挂单通知")
         case "REJECTED":
@@ -334,7 +338,7 @@ private final class CloudTradeSession: ObservableObject {
         savedPendingAddress = address
         pendingBook = TradeQuotePolicy.PendingBook()
         pendingOrder = nil; pendingStoreReadable = false
-        feedbackTask?.cancel(); actionMessage = nil; successTitle = nil; awaitingCancelID = nil
+        feedbackTask?.cancel(); actionMessage = nil; successTitle = nil; awaitingCancelIDs.removeAll()
         if !isLive {
             let stored = TradeKeychain.read(address, kind: "pending")
             if stored.readable, let book = TradeQuotePolicy.PendingBook.restore(stored.value) {
@@ -372,7 +376,7 @@ private final class CloudTradeSession: ObservableObject {
     @Published private(set) var actionMessage: String?
     private var mutating = false
     var reversePending: Bool { reversePlan != nil }
-    var canTrade: Bool { signedIn && !isLive && snapshot?.order_submission_enabled != false && snapshot?.maintenance != true && !busy && !mutating && pendingStoreReadable && pendingBook.legacyID == nil }
+    var canTrade: Bool { signedIn && snapshotUsable && !isLive && snapshot?.order_submission_enabled != false && snapshot?.maintenance != true && !busy && !mutating && pendingStoreReadable && pendingBook.legacyID == nil }
     @discardableResult
     func submit(symbol: String, direction: String, offset: String, price: String, quantity: String, reverseAfterFill: Bool = false) async -> String? {
         guard canTrade, !reversePending, let url = endpoint, let token else { return nil }
@@ -417,14 +421,17 @@ private final class CloudTradeSession: ObservableObject {
         return id
     }
     func cancel(_ id: String) async {
-        guard signedIn, !isLive, snapshot?.maintenance != true, !busy, !mutating, let url = endpoint, let token else { return }
+        guard signedIn, !isLive, snapshot?.maintenance != true, !busy, !mutating,
+              snapshot?.orders?.first(where: { $0.id == id })?.potentiallyOpen == true,
+              let url = endpoint, let token else { return }
         mutating = true; busy = true
         // Invalidate pre-mutation reads; a fresh snapshot follows the command.
         refreshRequest = nil; snapshotRequestStarted = nil
         defer { mutating = false; busy = false }
+        awaitingCancelIDs.insert(id)
+        if reversePlan?.close.id == id { reversePlan = nil }
         do {
             _ = try await request(base: url, action: "cancel", key: accessKey, token: token, body: ["id": id])
-            awaitingCancelID = id
             showFeedback("网关已接收撤单指令，等待SDK回报")
         } catch {
             showFeedback("撤单结果未确认，请核对委托状态")
@@ -509,7 +516,7 @@ private final class CloudTradeSession: ObservableObject {
             let reply = try await request(base: url, action: "snapshot", key: accessKey, token: token, body: nil, afterRevision: afterMutation ? nil : lastRevision)
             guard current == generation, refreshRequest == requestID, !Task.isCancelled else { return }
             guard let data = reply.snapshot, accepts(data, mode: expectedMode) else { throw CloudTradeError.rejected }
-            if let revision = data.snapshot_revision, let lastRevision, revision < lastRevision { return }
+            guard TradeQuotePolicy.acceptsRevision(data.snapshot_revision, previous: lastRevision) else { return }
             lastRevision = data.snapshot_revision
             snapshotRequestStarted = started
             snapshot = data; error = nil
@@ -541,7 +548,7 @@ private final class CloudTradeSession: ObservableObject {
             _ = TradeKeychain.remove(activeAddress, kind: "session")
         }
         generation = UUID(); refreshRequest = nil; lastPollStarted = nil; snapshotRequestStarted = nil; snapshot = nil; signedIn = false; latencyMS = nil
-        feedbackTask?.cancel(); actionMessage = nil; successTitle = nil; trackedOrders.removeAll(); feedbackKeys.removeAll(); reversePlan = nil; lastFilledOrderID = nil; awaitingCancelID = nil
+        feedbackTask?.cancel(); actionMessage = nil; successTitle = nil; trackedOrders.removeAll(); feedbackKeys.removeAll(); reversePlan = nil; lastFilledOrderID = nil; awaitingCancelIDs.removeAll()
         token = nil; endpoint = nil; accessKey = ""; error = nil
         defer { busy = false }
         if let url, let session {
@@ -737,6 +744,9 @@ struct TradingCenterView: View {
                             LabeledContent("占用保证金", value: money(a.margin))
                             LabeledContent("浮动盈亏", value: money(a.float_profit))
                             LabeledContent("平仓盈亏", value: money(a.close_profit))
+                            if let amount = a.frozen_margin { LabeledContent("冻结保证金", value: money(amount)) }
+                            if let amount = a.frozen_premium { LabeledContent("冻结权利金", value: money(amount)) }
+                            if let fee = a.frozen_commission { LabeledContent("冻结手续费", value: money(fee)) }
                             if let fee = a.commission { LabeledContent("累计手续费", value: money(fee)) }
                             if let value = a.market_value { LabeledContent("期权市值", value: money(value)) }
                         }
@@ -1037,7 +1047,9 @@ struct TradingCenterView: View {
         quantity > 0 && quantity >= (openingMinimum ?? 1) && (openingMaximum.flatMap { $0 > 0 ? $0 : nil }.map { quantity <= $0 } ?? true)
     }
     private func closingQuantityAllowed(_ quantity: Int) -> Bool {
-        quantity > 0
+        let minimum = optionQuote?.minLimitVolume ?? detailedQuote?.minLimitVolume ?? 1
+        let maximum = optionQuote?.maxLimitVolume ?? detailedQuote?.maxLimitVolume ?? 0
+        return quantity >= max(1, minimum) && (maximum <= 0 || quantity <= maximum)
     }
     @ViewBuilder private var openingLimitNotice: some View {
         if let minimum = openingMinimum, minimum > 1, selectedQuantity < minimum {

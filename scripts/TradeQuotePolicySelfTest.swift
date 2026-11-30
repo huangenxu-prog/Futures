@@ -1,6 +1,16 @@
 import Foundation
 @main struct TradeQuotePolicySelfTest {
     static func main() {
+        precondition(TradeQuotePolicy.acceptsRevision(nil, previous: nil))
+        precondition(!TradeQuotePolicy.acceptsRevision(nil, previous: 3))
+        precondition(!TradeQuotePolicy.acceptsRevision(2, previous: 3))
+        precondition(TradeQuotePolicy.acceptsRevision(3, previous: 3))
+        precondition(TradeQuotePolicy.acceptsRevision(4, previous: 3))
+        precondition(!TradeQuotePolicy.allCloseFillsPresent([], expected: 2))
+        precondition(!TradeQuotePolicy.allCloseFillsPresent([("a", 1)], expected: 2))
+        precondition(!TradeQuotePolicy.allCloseFillsPresent([("a", 1), ("a", 1)], expected: 2))
+        precondition(!TradeQuotePolicy.allCloseFillsPresent([("a", Int.max), ("b", 1)], expected: Int.max))
+        precondition(TradeQuotePolicy.allCloseFillsPresent([("b", 1), ("a", 2)], expected: 3))
         let a = TradeQuotePolicy.stamp("2026-11-27 15:00:00.000000001")!
         let b = TradeQuotePolicy.stamp("2026-11-27 15:00:00.000000002")!
         let c = TradeQuotePolicy.stamp("2026-11-27 15:00:01")!
