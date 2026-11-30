@@ -30,6 +30,8 @@ struct ProfessionalChartHost: View {
 
 
     @State private var model: TradingChartModel = {
+        let started = DevicePerformanceCapture.shared.beginTiming()
+        defer { DevicePerformanceCapture.shared.endTiming("chart_init", started) }
         var configuration = TradingChartConfiguration()
         configuration.viewport.candleVisibleBars = 52
         configuration.viewport.minVisibleBars = 5
@@ -67,6 +69,7 @@ struct ProfessionalChartHost: View {
     @State private var sessionAxis = TradingSessionAxis()
     @State private var drawingsRestored = false
     @State private var historyDepth = 0
+    @State private var exhaustedHistoryBefore: Int64?
     @State private var historyTask: Task<Void, Never>?
 
     private var historyBudget: Int { ChartHistoryBudget.limit(period: period).bars }
@@ -191,7 +194,15 @@ struct ProfessionalChartHost: View {
         VStack(spacing: 0) {
             TradingChartView(model: model)
                 .frame(maxHeight: .infinity)
-            if displaySettings.enabled.contains(.intraday), !isReplay {
+            if let status = formulaStatus {
+                Text(status)
+                    .font(.caption2)
+                    .foregroundStyle(MarketPalette.muted)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 6)
+            }
+            if displaySettings.toolbarKinds.contains(.intraday), displaySettings.enabled.contains(.intraday), !isReplay {
                 IntradayPane(symbol:symbol,previousSettlement:previousSettlement,isActive:isInteractive)
                     .frame(height:120)
                     .id(symbol)
@@ -231,6 +242,8 @@ struct ProfessionalChartHost: View {
         .tradingChartStrings(chartStrings)
         .background(backgroundStyle.surface)
         .onAppear {
+            let started = DevicePerformanceCapture.shared.beginTiming()
+            defer { DevicePerformanceCapture.shared.endTiming("chart_appear", started, detail: "symbol=\(symbol) period=\(period) active=\(isInteractive)") }
             model.indicatorUpdateInterval = isReplay ? 0 : 5
             model.onVerticalSwipe = isReplay ? nil : onVerticalSwipe
             model.style = .candles
@@ -289,77 +302,50 @@ struct ProfessionalChartHost: View {
         }
     }
 
+    private var formulaStatus: String? {
+        let messages = model.indicators.compactMap { indicator -> String? in
+            guard indicator is QihuiFormulaIndicator,
+                  let status = model.output(for: indicator.id)?.statusText else { return nil }
+            return indicator.displayName + "：" + status
+        }
+        return messages.isEmpty ? nil : messages.joined(separator: "；")
+    }
+
+    private func indicatorLabel(_ title:String,active:Bool)->some View {
+        Text(title).font(.system(size:12,weight:active ? .semibold : .regular))
+            .foregroundStyle(active ? MarketPalette.accent : MarketPalette.muted)
+            .padding(.horizontal,6).frame(height:30).contentShape(Rectangle())
+    }
     private var indicatorToolbar: some View {
         HStack(spacing: 2) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 3) {
-                    ForEach(ChartIndicatorKind.available) { kind in
+                    ForEach(MovingAverageType.allCases.filter { displaySettings.toolbarAverages.contains($0) }) { type in
                         Button {
-                            displaySettings = displaySettings.toggle(kind)
+                            var updated=displaySettings
+                            updated.toggleAverageGroup(type)
+                            displaySettings=updated
                         } label: {
-                            Text(displaySettings.label(for: kind))
-                                .font(.system(size: 12,
-                                              weight: displaySettings.enabled.contains(kind) ? .semibold : .regular))
-                                .foregroundStyle(displaySettings.enabled.contains(kind)
-                                                 ? MarketPalette.accent : MarketPalette.muted)
-                                .padding(.horizontal, 6)
-                                .frame(height: 30)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button("设置参数", systemImage: "slider.horizontal.3") {
-                                showingIndicatorSettings = true
-                            }
-                            Button(displaySettings.enabled.contains(kind) ? "隐藏指标" : "显示指标") {
-                                displaySettings = displaySettings.toggle(kind)
-                            }
-                        }
+                            indicatorLabel(type.title,active:displaySettings.activeAverages.contains(type))
+                        }.buttonStyle(.plain)
+                        .contextMenu { Button("设置参数",systemImage:"slider.horizontal.3") { showingIndicatorSettings=true } }
                     }
-                    ForEach(displaySettings.formulas) { formula in
-                        Button {
-                            var updated = displaySettings
-                            if let index = updated.formulas.firstIndex(where: { $0.id == formula.id }) {
-                                updated.formulas[index].enabled.toggle()
-                                displaySettings = updated
-                            }
-                        } label: {
-                            Text(formula.name)
-                                .font(.system(size: 12, weight: formula.enabled ? .semibold : .regular))
-                                .foregroundStyle(formula.enabled ? MarketPalette.accent : MarketPalette.muted)
-                                .padding(.horizontal, 6)
-                                .frame(height: 30)
-                        }
-                        .buttonStyle(.plain)
+                    ForEach((ChartDisplaySettings.mainKinds + ChartDisplaySettings.subKinds).filter { displaySettings.toolbarKinds.contains($0) }) { kind in
+                        Button { displaySettings=displaySettings.toggle(kind) } label: {
+                            indicatorLabel(kind.title,active:displaySettings.enabled.contains(kind))
+                        }.buttonStyle(.plain)
+                        .contextMenu { Button("设置参数",systemImage:"slider.horizontal.3") { showingIndicatorSettings=true } }
                     }
-                    ForEach(displaySettings.additionalAverages) { average in
+                    ForEach(displaySettings.formulas.filter { displaySettings.toolbarFormulas.contains($0.id) }) { formula in
                         Button {
-                            var updated = displaySettings
-                            updated.toggleAverage(id: average.id)
-                            // Leave invalid combinations for the settings sheet to fix.
-                            if updated.isValid { displaySettings = updated }
-                            else { showingIndicatorSettings = true }
+                            var updated=displaySettings
+                            if let i=updated.formulas.firstIndex(where:{$0.id==formula.id}) {
+                                updated.formulas[i].enabled.toggle()
+                                displaySettings=updated
+                            }
                         } label: {
-                            Text(average.label)
-                                .font(.system(size: 12,
-                                              weight: average.enabled ? .semibold : .regular))
-                                .foregroundStyle(average.enabled ? MarketPalette.accent : MarketPalette.muted)
-                                .padding(.horizontal, 6)
-                                .frame(height: 30)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button("设置参数", systemImage: "slider.horizontal.3") {
-                                showingIndicatorSettings = true
-                            }
-                            Button(average.enabled ? "隐藏指标" : "显示指标") {
-                                var updated = displaySettings
-                                updated.toggleAverage(id: average.id)
-                                if updated.isValid { displaySettings = updated }
-                                else { showingIndicatorSettings = true }
-                            }
-                        }
+                            indicatorLabel(formula.name,active:formula.enabled)
+                        }.buttonStyle(.plain)
                     }
                 }
             }
@@ -424,6 +410,8 @@ struct ProfessionalChartHost: View {
 
     @MainActor
     private func attachChartFeed() {
+        let started = DevicePerformanceCapture.shared.beginTiming()
+        defer { DevicePerformanceCapture.shared.endTiming("chart_attach", started, detail: "symbol=\(symbol) period=\(period)") }
         feed.attach(key: feedKey, owner: feedOwner, fallback: bars,
                     receiveTail: { incoming in
             synchronizeTail(incoming)
@@ -532,7 +520,7 @@ struct ProfessionalChartHost: View {
                             scroll: earlierCandleChanged ? .preserve : .automatic)
             model.currentPrice = incoming.last?.close
             // A shorter first live page still supports older K-line paging.
-            model.hasMoreHistory = !isReplay && remainingHistory > 0 && incoming[0].time > historyCutoff
+            model.hasMoreHistory = !isReplay && remainingHistory > 0 && incoming[0].time > historyCutoff && exhaustedHistoryBefore != model.series.firstTime.flatMap { sessionAxis.actualTime(for: $0) }
         } else if let last = incoming.last, last != previous.last {
             model.update(chartCandle(last), interval: interval)
             model.currentPrice = last.close
@@ -608,10 +596,18 @@ struct ProfessionalChartHost: View {
                 // Never change the backtest endpoint's limit.
                 let depthLimit = min(8964, max(500, historyBudget + 300))
                 historyDepth = min(depthLimit, max(historyDepth, model.series.count + requested))
-                let page = try await MarketDataService.fetchOlderPage(
-                    symbol: symbol, period: period, before: before,
-                    count: max(5, requested), depth: historyDepth
-                )
+                let page: (bars: [MarketBar], retryAfter: Int?)
+                let requestStarted = DevicePerformanceCapture.shared.beginTiming()
+                do {
+                    page = try await MarketDataService.fetchOlderPage(
+                        symbol: symbol, period: period, before: before,
+                        count: max(5, requested), depth: historyDepth
+                    )
+                    DevicePerformanceCapture.shared.endTiming("history_request", requestStarted, detail: "symbol=\(symbol) period=\(period) depth=\(historyDepth) requested=\(requested) returned=\(page.bars.count) retry=\(page.retryAfter ?? 0)")
+                } catch {
+                    DevicePerformanceCapture.shared.endTiming("history_request", requestStarted, detail: "symbol=\(symbol) period=\(period) depth=\(historyDepth) failed=true cancelled=\(Task.isCancelled)")
+                    throw error
+                }
                 try Task.checkCancellation()
                 let older = Array(page.bars.filter { $0.time >= historyCutoff }.suffix(min(requested, remainingHistory)))
                 if older.isEmpty && !page.bars.isEmpty { model.hasMoreHistory = false; return }
@@ -626,12 +622,14 @@ struct ProfessionalChartHost: View {
                     return
                 }
                 if page.retryAfter != nil {
+                    exhaustedHistoryBefore = before
                     // No older bars at two depths; stop this chart's search.
                     // Reopening the chart can retry a transient upstream gap.
                     model.hasMoreHistory = false
                     return
                 }
                 if historyDepth >= depthLimit {
+                    exhaustedHistoryBefore = before
                     model.hasMoreHistory = false
                     model.isLoadingHistory = false
                     return

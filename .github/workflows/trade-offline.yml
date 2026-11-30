@@ -1,0 +1,13 @@
+name: Trade offline acceptance
+on:
+  push:
+    branches: [test]
+    paths: ['App/Views/CloudTradingAccountView.swift', 'server/trade_gateway.py', 'server/test_trade*.py', 'scripts/*trade-simulator*', '.github/workflows/trade-offline.yml']
+  workflow_dispatch:
+jobs:
+  trade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s server -p 'test_trade*.py'

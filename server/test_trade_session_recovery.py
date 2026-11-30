@@ -3,20 +3,141 @@ import unittest
 from unittest.mock import patch
 import trade_gateway as g
 
+class CommandQueueTests(unittest.TestCase):
+    def session(self):
+        with patch.object(g, "TRADE_MODE", "simulation"), patch.object(g.threading.Thread, "start"):
+            return g.Session("test", "password")
+
+    def handler(self, session, action, payload):
+        import io
+        import json
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        raw = json.dumps(payload).encode("utf-8")
+        return SimpleNamespace(path=g.PREFIX + action,
+            headers={"Content-Length": str(len(raw)), "Authorization": "Bearer " + session.token},
+            rfile=io.BytesIO(raw), authorized=lambda: True, reply=Mock())
+
+    def order(self, oid, **changes):
+        return dict(dict(id=oid, symbol="CZCE.SR701", direction="BUY", offset="OPEN",
+                         quantity=1, price=5000.), **changes)
+
+    def ready_session(self):
+        s = self.session()
+        s.data = {"account": {}}
+        s.snapshot_monotonic = g.time.monotonic()
+        return s
+
+    def run_worker(self, s, api):
+        import sys
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        api.get_account.return_value = SimpleNamespace(balance=1, available=1)
+        api.get_position.return_value = {}
+        api.get_order.return_value = {}
+        api.get_trade.return_value = {}
+        api.wait_update.side_effect = lambda **kw: (s.stop.set() or False)
+        sdk = SimpleNamespace(TqApi=Mock(return_value=api), TqAuth=Mock(), TqKq=Mock())
+        with patch.dict(sys.modules, {"tqsdk": sdk}), patch.object(g, "ORDER_LEDGER", None):
+            s.run("test", "password")
+
+    def test_single_inflight_admission_rejects_second_request(self):
+        s = self.ready_session()
+        s.inflight = 1
+        h = self.handler(s, "order", self.order("a"*32))
+        with patch.object(g, "SESSION", s), patch.object(g, "MAINTENANCE", g.threading.Event()):
+            g.Handler.handle_request(h, "POST")
+        h.reply.assert_called_once_with(409)
+        self.assertEqual(s.inflight, 1)
+        self.assertTrue(s.commands.empty())
+
+    def test_expired_unclaimed_commands_never_reach_sdk(self):
+        from unittest.mock import Mock
+        for action, payload in (("order", self.order("c"*32)), ("cancel", {"id": "c"*32})):
+            with self.subTest(action=action):
+                s = self.ready_session()
+                h = self.handler(s, action, payload)
+                e = Mock()
+                e.wait.return_value = False
+                e.is_set.return_value = False
+                with patch.object(g, "SESSION", s), patch.object(g, "MAINTENANCE", g.threading.Event()), patch.object(g.threading, "Event", return_value=e):
+                    g.Handler.handle_request(h, "POST")
+                h.reply.assert_called_once_with(503)
+                self.assertTrue(s.commands.queue[0][3]["abandoned"])
+                api = Mock()
+                self.run_worker(s, api)
+                self.assertTrue(api.wait_update.called)
+                self.assertEqual(s.inflight, 0)
+                self.assertFalse(s.seen)
+                api.insert_order.assert_not_called()
+                api.cancel_order.assert_not_called()
+
+    def test_started_timeout_is_uncertain_and_not_replayed(self):
+        from unittest.mock import Mock
+        s = self.ready_session()
+        h = self.handler(s, "order", self.order("d"*32))
+        e = Mock()
+        e.wait.return_value = False
+        e.is_set.return_value = False
+        enqueue = s.commands.put_nowait
+        def started(item):
+            item[3]["started"] = True
+            enqueue(item)
+        with patch.object(g, "SESSION", s), patch.object(g, "MAINTENANCE", g.threading.Event()), patch.object(g.threading, "Event", return_value=e), patch.object(s.commands, "put_nowait", side_effect=started):
+            g.Handler.handle_request(h, "POST")
+        h.reply.assert_called_once_with(503)
+        self.assertFalse(s.commands.queue[0][3].get("abandoned"))
+        api = Mock()
+        self.run_worker(s, api)
+        self.assertEqual(s.inflight, 0)
+        with patch.object(g, "ORDER_LEDGER", None):
+            self.assertEqual(s.submit_order(api, {}, g.validate_order(self.order("d"*32))), 200)
+        api.insert_order.assert_called_once()
+
+    def test_queue_full_does_not_admit_or_increment(self):
+        s = self.ready_session()
+        for _ in range(s.commands.maxsize):
+            s.commands.put_nowait(None)
+        h = self.handler(s, "order", self.order("e"*32))
+        with patch.object(g, "SESSION", s), patch.object(g, "MAINTENANCE", g.threading.Event()):
+            g.Handler.handle_request(h, "POST")
+        h.reply.assert_called_once_with(429)
+        self.assertEqual(s.inflight, 0)
+        self.assertEqual(s.commands.qsize(), s.commands.maxsize)
+
+
 class RecoveryTests(unittest.TestCase):
     def test_uncertain_order_is_not_replayed_or_reported_success(self):
         from unittest.mock import Mock
-        with patch.object(g.threading.Thread, "start"):
-            s = g.Session("test", "password")
-        api = Mock()
-        api.insert_order.side_effect = RuntimeError("unknown outcome")
-        payload = ("a"*32, "CZCE.SR701", "BUY", "OPEN", 1, 5000.)
-        with self.assertRaises(RuntimeError):
-            s.submit_order(api, {}, payload)
-        self.assertEqual(s.submit_order(api, {}, payload), 503)
-        self.assertEqual(s.submit_order(api, {"a"*32: object()}, payload), 200)
-        self.assertEqual(s.submit_order(api, {}, payload[:-1] + (5001.,)), 409)
-        api.insert_order.assert_called_once()
+        import tempfile
+        import os
+        with tempfile.TemporaryDirectory() as directory, patch.object(g, "ORDER_LEDGER", g.OrderIntentLedger(os.path.join(directory, "intents.sqlite3"))):
+            with patch.object(g.threading.Thread, "start"):
+                s = g.Session("test", "password")
+            api = Mock()
+            api.insert_order.side_effect = RuntimeError("unknown outcome")
+            payload = ("a"*32, "CZCE.SR701", "BUY", "OPEN", 1, 5000.)
+            with self.assertRaises(RuntimeError):
+                s.submit_order(api, {}, payload)
+            self.assertEqual(s.submit_order(api, {}, payload), 503)
+            from types import SimpleNamespace
+            fields = dict(exchange_id="CZCE", instrument_id="SR701", direction="BUY",
+                          offset="OPEN", limit_price=5000., volume_orign=1,
+                          volume_left=1, status="ALIVE", last_msg="", is_error=False,
+                          exchange_order_id="", insert_date_time=0)
+            oid = payload[0]
+            self.assertEqual(s.submit_order(api, {oid: SimpleNamespace(**fields)}, payload), 503)
+            for wrong in (dict(instrument_id="SR705"), dict(exchange_id="DCE"),
+                          dict(direction="SELL"), dict(offset="CLOSE"),
+                          dict(volume_orign=2), dict(limit_price=5001.)):
+                with self.subTest(wrong=wrong):
+                    mismatched = SimpleNamespace(**dict(fields, exchange_order_id="confirmed", **wrong))
+                    self.assertEqual(s.submit_order(api, {oid: mismatched}, payload), 409)
+            self.assertEqual(s.submit_order(api, {oid: SimpleNamespace(**dict(fields, exchange_order_id="confirmed"))}, payload), 200)
+            self.assertEqual(s.submit_order(api, {oid: SimpleNamespace(**dict(fields, status="FINISHED", volume_left=0))}, payload), 200)
+            self.assertEqual(s.submit_order(api, {oid: SimpleNamespace(**dict(fields, status="FINISHED", is_error=True))}, payload), 200)
+            self.assertEqual(s.submit_order(api, {}, payload[:-1] + (5001.,)), 409)
+            api.insert_order.assert_called_once()
 
     def test_successful_order_duplicate_does_not_resubmit(self):
         from unittest.mock import Mock
@@ -64,6 +185,33 @@ class RecoveryTests(unittest.TestCase):
                                                  volume=171, limit_price=5000., order_id="a"*32)
         self.assertEqual(s.submit_order(api, {}, payload, positions), 200)
         api.insert_order.assert_called_once()
+
+    def test_exact_confirmed_command_matrix_without_broker(self):
+        from unittest.mock import Mock, call
+        with patch.object(g.threading.Thread, "start"):
+            s = g.Session("test", "password")
+        api = Mock()
+        cases = [
+            ("CZCE.SR701", "BUY", "OPEN", 2, 5000.0),
+            ("DCE.m2701", "SELL", "OPEN", 3, 3012.5),
+            ("SHFE.ag2701", "SELL", "CLOSETODAY", 4, 15000.5),
+            ("SHFE.ag2701", "BUY", "CLOSE", 5, 14999.5),
+            ("DCE.m2701-C-3000", "BUY", "OPEN", 6, 18.5),
+            ("CZCE.SR701P5000", "SELL", "CLOSE", 7, 17.5),
+            ("INE.sc2701", "BUY", "CLOSETODAY", 1, 500.1),
+        ]
+        expected = []
+        for index, (symbol, direction, offset, qty, price) in enumerate(cases):
+            oid = format(index + 1, "032x")
+            with self.subTest(symbol=symbol, direction=direction, offset=offset):
+                payload = g.validate_order({"id": oid, "symbol": symbol,
+                    "direction": direction, "offset": offset, "quantity": qty, "price": price})
+                self.assertEqual(payload, (oid, symbol, direction, offset, qty, price))
+                self.assertEqual(s.submit_order(api, {}, payload, {}), 200)
+                self.assertEqual(s.submit_order(api, {}, payload, {}), 200)
+                expected.append(call(symbol=symbol, direction=direction, offset=offset,
+                                     volume=qty, limit_price=price, order_id=oid))
+        self.assertEqual(api.insert_order.call_args_list, expected)
 
     def test_close_today_and_history_are_checked_separately(self):
         from types import SimpleNamespace

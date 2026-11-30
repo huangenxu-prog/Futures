@@ -1,4 +1,11 @@
 """Upgrade the existing standalone Futures gateway from its installation directory."""
+
+# Historical deployment entry: frozen until production source is archived.
+if __name__ == "__main__":
+    import sys
+    print("QIHUI_LEGACY_DEPLOY_BLOCKED: historical source; use a separately verified release.", file=sys.stderr)
+    raise SystemExit(78)
+
 import fcntl
 import hashlib
 import json

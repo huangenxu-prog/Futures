@@ -2,7 +2,7 @@ name: iOS Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, test]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -13,6 +13,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Verify frozen client source baseline
+        run: python3 scripts/check-client-baseline.py
 
       - name: Select Xcode
         run: |
@@ -35,6 +38,11 @@ jobs:
           /tmp/intraday-test
           swiftc App/Models/PaperTrading.swift scripts/PaperTradingSelfTest.swift -o /tmp/paper-trading-test
           /tmp/paper-trading-test
+
+      - name: Verify cloud trade order states
+        run: |
+          swiftc App/Models/CloudOrderState.swift scripts/CloudOrderStateSelfTest.swift -o /tmp/cloud-order-state-test
+          /tmp/cloud-order-state-test
 
       - name: Verify sandboxed formula engine
         run: |
@@ -112,3 +120,14 @@ jobs:
           path: ${{ runner.temp }}/chart-replay
           if-no-files-found: warn
           retention-days: 7
+
+      - name: Capture offline trade screens
+        if: github.event_name == 'push' && github.ref == 'refs/heads/test'
+        run: bash scripts/capture-trade-simulator.sh "$RUNNER_TEMP/trade-captures"
+      - name: Upload trade screenshots
+        if: github.event_name == 'push' && github.ref == 'refs/heads/test'
+        uses: actions/upload-artifact@v4
+        with:
+          name: trade-simulator
+          path: ${{ runner.temp }}/trade-captures
+          if-no-files-found: error

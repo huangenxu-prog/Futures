@@ -1,8 +1,8 @@
 name: Detail pager UI regression
 on:
   push:
-    branches: ['fix/detail-native-vertical-pager']
-    paths: ['App/**', 'Tests/DetailPagerUITests/**', 'project.yml', '.github/workflows/detail-pager-ui.yml']
+    branches: [test]
+    paths: ['App/Views/InstrumentDetailView.swift', 'App/Views/LightMarketView.swift', 'Tests/DetailPagerUITests/**', 'project.yml', '.github/workflows/detail-pager-ui.yml']
   workflow_dispatch:
 
 jobs:

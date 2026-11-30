@@ -8,7 +8,7 @@ UDID="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=
 BUNDLE=com.huangenxu.futures
 xcrun simctl boot "$UDID" || true
 xcrun simctl bootstatus "$UDID" -b
-xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState unplugged --batteryLevel 100 || true
+xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState discharging --batteryLevel 100 || true
 xcrun simctl install "$UDID" "$APP"
 for mode in hollow native; do
     xcrun simctl terminate "$UDID" "$BUNDLE" || true
@@ -20,13 +20,18 @@ for mode in hollow native; do
     args=(-qihui-chart-replay)
     if [[ "$mode" == native ]]; then args+=(-qihui-native-candles); fi
     xcrun simctl launch "$UDID" "$BUNDLE" "${args[@]}"
-    for i in $(seq 1 25); do
+    for i in $(seq 1 60); do
         [[ -s "$DATA/Documents/chart-replay.json" ]] && break
         sleep 1
     done
     xcrun simctl io "$UDID" screenshot "$OUT/$mode.png"
     kill -INT "$RECORD" || true
     wait "$RECORD" || true
+    if [[ ! -s "$DATA/Documents/chart-replay.json" ]]; then
+        echo "Replay evidence missing after 60 seconds: $mode" >&2
+        xcrun simctl spawn "$UDID" log show --last 3m --predicate 'process == "Futures"' --style compact >"$OUT/$mode-app.log" 2>&1 || true
+        exit 1
+    fi
     cp "$DATA/Documents/chart-replay.json" "$OUT/$mode.json"
     test -s "$OUT/$mode.mp4"
 done

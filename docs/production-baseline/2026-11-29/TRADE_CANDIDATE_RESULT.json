@@ -1,0 +1,29 @@
+{
+  "baseline": "6105c5bd36449cc4892ccb2021f11b16031f04d71d553394637323c892815051",
+  "candidate": "d04b4c71c898025d6dc8de31df6ea1aee7318e6a63785b83d8a876b09c89894c",
+  "test_runner_commit": "e60e8473e7228aa09a40470d956ed356aafd83d1",
+  "passed": [
+    "valid_order",
+    "fractional_order_quantity",
+    "boolean_order_quantity",
+    "invalid_price",
+    "invalid_close_today",
+    "filled_state",
+    "unknown_terminal_cause",
+    "partial_cancel",
+    "same_id_no_resubmit",
+    "restart_no_replay",
+    "live_readonly_blocks_submission",
+    "direction_offset_forwarding",
+    "malformed_login_returns_400",
+    "unknown_position_not_flat",
+    "fractional_position_not_truncated",
+    "uncertain_order_not_success_from_placeholder",
+    "unstarted_timeout_not_left_executable",
+    "started_timeout_remains_uncertain"
+  ],
+  "failed": [],
+  "exit": 0,
+  "deployed": false,
+  "scope": "Owner-reported offline execution; no broker or real orders."
+}

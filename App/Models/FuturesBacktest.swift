@@ -12,6 +12,7 @@ struct BacktestParameters: Sendable {
     var targetR: Double
     var breakEvenAfterProfit = false
     var ignoreMargin = false
+    var reverseOnSignal = false
     var valid: Bool {
         [initial,multiplier,tick,marginRate,feePerSide,stopRisk,targetR].allSatisfy(\.isFinite)
         && initial > 0 && multiplier > 0 && tick > 0 && marginRate > 0 && marginRate <= 1
@@ -26,6 +27,8 @@ struct BacktestSignal: Sendable {
     var stopPrice: Double? = nil
     var exitLong = false
     var exitShort = false
+    // nil means all selected decision inputs are known; missing values are not false signals.
+    var unavailableInput: String? = nil
 }
 struct BacktestTrade: Sendable, Identifiable {
     let id: Int
@@ -72,6 +75,45 @@ enum FuturesBacktest {
         var breakEvenArmed = false
     }
 
+    static func mappedSignals(_ source:String,bars:[FormulaBar],long:String,short:String,stop:String, crossA:String="",crossB:String="",reverseCross:Bool=false) throws -> [BacktestSignal] {
+        try mappedSignals(FormulaProgram(source),bars:bars,long:long,short:short,stop:stop,crossA:crossA,crossB:crossB,reverseCross:reverseCross)
+    }
+
+    static func mappedSignals(_ program:FormulaProgram,bars:[FormulaBar],long:String,short:String,stop:String, crossA:String="",crossB:String="",reverseCross:Bool=false) throws -> [BacktestSignal] {
+        let outputs = try program.evaluate(bars,signalConditions:true)
+        let named = Dictionary(uniqueKeysWithValues:outputs.filter{$0.drawing == nil}.map{($0.name,$0.values)})
+        let crossing = !crossA.isEmpty && !crossB.isEmpty
+        guard crossing ? (crossA != crossB && named[crossA] != nil && named[crossB] != nil) : (!long.isEmpty || !short.isEmpty) else { throw FormulaFailure("请选择有效的交易信号") }
+        for name in [long,short,stop] where !name.isEmpty {
+            guard named[name] != nil else { throw FormulaFailure("映射已失效，请重新选择信号") }
+        }
+        func yes(_ key:String,_ i:Int)->Bool { guard let v=named[key]?[i] else {return false};return v.isFinite && v != 0 }
+        func cross(_ a:String,_ b:String,_ i:Int)->Bool {
+            guard i>0, let x=named[a]?[i],let y=named[b]?[i],let px=named[a]?[i-1],let py=named[b]?[i-1] else {return false}
+            return x>y && px<=py
+        }
+        func known(_ key: String, _ i: Int) -> Bool {
+            named[key]?[i]?.isFinite == true
+        }
+        return try bars.indices.map { i in
+            if i % 256 == 0 { try Task.checkCancellation() }
+            let l = crossing ? cross(reverseCross ? crossB:crossA,reverseCross ? crossA:crossB,i) : yes(long,i)
+            let sh = crossing ? cross(reverseCross ? crossA:crossB,reverseCross ? crossB:crossA,i) : yes(short,i)
+            let price = stop.isEmpty ? nil : named[stop]?[i]
+            let unavailable: String?
+            if crossing {
+                unavailable = [crossA,crossB].first { key in
+                    i == 0 || !known(key,i) || !known(key,i-1)
+                }
+            } else {
+                unavailable = [long,short].first { !$0.isEmpty && !known($0,i) }
+            }
+            // Missing structural stop must not silently become a fixed-risk entry.
+            return BacktestSignal(long:l,short:sh,stopPrice:stop.isEmpty ? nil : (price ?? Double.nan),
+                                  unavailableInput:unavailable)
+        }
+    }
+
     static func formulaSignals(_ source: String, bars: [FormulaBar]) throws -> [BacktestSignal] {
         let outputs = try FormulaProgram(source).evaluate(bars)
         let named = Dictionary(uniqueKeysWithValues:outputs.filter { $0.drawing == nil }.map { ($0.name,$0.values) })
@@ -79,9 +121,14 @@ enum FuturesBacktest {
             throw FormulaFailure("回测公式须输出 LONG 或 SHORT；可选 EXIT 与 STOP。均线本身不是交易规则。")
         }
         func yes(_ name:String,_ i:Int) -> Bool { (named[name]?[i] ?? 0) > 0 }
-        return bars.indices.map { i in
-            BacktestSignal(long:yes("LONG",i),short:yes("SHORT",i),exit:yes("EXIT",i),
-                           stopPrice:named["STOP"]?[i])
+        return try bars.indices.map { i in
+            if i % 256 == 0 { try Task.checkCancellation() }
+            let unavailable = ["LONG","SHORT","EXIT"].first {
+                named[$0] != nil && named[$0]?[i]?.isFinite != true
+            }
+            let stop = named["STOP"] == nil ? nil : (named["STOP"]?[i] ?? Double.nan)
+            return BacktestSignal(long:yes("LONG",i),short:yes("SHORT",i),exit:yes("EXIT",i),
+                                  stopPrice:stop,unavailableInput:unavailable)
         }
     }
 
@@ -118,22 +165,28 @@ enum FuturesBacktest {
         }
 
         for i in startIndex..<bars.count {
+            if i % 256 == 0 { try Task.checkCancellation() }
             let bar = bars[i]
             guard [bar.open,bar.high,bar.low,bar.close].allSatisfy(\.isFinite),
                   bar.high >= max(bar.open,bar.close),bar.low <= min(bar.open,bar.close) else { throw FormulaFailure("历史K线含无效价格") }
             if i > startIndex {
                 let signal = signals[i-1] // observed only at previous close
+                if let input = signal.unavailableInput {
+                    throw FormulaFailure("回测信号 \(input) 在第\(i)根历史K线上缺失，无法判断交易决策；请检查公式、预热或数据覆盖")
+                }
                 var exitedAtOpen = false
+                var reverseAllowed = false
                 if let pos = position {
                     let gapStop = pos.side > 0 ? bar.open <= pos.stop : bar.open >= pos.stop
                     if gapStop { close(pos,bar.open,i,pos.breakEvenArmed ? "跳空保本止损" : "跳空止损"); exitedAtOpen = true }
                     else if pos.side > 0 ? signal.exitLong : signal.exitShort {
                         close(pos,bar.open,i,"结构失效"); exitedAtOpen = true
                     } else if signal.exit || (pos.side > 0 ? signal.short : signal.long) {
+                        reverseAllowed = !signal.exit && (pos.side > 0 ? signal.short && !signal.long : signal.long && !signal.short)
                         close(pos,bar.open,i,"信号平仓"); exitedAtOpen = true
                     }
                 }
-                if position == nil && !exitedAtOpen && i < bars.count-1 && !signal.exit {
+                if position == nil && (!exitedAtOpen || (p.reverseOnSignal && reverseAllowed)) && i < bars.count-1 && !signal.exit {
                     if signal.long && signal.short { rejected += 1 }
                     else if signal.long || signal.short {
                         let side = signal.long ? 1 : -1
@@ -141,6 +194,7 @@ enum FuturesBacktest {
                         let intended = signal.stopPrice ?? (entry-Double(side)*riskDistance)
                         // Structural stops round outward; a default budget stop
                         // rounds inward, to the nearest exchange-valid tick.
+                        guard intended.isFinite else { throw FormulaFailure("第\(i)根历史K线的结构止损值缺失或无效，无法可靠模拟开仓") }
                         let stop = tickRound(intended,up:signal.stopPrice == nil ? side > 0 : side < 0)
                         let risk = (entry-stop)*Double(side)
                         let netRisk = (risk+slip)*unit+2*cost

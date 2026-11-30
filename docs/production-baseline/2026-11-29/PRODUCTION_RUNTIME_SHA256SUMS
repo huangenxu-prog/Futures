@@ -1,0 +1,3 @@
+0c8aee61f62d0a916814db87f01a496c665f4716f1aed7c4316c10b029295912  server/market_gateway.py
+23279522cd878d473982e95986a82c40a36ca114384d658dc210a50a0f092a0e  server/trade_gateway.py
+bca5ee50088f45b290f592cdf243429e0cdb216baef34151c163ef7d97bedeee  server/local_history.py

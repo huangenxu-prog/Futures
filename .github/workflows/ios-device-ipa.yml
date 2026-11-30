@@ -3,6 +3,7 @@ name: iOS Device IPA
 on:
   workflow_dispatch:
   push:
+    branches: [main, test]
     paths:
       - '.github/workflows/ios-device-ipa.yml'
       - 'App/**'
@@ -16,6 +17,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Verify frozen client source baseline
+        run: python3 scripts/check-client-baseline.py
 
       - name: Select Xcode
         run: |
@@ -33,6 +37,11 @@ jobs:
           /tmp/intraday-test
           swiftc App/Models/PaperTrading.swift scripts/PaperTradingSelfTest.swift -o /tmp/paper-trading-test
           /tmp/paper-trading-test
+
+      - name: Verify cloud trade order states
+        run: |
+          swiftc App/Models/CloudOrderState.swift scripts/CloudOrderStateSelfTest.swift -o /tmp/cloud-order-state-test
+          /tmp/cloud-order-state-test
 
       - name: Verify sandboxed formula engine
         run: |

@@ -2,6 +2,112 @@ import Foundation
 
 // TqSdk sends exchange-local China time, optionally with nanoseconds.
 enum TradeQuotePolicy {
+    // Persist the user-confirmed identity, never credentials or a trade instruction
+    // to be replayed. Exact equality mirrors the JSON request's Int/Double values.
+    struct PendingIntent: Codable, Equatable {
+        let id, account, symbol, direction, offset: String
+        let quantity: Int
+        let price: Double
+
+        func matches(account: String, id: String, symbol: String, direction: String,
+                     offset: String, quantity: Int, price: Double?) -> Bool {
+            self.account == account && self.id == id && self.symbol == symbol &&
+                self.direction == direction && self.offset == offset &&
+                self.quantity == quantity && self.price == price
+        }
+
+        static func hasAcknowledgement(status: String, display: String?, quantity: Int,
+                                       remaining: Int, exchangeID: String?, isOnline: Bool?,
+                                       isDead: Bool?, isError: Bool?) -> Bool {
+            guard quantity > 0, remaining >= 0, remaining <= quantity else { return false }
+            let terminal = status == "FINISHED" || isDead == true
+            guard terminal || status == "ALIVE" else { return false }
+            if let exchangeID, !exchangeID.isEmpty { return true }
+            if !terminal {
+                return isOnline == true && isError != true && remaining > 0
+            }
+            return (display == "FILLED" && remaining == 0 && isError != true) ||
+                (display == "REJECTED" && remaining == quantity && isError == true)
+        }
+    }
+    // One endpoint-scoped atomic Keychain value; records remain isolated by account.
+    // Legacy ID-only data cannot be attributed to an account automatically.
+    struct PendingBook: Codable, Equatable {
+        var version = 1
+        private(set) var records: [PendingIntent] = []
+        private(set) var legacyID: String?
+        init() {}
+
+        private static func validID(_ id: String) -> Bool {
+            id.utf8.count == 32 && id.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+        }
+        private static func valid(_ intent: PendingIntent) -> Bool {
+            validID(intent.id) && !intent.account.isEmpty && !intent.symbol.isEmpty && intent.price.isFinite
+        }
+        static func restore(_ raw: String?) -> PendingBook? {
+            guard let raw else { return PendingBook() }
+            let data = Data(raw.utf8)
+            if let book = try? JSONDecoder().decode(PendingBook.self, from: data) {
+                guard book.version == 1, book.records.allSatisfy(valid),
+                      Set(book.records.map(\.id)).count == book.records.count,
+                      book.legacyID == nil else { return nil }
+                return book
+            }
+            if let intent = try? JSONDecoder().decode(PendingIntent.self, from: data), valid(intent) {
+                var book = PendingBook()
+                book.records = [intent]
+                return book
+            }
+            if validID(raw) {
+                var book = PendingBook()
+                book.legacyID = raw
+                return book
+            }
+            return nil // Unknown/corrupt format is not an empty book.
+        }
+        func forAccount(_ account: String) -> [PendingIntent] {
+            records.filter { $0.account == account }
+        }
+        func firstID(account: String) -> String? {
+            legacyID ?? forAccount(account).first?.id
+        }
+        func contains(account: String, id: String) -> Bool {
+            records.contains { $0.account == account && $0.id == id }
+        }
+        mutating func append(_ intent: PendingIntent) -> Bool {
+            guard legacyID == nil, Self.valid(intent),
+                  !records.contains(where: { $0.id == intent.id }) else { return false }
+            records.append(intent)
+            return true
+        }
+        mutating func remove(account: String, id: String, manuallyReviewed: Bool = false) -> Bool {
+            if legacyID == id, manuallyReviewed {
+                legacyID = nil
+                return true
+            }
+            guard let index = records.firstIndex(where: { $0.account == account && $0.id == id }) else { return false }
+            records.remove(at: index)
+            return true
+        }
+        var isEmpty: Bool { records.isEmpty && legacyID == nil }
+    }
+    static func acceptsRevision(_ incoming: Int?, previous: Int?) -> Bool {
+        guard let previous else { return incoming.map { $0 >= 0 } ?? true }
+        guard let incoming else { return false }
+        return incoming >= previous
+    }
+
+    static func allCloseFillsPresent(_ fills: [(String, Int)], expected: Int) -> Bool {
+        guard expected > 0 else { return false }
+        var remaining = expected
+        var seen = Set<String>()
+        for (id, lots) in fills {
+            guard !id.isEmpty, seen.insert(id).inserted, lots > 0, lots <= remaining else { return false }
+            remaining -= lots
+        }
+        return remaining == 0
+    }
+
     struct Stamp: Comparable {
         let key: String
         let date: Date
@@ -36,6 +142,22 @@ enum TradeQuotePolicy {
         guard let current else { return true }
         guard let incoming else { return false }
         return incoming > current || (allowEqual && incoming == current)
+    }
+    // A user-confirmed close belongs to an exact contract, not the current UI selection.
+    // This is command identity validation, not a position or tradability rule.
+    static func matchesConfirmedContract(confirmed: String?, selected: String?) -> Bool {
+        guard let confirmed, !confirmed.isEmpty else { return false }
+        return confirmed == selected
+    }
+    // SDK ALIVE is not proof that the exchange accepted the order.
+    // False or missing is_online is not a rejection. This is presentation
+    // only: never use it to gate order or cancel commands.
+    static func confirmedWorkingDisplay(display: String?, status: String, quantity: Int,
+                                        remaining: Int, isOnline: Bool?, isDead: Bool?, isError: Bool?) -> String? {
+        guard display == "ALIVE" else { return display }
+        guard status == "ALIVE", quantity > 0, remaining == quantity,
+              isOnline == true, isDead != true, isError != true else { return "UNKNOWN" }
+        return display
     }
     // Nominal premium, excluding fees and seller margin. Reject overflow.
     static func premium(price: Double?, multiplier: Double?, quantity: Int) -> Double? {

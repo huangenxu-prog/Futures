@@ -1,0 +1,100 @@
+// Compiled only in the isolated simulator screenshot build.
+extension TradingCenterView {
+    @MainActor static func screenshot(_ scene: String) -> Self {
+        let options = scene != "futures"
+        let code = options ? "DCE.y2701-P-8500" : "SHFE.al2701"
+        let price = options ? 57.0 : 21240.0
+        let direction = options ? "long" : "short"
+        let state = CloudTradeSession.shared
+        let fixture = """
+        {"account":{"balance":866791,"available":852063,"margin":14728},"positions":[{"symbol":"\(code)","long":\(options ? 1 : 0),"short":\(options ? 0 : 1),"frozen_long":0,"frozen_short":0,"open_price_\(direction)":\(price),"float_profit":0}],"orders":[],"fills":[],"trade_mode":"simulation","simulation_orders":true,"snapshot_age_ms":0}
+        """
+        state.loadScreenshot(Data(fixture.utf8), notice: scene == "notice", code: code)
+        var view = TradingCenterView()
+        let option = options ? PaperOptionDetails(underlying:"DCE.y2701",side:"PUT",strike:8500) : nil
+        view._selected = State(initialValue: PaperContract(symbol:code,name:code,tick:options ? 0.5 : 5,multiplier:10,last:price,bid:price,ask:price,option:option))
+        view._tradeMetadataReady = State(initialValue: true)
+        if scene == "confirm" {
+            view._openingDraft = State(initialValue: OpeningDraft(symbol:code,action:"开多",title:"加多",price:String(price),quantity:1,priceMode:.limit,sourceStamp:nil))
+            view._pendingAction = State(initialValue: "开多")
+        }
+        return view
+    }
+}
+extension CloudTradeSession {
+    func loadScreenshot(_ fixture: Data, notice: Bool, code: String) {
+        snapshot = try! JSONDecoder().decode(CloudSnapshot.self, from: fixture)
+        snapshotRequestStarted = ProcessInfo.processInfo.systemUptime
+        signedIn = true
+        pendingStoreReadable = true
+        if notice { successTitle = "成交通知"; actionMessage = "成交通知,合约:\(code),手数:1" }
+    }
+}
+
+@MainActor private enum TradeWireTest {
+    static var sent: [[String: String]] = []
+    static var state: CloudSnapshot!
+    static func reply(action: String, body: [String: String]?) -> CloudReply {
+        if action == "order", let body { sent.append(body) }
+        return CloudReply(token: nil, snapshot: action == "snapshot" ? state : nil)
+    }
+    static func snapshot(symbol: String, order: [String:String]?, left: Int, terminal: Bool, revoked: Bool) throws -> CloudSnapshot {
+        var orders: [[String:Any]] = []
+        var fills: [[String:Any]] = []
+        if let order, let id = order["id"], let direction = order["direction"], let offset = order["offset"] {
+            orders.append(["id":id,"symbol":symbol,"direction":direction,"offset":offset,"price":57.0,"quantity":2,"remaining":left,
+                           "status":terminal ? "FINISHED" : "ALIVE","message":"","is_online":!terminal,"is_dead":terminal,
+                           "exchange_order_id":"offline-order","display_state":revoked ? "PARTIAL_CANCELED" : (left == 0 ? "FILLED" : "PARTIAL")])
+            for i in 0..<(2-left) {
+                fills.append(["id":"f" + String(i),"order_id":id,"symbol":symbol,"direction":direction,"offset":offset,
+                              "price":57.0,"quantity":1,"time_ns":1])
+            }
+        }
+        let raw: [String:Any] = ["account":["available":10000],"positions":[],"orders":orders,"fills":fills,"simulation_orders":true,
+                                 "trade_mode":"simulation","order_submission_enabled":true,"snapshot_age_ms":0]
+        return try JSONDecoder().decode(CloudSnapshot.self, from: JSONSerialization.data(withJSONObject: raw))
+    }
+    static func run() async throws {
+        for symbol in ["SHFE.al2701","DCE.y2701-P-8500","DCE.y2701-C-8700"] {
+            for revoke in [true,false] {
+                sent = []
+                let session = CloudTradeSession()
+                state = try snapshot(symbol:symbol,order:nil,left:2,terminal:false,revoked:false)
+                session.prepareOffline(state)
+                let direction = symbol.hasSuffix("8700") ? "BUY" : "SELL"
+                let offset = symbol.hasPrefix("SHFE.") ? "CLOSETODAY" : "CLOSE"
+                let id = await session.submit(symbol:symbol,direction:direction,offset:offset,price:"57",quantity:"2",reverseAfterFill:true)
+                precondition(id != nil && sent.count == 1 && sent[0]["offset"] == offset)
+                let close = sent[0]
+                state = try snapshot(symbol:symbol,order:close,left:1,terminal:false,revoked:false)
+                await session.refresh(afterMutation:true)
+                precondition(sent.count == 1)
+                state = try snapshot(symbol:symbol,order:close,left:revoke ? 1 : 0,terminal:true,revoked:revoke)
+                await session.refresh(afterMutation:true)
+                await session.refresh(afterMutation:true)
+                precondition(sent.count == (revoke ? 1 : 2))
+                if !revoke {
+                    precondition(sent[1]["offset"] == "OPEN" && sent[1]["direction"] == direction && sent[1]["symbol"] == symbol &&
+                                 sent[1]["id"] != id && sent[1]["quantity"] == "2" && Double(sent[1]["price"] ?? "") == 57)
+                }
+            }
+        }
+    }
+}
+extension CloudTradeSession {
+    func prepareOffline(_ data: CloudSnapshot) {
+        let address = "https://offline.invalid/" + UUID().uuidString
+        install(data,token:"offline",url:URL(string:address)!,address:address,key:"offline",username:"offline",requestStarted:ProcessInfo.processInfo.systemUptime)
+    }
+}
+struct TradeWireTestView: View {
+    var body: some View {
+        Text("Offline transaction regression").task {
+            do {
+                try await TradeWireTest.run()
+                let output = FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask)[0].appendingPathComponent("trade-regression-ok")
+                try Data("PASS".utf8).write(to:output)
+            } catch { fatalError(String(describing:error)) }
+        }
+    }
+}

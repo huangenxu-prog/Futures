@@ -1,4 +1,11 @@
 """Upgrade only an installed, read-only Qihui simulation service to order-capable TqKq."""
+
+# Historical deployment entry: frozen until production source is archived.
+if __name__ == "__main__":
+    import sys
+    print("QIHUI_LEGACY_DEPLOY_BLOCKED: historical source; use a separately verified release.", file=sys.stderr)
+    raise SystemExit(78)
+
 import base64
 import hashlib
 import json

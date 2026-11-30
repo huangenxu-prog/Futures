@@ -50,17 +50,26 @@ def show(symbol, period, source, data):
 def differences(left, right, left_name, right_name):
     by_time = {bar["time"]: bar for bar in left}
     mismatches = []
+    compared = 0
+    missing = 0
     for current in right[-12:]:
         previous = by_time.get(current["time"])
         if previous is None:
+            missing += 1
             continue
+        compared += 1
         fields = [field for field in ("open", "high", "low", "close", "volume")
                   if previous[field] != current[field]]
         if fields:
             stamp = datetime.fromtimestamp(current["time"], tz=CST).strftime("%m-%d %H:%M")
             mismatches.append((stamp, fields))
-    print(f"{left_name} vs {right_name}: "
-          + (str(mismatches) if mismatches else "相同时间戳的OHLCV无差异"))
+    if compared == 0:
+        conclusion = "无重叠时间戳，无法比较"
+    elif mismatches:
+        conclusion = str(mismatches)
+    else:
+        conclusion = "仅已比较的时间戳OHLCV无差异"
+    print(f"{left_name} vs {right_name}: 已比较 {compared} 根，未匹配 {missing} 根；" + conclusion)
 
 
 def main():

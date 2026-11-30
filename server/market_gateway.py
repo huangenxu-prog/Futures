@@ -326,8 +326,26 @@ def supported_product(product):
     return any(item["id"] == product for item in product_catalog())
 
 
+def normalize_market_symbol(symbol):
+    """Accept recent YYMM CZCE aliases, retaining the SDK's YMM identity.
+
+    Never collapse a distant historical decade into a current contract.
+    Other exchanges, product codes and canonical SDK codes are unchanged.
+    """
+    match = re.fullmatch(r"(CZCE\.[A-Z]+)([0-9]{4})(-?[CP]-?[0-9]+(?:\.[0-9]+)?)?", symbol or "")
+    if not match:
+        return symbol
+    product, yymm, suffix = match.groups()
+    year, month = 2000 + int(yymm[:2]), int(yymm[2:])
+    now_year = time.gmtime(time.time() + 8 * 3600).tm_year
+    if not 1 <= month <= 12 or not now_year - 1 <= year <= now_year + 2:
+        raise ValueError("ambiguous or invalid CZCE delivery month")
+    return product + yymm[1:] + (suffix or "")
+
+
 def quote_symbol(symbol):
     """Continuous chart for a product, exact chart for a delivery month."""
+    symbol = normalize_market_symbol(symbol)
     if re.fullmatch(r"(CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+", symbol or ""):
         return "KQ.m@" + symbol
     return symbol
@@ -343,6 +361,10 @@ def supported_symbol(symbol):
     # as exact delivery months. Do not bypass catalog validation.
     if re.fullmatch(r"(CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+", symbol or ""):
         return supported_product(symbol)
+    try:
+        symbol = normalize_market_symbol(symbol)
+    except ValueError:
+        return False
     underlying = option_underlying_code(symbol)
     return supported_product(contract_product(underlying or symbol))
 
@@ -515,17 +537,43 @@ def exact_option_quote(symbol, underlying):
         QUERY_WORKER.release_api(api)
 
 
+def cached_option_codes(api, underlying):
+    import hashlib
+    import json
+    import os
+    import time
+    from pathlib import Path
+    path = Path("/root/tq_test/cache/options") / (hashlib.sha256(underlying.encode()).hexdigest() + ".json")
+    try:
+        data = json.loads(path.read_text())
+        age = time.time() - data["saved"]
+        codes = data["codes"]
+        if 0 <= age < 1800 and data["underlying"] == underlying and isinstance(codes, list) and codes and all(isinstance(c, str) and option_underlying_code(c) == underlying for c in codes):
+            return codes
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    codes = list(api.query_options(underlying, expired=False))
+    if codes:
+        try:
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(dict(underlying=underlying, saved=time.time(), codes=codes)))
+            os.replace(tmp, path)
+        except OSError:
+            pass
+    return codes
+
+
 @reusable_query
 @cached_short_query
 def option_chain(underlying):
     api = QUERY_WORKER.acquire_api()
     try:
-        codes = list(api.query_options(underlying, expired=False))
+        codes = cached_option_codes(api, underlying)
         result = []
         for start in range(0, len(codes), 64):
             batch = codes[start:start + 64]
             for code, quote in zip(batch, api.get_quote_list(batch)):
-                if (quote.underlying_symbol == underlying and math.isfinite(quote.strike_price)
+                if (quote.underlying_symbol == underlying and not getattr(quote, "expired", False) and math.isfinite(quote.strike_price)
                         and quote.option_class in ("CALL", "PUT")):
                     row = option_quote_row(code, quote)
                     result.append(row)
@@ -808,7 +856,7 @@ class LiveQuoteHub:
                     with self.condition:
                         self.exact_quotes = exact
                     now = time.monotonic()
-                    if current != last_published and now - last_sent >= 0.15:
+                    if current != last_published:
                         self.publish(current)
                         last_published = current
                         last_sent = now
@@ -863,17 +911,17 @@ KLINE_MAX_SERIES = 8
 KLINE_DATA_LENGTH = 2
 KLINE_HISTORY_LENGTH = 1200  # prefetch recent history once per symbol/period
 KLINE_DISK_HISTORY_LENGTH = 8964  # preserve older pages on VPS across visits
-KLINE_MAX_MEMORY_SERIES = 24   # soft LRU bound; active readers take precedence
+KLINE_MAX_MEMORY_SERIES = 64   # soft LRU bound; active readers take precedence
 KLINE_HISTORY_REFRESH_SECONDS = 600
 # The favorites' stored history need not be re-downloaded every 10 minutes.
 # Opening a chart always requests an up-to-date reconciliation separately.
 KLINE_WARM_HISTORY_FRESH_SECONDS = 900
 KLINE_SAVE_INTERVAL = 30
 KLINE_CACHE_DIR = os.environ.get("QIHUI_KLINE_CACHE_DIR", "/root/tq_test/cache/klines")
-KLINE_PERIOD_ORDER = (900, 300, 1800, 3600, 60, 86400)
+KLINE_PERIOD_ORDER = (900, 300, 1800, 3600, 7200, 60, 86400)
 # Watchlist hints only; leave the disabled legacy offline planner compatible.
 FAVORITE_WARM_PERIODS = (900, 1800, 3600, 7200, 86400)
-FAVORITE_WARM_MIN_AVAILABLE_KIB = 600 * 1024
+FAVORITE_WARM_MIN_AVAILABLE_KIB = 1024 * 1024
 
 
 def favorite_warm_memory_ok():
@@ -918,7 +966,7 @@ def next_kline_stream_event(symbol, previous, incoming, count, force_full=False)
 class KlineFileCache:
     """Atomic, bounded, non-database cache. Never stores account credentials."""
 
-    def __init__(self, directory=KLINE_CACHE_DIR, max_files=1800):
+    def __init__(self, directory=KLINE_CACHE_DIR, max_files=3000):
         self.directory = Path(directory)
         self.max_files = max_files
         self.writes = 0
@@ -929,7 +977,7 @@ class KlineFileCache:
             raise ValueError("invalid cache key")
         return self.directory / (symbol.replace("@", "_") + "_" + str(period) + ".json")
 
-    def read(self, key):
+    def read(self, key, *, frame=False):
         try:
             path = self.path(key)
             if path.stat().st_size > 2_000_000:
@@ -956,11 +1004,20 @@ class KlineFileCache:
                     if isinstance(value, (int, float)) and math.isfinite(value) and value >= 0:
                         row[field] = int(value)
                 valid.append(row)
-            return merge_kline_bars([], valid, limit=KLINE_DISK_HISTORY_LENGTH), float(payload.get("saved_at", 0))
+            rows = merge_kline_bars([], valid, limit=KLINE_DISK_HISTORY_LENGTH)
+            if frame:
+                first, last, synced = payload.get("history_frame", [0, 0, 0])
+                if synced and rows:
+                    # Other writers (older pages / prefetch) do not certify a frame.
+                    newer_on_disk = rows[-1]["time"] > last
+                    rows = [row for row in rows if first <= row["time"] <= last]
+                    return rows, 0 if newer_on_disk else synced
+                return rows, 0
+            return rows, float(payload.get("saved_at", 0))
         except (OSError, ValueError, TypeError, AttributeError, json.JSONDecodeError):
             return [], 0.0
 
-    def write(self, key, bars, *, older=False):
+    def write(self, key, bars, *, older=False, history_frame=None):
         if not bars:
             return
         # A separate systemd historical prefetch job also writes these files.
@@ -973,14 +1030,14 @@ class KlineFileCache:
                 os.fchmod(lock_file.fileno(), 0o600)
                 fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
                 try:
-                    self._write_locked(key, bars, older=older)
+                    self._write_locked(key, bars, older=older, history_frame=history_frame)
                 finally:
                     fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
         except (OSError, ValueError) as exc:
             print("K线缓存跨进程写入失败:", type(exc).__name__,
                   str(exc)[:100], flush=True)
 
-    def _write_locked(self, key, bars, *, older=False):
+    def _write_locked(self, key, bars, *, older=False, history_frame=None):
         target = self.path(key)
         temporary = None
         try:
@@ -989,14 +1046,23 @@ class KlineFileCache:
             # Updating the current bar must not delete already-downloaded
             # older pages; pagination backfills must not overwrite recent
             # candles with a stale historical snapshot.
+            certified_write = history_frame is not None and history_frame[2] > 0
+            if history_frame is None and target.exists():
+                try:
+                    history_frame = json.loads(target.read_bytes()).get("history_frame")
+                except (ValueError, AttributeError):
+                    pass
             persisted, _ = self.read(key)
+            if certified_write:
+                first, last, _ = history_frame
+                persisted = [row for row in persisted if not first <= row["time"] <= last]
             combined = (merge_kline_bars(bars, persisted,
                                          limit=KLINE_DISK_HISTORY_LENGTH)
                         if older else merge_kline_bars(
                             persisted, bars, limit=KLINE_DISK_HISTORY_LENGTH))
             content = json.dumps({
                 "symbol": key[0], "period": key[1], "saved_at": time.time(),
-                "bars": combined
+                "history_frame": history_frame or [0, 0, 0], "bars": combined
             }, allow_nan=False, separators=(",", ":")).encode("utf-8")
             with tempfile.NamedTemporaryFile(dir=self.directory, prefix=".tmp-",
                                              delete=False) as handle:
@@ -1038,6 +1104,7 @@ class SharedKlineHub:
         self.cache = {}             # key -> (deduplicated bars, version)
         self.cached_used = {}       # key -> monotonic LRU clock
         self.live_tail = {}         # last 2 authoritative live bars
+        self.live_observed = {}       # monotonic receipt of last distinct exchange observation
         self.live_timing = {}       # key -> (version, TqSdk observation epoch)
         self.last_saved = {}
         self.file_write_lock = threading.Lock()
@@ -1058,8 +1125,12 @@ class SharedKlineHub:
         self.connected = False
         self.error = None
 
+    @property
+    def max_memory_series(self):
+        return KLINE_MAX_MEMORY_SERIES
+
     def _trim_cache_locked(self, protect=None):
-        while len(self.cache) > KLINE_MAX_MEMORY_SERIES:
+        while len(self.cache) > self.max_memory_series:
             evictable = [(self.cached_used.get(old, 0), old)
                          for old in self.cache if old != protect
                          and old not in self.entries
@@ -1070,19 +1141,23 @@ class SharedKlineHub:
             del self.cache[oldest]
             self.cached_used.pop(oldest, None)
             self.live_tail.pop(oldest, None)
+            self.live_observed.pop(oldest, None)
             self.live_timing.pop(oldest, None)
             self.history_completed.discard(oldest)
+            self.last_history.pop(oldest, None)
 
     def _restore_locked(self, key):
         if key in self.cache or self.store is None:
             return
-        bars, saved_at = self.store.read(key)
+        bars, synced = self.store.read(key, frame=True)
         if bars:
             self.cache[key] = (bars[-KLINE_HISTORY_LENGTH:], 1)
             self.cached_used[key] = time.monotonic()
             # A disk file is instantly displayable but must be reconciled
             # before being treated as a current exchange snapshot.
-            self.last_history[key] = max(0, saved_at)
+            self.last_history[key] = synced
+            if synced:
+                self.history_completed.add(key)
             self._trim_cache_locked(protect=key)
 
     def _schedule_locked(self, key, urgent=False):
@@ -1100,11 +1175,9 @@ class SharedKlineHub:
             if urgent and self.background_history:
                 dropped = self.background_history.pop()
                 self.pending_history.discard(dropped)
-                self.history_enqueued.pop(dropped, None)
             else:
                 return
         self.pending_history.add(key)
-        self.history_enqueued[key] = time.monotonic()
         (self.urgent_history if urgent else self.background_history).append(key)
         self.condition.notify_all()
 
@@ -1131,6 +1204,8 @@ class SharedKlineHub:
                         raise KlineCapacityError("kline_subscription_limit")
                     victim = min(inactive)[1]
                     del self.entries[victim]
+                    self.live_tail.pop(victim, None)
+                    self.live_observed.pop(victim, None)
                     self.generation += 1  # TqSdk cannot unsubscribe old serials
                 self.entries[key] = {
                     "used": time.monotonic(), "listeners": 0, "waiters": 0,
@@ -1160,38 +1235,55 @@ class SharedKlineHub:
                 entry["used"] = time.monotonic()
             self.condition.notify_all()
 
-    def publish(self, key, bars, *, history=False, received_at=None):
+    def publish(self, key, bars, *, history=False, received_at=None, history_started=None):
         if not bars:
             return
         to_save = None
         with self.condition:
             self._restore_locked(key)
             previous, version = self.cache.get(key, ([], 0))
+            cache_end = previous[-1]["time"] if previous else 0
             if history:
-                # A completed candle is authoritative after backfill. The
-                # live two-bar subscription may have captured the *previous*
-                # candle before it was finalized; do not overwrite that
-                # completed candle with a stale live-tail copy.
-                combined = merge_kline_bars(previous, bars)
-                newest_history_time = max(bar["time"] for bar in bars)
-                live_tail = self.live_tail.get(key, [])
-                newest_live = max(live_tail, key=lambda bar: bar["time"],
-                                  default=None)
-                # Preserve only the current/live-most-recent candle.
-                # The preceding candle may have finalized since a 2-bar
-                # subscription captured it, even when the history snapshot
-                # itself has not received the new candle yet.
-                if newest_live is not None and newest_live["time"] >= newest_history_time:
-                    combined = merge_kline_bars(combined, [newest_live])
+                live = self.live_tail.get(key, [])
+                end = bars[-1]["time"]
+                if (live and live[0]["time"] > end) or cache_end > max(
+                        end, live[-1]["time"] if live else 0):
+                    # The history worker has not caught the retained live pair.
+                    self.history_retry_after[key] = time.monotonic() + 3
+                    print(f"QIHUI_FIRST_FRAME event=history gap=unbridged key={key} "
+                          f"cache_tail={cache_end} history_tail={end} "
+                          f"live_tail={live[-1]['time'] if live else 0}", flush=True)
+                    return False
+                # The SDK window supplies the complete recent series. An old
+                # disconnected prefix remains available to historical pagination.
+                combined = merge_kline_bars([], bars)
+                concurrent_live = (history_started is None
+                                   or self.live_observed.get(key, 0) >= history_started)
+                if live and (live[-1]["time"] > end or live[-1]["time"] == end and concurrent_live):
+                    combined = merge_kline_bars(combined, live[-1:])
                 self.last_history[key] = time.time()
+                self.history_completed.add(key)
+                self.condition.notify_all()
             else:
-                # Exchange calendar gaps are not automatically filled. A
-                # discontinuity merely schedules a genuine TqSdk backfill.
-                if previous and max(bar["time"] for bar in bars) > (
-                        previous[-1]["time"] + 3 * key[1]):
+                live = bars[-2:]
+                prior_live = self.live_tail.get(key, [])
+                if prior_live and live[-1]["time"] < prior_live[-1]["time"]:
+                    return
+                if live != prior_live:
+                    self.live_observed[key] = time.monotonic()
+                self.live_tail[key] = list(live)
+                times = {bar["time"] for bar in live}
+                if not previous or (live[-1]["time"] > cache_end and cache_end not in times):
                     self._schedule_locked(key, urgent=True)
-                self.live_tail[key] = list(bars)[-2:]
-                combined = merge_kline_bars(previous, bars)
+                    if not prior_live or prior_live[-1]["time"] != live[-1]["time"]:
+                        print(f"QIHUI_FIRST_FRAME event=hold gap=no_overlap key={key} "
+                              f"cache_tail={cache_end} live_tail={live[-1]['time']}", flush=True)
+                    return
+                if live[-1]["time"] < cache_end:
+                    return
+                # Replayed observations must not undo a finalized history correction.
+                updates = [bar for bar in live if bar not in prior_live]
+                combined = merge_kline_bars(previous, updates)
             if combined != previous:
                 self.cache[key] = (combined, version + 1)
                 if not history and received_at is not None:
@@ -1212,17 +1304,20 @@ class SharedKlineHub:
             else:
                 self._queue_live_write(key, to_save)
 
+        return True
+
     def _persist_latest(self, key, fallback):
         with self.file_write_lock:
             with self.condition:
                 newest = self.cache.get(key, (fallback, 0))[0]
-            self.store.write(key, newest)
+                synced = self.last_history.get(key, 0)
+            self.store.write(key, newest, history_frame=[newest[0]["time"], newest[-1]["time"], synced])
 
     def _queue_live_write(self, key, bars):
         with self.condition:
             self.pending_disk_writes[key] = bars
             self.pending_disk_writes.move_to_end(key)
-            while len(self.pending_disk_writes) > KLINE_MAX_SERIES:
+            while len(self.pending_disk_writes) > self.max_series:
                 dropped, _ = self.pending_disk_writes.popitem(last=False)
                 self.last_saved.pop(dropped, None)
             if self.disk_writer is None or not self.disk_writer.is_alive():
@@ -1245,10 +1340,11 @@ class SharedKlineHub:
                             continue
                         key, fallback = self.pending_disk_writes.popitem(last=False)
                         newest = self.cache.get(key, ([], 0))[0]
+                        synced = self.last_history.get(key, 0)
                     # Evicted keys are already recoverable from disk/history;
                     # don't persist an obsolete queued frame over newer data.
                     if newest:
-                        self.store.write(key, newest)
+                        self.store.write(key, newest, history_frame=[newest[0]["time"], newest[-1]["time"], synced])
             except Exception as exc:
                 print("K线异步写盘失败:", type(exc).__name__, flush=True)
 
@@ -1258,17 +1354,33 @@ class SharedKlineHub:
             return record[1] if record and record[0] == version else None
 
     def read(self, key, after_version=-1, timeout=10):
-        deadline = time.monotonic() + timeout
+        started = time.monotonic()
+        deadline = started + timeout
         with self.condition:
             self._restore_locked(key)
             while True:
                 bars, version = self.cache.get(key, ([], 0))
-                if bars and version != after_version:
-                    self.cached_used[key] = time.monotonic()
-                    return list(bars), version
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    return list(bars), version
+                if after_version < 0:
+                    live = self.live_tail.get(key, [])
+                    tail = bars[-1]["time"] if bars else 0
+                    gap = bool(live and live[-1]["time"] > tail)
+                    synced = self.last_history.get(key, 0)
+                    ready = bool(bars and not gap and 0 <= time.time() - synced
+                                 <= KLINE_HISTORY_REFRESH_SECONDS)
+                    remaining = (min(deadline, started + 2) if bars else deadline) - time.monotonic()
+                    waiting = key in self.pending_history or key in self.history_running
+                    if ready or remaining <= 0 or (bars and not waiting):
+                        wait_ms = (time.monotonic() - started) * 1000
+                        print(f"QIHUI_FIRST_FRAME event=read key={key} cache_tail={tail} "
+                              f"live_tail={live[-1]['time'] if live else 0} gap={int(gap)} "
+                              f"ready={int(ready)} wait_ms={wait_ms:.1f}", flush=True)
+                        if bars:
+                            self.cached_used[key] = time.monotonic()
+                        return list(bars), version
+                else:
+                    remaining = deadline - time.monotonic()
+                    if (bars and version != after_version) or remaining <= 0:
+                        return list(bars), version
                 self.condition.wait(timeout=remaining)
 
     def snapshot(self, symbol, period, count, timeout=11):
@@ -1281,18 +1393,8 @@ class SharedKlineHub:
                     > KLINE_HISTORY_REFRESH_SECONDS):
                 self._schedule_locked(key, urgent=True)
         self.start()
-        deadline = time.monotonic() + timeout
-        with self.condition:
-            while True:
-                bars = self.cache.get(key, ([], 0))[0]
-                # Wait for history instead of treating the two-bar live tail as a full snapshot.
-                if len(bars) >= count or (bars and key in self.history_completed):
-                    self.cached_used[key] = time.monotonic()
-                    return list(bars[-count:])
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    return list(bars[-count:])
-                self.condition.wait(timeout=remaining)
+        bars, _ = self.read(key, timeout=timeout)
+        return bars[-count:]
 
     def warm_symbols(self, symbols):
         if not favorite_warm_memory_ok():
@@ -1313,10 +1415,10 @@ class SharedKlineHub:
                         bars = self.cache[key][0]
                         saved = self.last_history.get(key, 0)
                     elif self.store is not None:
-                        bars, saved = self.store.read(key)
+                        bars, saved = self.store.read(key, frame=True)
                     else:
                         bars, saved = [], 0
-                    if len(bars) > KLINE_DATA_LENGTH and time.time() - saved < KLINE_WARM_HISTORY_FRESH_SECONDS:
+                    if bars and time.time() - saved < KLINE_WARM_HISTORY_FRESH_SECONDS:
                         continue
                     self._schedule_locked(key)
         if accepted:
@@ -1329,7 +1431,7 @@ class SharedKlineHub:
                     "ready": len(self.cache), "data_length": KLINE_DATA_LENGTH,
                     "history_length": KLINE_HISTORY_LENGTH,
                     "max_live_series": self.max_series,
-                    "max_memory_series": KLINE_MAX_MEMORY_SERIES,
+                    "max_memory_series": self.max_memory_series,
                     "favorite_warm_periods": FAVORITE_WARM_PERIODS,
                     "pending_history": len(self.pending_history),
                     "disk_enabled": self.store is not None}
@@ -1362,7 +1464,8 @@ class SharedKlineHub:
                     if candidate in self.pending_history:
                         self.pending_history.remove(candidate)
                         self.history_running.add(candidate)
-                        queue_ms = (time.monotonic() - self.history_enqueued.pop(candidate, time.monotonic())) * 1000
+                        queued = self.history_enqueued.pop(candidate, None)
+                        queue_ms = f"{(time.monotonic() - queued) * 1000:.1f}" if queued is not None else "unknown"
                         key = candidate
                         break
             if key is None:
@@ -1383,37 +1486,30 @@ class SharedKlineHub:
                         credentials = json.load(handle)
                     api = TqApi(auth=TqAuth(credentials["username"], credentials["password"]))
                 serial = api.get_kline_serial(key[0], key[1], data_length=KLINE_HISTORY_LENGTH)
-                deadline = time.time() + 15
-                bars = []
-                while time.time() < deadline:
-                    api.wait_update(deadline=time.time() + 1)
-                    bars = bars_from_serial(serial)
-                    if len(bars) >= min(1000, KLINE_HISTORY_LENGTH):
-                        break
-                    # Newly listed contracts can have fewer than 120 bars.
-                    # Let the SDK continue filling history before returning
-                    # a partial frame, but don't block the worker indefinitely.
-                    if bars and time.time() > deadline - 3:
-                        break
+                deadline = time.monotonic() + 15
+                api.wait_update(deadline=time.time() + 1)
+                while not api.is_serial_ready(serial) and time.monotonic() < deadline:
+                    api.wait_update(deadline=time.time() + min(1, max(0, deadline - time.monotonic())))
+                bars = bars_from_serial(serial) if api.is_serial_ready(serial) else []
                 sdk_ms = (time.monotonic() - sdk_started) * 1000
                 if bars:
                     publish_started = time.monotonic()
-                    self.publish(key, bars, history=True)
+                    accepted = self.publish(key, bars, history=True, history_started=sdk_started)
                     publish_ms = (time.monotonic() - publish_started) * 1000
                     with self.condition:
-                        if key in self.cache:
-                            self.history_completed.add(key)
-                        self.history_retry_after.pop(key, None)
+                        if accepted:
+                            self.history_retry_after.pop(key, None)
                         self.condition.notify_all()
-                    print(f"QIHUI_HISTORY symbol={key[0]} period={key[1]} queue_ms={max(0, queue_ms):.1f} sdk_ms={sdk_ms:.1f} publish_ms={publish_ms:.1f} bars={len(bars)}", flush=True)
+                    print(f"QIHUI_FIRST_FRAME event=history accepted={int(bool(accepted))} history_tail={bars[-1]['time']} symbol={key[0]} period={key[1]} queue_ms={queue_ms} sdk_ms={sdk_ms:.1f} publish_ms={publish_ms:.1f} bars={len(bars)}", flush=True)
                 else:
                     with self.condition:
                         self.history_retry_after[key] = time.monotonic() + 60
+                    print(f"QIHUI_FIRST_FRAME event=history_empty key={key} sdk_ms={sdk_ms:.1f}", flush=True)
                 batches += 1
             except Exception as exc:
                 with self.condition:
                     self.history_retry_after[key] = time.monotonic() + 60
-                print("历史K线补齐失败:", key, type(exc).__name__,
+                print(f"QIHUI_FIRST_FRAME event=history_error key={key} sdk_ms={(time.monotonic()-sdk_started)*1000:.1f}", type(exc).__name__,
                       str(exc)[:120], flush=True)
                 if api is not None:
                     try:
@@ -1437,6 +1533,19 @@ class SharedKlineHub:
                 api = None
                 batches = 0
                 reclaim_sdk_memory("history-batch")
+
+    def _install_pending(self, api, installed, targets, generation):
+        # Register the bounded batch before waiting for SDK updates. Preserve
+        # reservation order among active readers to avoid starving older calls.
+        for key in targets:
+            with self.condition:
+                if generation != self.generation:
+                    return
+            if key not in installed:
+                installed[key] = api.get_kline_serial(
+                    key[0], key[1], data_length=KLINE_HISTORY_LENGTH)
+                with self.condition:
+                    self.sdk_subscriptions += 1
 
     def run(self):
         while True:
@@ -1481,7 +1590,10 @@ class SharedKlineHub:
                                 print(f"QIHUI_LATENCY publish symbol={key[0]} period={key[1]} ms={elapsed:.1f}", flush=True)
                         with self.condition:
                             last = self.last_history.get(key, 0)
-                            if time.time() - last > KLINE_HISTORY_REFRESH_SECONDS:
+                            tail = self.live_tail.get(key, [])
+                            cached = self.cache.get(key, ([], 0))[0]
+                            if (tail and (not cached or tail[-1]["time"] > cached[-1]["time"])
+                                    or time.time() - last > KLINE_HISTORY_REFRESH_SECONDS):
                                 self._schedule_locked(key, urgent=True)
             except Exception as exc:
                 with self.condition:
@@ -1505,7 +1617,319 @@ class SharedKlineHub:
                     reclaim_sdk_memory("kline-live")
 
 
-KLINE_HUB = SharedKlineHub(store=KlineFileCache())
+def unified_capacity():
+    value = int(os.environ.get("QIHUI_UNIFIED_MAX_SERIES", "32"))
+    if not 32 <= value <= 128:
+        raise ValueError("QIHUI_UNIFIED_MAX_SERIES must be between 32 and 128")
+    return value
+
+
+UNIFIED_MAX_SERIES = unified_capacity()
+
+
+class UnifiedKlineHub(SharedKlineHub):
+    """Experimental single-source SDK window; disk is an archive, not a live source.
+
+    Every active key is installed once per SDK session with HISTORY_LENGTH.
+    HTTP and SSE read the same immutable snapshot. There is no two-bar merge,
+    no historical worker and no quote-based inference of K-line freshness.
+    """
+
+    def __init__(self, max_series=UNIFIED_MAX_SERIES, store=None):
+        super().__init__(max_series=max_series, store=store)
+        self.ready_generation = {}
+        self.sdk_sessions = 0
+        self.sdk_subscriptions = 0
+        self.missing_symbols = {}
+
+    @property
+    def max_memory_series(self):
+        return max(KLINE_MAX_MEMORY_SERIES, self.max_series * 2)
+
+    def start(self):
+        with self.condition:
+            if self.thread is None or not self.thread.is_alive():
+                self.thread = threading.Thread(target=self.run, name="kline-unified", daemon=True)
+                self.thread.start()
+
+    def _invalidate_locked(self):
+        self.ready_generation.clear()
+        self.connected = False
+        self.condition.notify_all()
+
+    def reserve(self, symbol, period, *, listener=False, waiter=False):
+        key = (quote_symbol(symbol), period)
+        with self.condition:
+            if self._missing_locked(key[0]):
+                raise KlineCapacityError("kline_subscription_limit")
+            if key not in self.entries:
+                if (self.max_series > 32 and len(self.entries) >= 32
+                        and not favorite_warm_memory_ok()):
+                    raise KlineCapacityError("kline_subscription_limit")
+                if len(self.entries) >= self.max_series:
+                    candidates = [(row["used"], old) for old, row in self.entries.items()
+                                  if not row["listeners"] and not row["waiters"]]
+                    if not candidates:
+                        raise KlineCapacityError("kline_subscription_limit")
+                    del self.entries[min(candidates)[1]]
+                    # SDK subscriptions cannot simply be deleted from a DataFrame.
+                    # Rebuild the bounded session rather than accumulating serials.
+                    self.generation += 1
+                    self._invalidate_locked()
+                self.entries[key] = {"used": time.monotonic(), "listeners": 0, "waiters": 0}
+            entry = self.entries[key]
+            entry["used"] = time.monotonic()
+            entry["listeners"] += int(listener)
+            entry["waiters"] += int(waiter)
+            self.condition.notify_all()
+        self.start()
+        return key
+
+    def _missing_locked(self, symbol):
+        now = time.monotonic()
+        for code, until in list(self.missing_symbols.items()):
+            if until <= now:
+                del self.missing_symbols[code]
+        return symbol in self.missing_symbols
+
+    def _drop_missing_symbol(self, exc):
+        # Match only the SDK explicit missing-single-symbol message. Never
+        # discard subscriptions because of transport, timeout or auth errors.
+        with self.condition:
+            symbols = {key[0] for key in self.entries}
+            for symbol in symbols:
+                if str(exc) != "代码 %s 不存在, 请检查合约代码是否填写正确" % [symbol]:
+                    continue
+                self._missing_locked(symbol)
+                if len(self.missing_symbols) >= self.max_series:
+                    del self.missing_symbols[min(self.missing_symbols, key=self.missing_symbols.get)]
+                self.missing_symbols[symbol] = time.monotonic() + 300
+                for key in list(self.entries):
+                    if key[0] == symbol:
+                        del self.entries[key]
+                        self.ready_generation.pop(key, None)
+                self.condition.notify_all()
+                print("QIHUI_KLINE_MISSING_SYMBOL", symbol, flush=True)
+                return True
+        return False
+
+    def _publish_sdk(self, key, bars, generation, received_at=None):
+        if not bars:
+            return False
+        times = [row["time"] for row in bars]
+        if times != sorted(set(times)) or times[0] <= 0:
+            return False
+        with self.condition:
+            if generation != self.generation or key not in self.entries or not self.connected:
+                return False
+            previous, version = self.cache.get(key, ([], 0))
+            if previous and times[-1] < previous[-1]["time"]:
+                # A reconnect may initially replay old observations.
+                self.ready_generation.pop(key, None)
+                self.condition.notify_all()
+                return False
+            current = list(bars[-KLINE_HISTORY_LENGTH:])
+            newly_ready = self.ready_generation.get(key) != generation
+            changed = previous != current
+            self.ready_generation[key] = generation
+            self.last_history[key] = time.time()
+            self.cached_used[key] = time.monotonic()
+            if newly_ready or changed:
+                self.cache[key] = (current, version + 1)
+                if received_at is not None:
+                    self.live_timing[key] = (version + 1, received_at)
+                self.condition.notify_all()
+            now = time.monotonic()
+            save = self.store is not None and (newly_ready or
+                    changed and now - self.last_saved.get(key, 0) >= KLINE_SAVE_INTERVAL)
+            if save:
+                self.last_saved[key] = now
+            self._trim_cache_locked(protect=key)
+        if save:
+            self._queue_live_write(key, current)
+        return True
+
+    def _refresh_serial(self, api, key, serial, generation, received_at=None):
+        if not api.is_serial_ready(serial):
+            with self.condition:
+                if generation == self.generation:
+                    self.ready_generation.pop(key, None)
+                    self.condition.notify_all()
+            return False
+        # Ignore only leading SDK padding. An internal missing SDK row must
+        # not be silently treated as a valid complete recent window.
+        valid = []
+        for row in serial.itertuples(index=False):
+            stamp = int(row.datetime) if math.isfinite(float(row.datetime)) else 0
+            finite = all(math.isfinite(float(x)) for x in
+                         (row.open, row.high, row.low, row.close))
+            if stamp <= 0 or not finite:
+                if valid:
+                    return self._reject_serial(key, generation)
+                continue
+            if not math.isfinite(float(row.id)):
+                return self._reject_serial(key, generation)
+            valid.append(int(row.id))
+        if not valid or any(b != a + 1 for a, b in zip(valid, valid[1:])):
+            return self._reject_serial(key, generation)
+        return self._publish_sdk(key, bars_from_serial(serial), generation, received_at)
+
+    def _reject_serial(self, key, generation):
+        with self.condition:
+            if generation == self.generation:
+                self.ready_generation.pop(key, None)
+                self.condition.notify_all()
+        return False
+
+    def read(self, key, after_version=-1, timeout=10):
+        deadline = time.monotonic() + timeout
+        with self.condition:
+            while True:
+                bars, version = self.cache.get(key, ([], 0))
+                ready = (self.connected and key in self.entries
+                         and self.ready_generation.get(key) == self.generation)
+                if ready and bars and (after_version < 0 or version != after_version):
+                    self.cached_used[key] = time.monotonic()
+                    return list(bars), version
+                # Do not continue an existing SSE stream on a disconnected or
+                # invalid generation; client already knows how to reconnect.
+                if after_version >= 0 and not ready:
+                    return [], version
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return (list(bars) if ready else []), version
+                self.condition.wait(timeout=remaining)
+
+    def snapshot(self, symbol, period, count, timeout=11):
+        key = self.reserve(symbol, period, waiter=True)
+        try:
+            bars, _ = self.read(key, timeout=timeout)
+            return bars[-count:]
+        finally:
+            self.release(key, waiter=True)
+
+    def warm_symbols(self, symbols):
+        # Keep two spare slots for interactive requests. The separate existing
+        # disk-prefetch service remains responsible for broad historical coverage.
+        if not favorite_warm_memory_ok():
+            return 0
+        accepted = 0
+        with self.condition:
+            limit = min(30, max(0, self.max_series - 2))
+            for symbol in dict.fromkeys(symbols):
+                if self._missing_locked(quote_symbol(symbol)):
+                    continue
+                added = False
+                for period in FAVORITE_WARM_PERIODS:
+                    if len(self.entries) >= limit:
+                        break
+                    key = (quote_symbol(symbol), period)
+                    if key not in self.entries:
+                        self.entries[key] = {"used": time.monotonic(), "listeners": 0, "waiters": 0}
+                        added = True
+                accepted += int(added)
+                if len(self.entries) >= limit:
+                    break
+            self.condition.notify_all()
+        if accepted:
+            self.start()
+        return accepted
+
+    def status(self):
+        with self.condition:
+            result = super().status()
+            result.update(mode="unified-sdk", data_length=KLINE_HISTORY_LENGTH,
+                          ready=len(self.ready_generation), sdk_sessions=self.sdk_sessions,
+                          sdk_subscriptions=self.sdk_subscriptions)
+            return result
+
+    def run(self):
+        while True:
+            api = None
+            installed = {}
+            try:
+                with self.condition:
+                    while not self.entries:
+                        self.condition.wait()
+                    generation = self.generation
+                with open(AUTH_PATH, encoding="utf-8") as handle:
+                    credentials = json.load(handle)
+                api = TqApi(auth=TqAuth(credentials["username"], credentials["password"]))
+                with self.condition:
+                    if generation != self.generation:
+                        continue
+                    self.connected = True
+                    self.error = None
+                    self.sdk_sessions += 1
+                    self.condition.notify_all()
+                while True:
+                    with self.condition:
+                        if generation != self.generation:
+                            break
+                        targets = sorted(self.entries, key=lambda key: (
+                            not (self.entries[key]["listeners"] or self.entries[key]["waiters"]),
+                            ))
+                    self._install_pending(api, installed, targets, generation)
+                    updated = api.wait_update(deadline=time.time() + 0.3)
+                    received_at = time.time()
+                    for key, serial in list(installed.items()):
+                        with self.condition:
+                            ready = self.ready_generation.get(key) == generation
+                        if not ready or not api.is_serial_ready(serial) or (
+                                updated and api.is_changing(serial)):
+                            self._refresh_serial(api, key, serial, generation, received_at)
+            except Exception as exc:
+                with self.condition:
+                    self.error = type(exc).__name__ + ": " + str(exc)[:140]
+                self._drop_missing_symbol(exc)
+                print("统一K线连接异常:", type(exc).__name__, flush=True)
+                # Diagnostic only: never emit exception text, source lines or arbitrary locals.
+                try:
+                    stack = []
+                    failed_key = None
+                    tb = exc.__traceback__
+                    while tb is not None:
+                        frame = tb.tb_frame
+                        name = frame.f_code.co_name
+                        stack.append([os.path.basename(frame.f_code.co_filename), name, tb.tb_lineno])
+                        if name in ("_install_pending", "_refresh_serial"):
+                            item = frame.f_locals.get("key")
+                            if (isinstance(item, tuple) and len(item) == 2
+                                    and isinstance(item[0], str)
+                                    and re.fullmatch(r"[A-Za-z0-9@._-]{1,64}", item[0])
+                                    and type(item[1]) is int and item[1] in PERIODS):
+                                failed_key = list(item)
+                        tb = tb.tb_next
+                    msg = str(exc).lower()
+                    words = ("不存在", "无效", "错误", "订阅", "权限", "限制", "数量",
+                             "合约", "行情", "超时", "超过", "上限", "免费", "账户",
+                             "不支持", "认证", "登录", "连接", "断开", "拒绝",
+                             "timeout", "limit", "permission", "invalid", "not found",
+                             "not supported", "unauthorized", "connection", "closed")
+                    print("QIHUI_UNIFIED_DIAG " + json.dumps({
+                        "type": type(exc).__name__, "reason_tags": [w for w in words if w in msg],
+                        "stack": stack[-16:], "failed_key": failed_key,
+                        "installed": len(installed), "tracked": len(self.entries)
+                    }, ensure_ascii=False), flush=True)
+                except Exception:
+                    pass
+            finally:
+                with self.condition:
+                    self._invalidate_locked()
+                if api is not None:
+                    try:
+                        api.close()
+                    except Exception:
+                        pass
+                    installed.clear()
+                    reclaim_sdk_memory("kline-unified")
+            if self.error:
+                time.sleep(3)
+
+
+# Explicit opt-in only; the production path is unchanged on this branch.
+UNIFIED_KLINES = os.environ.get("QIHUI_UNIFIED_KLINES", "0") == "1"
+KLINE_HUB = (UnifiedKlineHub if UNIFIED_KLINES else SharedKlineHub)(store=KlineFileCache())
 
 
 # This lock serializes only cold historical pagination. It never blocks
@@ -1532,7 +1956,14 @@ def historical_page(symbol, period, before, count, depth, *, page_info=None):
             return list(KLINE_HUB.cache.get(key, ([], 0))[0])
 
     def older_rows(candles):
-        return [bar for bar in candles if bar["time"] < before]
+        recent = [bar for bar in candles if bar["time"] < before]
+        try:
+            from local_history import read_history
+            archived = read_history(key[0], period, count, before=before)
+        except Exception as exc:
+            print("SQLite history fallback:", type(exc).__name__, flush=True)
+            archived = []
+        return merge_kline_bars(archived, recent, limit=count)
 
     stored = available()
     older = older_rows(stored)
@@ -1688,6 +2119,9 @@ class Handler(BaseHTTPRequestHandler):
             last_trace = float('-inf')
             while True:
                 bars, next_version = KLINE_HUB.read(key, after_version=version, timeout=12)
+                if isinstance(KLINE_HUB, UnifiedKlineHub) and not bars:
+                    self.close_connection = True
+                    return
                 now = time.monotonic()
                 if bars and next_version != version:
                     event = next_kline_stream_event(
@@ -1779,6 +2213,11 @@ class Handler(BaseHTTPRequestHandler):
                                             symbol) for symbol in symbols)):
                 self.reply(400, {"error": "invalid_warm_symbols"})
                 return
+            try:
+                symbols = list(dict.fromkeys(normalize_market_symbol(s) for s in symbols))
+            except ValueError:
+                self.reply(400, {"error": "invalid_warm_symbols"})
+                return
             # Validate against already resolved, genuine contract identifiers.
             # Arbitrary synthetic delivery months cannot trigger TqSdk traffic.
             current_codes = {item.get("code") for item in LIVE_QUOTES.current().values()}
@@ -1824,7 +2263,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/v1/quote":
             symbol = parse_qs(url.query).get("symbol", [""])[0]
             try:
-                self.reply(200, exact_contract_quote(symbol))
+                self.reply(200, exact_contract_quote(normalize_market_symbol(symbol)))
             except ValueError:
                 self.reply(400, {"error": "invalid_contract"})
             except Exception:
@@ -1845,7 +2284,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/v1/option-quote":
             params = parse_qs(url.query)
             try:
-                self.reply(200, exact_option_quote(params.get("symbol", [""])[0], params.get("underlying", [""])[0]))
+                self.reply(200, exact_option_quote(normalize_market_symbol(params.get("symbol", [""])[0]), normalize_market_symbol(params.get("underlying", [""])[0])))
             except ValueError:
                 self.reply(400, {"error": "invalid_option"})
             except Exception:
@@ -1857,7 +2296,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(400, {"error": "invalid_underlying"})
                 return
             try:
-                chain = option_chain(code)
+                chain = option_chain(normalize_market_symbol(code))
                 self.reply(200, chain)
             except Exception:
                 self.reply(503, {"error": "options_unavailable"})
@@ -1898,6 +2337,11 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400, {"error": str(exc)})
             return
         try:
+            if params.get("local") == ["1"]:
+                from local_history import read_history
+                bars = read_history(normalize_market_symbol(symbol), period, count)
+                self.reply(200 if bars else 503, {"symbol": symbol, "period": period, "bars": bars})
+                return
             bars = KLINE_HUB.snapshot(symbol, period, count)
             self.reply(200 if bars else 503, {
                 "symbol": symbol, "period": period, "bars": bars,

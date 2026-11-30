@@ -75,6 +75,8 @@ import TradingChartCore
 @MainActor
 @Observable
 public final class TradingChartModel {
+    // Optional host diagnostic hook; nil outside an explicit performance capture.
+    public static var indicatorTimingObserver: ((Double, Int, Int) -> Void)?
 
     /// How ``setSeries(_:scroll:)`` treats the scroll position.
     public enum ScrollBehavior: Sendable {
@@ -504,7 +506,7 @@ public final class TradingChartModel {
         for indicator in indicators {
             guard let output = indicatorOutputs[indicator.id] else { continue }
             let base = paletteBases[indicator.id] ?? 0
-            for line in output.lines {
+            for line in output.lines + output.legendValues {
                 guard let value = IndicatorRendering.value(in: line.values, at: time) else { continue }
                 result.append(CrosshairIndicatorValue(
                     indicatorID: indicator.id,
@@ -799,6 +801,11 @@ public final class TradingChartModel {
     }
 
     private func recomputeIndicators() {
+        let observer = Self.indicatorTimingObserver
+        let started = observer == nil ? nil : ProcessInfo.processInfo.systemUptime
+        defer {
+            if let started { observer?((ProcessInfo.processInfo.systemUptime - started) * 1000, series.count, indicators.count) }
+        }
         cancelDeferredIndicatorUpdate()
         guard !indicators.isEmpty else {
             lastIndicatorCalculation = nil

@@ -23,16 +23,18 @@ class GatewayStreamingTests(unittest.TestCase):
     def test_cold_snapshot_waits_for_history_not_live_tail(self):
         hub = gateway.SharedKlineHub()
         key = ("CZCE.CF701", 7200)
-        hub.cache[key] = ([{"time": 1}, {"time": 2}], 1)
-        with patch.object(hub, "start"), patch.object(hub.condition, "wait", side_effect=lambda **kw: hub.cache.update({key: ([{"time": i} for i in range(1, 201)], 2)})) as wait:
+        hub.publish(key, [{"time": 199}, {"time": 200}])
+        self.assertNotIn(key, hub.cache)
+        def finish_history(**kw):
+            hub.publish(key, [{"time": i} for i in range(1, 201)], history=True)
+        with patch.object(hub, "start"), patch.object(hub.condition, "wait", side_effect=finish_history) as wait:
             self.assertEqual(len(hub.snapshot(*key, 200)), 200)
             wait.assert_called_once()
 
     def test_genuine_short_history_returns_without_waiting(self):
         hub = gateway.SharedKlineHub()
         key = ("CZCE.CF701", 7200)
-        hub.cache[key] = ([{"time": 1}, {"time": 2}], 1)
-        hub.history_completed.add(key)
+        hub.publish(key, [{"time": 1}, {"time": 2}], history=True)
         with patch.object(hub, "start"), patch.object(hub.condition, "wait") as wait:
             self.assertEqual(len(hub.snapshot(*key, 200)), 2)
             wait.assert_not_called()
@@ -362,14 +364,14 @@ class GatewayStreamingTests(unittest.TestCase):
     def test_live_timing_matches_only_current_version(self):
         hub = gateway.SharedKlineHub()
         key = ("CZCE.SR701", 900)
-        hub.publish(key, [{"time": 100, "close": 1}], received_at=1000.0)
-        self.assertEqual(hub.timing_for(key, 1), 1000.0)
-        self.assertIsNone(hub.timing_for(key, 0))
-        # History at the same timestamp preserves the latest live bar.
-        # A newer historical candle actually advances the published version.
-        hub.publish(key, [{"time": 200, "close": 2}], history=True)
-        self.assertIsNone(hub.timing_for(key, 2))
+        hub.publish(key, [{"time": 100, "close": 1}], history=True)
         self.assertIsNone(hub.timing_for(key, 1))
+        hub.publish(key, [{"time": 100, "close": 2}], received_at=1000.0)
+        self.assertEqual(hub.timing_for(key, 2), 1000.0)
+        self.assertIsNone(hub.timing_for(key, 1))
+        hub.publish(key, [{"time": 200, "close": 3}], history=True)
+        self.assertIsNone(hub.timing_for(key, 3))
+        self.assertIsNone(hub.timing_for(key, 2))
 
     def test_snapshot_includes_actual_top_of_book_sizes(self):
         quote = SimpleNamespace(datetime="2026-11-24 14:36:34.000000",
@@ -407,7 +409,7 @@ class GatewayStreamingTests(unittest.TestCase):
                  "low": 2999, "close": 3001, "volume": 3},
                 {"time": 200, "open": 3001, "high": 3002,
                  "low": 3000, "close": 3002, "volume": 5}]
-        hub.publish(key, rows)
+        hub.publish(key, rows, history=True)
         with patch.object(hub, "start") as start, patch.object(gateway, "TqApi") as sdk:
             self.assertEqual(hub.snapshot("CZCE.MA701", 900, 1), rows[-1:])
             self.assertEqual(hub.snapshot("CZCE.MA701", 900, 2), rows)
@@ -466,6 +468,19 @@ class GatewayStreamingTests(unittest.TestCase):
 
     def test_recent_incomplete_disk_cache_is_scheduled_without_filling_ram(self):
         from unittest.mock import Mock
+        # Recent raw disk data is not an SDK-certified history frame.
+        store = Mock()
+        store.read.return_value = ([{"time": 100}], 0.0)
+        hub = gateway.SharedKlineHub(store=store)
+        with patch.object(hub, "start"), patch.object(gateway, "favorite_warm_memory_ok", return_value=True):
+            self.assertEqual(hub.warm_symbols(["CZCE.MA701"]), 1)
+        self.assertFalse(hub.cache)
+        self.assertEqual(set(hub.pending_history), {("CZCE.MA701", p) for p in (900, 1800, 3600, 7200, 86400)})
+        self.assertEqual(store.read.call_count, 5)
+        self.assertTrue(all(c.kwargs == {"frame": True} for c in store.read.call_args_list))
+
+    def test_recent_certified_short_frame_does_not_need_warmup(self):
+        from unittest.mock import Mock
         import time
         store = Mock()
         store.read.return_value = ([{"time": 100}], time.time())
@@ -473,8 +488,7 @@ class GatewayStreamingTests(unittest.TestCase):
         with patch.object(hub, "start"), patch.object(gateway, "favorite_warm_memory_ok", return_value=True):
             self.assertEqual(hub.warm_symbols(["CZCE.MA701"]), 1)
         self.assertFalse(hub.cache)
-        self.assertEqual(set(hub.pending_history), {("CZCE.MA701", p) for p in (900, 1800, 3600, 7200, 86400)})
-        self.assertEqual(store.read.call_count, 5)
+        self.assertFalse(hub.pending_history)
 
     def test_stream_sends_full_frame_for_corrected_previous_candle(self):
         previous = [
@@ -550,22 +564,50 @@ class GatewayStreamingTests(unittest.TestCase):
         self.assertEqual(bars[-1]["close"], 9)
 
     def test_persisted_history_loads_immediately_and_reconciles(self):
-        class Store:
-            def __init__(self):
-                self.saved = None
-            def read(self, key):
-                return self.saved or [], 0.0
-            def write(self, key, bars):
-                self.saved = list(bars)
-        store = Store()
+        import tempfile
         key = ("CZCE.MA701", 900)
-        first = gateway.SharedKlineHub(store=store)
-        first.publish(key, [{"time": 100, "close": 3000}], history=True)
-        second = gateway.SharedKlineHub(store=store)
-        with patch.object(second, "start"):
-            self.assertEqual(second.snapshot("CZCE.MA701", 900, 200, timeout=0),
-                             [{"time": 100, "close": 3000}])
-        self.assertIn(key, second.pending_history)
+        row = {"time": 100, "open": 3000, "high": 3000, "low": 3000,
+               "close": 3000, "volume": 0}
+        with tempfile.TemporaryDirectory() as directory:
+            store = gateway.KlineFileCache(directory)
+            first = gateway.SharedKlineHub(store=store)
+            first.publish(key, [row], history=True)
+            rows, synced = store.read(key, frame=True)
+            self.assertEqual(rows, [row])
+            self.assertGreater(synced, 0)
+            second = gateway.SharedKlineHub(store=store)
+            with patch.object(second, "start"), patch.object(second.condition, "wait") as wait:
+                self.assertEqual(second.snapshot(*key, 200), [row])
+                wait.assert_not_called()
+            self.assertNotIn(key, second.pending_history)
+            # A raw archive written without frame certification is displayable
+            # at timeout but must schedule reconciliation.
+            raw_key = ("CZCE.SR701", 900)
+            store.write(raw_key, [row])
+            third = gateway.SharedKlineHub(store=store)
+            with patch.object(third, "start"):
+                self.assertEqual(third.snapshot(*raw_key, 200, timeout=0), [row])
+            self.assertIn(raw_key, third.pending_history)
+
+    def test_production_unified_alias_shares_subscription_and_requires_ready_generation(self):
+        import calendar
+        hub = gateway.UnifiedKlineHub(max_series=4)
+        row = {"time": 100, "close": 3000}
+        # Fixed clock makes the current-delivery alias test independent of CI year.
+        with patch.object(gateway.time, "time", return_value=calendar.timegm((2026, 11, 29, 0, 0, 0))), patch.object(hub, "start"):
+            key = hub.reserve("CZCE.SR2701", 900)
+            self.assertEqual(key, ("CZCE.SR701", 900))
+            self.assertEqual(hub.reserve("CZCE.SR701", 900), key)
+            self.assertEqual(len(hub.entries), 1)
+            hub.cache[key] = ([row], 1)
+            self.assertEqual(hub.snapshot("CZCE.SR2701", 900, 1, timeout=0), [])
+            with hub.condition:
+                hub.connected = True
+                hub.ready_generation[key] = hub.generation
+            self.assertEqual(hub.snapshot("CZCE.SR2701", 900, 1, timeout=0), [row])
+            self.assertEqual(hub.snapshot("CZCE.SR701", 900, 1, timeout=0), [row])
+            self.assertEqual(len(hub.entries), 1)
+            self.assertEqual(hub.entries[key]["waiters"], 0)
 
     def test_atomic_disk_cache_round_trip_and_rejects_corruption(self):
         import tempfile

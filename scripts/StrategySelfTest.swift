@@ -28,6 +28,24 @@ struct StrategySelfTest {
         precondition(expensiveStop.rejected == 1 && expensiveStop.trades.isEmpty)
         let signals = try FuturesBacktest.formulaSignals("LONG:C>O; EXIT:C<O;",bars:bars)
         precondition(!signals[0].long && signals[1].long)
+        let missing = try FuturesBacktest.formulaSignals("LONG:MA(C,3)>0;",bars:bars)
+        precondition(missing[0].unavailableInput == "LONG")
+        precondition(missing[2].unavailableInput == nil)
+        do {
+            _ = try FuturesBacktest.run(bars:bars,signals:missing,p:p)
+            preconditionFailure("missing signal silently interpreted as false")
+        } catch is FormulaFailure {}
+        let missingMapped = try FuturesBacktest.mappedSignals("A:MA(C,3); B:C;",bars:bars,long:"",short:"",stop:"",crossA:"A",crossB:"B")
+        precondition(missingMapped[1].unavailableInput != nil && missingMapped[3].unavailableInput == nil)
+        let zeros = try FuturesBacktest.formulaSignals("LONG:0;",bars:bars)
+        let noTrades = try FuturesBacktest.run(bars:bars,signals:zeros,p:p)
+        precondition(noTrades.trades.isEmpty && zeros.allSatisfy { $0.unavailableInput == nil })
+        let missingStop = try FuturesBacktest.formulaSignals("LONG:1; STOP:DRAWNULL;",bars:bars)
+        precondition(missingStop[0].stopPrice?.isNaN == true)
+        do {
+            _ = try FuturesBacktest.run(bars:bars,signals:missingStop,p:p)
+            preconditionFailure("missing structural stop silently replaced")
+        } catch is FormulaFailure {}
         let line = try FormulaProgram("A:EMA(C,2);")
         _ = line
         do { _ = try FuturesBacktest.formulaSignals("A:EMA(C,2);",bars:bars); preconditionFailure("accepted no signals") }

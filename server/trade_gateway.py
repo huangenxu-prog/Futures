@@ -79,8 +79,17 @@ def number(v):
     except (TypeError, ValueError, OverflowError):
         return None
 
+def position_count(raw):
+    """An SDK lot count is a nonnegative integer, never a boolean."""
+    if isinstance(raw, bool):
+        return None
+    value = number(raw)
+    if value is None or value < 0 or not value.is_integer():
+        return None
+    return int(value)
+
 def order_state(status, quantity, remaining, message, is_error, exchange_order_id,
-                *, is_dead=None, is_online=None):
+                *, is_dead=None, is_online=None, simulation=False, time_condition=None):
     # SDK certainty flags are tri-state: None is not evidence of success.
     if quantity <= 0 or remaining < 0 or remaining > quantity:
         return "UNKNOWN"
@@ -98,6 +107,15 @@ def order_state(status, quantity, remaining, message, is_error, exchange_order_i
         return "FINISHED"
     if is_error is not True and any(x in message for x in
             ("已撤", "撤单成功", "撤单完成", "撤单已完成", "撤销成功", "已撤销", "部成部撤", "全部撤单")):
+        return "PARTIAL_CANCELED" if remaining < quantity else "CANCELED"
+    # TqKq may report an accepted day order with a canceled remainder as
+    # FINISHED without last_msg or certainty flags. Both observed orders
+    # were shown as canceled in the official client. This describes the
+    # canceled remainder, not proof of who initiated cancellation.
+    if (simulation and status == "FINISHED" and remaining > 0
+            and time_condition == "GFD" and isinstance(exchange_order_id, str)
+            and exchange_order_id.strip() and not message.strip()
+            and is_error is not True and is_online is not True):
         return "PARTIAL_CANCELED" if remaining < quantity else "CANCELED"
     return "FINISHED"
 
@@ -117,7 +135,9 @@ def order_row(oid, o):
             "is_error": is_error if isinstance(is_error, bool) else None,
             "is_dead": is_dead if isinstance(is_dead, bool) else None,
             "is_online": is_online if isinstance(is_online, bool) else None,
-            "display_state": order_state(str(o.status), int(o.volume_orign), int(o.volume_left), message, is_error, exchange_order_id, is_dead=is_dead, is_online=is_online)}
+            "display_state": order_state(str(o.status), int(o.volume_orign), int(o.volume_left), message, is_error, exchange_order_id, is_dead=is_dead, is_online=is_online,
+                                         simulation=TRADE_MODE == "simulation",
+                                         time_condition=getattr(o, "time_condition", None))}
 
 def fill_row(tid, t):
     fee = number(getattr(t, "commission", None))
@@ -144,7 +164,9 @@ def validate_order(body):
         raise ValueError("invalid symbol")
     if direction not in ("BUY", "SELL") or offset not in ("OPEN", "CLOSE", "CLOSETODAY"):
         raise ValueError("invalid direction or offset")
-    if quantity <= 0 or not math.isfinite(price) or price <= 0:
+    if offset == "CLOSETODAY" and symbol.split(".")[0] not in ("SHFE", "INE"):
+        raise ValueError("invalid close today")
+    if quantity <= 0 or not math.isfinite(price) or not 0 < price:
         raise ValueError("invalid price or volume")
     return oid, symbol, direction, offset, quantity, price
 
@@ -156,10 +178,7 @@ def close_capacity(positions, symbol, direction, offset):
     side = "long" if direction == "SELL" else "short"
 
     def count(field):
-        value = number(getattr(pos, field, None))
-        if value is None or value < 0 or int(value) != value:
-            return None
-        return int(value)
+        return position_count(getattr(pos, field, None))
 
     total = count("pos_" + side)
     frozen = count("volume_" + side + "_frozen")
@@ -177,14 +196,16 @@ def close_capacity(positions, symbol, direction, offset):
 
 
 def snapshot(account, positions, orders=None, fills=None):
-    fields = ("balance", "available", "margin", "float_profit", "close_profit", "commission", "market_value", "risk_ratio", "frozen_margin", "frozen_commission", "premium")
+    fields = ("balance", "available", "margin", "float_profit", "close_profit", "commission", "market_value", "risk_ratio", "frozen_margin", "frozen_commission", "frozen_premium", "premium")
     data = {field: number(getattr(account, field, None)) for field in fields}
     if data["balance"] is None or data["available"] is None:
         return None
     rows = []
     for symbol, pos in positions.items():
-        long = int(number(getattr(pos, "pos_long", 0)) or 0)
-        short = int(number(getattr(pos, "pos_short", 0)) or 0)
+        long = position_count(getattr(pos, "pos_long", None))
+        short = position_count(getattr(pos, "pos_short", None))
+        if long is None or short is None:
+            return None
         if long or short:
             rows.append({"symbol": symbol, "long": long, "short": short,
                          "float_profit": number(getattr(pos, "float_profit", None)),
@@ -196,8 +217,8 @@ def snapshot(account, positions, orders=None, fills=None):
                          "margin_short": number(getattr(pos, "margin_short", None)),
                          "market_value_long": number(getattr(pos, "market_value_long", None)),
                          "market_value_short": number(getattr(pos, "market_value_short", None)),
-                         "frozen_long": number(getattr(pos, "volume_long_frozen", None)),
-                         "frozen_short": number(getattr(pos, "volume_short_frozen", None))})
+                         "frozen_long": position_count(getattr(pos, "volume_long_frozen", None)),
+                         "frozen_short": position_count(getattr(pos, "volume_short_frozen", None))})
             if symbol.split(".")[0] in ("SHFE", "INE"):
                 rows[-1].update(
                     split_close_capacity_supported=True,
@@ -391,7 +412,8 @@ class Session:
         self.inflight = 0
         self.stop = threading.Event()
         self.ready = threading.Event()
-        self.data_lock = threading.Lock()
+        self.data_lock = threading.Condition()
+        self.revision = 0
         self.data = None
         self.commands = queue.Queue(maxsize=16)
         self.seen = {}
@@ -427,6 +449,13 @@ class Session:
                 except queue.Empty:
                     pass
                 else:
+                    with LOCK:
+                        if result.get("abandoned"):
+                            self.inflight -= 1
+                            done.set()
+                            continue
+                        result["started"] = True
+                        started = time.monotonic()
                     try:
                         if self.mode != "simulation":
                             result["status"] = 403
@@ -437,22 +466,34 @@ class Session:
                             result["status"] = self.submit_order(api, orders, payload, positions)
                         else:
                             audit("cancel_attempt", id=payload)
-                            # The SDK accepts the order ID; it determines the outcome.
-                            api.cancel_order(payload)
-                            result["status"] = 200
+                            order = orders.get(payload)
+                            if order is None or order.status != "ALIVE":
+                                result["status"] = 409
+                            else:
+                                api.cancel_order(order)
+                                result["status"] = 200
                     except Exception as exc:
                         result["status"] = 503
                         audit("command_exception", action=action, error_type=type(exc).__name__)
                     finally:
                         audit("command_result", action=action, id=payload[0] if action == "order" else payload,
-                              status=result.get("status", 503))
+                              status=result.get("status", 503),
+                              queue_ms=round((started - result.get("queued", started)) * 1000, 2),
+                              sdk_call_ms=round((time.monotonic() - started) * 1000, 2))
                         with LOCK:
                             self.inflight -= 1
                         done.set()
-                updated = api.wait_update(deadline=time.time() + 0.5)
+                updated = api.wait_update(deadline=time.time() + 0.10)
                 if updated:
                     with self.data_lock:
                         self.sdk_update_monotonic = time.monotonic()
+                if (self.data is not None and time.monotonic() < next_reconcile
+                        and not (updated and (api.is_changing([account, positions, orders, fills])
+                                             or (profit_tracker and profit_tracker.pending)))):
+                    # The SDK owner is responsive. No entity changed on this timeout.
+                    with self.data_lock:
+                        self.snapshot_monotonic = time.monotonic()
+                    continue
                 data = snapshot(account, positions, orders, fills)
                 if profit_tracker is not None:
                     try:
@@ -473,6 +514,9 @@ class Session:
                         next_reconcile = now + 30
                     data["order_reconciliation"] = reconciliation
                 with self.data_lock:
+                    if data != self.data:
+                        self.revision += 1
+                        self.data_lock.notify_all()
                     self.data = data
                     self.snapshot_monotonic = time.monotonic() if data is not None else None
                 if data is not None:
@@ -494,6 +538,7 @@ class Session:
                     done.set()
             with self.data_lock:
                 self.data = None
+                self.data_lock.notify_all()
             self.ready.set()
             if api is not None:
                 try:
@@ -517,16 +562,20 @@ class Session:
         if oid in self.seen:
             if self.seen[oid] != payload:
                 return 409
-            if oid in self.submitted or oid in orders:
+            if oid in self.submitted:
                 return 200
-            return 503
+            if oid not in orders:
+                return 503
         if oid in orders:
             # Only acknowledge an existing order if the durable intent matches
             # and the SDK record contains matching identity and quantity.
             prior = ORDER_LEDGER.lookup(self.ledger_namespace(), oid) if ORDER_LEDGER is not None else None
             if prior != payload:
                 return 409
-            row = order_row(oid, orders[oid])
+            try:
+                row = order_row(oid, orders[oid])
+            except (AttributeError, ValueError, TypeError, OverflowError):
+                return 503
             actual = (oid, row["symbol"], row["direction"], row["offset"], row["quantity"], row["price"])
             if actual != payload:
                 audit("order_reconcile_conflict", id=oid)
@@ -535,8 +584,15 @@ class Session:
                 return 503
             audit("order_reconciled", id=oid, state=row["display_state"])
             return 200
-        # Do not decide tradability from a local position snapshot.
-        # The SDK receives the confirmed command unchanged.
+        if offset != "OPEN":
+            # Existing durable intents must remain uncertain, not be interpreted
+            # as rejected merely because the position has changed.
+            prior = ORDER_LEDGER.lookup(self.ledger_namespace(), oid) if ORDER_LEDGER is not None else None
+            if prior is not None:
+                return 503 if prior == payload else 409
+            capacity = close_capacity(positions, symbol, direction, offset)
+            if capacity is None or qty > capacity:
+                audit("close_capacity_warning", id=oid, quantity=qty, capacity=capacity)
         if ORDER_LEDGER is not None:
             namespace = self.ledger_namespace()
             reservation = ORDER_LEDGER.reserve(namespace, payload)
@@ -556,7 +612,7 @@ class Session:
         with self.data_lock:
             if self.data is None:
                 return None
-            result = dict(self.data)
+            result = dict(self.data, snapshot_revision=self.revision)
             # Measures worker snapshot age, not upstream exchange connectivity.
             result["sdk_update_age_ms"] = (int((time.monotonic() - self.sdk_update_monotonic) * 1000)
                                            if self.sdk_update_monotonic is not None else None)
@@ -605,6 +661,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not 0 < length <= 8192:
                     return self.reply(400)
                 body = json.loads(self.rfile.read(length))
+                if not isinstance(body, dict):
+                    return self.reply(400)
                 if body.get("mode", "simulation") != TRADE_MODE:
                     return self.reply(403)
                 username, password = body["username"], body["password"]
@@ -665,11 +723,28 @@ class Handler(BaseHTTPRequestHandler):
             s.last_access = time.monotonic()
             data = s.read()
         if self.path == PREFIX + "snapshot" and method == "GET":
+            after = self.headers.get("X-Qihui-After-Revision")
+            if after is not None:
+                if not re.fullmatch(r"[0-9]{1,18}", after):
+                    return self.reply(400)
+                wait_start = time.monotonic()
+                with s.data_lock:
+                    s.data_lock.wait_for(lambda: s.revision != int(after) or s.stop.is_set()
+                                         or s.data is None, timeout=2)
+                with LOCK:
+                    if s is not SESSION or s.stop.is_set() or not equal(self.headers.get("Authorization", ""), "Bearer " + s.token):
+                        return self.reply(401)
+                    data = s.read()
+                    if data is not None:
+                        data["server_wait_ms"] = int((time.monotonic() - wait_start) * 1000)
             return self.reply(200, {"snapshot": data}) if data is not None else self.reply(503)
         if method != "POST" or self.path not in (PREFIX + "order", PREFIX + "cancel"):
             return self.reply(405)
         if s.mode != "simulation":
             return self.reply(403)
+        if data is None:
+            return self.reply(503)
+        age = data.get("snapshot_age_ms")
         action = self.path[len(PREFIX):]
         try:
             length = int(self.headers.get("Content-Length", "0"))
@@ -691,14 +766,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(409)
             try:
                 s.inflight += 1
+                result["queued"] = time.monotonic()
                 s.commands.put_nowait((action, payload, done, result))
             except queue.Full:
                 s.inflight -= 1
                 return self.reply(429)
         if not done.wait(12):
-            audit("command_wait_timeout", action=action, id=payload[0] if action == "order" else payload)
-            return self.reply(503)
-        return self.reply(result.get("status", 503))
+            with LOCK:
+                if not done.is_set():
+                    if not result.get("started"):
+                        result["abandoned"] = True
+                    audit("command_wait_timeout", action=action, id=payload[0] if action == "order" else payload)
+                    return self.reply(503)
+        status = result.get("status", 503)
+        return self.reply(status, {"broker_acknowledged": False, "local_request_processed": True} if status == 200 else None)
 
 def drain_session(timeout=30):
     """Stop admission, wait for local command processing, then close SDK worker.
@@ -771,6 +852,12 @@ class RecoverySupervisor:
         return start_configured_session()
 
 
+def scheduled_restart_allowed(enabled, sdk_first, session):
+    # A live SDK worker owns reconnects. Absence of business changes is
+    # not a disconnect signal, especially outside trading hours.
+    return enabled and (not sdk_first or session is None or not session.worker.is_alive())
+
+
 def scheduled_restart_slot(now):
     """Return a unique Beijing-time slot only during its scheduled minute."""
     local = now.astimezone(timezone(timedelta(hours=8)))
@@ -820,13 +907,14 @@ def main():
         recovery = RecoverySupervisor()
         if auto_login_enabled:
             recovery.tick(time.monotonic())
-        restart_enabled = os.environ.get("QIHUI_TRADE_SCHEDULED_RESTART", "0") == "1"
+        restart_enabled = False
+        sdk_first = os.environ.get("QIHUI_TRADE_SDK_FIRST_RECOVERY", "0") == "1"
         restart_path = "live-readonly-restarts.sqlite3" if TRADE_MODE == "live_readonly" else "trade-restarts.sqlite3"
         while not MAINTENANCE.is_set():
             server.handle_request()
             if auto_login_enabled and not MAINTENANCE.is_set():
                 recovery.tick(time.monotonic())
-            if restart_enabled:
+            if scheduled_restart_allowed(restart_enabled, sdk_first, SESSION):
                 slot = scheduled_restart_slot(datetime.now(timezone.utc))
                 if slot is not None and claim_restart_slot(restart_path, slot):
                     audit("scheduled_restart_requested", slot=slot)

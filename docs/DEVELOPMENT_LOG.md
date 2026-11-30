@@ -1,0 +1,427 @@
+# 期汇 Futures 开发记录（持续更新）
+
+> 唯一开发记录入口。北京时间（UTC+8）。本文件记录实际提交、构建、验收、发布、服务器部署及未完成事项，不能将旧分支、构建成功或本地测试等同于生产部署。历史补录以 GitHub 证据和已有生产核验记录为准；未经重新核验的生产信息标记为历史记录。
+
+## 1. 开发纪律（所有后续维护必须执行）
+
+- 唯一活动分支：`main`（正式）、`test`（开发测试）。其余 17 个历史分支保留但冻结；不在旧分支提交、构建发布或重新作为开发基准。
+- 先读本文件、分支迁移清单及当前代码；每次开发前记录基准 SHA，逐项核对既有修复，禁止用旧分支整体覆盖新代码。
+- 每项改动先在 test 提交、测试，成功后经 test → main 合并；合并后同步 test。测试或生产部署未执行则写明，不得提前宣称通过。
+- 一次开发至少新增一条记录；修正错误时追加说明而非抹去历史。记录开始/完成时间、活动分支、完整提交 SHA、App 版本号/内部构建号、调整内容、未改动边界、测试范围及 Actions ID、遗留问题、合并与生产部署状态、回滚基准。
+- 正式发布要绑定具体 main 提交与 IPA 构建记录；服务器部署另记实际文件 SHA256、配置变化、健康检查和回滚位置。禁止因仓库分支更新自动覆盖腾讯云现行文件。
+- 所有业务修改必须遵循：数据真实、计算准确、加载迅速、运行稳定；交易客户端及网关只传递用户确认指令及 SDK 回报，不能自行新增交易规则或推断结果。
+
+## 2. 不得回退的架构与历史修复
+
+| 项目 | 要求 | 验证 / 风险 |
+|---|---|---|
+| 合约详情页原生纵向分页 | 冻结已验收的 UIKit UIPageViewController 方案，准确进入、首次对齐、连续 20 次切换无错位 | PR #2 已合入并经所有者真机验收；禁止重新合入 PR #1 旧方案 |
+| K 线突然跳变 | 冻结生产已采用的新统一 SDK 数据架构，保持历史/实时同源和连续性；禁止恢复旧历史与实时拼接、延时掩盖或随意重构绘图引擎 | 历史 `af5def8` 与 `3fa15c2` 有各自独立改动，不能简单覆盖；生产实际源码必须重新核验并归档 |
+| 行情时序 | 保持真实交易所时间、HTTP/SSE 顺序和相同时间 SSE 优先；不以旧数据覆盖新数据，不伪造时间 | PR #4 已合入 |
+| 交易指令 | 原样传递合约、方向、开平、确认价、手数；身份验证/格式检查/同一请求去重可保留；不自行决定交易规则 | PR #4 已撤销快照时效、数量、价格步长、本地持仓拒单等限制；仍有历史委托锁待审计 |
+| 指标/回测 | 保留已完成的有效公式语义、指标数值及历史数据一致性；未经核对不得引入旧代码 | 两个历史指标分支尚未统一迁移 |
+
+## 3. 截至本次补录的版本基准
+
+| 项目 | 已确认状态 |
+|---|---|
+| 正式 main | `0205ce05a09e0a23814ba18ff09c8cf4d76fe8fb`，2026-11-29 11:53 CST，PR #4 合并 |
+| 测试 test（本日志提交前） | `0f06d9da369e15d76208c29b83eb14afd94d2110`，2026-11-29 11:57 CST，PR #5 待合并 |
+| 正式 App 版本号 / CFBundleShortVersionString | 当前 project.yml 无显式 MARKETING_VERSION；IPA 实际值未读取，不猜测 |
+| 正式内部构建号 / CFBundleVersion | 当前 project.yml 无显式 CURRENT_PROJECT_VERSION；IPA 实际值未读取，不猜测 |
+| 正式 IPA | [46222382293](https://github.com/huangenxu-prog/Futures/actions/runs/46222382293)，成功；对应 main 精确 SHA 如上 |
+| 正式 iOS Build | [46222382290](https://github.com/huangenxu-prog/Futures/actions/runs/46222382290)，成功 |
+| 正式 Gateway Streaming Tests | [46222382341](https://github.com/huangenxu-prog/Futures/actions/runs/46222382341)，成功 |
+| 当前安装的 iOS 版本 | 未读取手机实际版本；不等同于最新构建 |
+| 腾讯云实际服务器 | 已知使用统一 SDK 行情架构；本轮合并未部署，实际源码不等同 main |
+| 生产交易网关（此前实测） | SHA256 `6105c5bd36449cc4892ccb2021f11b16031f04d71d553394637323c892815051`，Git blob `81841f2ca99c04934a1e0003ced4f2f3ff7639e1`；本次未重新读取服务器 |
+| 生产行情网关 | 当前完整文件指纹待重新采集；禁止用旧候选或旧生产指纹代替现状 |
+| 服务器候选 split-close 补丁 | 此前仅暂存，未部署；已不作为最新部署基准 |
+
+说明：版本号与 Git SHA、Actions run ID 是不同概念。后续发布应在项目版本配置中明确 App 版本和内部构建号，并对 IPA 读取实际 Info.plist 验证；本次日志任务不擅自更改版本号。
+
+## 4. 2026-11-28 至 2026-11-29 历史开发补录
+
+以下 Git 提交时间为北京时间。合并状态以当前 main 祖先关系为准；历史分支独有成果不等于已验收或已发布。
+
+### 4.1 已进入 main 的提交（按时间倒序）
+
+| 时间（UTC+8） | 提交 | 分支/去向 | 调整（原提交说明） |
+|---|---|---|---|
+| 2026-11-29 11:53 | [`0205ce0`](https://github.com/huangenxu-prog/Futures/commit/0205ce05a09e0a23814ba18ff09c8cf4d76fe8fb) | main 合并 PR #4 | Merge verified SDK relay and trade data integrity fixes |
+| 2026-11-29 11:39 | [`9a1a923`](https://github.com/huangenxu-prog/Futures/commit/9a1a923ad387bacbb3a9269914a190acc0fc0a11) | 旧交易整改分支 → main | Keep SDK position information advisory and preserve exact confirmed close price |
+| 2026-11-29 11:39 | [`098bcc9`](https://github.com/huangenxu-prog/Futures/commit/098bcc962074c10c068953f4d878458747b2b73e) | 旧交易整改分支 → main | Restore SDK authority: relay orders unchanged and make snapshot age advisory |
+| 2026-11-29 11:33 | [`0600d4b`](https://github.com/huangenxu-prog/Futures/commit/0600d4b53c519680506ffba01758829e9eee94c7) | 旧交易整改分支 → main | Align order certainty with deployed SDK terminal flags and conservative cancellation states |
+| 2026-11-29 11:28 | [`16c5485`](https://github.com/huangenxu-prog/Futures/commit/16c548591a67cb2c3a1950a1e126fea3567ec7c4) | 旧交易整改分支 → main | Require verified order acknowledgment and bounded account snapshot age |
+| 2026-11-29 11:14 | [`2e13def`](https://github.com/huangenxu-prog/Futures/commit/2e13deff753041e93d73e2f3ad142a19c6b6eb8f) | 旧交易整改分支 → main | Bound shared trade polling and suspend holding warmup outside foreground |
+| 2026-11-29 11:12 | [`f7a8c3d`](https://github.com/huangenxu-prog/Futures/commit/f7a8c3d761578efe92e81a4d3f309f04c8c5ced7) | 旧交易整改分支 → main | Distinguish estimated and incomplete closed profits; correct warm-cache regression fixtures |
+| 2026-11-29 11:10 | [`0f52a59`](https://github.com/huangenxu-prog/Futures/commit/0f52a590341cb6f6a5c294055fc53107c5b0f0fd) | 旧交易整改分支 → main | Expose exact split close capacity and prevent stale account refresh responses |
+| 2026-11-29 11:07 | [`9eca08b`](https://github.com/huangenxu-prog/Futures/commit/9eca08b0c555317ef0dc95e10b35c6c1297bb2fe) | 旧交易整改分支 → main | Keep confirmed quote provenance and calculate direction-specific option premiums |
+| 2026-11-29 11:04 | [`8205e36`](https://github.com/huangenxu-prog/Futures/commit/8205e369293028136c71faec7c5ae94add7fc3c6) | 旧交易整改分支 → main | Preserve exchange quote chronology and confirmed limit orders |
+| 2026-11-28 00:23 | [`5857a6b`](https://github.com/huangenxu-prog/Futures/commit/5857a6b9a66740cc930f20135b701514b67f1ca6) | main | Switch Qihui market and simulation gateway to Tencent Cloud |
+
+**最终有效结果（不能仅根据中间提交判断）：** 16c5485 曾新增的 5 秒快照拦截及额外委托确认限制，已在 098bcc9、9a1a923 纠偏；不允许将这些中间保护规则恢复。账户轮询间隔 1 秒、交易合约 HTTP 轮询间隔 2 秒，仍非真正实时推送。PR #4 最新 iOS Build 46221379034、IPA 46221375610 和服务端测试 46221336086 已通过；合并后 main 全量构建记录见第 3 节。
+
+### 4.2 仍分散于历史分支的成果（冻结，只可提取至 test）
+
+| 历史分支 | 完整 SHA | 已知调整 | 验证 / 遗留 |
+|---|---|---|---|
+| experiment/unified-sdk-kline | `af5def82a05b3eb7991b477f4a28f3d902d2be9b` | 统一权威 SDK K线序列，预取、订阅容量和内存守卫 | 46098798610 通过；生产文件及参数需核对，不能直接覆盖 |
+| fix/kline-first-frame-final | `3fa15c230831e3a165facdfb2889130300b3d5f4` | 首帧连续性、同步元数据、追加恢复、独立业务探针 | 46094889810 通过；与统一 SDK 分支分叉，严禁回退新架构 |
+| fix/server-kline-first-frame | `806964c5113031f341c5094f469204d3db4154b0` | 早期首帧补丁 | 两个后继分支均已包含；只保留历史 |
+| server/cache-4g-archive | `b8832715f7b205a60983e7a3f324c1d9ff52c0dc` | 4GiB 缓存设置、历史预取、期权目录、独立 SQLite 历史采集 | 46049020265 失败；不是当前生产完整快照 |
+| experiment/trade-sdk-first | `fadbc28b0bff10a5dd4c11be59020a5e15548f86` | SDK 终态、可选 SDK 主导重连、离线测试 | 46100682402 通过，46100682286 全量失败；状态部分已在 PR #4 实现，重启策略待核对 |
+| fix/ios-trade-sdk-compat | `092b58fdc13a78d926934df13bbe5c19454cbde9` | 委托状态及 SDK 回报字段 | 46102552362 IPA 成功；已包含在后续指标分支，禁止覆盖最新交易逻辑 |
+| feature/indicator-compatibility | `6a2f22f2a285575472202386ed99d5161fb901b5` | 指标编辑器、公式语义、动态窗口、递归、SAR、导航、回测、历史加载 | 46217560166 IPA 成功；32 个独立提交，跨交易/分页/K线，不可整体合并 |
+| feature/formula-platform-compatibility | `69fd67c5b706b8b619044827692b621bd0d8bffe` | 通达信、同花顺期货通、文华公式子集及公开样本 | 45856477579、45856464736 成功；PR #3 已归档未合并，与上一个指标分支逐项整合 |
+| quality/performance-audit | `43d6a192d2d869ba79ef62adb284c9b1ca46c4ac` | 独立公式、行情、缓存性能基准 | 已迁入 test，46222663846 当前基准测试成功 |
+| experiment/pinets-integration | `81bb0fb0f2a6ddd1ee1575b9daea84d636ea1362` | PineTS 实验 | 超出当前正式指标范围，冻结，不合入 |
+| fix/verified-contract-paging | `601349ee7cca58f9be539af1806f952fc541e0e8` | 旧分页替代实现 | PR #1 已关闭；禁止合入冻结的分页架构 |
+
+完整 19 个分支指纹及处置见 [BRANCH_CONSOLIDATION.md](BRANCH_CONSOLIDATION.md)。
+
+### 4.3 分支收敛过程
+
+| 时间（UTC+8） | 分支 | 提交/操作 | 结果与遗留 |
+|---|---|---|---|
+| 2026-11-29（时间精确至提交见链接） | test | [b9ea5c8](https://github.com/huangenxu-prog/Futures/commit/b9ea5c8a2ad5cd5caffdda5ce7771a146b4226af) | 建立唯一 test，收敛工作流并记录历史分支 |
+| 2026-11-29 11:53 | main | [0205ce0](https://github.com/huangenxu-prog/Futures/commit/0205ce05a09e0a23814ba18ff09c8cf4d76fe8fb) | PR #4 合并；树与已验证 9a1a923 完全一致 |
+| 2026-11-29（时间精确至提交见链接） | test | [d0d82a3](https://github.com/huangenxu-prog/Futures/commit/d0d82a33566a8e8ce2f0b6a7303fb7006d9fdadd) | 同步 main，业务源码保持一致 |
+| 2026-11-29 11:57 | test | [0f06d9d](https://github.com/huangenxu-prog/Futures/commit/0f06d9da369e15d76208c29b83eb14afd94d2110) | 历史分支永久冻结，性能基准迁入；PR #3 关闭归档；PR #5 尚未合并 |
+| 2026-11-29 本次 | test | 本文件的新增提交（以 Git 记录为准） | 建立永久开发记录；仅文档，无业务代码、配置或生产改动 |
+
+## 5. 遗留问题及优先级
+
+| 优先级 | 问题 | 验收条件 |
+|---|---|---|
+| P0 | 生产新 K线架构与仓库未完全对齐 | 取得真实生产源码/配置指纹；保护统一 SDK 架构；仅针对当前生产增量验证；确认首帧与实时连续性 |
+| P0 | 11/28、11/29 的有效成果未完全整合 | 对比历史分支和 main/test；逐文件迁移，保留旧修复，回归通过再合并 |
+| P0 | 交易历史全局待确认锁及网关本地状态推断仍需审计 | SDK 决定交易结果；独立用户指令不得因人为交易限制拦截；同一请求去重保留 |
+| P1 | 账户/交易报价还使用轮询 | 验证 SDK 更新到 App 的实际延迟与资源占用，不能宣称实时推送已完成 |
+| P1 | 指标/回测两条历史实现尚未统一 | 以当前 test 为基准，保留公式精度、编辑和回测成果，禁止回退分页/K线/交易 |
+| P1 | PR #5 待合并 | 性能基准已通过，等待当前提交完整 iOS 构建与相关回归 |
+| P1 | App 版本号与内部构建号缺少可追踪的明确配置 | 核实已发布 IPA 的 Info.plist；后续正式发布明确版本及构建号、SHA、Actions ID |
+| P1 | 腾讯云生产与最新 main 交易网关不一致 | 比对实际生产文件，测试和备份后最小增量部署；本轮不部署 |
+| P2 | 真机安装版本尚未核实 | 记录手机安装版本、构建号及对应提交 |
+
+## 6. 每次开发填写模板（追加新条目）
+
+```text
+记录编号：
+开始时间 / 完成时间（北京时间）：
+任务 / 用户授权范围：
+分支（test / main）：
+开发基准完整 SHA：
+完成提交完整 SHA（本条如与代码同提交，则填提交链接或由 Git 历史取得）：
+App 版本号 / 内部构建号：
+本次调整（按模块、文件、功能）：
+保留的已有修复 / 不变范围：
+测试（内容、通过/失败/未执行、Actions ID、真机或生产证据）：
+合并（PR、正式 main SHA、test 同步）：
+发布（IPA 链接、实际 Info.plist 版本、对应 SHA）：
+服务器（部署/未部署、文件 SHA256、配置、健康检查）：
+遗留问题 / 风险 / 下次任务：
+回滚基准：
+```
+
+开发记录是版本管理的一部分，而非事后可选说明。每次改动、修复、回滚、合并或部署都应追加实际结果。
+
+## 7. 2026-11-29 整合后源码专项复核
+
+- 分支：test；基准 `fc4b87d147059d37f7829c48223abed648dc34b3`；正式 main `0205ce05a09e0a23814ba18ff09c8cf4d76fe8fb`。本次提交以 Git 时间及完整 SHA 为准。App 版本/内部构建号仍未从 IPA 核实。
+- main/test 对比：本次审计前仅 9 个文件存在差异（6 个工作流、独立性能基准、2 个文档）；App、Vendor、server 和既有测试源码完全一致。PR #5 未合并。
+- **P0 部署阻断：仓库行情网关尚未纳入生产统一 SDK K线架构。** server/market_gateway.py 当前 SharedKlineHub（约 1025 行）明确使用独立历史和实时 TqApi；run_history（1337 行）单独请求历史，run（1445 行附近）另行订阅 2 根实时 K线。当前 hub 初始化及容量：`862: KLINE_MAX_SERIES = 8`；`863: KLINE_DATA_LENGTH = 2`；`864: KLINE_HISTORY_LENGTH = 1200  # prefetch recent history once per symbol/period`；`866: KLINE_MAX_MEMORY_SERIES = 24   # soft LRU bound; active readers take precedence`；`1508: KLINE_HUB = SharedKlineHub(store=KlineFileCache())`。历史 `af5def82a05b3eb7991b477f4a28f3d902d2be9b` 存在 UnifiedKlineHub，不能证明与现行生产文件完全一致。禁止将当前 main/test 的 market_gateway.py 部署到腾讯云；必须先重新获取实际生产源码及有效配置、核对统一模式和文件 SHA，再做迁移及离线/实测回归。不直接复制历史分支，不修改运行服务器。
+- 分页：当前 InstrumentDetailView.swift 仍为 UIKit UIPageViewController 垂直分页（55-59 行）。[46222355101](https://github.com/huangenxu-prog/Futures/actions/runs/46222355101) 的 testChartInputAndPaging 通过（32 次切换、缩放等）；testHomeEntriesAndImmediateSheet 在第 57 行失败，日志显示找不到“快捷开仓”系统 NavigationBar。源码 CloudTradingAccountView.swift 540-543、705-716 行使用 custom quickHeader 且明确隐藏系统导航栏。修正测试定位为可见 staticTexts 标题并检查可点击/可见状态，保留关闭按钮、进入合约、对齐及所有循环验收，不修改业务 UI/分页。新回归尚未执行完成，不宣布通过。
+- 交易：已核实 submit_order 直接调用 api.insert_order，撤单调用 api.cancel_order；快照时效及本地持仓拒单已撤。仍有客户端全局 pendingOrder 锁（canTrade 第 251 行）、撤单 eligibility 本地判断和服务端同一时刻仅一个命令的限制（handle_request 第 690 行附近）；以及 display_state 从 SDK 原始字段/消息映射。应独立审查网络去重与业务拦截的界线，并先建立独立指令与结果未明场景测试；本次不贸然重写交易架构。
+- 指标：两个历史指标分支尚未迁移；本次不能称已完成全部成果整合。当前 KlineStartupMerge.swift 仍含 ChartHistoryBudget 历史上限，需对比已完成的指标历史加载改动，避免将旧上限误当最新设计。
+- 已确认测试：正式 main IPA 46222382293、iOS Build 46222382290、Gateway Streaming Tests 46222382341 成功；test 性能基准 46222663846 成功；分页回归如上存在失败。PR #5 尚未合并。
+- 本次修改仅 UI 自动化测试和开发日志；保留全部 App、Vendor、server 业务文件，未部署，未触发真实交易；回滚基准 `fc4b87d147059d37f7829c48223abed648dc34b3`。下一步以新分页测试实际结果确认，并核对生产统一 SDK 行情源码后再进行整合。
+
+## 8. 2026-11-29 生产 K线基准专项取证
+
+- test 基准 `c8347121dbf795547160c307e117e3a95fbfc133`；本次提交时间及完整 SHA 以 Git 记录为准。App 版本/构建号未读取；无产品业务代码改动。
+- 三套行情网关文件指纹（Git blob）：当前仓库旧架构 `c4c4f65d7e469a536a302df4e4250da533ba9c48`，历史统一候选 af5def8 `7c441664c4c3a33a789ada857c16d3dc993659cd`，历史首帧候选 3fa15c2 `56d3431326867bc942b445481a14e6174b9897d9`。历史统一候选源码 1845-1846 行仍以 QIHUI_UNIFIED_KLINES=1 启用 UnifiedKlineHub，缺少环境变量会选择旧 SharedKlineHub。历史首帧候选没有 UnifiedKlineHub；严禁替换现行统一架构。
+- 旧部署入口风险：upgrade_gateway.py 锁定 e7a0cde，且验收仍要求实时2根/历史200根；bootstrap_ubuntu2404.sh 锁定 eb2ffb7；update_gateway_systemd.sh 锁定 cff7897。均为历史脚本，不可用于当前腾讯云。未改动、未执行这些脚本；任何旧入口必须重新审查后方可使用。
+- 新增只读取证脚本 server/inspect_market_baseline.py 及离线测试。记录实际 systemd MainPID、磁盘源文件 SHA256/Git blob、白名单进程配置和本机 /health 关键字段，确认取证前后 PID、磁盘文件一致；不读取输出凭证、不修改文件、不重启、不调用交易接口。磁盘指纹不等于进程加载字节的完整证明。生产执行尚未取得授权环境访问，需用户在 myssh 提供只读输出；如与三种指纹均不匹配，须进一步获取实际源文件，不凭历史猜测。
+- CI：仅在 test 新增只读取证测试步骤；完整 Gateway Streaming Tests 待结果。上一轮分页测试 46223804295 仍在运行；本次未修改 App、Vendor、行情及交易运行时，未触发部署；PR #5 仍待合并。回滚基准 `c8347121dbf795547160c307e117e3a95fbfc133`。
+
+## 9. 2026-11-29 腾讯云生产指纹实测（所有者通过 myssh 提供）
+
+- 分支：test，基准 `361d5e51e7fa2dea9044d93dc0d3f89d388db422`；正式 main `0205ce05a09e0a23814ba18ff09c8cf4d76fe8fb`。本次仅更新开发记录，提交时间以 Git 记录为准；App 版本/内部构建号未变更且仍待核验。
+- 实测文件：/root/tq_test/server/market_gateway.py；SHA256 `9e2dda765e4bb515bf75f4d927adb284ec50be0e860ee86115729cd5e9675908`；Git blob `6540f8b0a17df9669bd2ff22e4026731fd896a85`；MainPID 491195；实际进程环境 QIHUI_UNIFIED_KLINES=1、QIHUI_UNIFIED_MAX_SERIES=128。
+- 生产磁盘文件与当前仓库旧架构、af5def8 统一候选、3fa15c2 首帧候选均不同；尝试通过 GitHub Git blob API 读取 6540f8b 返回 404，未能取得精确源码。不能以任一历史版本替代生产实际文件。以上磁盘指纹与进程环境不单独证明进程载入字节，但足以确认当前迁移不可盲目覆盖。
+- 下一步：取得与已核实 SHA256 一致的生产 market_gateway.py 完整文件或相对已校验候选的完整差异，重建后再验 SHA256/Git blob；仅审查行情源文件，不获取认证文件、账户密码、完整进程环境。冻结统一 SDK 架构及128容量；先在 test 归档核实的生产代码并核对回归，不部署、不重启。
+- 本轮 CI：只读取证工具所在提交的 Gateway Streaming Tests 46224238181 已成功；分页回归 46223804295 截至查询仍运行。PR #5 未合并。回滚基准 `361d5e51e7fa2dea9044d93dc0d3f89d388db422`。
+
+## 10. 2026-11-29 最新客户端基准整合
+
+- test 基准 `eef07bb5e85a2f87ccf3b0dc6eb6e87012ca19ec`；客户端最新有效历史基准 `6a2f22f2a285575472202386ed99d5161fb901b5`（IPA 46217560166 已通过）；共同基准 `5857a6b9a66740cc930f20135b701514b67f1ca6`。用户确认以最新客户端、腾讯云实际运行源码为基准，不把连续开发历史误当并行独立项目。只在 test 整合，未部署；App 版本/内部构建号尚待核实。
+- 从最新客户端逐文件迁入公式、指标设置、SAR、回测、历史分页、导航和回归脚本；保留最新分支原始 blob。共同基准三方差异显示重叠文件只有 CloudTradingAccountView.swift 和 IPA 工作流。交易页面以当前 test 为底，迁入最新导航差异，保留 PR #4 的 SDK 原样转发、报价时序、确认价格及现行委托状态逻辑，不恢复旧确认拦截。CloudOrderState 及其离线测试随历史实现保留，当前交易会话不切换回旧归一化逻辑。IPA / iOS Build 保留已有测试和双分支触发，同时补入历史委托状态测试。
+- 分页原生控制器代码未改变；最新客户端已有并行 local-only 历史预览及历史分页改动随基准迁入，须验证 SSE 首帧权威性、禁止跳变；不得以 CI 代替生产真机验证。生产 market_gateway.py 和 local_history.py 尚未取得完整文件，未修改 server 运行时代码，生产架构及环境保持不动；生产归档读取/取消150ms节流的改动仍待完整指纹归档。当前仓库行情网关禁止部署。
+- 本次保留新旧提交祖先关系但以审查后的文件树为准，不新增开发分支；PR #5 仍未合并，等本次整合后的完整 IPA、指标、分页、渲染和服务端回归结果。旧公式 PR #3 的独有平台函数及样本仍需比对最新公式引擎，不能声称已经全部覆盖。回滚基准 `eef07bb5e85a2f87ccf3b0dc6eb6e87012ca19ec`。
+
+## 11. 2026-11-29 整合后交易安全专项复核
+
+- test 基准 `67acf22d95e81632fe18100befe9bd56b1c7eaa3`；正式 main `0205ce05a09e0a23814ba18ff09c8cf4d76fe8fb`。最新整合 IPA 46227038270 成功，整合后的 iOS Build/分页回归查询时仍运行；上一轮分页 46223804295 已成功。版本/内部构建号未核实，未擅自修改。
+- 核查整合差异：交易页面 17 增/12 删均为导航，SDK 请求、开/平仓、报价排序、委托回报及账户刷新核心未被旧分支覆盖；server/trade_gateway.py、server/market_gateway.py 未被整合改写。核查合约精确 HTTP 代码校验、SSE 交易报价时间、确认价格与方向、订单 ID 去重、实盘只读；生产网关未同步仓库，不能据此证明生产端已经具备这些修改。
+- 发现平仓确认依赖可变 selected，而开仓已绑定 OpeningDraft.symbol；虽然现有界面禁止确认期间普通操作，不能证明所有异步状态切换均安全。仅补平仓确认合约身份绑定：记录用户选择的持仓精确 symbol，显示该合约，确认时要求当前合约一致，提交使用已绑定 symbol；取消/退出/提交时清理。无新增行情时效、价格、手数、持仓或策略交易限制。
+- 在既有 TradeQuotePolicy 自测增加精确合约匹配（跨月份、期货/期权、空值）；服务端既有离线 Mock SDK 回归加入双向开平、平今、期权、精确数量/价格和同 ID 重试去重的七组指令矩阵；不连接真实经纪或发送真实委托。新增测试及构建尚待运行结果。
+- K线审查：原生分页控制器未改变；最新分支新增 local-only 预览，在 SSE 已收到后禁止写入，仍需生产端接口契约及连续行情实测。现行生产 market_gateway.py 指纹已确认，但完整源码和 local_history.py 未取得，仓库旧服务端严禁覆盖生产；未变更 K线架构/绘图。已发现的全局 pendingOrder/网关并发锁仍独立待审；未经模拟端到端验收不视为可实盘使用。
+- 本次仅修改上述平仓身份保护、离线测试及开发记录，不部署、不重启、不合并 main，不启用实盘下单。回滚基准 `67acf22d95e81632fe18100befe9bd56b1c7eaa3`；测试通过仍须真机模拟交易验收、生产源码同步、行情连续性验证。
+
+## 12. 2026-11-29 体验防回退与公式兼容复核
+
+- test 基准 `e3d90d82d7db4e4437db5168e9d6f943f695a3d1`；体验基准 `6a2f22f2a285575472202386ed99d5161fb901b5`。逐文件 Git blob 核验：原 App/Vendor 151 个文件，150 字节一致，唯一变化 CloudTradingAccountView.swift（已审查交易/导航/平仓身份），仅新增 TradeQuotePolicy.swift；当前总152。新增 docs/client-baseline.json 和 scripts/check-client-baseline.py，完整 iOS Build 与 IPA 均先检查所有追踪的 App/Vendor 文件。后续合法改动必须逐项记录及审核，仅更新批准的指纹，不自动回退源码，不因基准检查擅自更改界面。此机制检查源码身份，不替代真机体验。
+- 67acf22 iOS Build 46227038261 成功；另一同提交运行 46227041386 失败于模拟器 hollow 回放未生成 chart-replay.json，日志另有无效 batteryState unplugged；不认定产品缺陷或测试环境原因已彻底证明。修正模拟器状态参数为 discharging，等待上限25→60秒，缺文件仍失败并采集应用日志，保留视频、25条样本、成交量、价格变动及计算耗时全部断言；不改绘图/产品代码。新测试待结果。
+- 最新 e3d90d8 IPA 46227426102、Gateway Streaming Tests 46227426217 成功。完整 iOS Build 和分页回归仍待最终核验，不提前发布。
+- 公式兼容重大遗留：69fd67c 的 FormulaPlatform、每平台参数与持久化、白名单、IFN/STD/文华预热及颜色 BGR 区分等未整体进入最新体验基准。现引擎只接受 FormulaProgram(source)，全局 IFN 反转；旧分支的原生/各平台语义并不相同。旧报告和 94 个文华例题是历史验证，不是现行验证。未合并旧公式 UI/引擎，避免破坏最新编辑器及现有计算；后续须独立语义测试、保留现有原生公式行为、确定四平台导入路径，再做增量整合。
+- 本次只修改测试/工作流/开发记录，不改任何 App/Vendor/server 运行时文件；不部署、不重启、不启用实盘、不合并 main。App 版本号未核实。回滚基准 `e3d90d82d7db4e4437db5168e9d6f943f695a3d1`。
+
+## 13. 2026-11-29 指标数值准确性专项复核
+
+- test 基准 `64e38ba891faffbdb433cf02d6d39b6decb3a628`；正式 main 仍为 0205ce0；最新整合 e3d90d8 的完整 iOS Build 46227431028 已成功，IPA 46227426102、Gateway Streaming Tests 46227426217 成功；64e38ba 构建和整合分页测试仍待结果。版本/内部构建号未核实。
+- 核查现行与历史公式：现行原生 IFN 反转分支、STD 总体分母、EMA 首个有效值初始化、固定窗口满窗；69fd67c 历史导入语义存在差异。禁止全局修改现行公式语义来冒充多平台兼容；平台独立导入仍待整合。
+- 确认原生 STD 数值缺陷：旧 E[x²]−E[x]² 在高基数小波动产生消减误差。独立双精度复现 100000000/100000001/100000002，旧结果约1.41421356，中心化总体标准差约0.81649658；100000/100000.01/100000.02，旧约0.00805294，参考约0.00816497。该问题是数值精度而非平台语义差异。
+- 仅修正 FormulaEngine.swift 中 STD 路径：双栈滑动中心矩聚合，避免大数平方相减和移除样本时大数相减，每样本最多迁移一次，O(n) 时间、O(min(n,p)) 空间。保留总体分母、固定正整数周期、满窗/缺失值规则，不改公式编辑器、图表界面、交易或服务器。新增独立中心化两遍参考、极值跳变、常数、单根、超长周期、缺值与历史前缀回归。合法数值修复已逐文件更新 client-baseline 指纹，其他客户端文件不变。新测试尚待 CI，不能宣称通过。
+- 本次未部署、未合并 main，不触碰生产行情新架构；生产源码/本地历史模块仍需实际文件同步。回滚基准 `64e38ba891faffbdb433cf02d6d39b6decb3a628`。
+
+## 14. 2026-11-29 STD 测试构建失败修复及独立数值核验
+
+- test 基准 `0ebddffcd4d96c3517017ff9364cf3bedd25f2e7`。其三次 CI 46228387906/46228384542/46228384650 均失败；IPA 日志明确为新增 FormulaEngineSelfTest.swift 局部变量 prices 与原有测试重名（第98行），新增数值测试尚未执行。上一基准 64e38ba 的两个完整 iOS Build 46228058339、46228053735 和 IPA 46228053702 全部成功；整合分页 46227038266 成功。
+- 仅修正新增测试局部变量名 deviationPrices 和诊断字符串插值，保留全部原有/新增断言，未修改公式引擎、界面、交易或服务器。另在本地 Swift 编译器运行从当前引擎人工逐行提取的双栈中心矩计算，使用独立中心化两遍参考：四组输入（高基数/跳变/常数/缺值/2万根序列）×10种窗口，共254294个完整窗口通过误差阈值，同时验证缺值与前缀一致。该独立测试不是仓库整体构建或真实终端对拍。
+- 本次不更新客户端指纹，因为 App/Vendor 源码未变。新的完整构建与仓库内公式测试尚待 CI；不合并 main、不部署、不重启、不实盘下单。App版本/内部构建号未核实。回滚基准 `64e38ba891faffbdb433cf02d6d39b6decb3a628`（已通过完整构建，未纳入STD修复）。
+
+## 15. 2026-11-29 行情 HTTP 响应身份校验
+
+- test 基准 `46d208d7ea29937647b41020e13a36050cc3a6a3`；正式 main 仍为 0205ce0；修正测试重名后的 IPA 46229316676 已成功，逐步骤核实源码指纹、公式引擎（包括新增 STD 独立中心化参考断言）、交易报价、K线合并及无签名打包均成功；完整 iOS Build 尚在运行。关于第14节独立 Swift 254294窗口的记录，本轮没有可复查的独立运行日志，不将该数字作为发布证据；以实际 Actions 中仓库内自测通过为准。版本/内部构建号尚未核实。
+- 实际读取当前仓库与历史统一SDK候选 af5def8 的 Handler：/v1/history 和 /v1/klines 都返回 symbol、period、bars；历史分页客户端已严格校验合约与周期，普通 HTTP 快照原只校验 symbol，显式错误周期可能被合并到请求周期的缓存。统一两条响应身份检查：普通 HTTP 拒绝明确不匹配的 period，保留缺字段旧网关兼容；历史分页仍要求 period 存在且一致。只改 HTTP 响应验证，不改缓存合并、绘图、分页、SSE、交易或服务器。增加错月份、错周期、期货/期权、缺字段、合法响应离线测试；更新两份批准变更文件指纹。
+- 历史统一候选 SSE 帧仅有 symbol/bars 或 bar，未确认生产发送 period；不强制添加该字段或更改生产协议。生产 /v1/klines 是否支持 local=1 的真实语义仍未验证；历史候选和当前仓库都未处理该参数，不能据此断言生产端同样缺失。生产 market_gateway.py、local_history.py、交易网关完整源码仍待取得，不部署旧版本。
+- 本次新 CI 待结果；不合并 main、不部署、不重启、不启用实盘交易。回滚基准 `46d208d7ea29937647b41020e13a36050cc3a6a3`。
+
+## 16. 2026-11-29 SDK委托回报专项复核
+
+- test 基准 `be63ea4fe26f4502a2c82d8fd0858f47cfa93b9e`。本轮开始的46d208d在写入前已推进至be63ea4，分支保护拒绝旧基准操作。重新读取该提交、完整指纹及开发记录，确认其HTTP K线合约/周期检查与本轮交易回报文件无重叠，保留全部改动。46d208d IPA 46229316676已通过，逐项查证公式、交易报价、K线合并、基准及IPA测试成功；be63ea4新CI待结果。正式main仍0205ce0，版本/内部构建号未核实。
+- 天勤官方业务对象及交易文档：https://doc.shinnytech.com/tqsdk/latest/reference/tqsdk.objs.html 与 https://doc.shinnytech.com/tqsdk/latest/usage/trade.html 。insert_order仅进入发送队列，wait_update推进；ALIVE仅有效，is_online=true才明确报入交易所；false/缺失均不证明未报入。现行客户端原无条件将ALIVE显示已挂单，反馈去重也未区分该确认变化。只修正ALIVE展示：有SDK在线证据且状态/数量无冲突才显示挂单，其余待确认，原始字段保留；展示状态进入反馈去重键。其他回报语义维持现状，11条离线断言覆盖未确认、在线、冲突和其他状态。不改变任何交易指令、开平/撤单可用条件、提交/去重/锁定机制、界面布局或生产服务。
+- 旧部署工具仍固定历史提交：upgrade_gateway.py、bootstrap_ubuntu2404.sh、update_gateway_systemd.sh、upgrade_trade_gateway.py；禁止用于当前腾讯云生产环境。完整生产源码及local_history仍未取得；不声称仓库和生产一致。未修改部署脚本或生产环境；全局pendingOrder与网关inflight、模拟端到端验收仍待独立验证。
+- 本次仅交易状态展示、纯函数、测试及对应源码指纹/开发记录；不合并main、不部署、不重启、不发送实际委托。新CI待验证；回滚基准 `be63ea4fe26f4502a2c82d8fd0858f47cfa93b9e`。
+
+## 17. 2026-11-29 历史部署入口冻结
+
+- test 基准 `2b2ab6462d7f2d5539354627774d3093b0c93a0f`，main仍0205ce0。46d208d两次完整iOS Build 46229319893/46229316648、IPA 46229316676均成功；be63ea4完整Build 46229696056与IPA 46229692111成功，另一Build尚运行；2b2ab64新CI尚运行。App版本/内部构建号未核实。
+- 核实15个历史bootstrap/update/upgrade入口，多个固定早期commit与blob、旧阿里云地址或旧systemd流程，可能覆盖生产统一SDK架构或交易代码。按用户的历史冻结原则，14个历史CLI入口执行即明确退出78，保留原实现和文件模式；upgrade_audit_offline.py保留check/self-test，仅禁止apply-market/apply-trade。防护限当前test脚本入口，不是生产环境全局权限控制，也不保护旧分支、已复制到服务器的历史脚本或其他安装工具。不能把它当作完整部署系统。
+- 增加离线防回退测试：验证源码阻断前缀并仅执行该前缀，不执行历史安装/下载/重启逻辑；审计apply分支验证在root检查/锁及deploy之前拒绝。原有测试及源码保留，未运行任何部署脚本；新Gateway CI待验证。
+- 此次不改App/Vendor、market_gateway.py、trade_gateway.py或运行时配置，不部署、不重启、不合并main、不发送委托。生产市场/交易完整源码与local_history仍未取得，不批准任何生产覆盖。后续必须以真实生产源码、配置与明确指纹作为发布基准，独立验证回滚和模拟端到端。回滚基准 `2b2ab6462d7f2d5539354627774d3093b0c93a0f`（恢复历史脚本不代表授权运行）。
+
+## 18. 2026-11-29 接管复核与遗漏历史入口冻结
+
+- test 开发及回滚基准 `0847cb7971bfeae3e1b69c590c9d322bceb33e8e`；main `0205ce05a09e0a23814ba18ff09c8cf4d76fe8fb`；体验基准 `6a2f22f2a285575472202386ed99d5161fb901b5`。本次完成提交及时间以 Git 记录为准，App 版本/内部构建号仍未从 IPA 验证。
+- 独立比对当前 Git 树、体验基准与 client-baseline.json：152/152 文件指纹一致，无未登记变更；相对体验基准 147 个旧文件字节不变，4 个修改、1 个新增，均在例外清单。当前提交完整 iOS Build 46230385659 与 Gateway Streaming Tests 46230381548 通过；同 SHA 的 push Build 46230381648 编译及纯函数测试通过但绘图回放步骤超时8分钟，不能认定全部回归通过。未改绘图或降低验收断言。当前提交未见新 IPA 运行。
+- 发现历史入口冻结尚遗漏 11 个直接执行安装/补丁脚本，含旧阿里云固定地址、网关替换、systemd 重启、Nginx 配置。沿用上一条相同 CLI 退出78防护，保留原始内容与文件模式，并扩展既有离线防护测试清单至25个直接入口：add_kline_interest.py、add_option_metadata.py、add_quote_sizes.py、install_aliyun_main_prefetch.py、install_trade_gateway.py、patch_market_columns.py、patch_market_opening.py、patch_market_periods.py、patch_market_resources.py、patch_market_resources_offline.py、setup_ip_https_ubuntu2404.sh。只做仓库入口保护，不执行部署脚本，不限制读取历史代码；不声称覆盖已在生产复制的旧脚本、import 后直接调用函数或其他部署方式。新测试等待 CI；本轮尚未执行完整生产/模拟端到端回归。
+- 重新读取现行行情和交易源码：仓库 market_gateway.py 仍为 SharedKlineHub，内存上限24，历史/实时分别请求；与已记录生产统一模式不同，继续禁止部署。交易 pendingOrder 全局锁及服务端 inflight 限制仍存在，未擅自移除。旧平台公式引擎有 FormulaPlatform 及参数，当前 FormulaProgram 仅 source；四平台导入未完成。生产 market_gateway.py、local_history.py、trade_gateway.py 的完整实际源码仍未取得，不能归档猜测文件。
+- 本次仅历史 CLI 防护、相应离线测试和本记录；不改 App/Vendor、公式、交易、K线运行时、生产配置或 main，不部署、不重启、不启用实盘、不发送真实委托。PR #5 不合并。
+
+## 19. 2026-11-29 交易未明回报与请求格式专项修复
+
+- test 开发/回滚基准 `8537fa1f72e313ac8b860e6d18455c74bd6919cc`，main `0205ce05a09e0a23814ba18ff09c8cf4d76fe8fb`。本次提交及时间以 Git 记录为准，App 版本/内部构建号仍未核实。8537fa1 的 iOS PR Build 46232113803 和 Gateway 46232110705 已成功；push Build 46232110712 查询时运行中。
+- 现行 submit_order 在同一会话中 SDK insert_order 抛出异常后的同 ID 重试，仅凭 oid in orders 返回200；旧测试甚至以 object() 代替 SDK 订单也断言200。重启后的路径却有完整身份与确认检查。提取两路径共同的 reconcile_order，核对原合约、方向、开平、手数、确认价，冲突409，未确认503，维持已有交易所ID/终态确认标准。已成功进入 SDK 本地队列的同ID重试仍只返回网关接收结果，不重发、不宣称成交。未修改新委托参数、全局锁、实盘只读、SDK 调用或账户逻辑。
+- 登录接口原直接对任意 JSON 根值调用 .get()，非对象会出现未捕获 AttributeError；交易/撤单入口也统一显式对象格式检查。仅协议格式修复，不添加业务交易限制。新增离线 Mock SDK 同会话未明、错合约/方向/开平/手数/价格、终态确认断言及非对象登录/委托/撤单请求测试；替换原不正确的 object() 成功断言。真实经纪、账户与网络均不参与；新 CI 尚待验证。
+- 本次仅仓库 test 的 trade_gateway.py、两个离线测试及本记录，不改 App/Vendor、行情网关或客户端指纹、不合并 main、不部署、不重启、不启用实盘、不发送真实委托。生产源码归档、并发和四平台兼容仍未完成。
+
+## 20. 2026-11-29 资金持仓数据真实性及估算平盈基准复核
+
+- test 开发/回滚基准 `3ad466ee649992118d0a6af51bf69c36778b2537`；main `0205ce05a09e0a23814ba18ff09c8cf4d76fe8fb`；完成提交和时间以 Git 记录为准。App 版本/内部构建号仍待核实。上一提交 Gateway 46232973274 已通过，完整 iOS Build 46232977238/46232973286 查询时仍运行。
+- 确认 snapshot 原先 int(number(getattr(pos, ... ,0)) or 0) 把缺失、NaN 等无效持仓转换为零，且截断小数；可能丢失持仓并污染平盈基准。客户端 Position.long/short 是必需 Int；冻结数量为可选 Int。新增共用 position_count：保留非负整数，拒绝非有限值、负数、分数和布尔；必须持仓数量无效时返回不可用快照，绝不伪装为空仓；可选冻结数量无效时保留 null。既有 close_capacity 仅作为信息计算，共用数量格式检查。不改 SDK 指令、交易提交条件、全局锁、任何 App/Vendor、UI 或行情架构。
+- 已核对客户端 refresh 失败会清空不可用快照；ClosedProfitTracker 遇 None 清空前次基准和未完成推算；成交表已标识“估算平盈”，缺失成本不输出完整合计，账户平盈仍用 SDK close_profit。新增持仓缺失/NaN/Inf/分数/负数/布尔、真实零、双向持仓、冻结数量及断档后不推算平盈离线测试。新 CI 待结果；不把离线测试当真实账户对拍。
+- 生产源码尚未取得；本次仅 test 交易网关、离线测试和日志，不合并 main、不部署、不重启、不启用实盘、不发送真实委托。四平台、生产归档、并发和端到端对拍仍待完成。
+
+## 21. 2026-11-29 模拟网关独立命令并发与超时专项修复
+
+- test 开发/回滚基准 `0025a4074cec2a07abd6110949cb0b01b842ea10`；main `0205ce05a09e0a23814ba18ff09c8cf4d76fe8fb`；本次提交/时间以 Git 记录为准；App 版本及内部构建号仍未核实。上一提交 Gateway 46233274224 已通过，iOS Build 查询时尚运行。
+- 确认既有队列 maxsize=16，但 HTTP order/cancel 入口以任意 inflight 拒绝所有后续请求；独立用户指令被全局门槛拦截。只移除模拟交易命令入口的单命令限制，保留既有有界队列、单一 SDK owner、原始指令、同 ID 持久化去重、登录/退出/维护 drain 条件及实盘只读。队列满仍返回429，不并行调用 SDK。
+- 为防扩大排队后出现调用者已超时但命令尚未开始仍被延迟执行，HTTP 超时与 worker claim 在同一 LOCK 下仲裁：未被领取标记 abandoned，后续队列取出时不调用 SDK；已领取只返回结果未明，绝不自动重发。仍不能证明已领取等于已报交易所。保持原12秒HTTP等待；超时返回明确 JSON 原因，不改变客户端。保留SDK每轮 wait_update 和既有恢复。新增离线线程/Mock SDK 回归：独立两单、同ID重试、撤单、队列满、未领取超时不发送、已领取超时不重复发送。待新 CI 核验。
+- 本次仅 test 交易网关、离线测试及日志；客户端全局 pendingOrder 仍未改，不能称客户端支持并行委托或完整端到端验收。生产实际源码仍未取得；不合并 main、不部署、不重启、不启用实盘、不发送真实委托。
+
+## 22. 2026-11-29 客户端委托保护记录身份与恢复核查
+
+- test 开发/回滚基准 `cc9e48fade2a42f241d480aaa6b21d20eb39e6b1`；main `0205ce05a09e0a23814ba18ff09c8cf4d76fe8fb`；本次提交和时间以 Git 记录为准，App 版本/内部构建号尚未核实。cc9e48f Gateway 46233601053 已成功，iOS Build 查询时尚运行。
+- 确认旧客户端 Keychain 只持久化 endpoint 下的单一委托 ID，恢复时同 ID 的任意 SDK 记录即删除保护，且读失败和确实无记录均返回空串。新增 Codable PendingIntent 持久化用户确认 ID、所属账户、精确合约、开平、方向、手数、价；使用同一旧存储槽，先安全保存再发送原指令，绝不读取记录后自动发送。自动解除现有锁须账户和完整身份一致，并有 SDK 交易所ID/在线或明确终态证据及有效数量。旧纯 ID 记录保留现有人工核对入口，不自动删除；不同账户的新版保护不可由当前账户解除，旧 endpoint 单槽仍存在，不声称已支持客户端多笔并发。Keychain 读取错误不当作无记录，提示重登录核对。现有登录凭证存储和交易 UI 布局、导航、分页、行情绘图不改，原有提交和撤单指令传递不改。
+- 更新两份批准变更的客户端 blob 指纹，增加现有 TradeQuotePolicySelfTest 的 Codable 恢复、旧记录、账户/ID/合约/开平/数量/价格错配、SDK 未确认/在线/终态/非法数量断言；新 CI 待验证。Keychain 实际 iOS 写读、旧数据升级与真机模拟端到端尚待验收；客户端全局 pendingOrder 仍保留，后续须独立评估多记录原子存储。未改变生产服务、不合并 main、不部署、不启用实盘、不发送真实委托。
+
+## 23. 2026-11-29 客户端多委托持久化及逐笔恢复
+
+- test 开发/回滚基准 `421144ef9d3f1e1ab7f69f7b087a6e2a6d27f753`；main `0205ce05a09e0a23814ba18ff09c8cf4d76fe8fb`；本次提交/时间以 Git 为准，App 版本及内部构建号未核实。421144e iOS Build 46233908390 已通过所有 Swift 自测及 simulator 编译，渲染对比仍运行，IPA 尚未完成。
+- 采用 endpoint 单 Keychain 原子值 PendingBook v1，保存多条账户+完整委托身份。兼容上一版单个 PendingIntent JSON；旧32位纯ID仍阻止新增直到用户人工核对；无法识别/损坏/未知版本不当作空记录。每次新增/解除先持久化成功才更新内存；自动核对逐笔进行，匹配身份且有 SDK 确认依据后才删除该笔。账户隔离，手动确认绑定弹窗打开时的具体 ID，不能误解除后续其他记录。未明的新版记录不阻止下一笔用户主动确认的独立命令；相同经济参数但不同新 ID 仍可能是不同真实指令，不能保证识别用户重复意图，必须避免重复确认。保持 busy/mutating 串行 HTTP 提交、现有 SDK 参数及实盘禁令、快速下单最新委托反馈跟踪；不宣称客户端真正同时发多条 HTTP 请求，不改布局，仅补现有解除确认弹窗的委托编号。无自动重放。
+- 更新两份获准客户端指纹与 TradeQuotePolicySelfTest：旧 ID/单 JSON 迁移，多条恢复，账户隔离，重复 ID，后到先解除，过期弹窗 ID，未知版本/损坏数据；新增 CI 待核验。真机 Keychain 原子写入和升级仍待验证。注意回滚旧 IPA 前先核对并保全全部未明委托：旧版本不识别多记录 JSON，不应人工清除整个新记录簿；代码回滚基准不代表数据格式可无损降级。生产源码仍未取得；不合并 main、不部署、不重启、不启用实盘、不发送真实委托。
+
+## 24. 2026-11-29 行情样本真实性与时间戳重叠审计
+
+- test 开发/回滚基准 `d94b91b099b84499f011aded62e43300cb024cbd`；main `0205ce05a09e0a23814ba18ff09c8cf4d76fe8fb`。提交及时间以 Git 记录为准；App 版本/内部构建号未核实。d94b91b iOS Build 46234334096 的指纹、Swift 交易策略自测和 simulator 编译已通过，渲染对比、IPA 查询时未完成。
+- 生产市场源仍仅有先前采集 SHA256 9e2dda765e4bb515bf75f4d927adb284ec50be0e860ee86115729cd5e9675908 / blob 6540f8b0a17df9669bd2ff22e4026731fd896a85 与统一模式配置128；仓库仍是旧 split hub/内存配置24（配置语义不同）。不修改 market_gateway.py 或部署任何历史分支。local_history/真实生产源码缺失仍是阻断。
+- 发现旧 diagnose_kline.py differences 零重叠也打印 OHLCV 无差异，修正为明确已比较/未匹配数量及无法比较。旧诊断仍会开独立 SDK 连接，不用于本次生产检查。新增独立纯离线 audit_kline_samples.py，读取已经采集、带明确 symbol/period/bars 的 JSON 样本，拒绝错合约/周期/缺标识、重复/倒序/非法时间、无效 OHLCV/持仓量；仅比较共有覆盖区间内、早于两份样本最后一根的已完成 K线；列出时间戳差集与字段差异、可选持仓量比较覆盖；默认最少20根重叠，无重叠/少量重叠不能通过，不将交易休市时间当作缺K。不改变原始样本、不合成K线、不连接 SDK 或网络。退出码0仅代表指定样本完成重叠一致，1差异/证据不足，2输入异常；不验证样本来源，不等同生产连续性或实时首帧验收。
+- 新增合成样本离线回归并接入 Gateway Streaming Tests（新 CI 待核验），包括无重叠/空/仅尾、休市间隔、缺失时间戳、OHLCV/持仓量差异、错误身份、非法数量、覆盖窗口不同。仅诊断、测试、工作流和日志，App/Vendor 与运行时网关未修改，不部署、不重启、不合并 main、不发送委托。实际三方数据对拍待可信生产与 SDK 样本；不可将合成样本当真实数据。
+
+## 25. 2026-11-29 四平台公式兼容增量迁移阶段1
+
+- test 开发/回滚基准 `037018a6b89167f017b7b12be4062c5cfc45de7d`；main `0205ce05a09e0a23814ba18ff09c8cf4d76fe8fb`；本次提交和时间以 Git 记录为准，App 版本及内部构建号未核实。上一提交 Gateway 46234846451 全部通过，iOS Build 查询时尚运行；d94b91b IPA 46234334036 成功。
+- 对照历史兼容 69fd67c 与当前 FormulaEngine：旧引擎缺少当前递归、暖机估算、错误 range、点线、legendOnly、稳定总体 STD 等，禁止整文件覆盖。仅增量补齐 12 个纯数学函数和 BETWEEN；保留原生 RANGE、IFN、STD、EMA 等既有实现。明确无效定义域、缺值、溢出输出 nil；复用现有参数数量校验与安全 AST。不引入未来函数、交易命令或外部执行。
+- 重新核对通达信官方函数表（链接见 docs/FORMULA_MIGRATION.md），新增独立期望、负数取整、反向区间、RANGE 回归、数学定义域、历史前缀与拒绝项自测，更新 FormulaEngine.swift 指纹；新 CI 待验证。未移植平台选择、参数表、平台窗口/绘图差异、终端样本，不声称四平台兼容完成。当前数学函数新增可调用，不改变既有成功公式的数学语义。未修改编辑器布局、渲染、交易或生产行情；不部署、不合并 main、不启用实盘、不发送委托。
+
+## 26. 2026-11-29 公式阶段2：修复构建测试与平台统计语义
+
+- test 开发/回滚基准 `020699369f7cd5407b11bd71c7c7b04322f38ab3`；main `0205ce05a09e0a23814ba18ff09c8cf4d76fe8fb`；提交时间以 Git 为准。上一提交 iOS Build 46235094606/46235091653 与 IPA 46235091663 均失败，实际 job 141259243248 错误为变量重复定义 H。修复自编测试两处 H 别名冲突，保留引擎安全检查。
+- 显式 FormulaPlatform 四枚举；仅编译器入口支持受限子集，默认原生，未接入保存/预览/UI/运行路径。TDX 固定窗口 STD/VAR 样本，STDP/VARP 总体，共用原稳定中心矩双栈算法，原生 STD 不变；WH 固定 EMA 使用手册可用根数预热（6,7,8,9 的四周期结果8）；期货通与文华统计未获充分规范暂拒绝，其他未核实函数不放行；变量周期、文华 SMA、绘图及全链路留后续。新增固定窗、N=1、缺值、原生回归、官方例题、前缀及拒绝项测试，更新指纹。CI 待验证，不能声称四平台兼容完成。未修改布局/交易/行情、不部署、不合并main、不发送委托。
+
+## 27. 2026-11-29 公式阶段3：文华动态窗口与序列语义
+
+- test 开发/回滚基准 `81fdb2e5fe41fc322648b529fd33c2fdbfcb98eb`；main `0205ce05a09e0a23814ba18ff09c8cf4d76fe8fb`。上一提交 IPA 46235431533 的 Verify sandboxed formula engine 已成功，完整构建查询时仍运行，阶段1测试命名问题已消除。App 版本/构建号未核实。
+- 按 WH8 官方手册独立迁移 HHV/LLV/HV/LV/SUM/COUNT/MA/EVERY/EXIST、BARSLASTCOUNT/BARSSINCE 与部分已有逻辑函数映射；动态 N、0周期、短窗与满窗、前一根排除、前缀因果性分开处理。内部缺值采用保守 nil，仍待真实文华终端对拍；不声称缺值语义完全一致。原生窗口路径不改，使用既有稀疏表及有界前缀计算；0周期暖机上限20,000，不代表全市场历史。暂缓 SMA/动态EMA/有冲突的 HHVBARS/LLVBARS 及统计、绘图、编辑入口。新增数值与原生回归测试，更新指纹及迁移文档；新 CI 待确认。未修改UI、交易、生产行情，未部署/合并main/发送委托。
+
+## 28. 2026-11-29 公式阶段4：绘图颜色与柱线 AST 映射
+
+- test 开发/回滚基准 `9e3533300f549087fcc4cc7f082d346ae903f562`；main `0205ce05a09e0a23814ba18ff09c8cf4d76fe8fb`；Git记录为准。上一 IPA 46235669338 / Build 46235669363 失败，job 141261025477 显示新增测试 gaps 重复声明；修复变量名保留断言。App版本/构建号未核实。
+- 复核 TDX 官方函数表及 WH8 绘图文档，增量实现平台命名色、BGR 与文华常量RGB、TDX及WH柱线参数规范化，期货通沿用历史暂定映射（未获得完整规范）。拒绝不支持的宽度、特殊样式、动态颜色、外部图标/未来绘图。原生配色/窗口/渲染器/布局不变，WH STICK >3 暂不支持，映射像素宽非终端等价。新增色值/柱起止/宽度/空心/文字/拒绝项测试及文档，更新单客户端指纹。CI 待确认；未接入编辑器/保存/图表、未完成真实终端验证。不改生产、不部署、不合并main、不发送委托。
+
+## 29. 2026-11-29 公式阶段5：来源、参数和统一运行入口
+
+- test 开发/回滚基准 `00cfdfd441034b616e3fd6175784da5915216fb6`；main `0205ce05a09e0a23814ba18ff09c8cf4d76fe8fb`；上一 IPA 46235976488 已成功（包括公式自测）；本次版本及构建号未核实。新增模型可选平台/参数字段、独立有限数值常量环境、编译身份，兼容旧JSON；编辑器最小改动：来源 Picker、参数输入、正确平台颜色插入、预览失效、按平台检查/保存；图表与策略映射调用保存指标的同一编译入口。组合指标保持原生。新增通达信及期货通常用MA/EMA/SMA等及基本逻辑函数，仍为兼容子集，未验证原终端语义不得视为完整兼容。现有其他布局、渲染、分页、行情和交易不改。新增参数、旧JSON、MACD及错误定位测试；更新七个客户端文件批准指纹。最新 CI 待核实；未部署/合并main/启用实盘/发送委托。
+
+## 30. 2026-11-29 生产磁盘源码完整保全
+
+- test 基准/回滚点 `2f906aa9d675e38cea00414f8f80f02795f8fb64`；所有者 myssh 只读提取，三个文件均与生产磁盘 SHA256、字节数及行数完全一致。相对 `af5def82a05b3eb7991b477f4a28f3d902d2be9b` 重建行情、交易网关；local_history.py 原文恢复。归档至 `docs/production-baseline/2026-11-29/`，不替换 server 运行时代码，不触发部署、不重启、不修改客户端/界面/架构/功能、不合并 main。历史分支不变。最新应用版本与构建号未修改。归档不证明进程加载字节相同，也不代表生产、真机、真实交易验收；尚需实际行情及交易数据一致性证据、差异审计及所有者验收。无新增产品功能。三个 SHA256：market_gateway.py 9e2dda765e4bb515bf75f4d927adb284ec50be0e860ee86115729cd5e9675908；local_history.py bca5ee50088f45b290f592cdf243429e0cdb216baef34151c163ef7d97bedeee；trade_gateway.py 6105c5bd36449cc4892ccb2021f11b16031f04d71d553394637323c892815051。
+
+## 31. 2026-11-29 生产源码差异专项审计（只读）
+
+- test 基准 `5c3f01eb8e4b995f510c5b331979b0f88e867b1c`；main 不变。生产三文件已归档，核对原始 Git blob；逐项核查行情统一 SDK/容量/预热/150ms节流/local=1/归档分页与客户端响应标识及SSE合并，交易 SDK 参数、持仓缺值、同ID确认、超时、队列准入、撤单、HTTP语义、计划重启。见 `docs/production-baseline/2026-11-29/AUDIT.md`。确认仓库旧行情运行路径不得覆盖生产；生产持仓伪零、未知委托过早返回200、未执行命令HTTP超时后可能执行均为静态风险（未复现于生产）。并发准入、客户端保护交互是行为差异，未擅自批准迁移。现有 CI 为 test，不代表生产快照或实际数据已验收。仅文档新增/更新，无产品源码、界面、架构、功能、配置修改，无生产操作、真实委托、main合并。版本及构建号未变更。
+
+## 32. 2026-11-29 生产缓存首轮只读对拍
+
+- test 基准 `8d291bf2c6d2b867c770d8a1155eb2a8ea802f41`；所有者 myssh 提供实际终端输出，exit=0，磁盘目录714个JSON文件。7个周期（60/300/900/1800/3600/7200/86400秒），14组样本，3647根重叠K线，7字段报告差异均0，持仓量缺失0；逐组结果见 `docs/production-baseline/2026-11-29/CACHE_SAMPLE_01.json`。全部样本来自CFFEX；仅比较时间戳交集并排除较早尾部，未核对重复时间戳、完整覆盖及必需字段缺失，不能证明独立SDK、HTTP、手机或其他交易所数据一致。下一轮分交易所抽样并核查覆盖/结构。未访问服务器、未改源码或运行配置、未发起SDK会话或委托、未部署、未改界面/架构/功能、未合并main。版本构建号不变。
+
+## 33. 2026-11-29 六交易所生产缓存第二轮只读对拍
+
+- test 基准 `f9dd00d956423e11101ccec671bb67270d4ba411`；所有者 myssh 输出 exit=0。六交易所七周期42组全部有样本，共12142根重叠K线，报告字段差异0、缺值0、共同时间区间内单方独有时间戳0、JSON重复时间戳0，交易所前缀与周期标识检查通过；见 `docs/production-baseline/2026-11-29/CACHE_SAMPLE_02.json`。两轮累计比较15789根次（非去重总根数）。第二轮按文件大小抽样，不是全市场覆盖；未核验独立SDK/HTTP/客户端、区间外历史、SQLite重复记录或精确文件名身份。下一步只读 local=1 HTTP 传输及生产运行健康验证。不修改产品源码、架构、界面、功能、服务器或main，不部署、不重启、不下单。版本及构建号不变。
+
+## 34. 2026-11-29 生产统一K线异常诊断补丁准备
+
+- test基准 `9485a39104c3690b3044262d99b2693991811968`。所有者通过myssh确认 local=1 白糖2701/300秒返回200根，36.1ms；两次健康检查统一模式、容量128、内存容量256、tracked38/ready0、connected=false、会话2286→2307、订阅72154→72868；过去30分钟267次统一K线Exception，日志显示WebSocket建连后反复异常；TqSdk 3.10.4、Python3.12。真实原因未确定。所有者明确同意仅加诊断日志并重启行情服务一次，不改变业务逻辑。准备 `docs/production-baseline/2026-11-29/apply_unified_diag.py`，限定生产原始SHA256，唯一锚点，语法编译后独占备份、原子替换，输出安全原因标签、栈文件/函数/行号、故障合约周期（若调用栈可定位）、已安装/跟踪数；不输出原始异常、源码行、任意局部变量或凭据。脚本不自动重启；所有者执行前尚未部署或实际验证。仅增加审计目录脚本与日志，不改产品运行代码、客户端、架构、功能、main或历史分支。原始生产归档保持不变。
+
+## 35. 2026-11-29 生产本地HTTP与SQLite对拍通过
+
+- 所有者已部署诊断补丁，SHA256 `1e0edb50fd9a2ff49265eba0fd11dd0cfc4a2f33a586b4e501c974c0e9c0f8bf`，原始备份成功，仅行情服务重启一次。0→17→37订阅；17及37均全部ready，SDK会话1次，未出现新诊断日志；历史异常根因未定位，待盘中验证，不人为增加压力。
+- `docs/production-baseline/2026-11-29/HTTP_SQLITE_SAMPLE.json`：8组（6交易所、7周期），每组200根，合计1600根；DB前后稳定，全部精确匹配且合约周期标识正确。7组计时中位数3.2ms，范围3.0–40.9ms。服务器回环local=1接口，不证明独立行情来源正确或实时推送和客户端延迟。历史传输抽样验收通过，进入交易专项只读核查。
+- 本提交仅归档业主提供的实测证据，不改变运行代码、界面或架构，不触发部署。
+
+## 36. 2026-11-29 交易专项生产证据与离线验收准备
+
+- 生产 trade_gateway.py SHA256 6105c5bd36449cc4892ccb2021f11b16031f04d71d553394637323c892815051 与归档一致；simulation / AUTO_LOGIN=0 / SDK_FIRST=0；无访问密钥403、无会话401。
+- 用户提供历史聚合审计：97次order_attempt、6次cancel_attempt、103次command_result（200:100、422:2、503:1），1次等待超时（order_attempt在超时前11.5s，503结果在超时后18.513s），1次command_exception、2次session_exception；1990次核对最大冲突0，最后confirmed55/not_confirmed35；97个独立委托ID，重复ID0，持久化90条，超时ID匹配1条。未确认真实成交及差额原因，历史日志跨版本。无敏感原始数据。
+- 准备 `docs/production-baseline/2026-11-29/audit_trade_offline.py`：原始生产源码指纹校验，非main执行，假对象/临时数据库测试，不调用SDK、不发送实际或模拟订单、不触碰生产数据库。明确区分现有保护与疑似缺陷，尚未运行。test仅增加验收脚本与日志，不修改运行代码、架构或界面。
+
+## 37. 2026-11-29 生产交易离线缺陷复现与候选修复
+
+- 用户执行原生产源码审计脚本：12通过、5失败（malformed_login_returns_400 AttributeError；unknown_position_not_flat、fractional_position_not_truncated、uncertain_order_not_success_from_placeholder、unstarted_timeout_not_left_executable 均AssertionError）。历史实际超时仅证实已开始的请求结果不确定；未开始超时风险是离线复现，不代表已发生实际迟到订单。
+- 以原生产归档为基础生成 `docs/production-baseline/2026-11-29/trade_gateway_candidate.py`，仅修复非法登录JSON对象检查、未知/小数/负持仓拒绝发布、同ID不确定占位对象不得冒充本地成功、HTTP超时与worker领取原子协调（未领取则放弃，已领取保持未知）。保留生产单inflight限制、ALIVE撤单对象、平仓警告转发、200响应明确非broker ack、禁用定时重启。不覆盖现有test运行文件，不改main，不部署。
+- `docs/production-baseline/2026-11-29/audit_trade_candidate.py` 校验当前生产原始SHA256，内嵌候选源码和18项离线测试；只写临时目录。强化未开始超时测试：实际执行worker但使用注入的假SDK，确认未调用insert_order；额外检查已开始超时保持不确定。尚未运行，待所有者执行。
+
+## 38. 2026-11-29 生产交易最小修复候选离线验收通过
+
+- 所有者执行已校验Git blob的audit_trade_candidate.py（raw下载超时，GitHub API下载49530字节成功）。实际候选SHA256 d04b4c71c898025d6dc8de31df6ea1aee7318e6a63785b83d8a876b09c89894c。18项全部PASS，exit=0；原版12通过5失败，5项缺陷测试现通过，额外已开始超时未知状态测试通过。
+- 此为模拟对象、临时数据库及假SDK验证，不是盘中真实SDK或客户端验收，不证明不同ID重复意图安全。候选未部署，生产交易源码仍保持上次核验版本；本次仅归档验收证据。部署与交易重启须另获所有者明确授权。保持现有界面、架构、单请求限制、撤单和平仓行为；不合并main。
+
+## 39. 2026-11-29 正式模拟交易网关最小缺陷修复部署
+
+- 所有者明确授权直接部署正式环境，执行原版/候选SHA256、脚本blob及simulation模式检查，备份原源码后原子替换；DEPLOY_OK d04b4c71c898025d6dc8de31df6ea1aee7318e6a63785b83d8a876b09c89894c，exit=0。仅重启qihui-trade.service；MainPID592320，NRestarts0，active/running，无访问密钥snapshot返回403。原版备份路径见 TRADE_DEPLOYMENT.json。
+- 18项离线通过及部署启动通过，不等于真实SDK交易流程、已认证快照或真机验收通过；后续先登录模拟账户核对数据，不触发实际交易。不同ID重复意图仍有局限；实时行情SDK异常根因仍未确认。
+- 本提交仅归档部署证据，不覆盖test运行文件或合并main，不触发构建或其他部署。
+
+## 40. 2026-11-29 行情重连根因追查与最小候选
+
+- 历史PID491195日志：12:01:37错误预热批次HTTP400；12:01:44 DCE.m2701/900 SSE 200；12:01:54首次统一Exception；12:02:05 CZCE.SR2701/900 SSE 503（源码首帧等待11s，响应日志非请求起始）；SDK源码明确缺失合约可在_ensure_symbol_async抛普通Exception。CZCE四位月份不符合SDK文档；原supported_symbol只校验品种，release保留订阅，单异常可令全会话重连。高度可信假设，历史异常无栈/原文，不能宣称已证实原事故根因。
+- 准备 `docs/production-baseline/2026-11-29/audit_market_missing_symbol.py`，仅从已部署诊断版指纹生成内存候选，不写生产、不连接SDK。执行真实安装SDK方法（合成缺失元数据），使用假SDK复现旧代码重复订阅；候选仅拒绝不合法CZCE具体代码，SDK明确单合约不存在时移除该合约的所有周期并临时阻止重新加入（300秒，最多max_series个；不针对超时/权限）。保留原统一会话重建、容量、缓存、界面和交易。尚未运行或部署；真实SDK/历史原因仍待证实。
+
+## 41. 2026-11-29 按所有者指示撤回直接拒绝郑商所四位月份的候选方案
+
+- 所有者明确要求兼容而非拒绝。旧fa656fd的拒绝候选未部署，不再使用。新 `docs/production-baseline/2026-11-29/audit_market_symbol_compat.py` 从现有诊断版SHA256生成候选，CZCE近期YYMM转换标准YMM，保留期权后缀及其他交易所。以北京时间当前年-1至+2作为近期范围，超范围不盲目折叠十年历史；保留K线HTTP/SSE原请求symbol响应标识，内部订阅/缓存统一，warm先转换去重再执行原已知合约验证；行情quote/options使用标准SDK代码，不改交易网关或客户端。真正不存在的单合约保护保留，超时/权限不隔离。9组离线测试含实际SDK方法摘取、旧故障复现、别名共享及假HTTP接口验证；尚未执行。未修改运行文件、main、服务器或架构。
+
+## 42. 2026-11-29 郑商所代码兼容与重复重连防护候选离线验收
+
+- 所有者执行已校验blob 975454d0218877f87289a62921fd38a65aefec7c，实际候选SHA256 0c8aee61f62d0a916814db87f01a496c665f4716f1aed7c4316c10b029295912，9组PASS、0失败、exit=0。真实安装SDK的缺失合约方法在合成元数据下抛普通Exception；旧网关在假SDK下连续两次订阅CZCE.SR2701失败并重连；候选兼容两种写法、同一订阅键，真正不存在的合约隔离后正常合约恢复，网络/权限异常不误删，HTTP入口模拟通过。
+- 未部署；不将隔离复现等同于历史事故根因完全确认或真实SDK盘中验收。需授权后部署行情网关，保留诊断、缓存、原架构及交易网关；不改main或客户端。详见 MARKET_SYMBOL_COMPAT_RESULT.json。
+
+## 43. 2026-11-29 正式行情网关合约兼容补丁部署
+
+- 所有者明确授权部署。下载校验14048字节脚本，备份诊断版并原子替换；DEPLOY_OK 0c8aee61f62d0a916814db87f01a496c665f4716f1aed7c4316c10b029295912，exit=0。仅重启qihui-gateway.service，PID600931，NRestarts0，active/running；启动时tracked/ready/session/subscription均0，connected=false，报价84品种；容量128/256、历史长度1200不变。
+- 9组离线已通过，正式服务启动验收通过；真实SDK双写法、缓存一致性、持续连接验收待完成。保留诊断日志，未改交易网关、界面、架构、main。备份及状态见 MARKET_SYMBOL_COMPAT_DEPLOYMENT.json。
+
+## 44. 2026-11-29 正式行情网关郑商所双写法功能验收
+
+- 所有者在生产本机使用鉴权HTTP /v1/klines，白糖CZCE.SR701及CZCE.SR2701，900秒/200根；BARS_EQUAL True，响应symbol分别保留原请求。初始tracked/ready/subscriptions30/30/30；标准写法后31/31/31；兼容写法后仍31/31/31。SDK会话始终1，connected=true，未增加别名订阅；功能验收通过。
+- 周日静态行情快照验证，不等同于盘中SSE实时连续性、全部合约或长期稳定性验收；真正不存在合约的隔离在离线通过，生产未主动注入错误合约。历史故障根因高度可信但原始异常缺失，仍保留诊断。交易网关/客户端/main无变更，无需再重启。证据见 MARKET_SYMBOL_COMPAT_ACCEPTANCE.json。
+
+## 45. 2026-11-29 正式运行源码对齐 test
+
+- 按所有者继续整合授权：以原生产归档、已部署诊断补丁、已部署合约兼容补丁按顺序精确重建行情源码，逐段SHA256验证通过；交易直接使用已部署候选；local_history使用已核验生产原件。三个文件SHA256与生产提供的指纹一致，见 PRODUCTION_RUNTIME_SHA256SUMS。保留原归档及旧版本Git历史。
+- 同步 server/market_gateway.py、server/trade_gateway.py、server/local_history.py；不修改任何App、Vendor、测试、工作流或部署入口；旧部署入口继续锁定。旧test交易队列测试包含未部署的多并发准入行为，历史行情测试包含旧SharedKlineHub预热/缓存语义，可能需要后续按真实生产合同区分，不能为测试引入未授权功能。此提交触发仓库现有CI（包含iOS构建），不是部署；CI结果尚待核查。main不变，未访问或重启生产。
+
+## 46. 2026-11-29 正式源码同步后首轮CI及测试契约对齐
+
+- 7d8b00e的iOS Build #46249044716、PR Build #46249049027全部成功（含冻结客户端基线）；Gateway #46249044723运行65项，59通过、5失败、1错误，后续步骤未执行。逐项复核：旧测试未设置真实历史确认时间、仅live尾巴不能当完整历史、旧Store.read不接受frame、近期未认证文件需区别于近期已认证短历史。修正这些测试的模拟及断言，增加生产UnifiedKlineHub别名共用订阅及ready generation保护测试。并将旧多并发准入测试对齐正式单inflight合同、保留真正队列满、未开始/已开始超时、持久意图核对；不恢复旧多并发代码。保留原测试于Git历史。
+- 本提交只修改测试文件及日志，三份正式源码不动；未运行生产命令或修改客户端、工作流、部署入口。新CI结果待核验；测试模拟不证明真实SDK交易/盘中验收。
+
+## 47. 2026-11-29 七周期预热及持仓契约回归、生产SSE验收准备
+
+- test 先后提交 d26bfc4、4fc9854；行情核心67项通过，历史预热补齐7200秒有效期（沿用30/60分钟的12小时策略），8项通过；交易持仓数量拒绝布尔、负值和小数，冻结量保持整数或未知，恢复SHFE/INE今昨仓可平字段，新增容量异常输入回归。最终 Gateway Streaming Tests 46251402639 全部通过。上述为仓库变更，不是生产部署。
+- PRODUCTION_RUNTIME_SHA256SUMS 仍记录已部署生产指纹，交易网关候选归档与此前同步版本一致；4fc9854的交易增量尚未部署，禁止把test当生产原件。行情网关、local_history及客户端未变。
+- 新增只读审计脚本 audit_market_sse.py：核验生产三文件SHA256、现有统一SDK模式、单个已知合约本地HTTP与SSE首帧的完成K线交集，排除双方最后一根，报告覆盖/缺值/字段差异、短时心跳及更新、服务PID和SDK会话数。只读环回HTTP，复用现有网关，不直接创建SDK、不发委托、不部署、不重启；SSE请求会正常使用现有订阅机制。尚未在生产运行，休市无更新不算实时验收通过。main及运行代码不变。
+
+## 48. 2026-11-29 正式行情 SSE 首帧与短时连接验收
+
+- 所有者提供 audit_market_sse.py 实际生产输出：三份部署源码指纹全部匹配；白糖 CZCE.SR701、900秒、200根，已有订阅的服务器本机SSE首帧2.5ms；与local=1完成K线交集198根，七字段差异0、共同区间单方独有时间戳0、持仓量缺值0。48秒内4次心跳，1个完整帧、0个增量、0个行情变化；PID600931、SDK会话1、订阅及就绪31均不变，connected=true。RSS 330596→332176 KiB。
+- 见 MARKET_SSE_ACCEPTANCE.json。首帧及短时连接抽样通过；周日无实时变化，盘中更新、冷启动、客户端/公网耗时、长期资源稳定性及已认证交易端到端仍待验证。不能由短时RSS推断无泄漏。仅归档实测证据，未修改任何运行源码、配置或部署状态，不重启、不下单、不合并main。
+
+## 49. 2026-11-29 模拟交易真机双客户端对拍与撤单状态差异
+
+- 所有者截图：资金、风险度及可见8笔成交方向/价格/手数/时间与天勤对照一致（资金显示精度不同）；瓶片2701买平7750一手未成，撤单后两端挂单消失、期汇可用资金恢复5.88元、平仓按钮恢复，天勤显示已撤，期汇显示终止；历史甲醇3155买开也存在相同状态差异。未获取真实原始SDK状态字段，未验证实盘或所有委托。
+- 当前服务端order_state只认有限成功措辞；FINISHED不能直接等同已撤。新增只读audit_cancel_status.py，尝试从现有模拟SDK日志提取两笔委托的状态、数量、last_msg及确定性标志，限定日志范围、不输出账号/令牌、不登录SDK、不发送委托、不重启。日志可能未开启或无完整数据，尚未执行。先取得实际证据再调整状态映射，不擅自覆盖终态或改变业务逻辑。用户要求与天勤状态一致；main及产品代码未修改。
+
+## 50. 2026-11-29 撤单终态日志首轮结果与证据补充
+
+- 所有者执行 audit_cancel_status.py：1个SDK日志，MA701 3155买开及PR701 7750买平均FINISHED、原始1/剩余1、last_msg及三个判断属性日志输出null。此前真机天勤显示已撤；不能把日志字段缺失视为SDK运行时属性实际null，也不能将FINISHED剩余量直接作为撤单证据。官方Order定义见 https://doc.shinnytech.com/tqsdk/latest/reference/tqsdk.objs.html#tqsdk.objs.Order 。
+- 补充只读 audit_cancel_evidence.py：同一订单生命周期ALIVE/FINISHED、交易所委托编号是否非空、消息字段是否存在、有效时间条件、现有本地审计撤单HTTP结果按精确ID本地关联；不输出委托ID或账户凭据。HTTP200只代表本地处理，不能独立证明撤单。脚本未执行；未修改运行源码、部署、重启或下单。
+
+## 51. 2026-11-29 模拟委托撤销余量状态兼容修复
+
+- 所有者第二轮日志：MA701、PR701 均有非空交易所单号、GFD、FINISHED、原始/剩余1/1、last_msg字段未出现、本地撤单结果200；PR701另有ALIVE→FINISHED记录。两笔均经快期客户端对照显示已撤。HTTP200不是柜台确认；日志缺失属性不等于运行时属性。官方文档仍只定义FINISHED为结束，未公开快期客户端精确显示算法。
+- 仅针对模拟模式新增兼容映射：已获交易所单号、GFD、FINISHED且剩余量大于0、无消息、无明确错单/在线冲突，显示已撤或部分撤销；含义是接受过的委托剩余量已结束，不断言由谁主动撤单。保留原始状态及数量，不改SDK指令、交易准入、持仓、行情、实盘只读状态或客户端。其他未知原因及明确失败回报保守处理；这是一项根据实测样本推导的兼容规则，不声称覆盖所有快期状态。新增两笔真实字段形态和正反例离线测试，等待CI；生产未部署，仍需真机复验。
+
+## 52. 2026-11-29 生产撤单显示最小候选准备
+
+- test 基准 dd9efaeeefed2a2755d953b205f77c714ebb3a2b，Gateway Streaming Tests #46254158936 已通过。以实际已部署 trade_gateway_candidate.py（生产SHA256 d04b4c71c898025d6dc8de31df6ea1aee7318e6a63785b83d8a876b09c89894c）为唯一基准，仅迁入 order_state/order_row 两函数，不迁入此前test冻结量及今昨仓增量。归档候选 trade_gateway_cancel_candidate.py；只读 audit_trade_cancel_candidate.py 在生产核对旧SHA256、模拟模式、唯一替换锚点、AST其他节点不变，并运行完整订单状态离线测试，输出候选SHA256。尚未在服务器执行，未部署、未重启、不下单；生产指纹记录保持不变。兼容规则是基于两笔真机样本的剩余量结束显示，并非天勤公开的精确算法。
+
+## 53. 2026-11-29 撤单显示生产离线验收及部署授权
+
+- 所有者生产只读审计：旧源码SHA256 d04b4c71c898025d6dc8de31df6ea1aee7318e6a63785b83d8a876b09c89894c，5/5测试通过，候选SHA256 23279522cd878d473982e95986a82c40a36ca114384d658dc210a50a0f092a0e，PID 592320，simulation，未写入生产、未重启。所有者明确同意此次单独部署。
+- 准备 deploy_trade_cancel_20261129.py：仅允许上述旧/新指纹，验证候选Git blob及AST非目标函数不变；备份、正常停止交易服务、原子替换、启动及本地未授权403检查，失败在可安全停止时回滚；行情服务不操作。由所有者在SSH执行，脚本尚未运行，生产指纹尚未更新。禁止在部署期间操作委托；成功后须重新登录并核对两笔历史状态。403仅证明HTTP及访问控制，不证明账户登录或真实状态已验收。
+
+## 54. 2026-11-29 撤单显示补丁正式部署成功
+
+- 所有者授权并执行部署脚本，输出 BACKUP_OK、DRAINED_STOP_OK 592320、DEPLOY_OK、EXIT=0。交易PID 592320→626308，生产交易源码SHA256 23279522cd878d473982e95986a82c40a36ca114384d658dc210a50a0f092a0e，与离线验收候选完全一致；行情PID 600931不变，未授权snapshot HTTP403，simulation。备份 /root/tq_test/server/trade_gateway.py.pre-cancel-20261129。
+- 更新生产运行指纹，并归档 TRADE_CANCEL_DEPLOYMENT.json。生产交易准确源码为 trade_gateway_cancel_candidate.py，不等同test全量server/trade_gateway.py。仅服务启动和未授权访问验证通过，仍需所有者重新登录后对拍甲醇与瓶片历史撤单状态；不重新下单，不触发新部署。
+
+## 55. 2026-11-29 撤单状态真机验收通过，专项冻结
+
+- 所有者19:23截图：模拟账户已连接，瓶片2701 7750买平、甲醇2701 3155买开两笔历史委托均从终止改为已撤，手数1、成交0、剩余1不变，与此前天勤对照截图一致。其他可见已成委托及账户数据保持一致。
+- 记录 TRADE_CANCEL_DEPLOYMENT.json 客户端验收通过（限上述历史样本），冻结本次生产状态兼容专项。不修改业务代码、不重启服务、不触发手动构建。尚未覆盖部署后的新增撤单、部分成交撤单、拒单、盘中实时及实盘行为，不据此宣布完整交易系统验收通过。
+
+## 56. 2026-11-30 周末性能回归专项A/B
+
+- 所有者报告全部周期缩放转圈、上下滑动卡顿、最新K线不如11月27日流畅。设备诊断P50 16.643ms/P95 37.686ms/P99 70.724ms/max 445.567ms，尾K模型耗时低、客户端排队峰值78.6ms；混合操作缺时间标记，不能证明单一根因。
+- 明确授权恢复周五交互历史策略，不为自定义指标额外取历史。以 ba19c318bfad94f71b4d9070532ce9482a6def3f 为参考：恢复各周期历史数量、日期、SDK深度限制及加载停止条件，保留周末已知耗尽游标防重复探测；月线明确300根、100年宽松日期界限（此前默认值不适用月线）。仅撤销 a030975 新增的活动页并行archive预览，保留邻页localOnly轻量预览及SSE完整帧/不足时HTTP补齐、旧数据保护。未修改分页架构、图表渲染内核、指标或交易、服务端、回测历史。增加纯预算边界测试；尚需CI及真机对照。生产首帧修复不回滚。
+
+## 57. 2026-11-30 性能回归诊断 V2
+
+- 所有者真机反馈5917857历史限制及活动页预览回退未改善；IPA成功，分页UI测试因模拟器destination不存在未执行。新增仅主动开启采集时记录的翻页阶段及慢帧、pager refresh/host creation、chart init/appear/attach、指标重算、历史请求成功/失败/取消和返回数量。报告附app版本和构建号；阶段回调间隔不是实际GPU帧率。指标时序hook默认nil，停止采集后清除。不改变历史容量、订阅、指标计算、分页架构、交易及生产服务器。服务端序列转换计时尚未部署；客户端诊断需真机验证。
+
+## 58. 2026-11-30 性能诊断V2编译修复
+
+- IPA #46335816182 archive失败，KlineDiagnostics.swift:189 字符串插值内错误转义。将版本号及构建号先读取为局部变量再插值，其他诊断及业务行为不变。更新冻结源码指纹；新构建待验证。

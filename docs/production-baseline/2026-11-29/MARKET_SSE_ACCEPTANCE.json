@@ -1,0 +1,76 @@
+{
+  "owner_reported": true,
+  "audit_blob": "a168cdb281e39e89d2995e707fb189617aadf9c5",
+  "symbol": "CZCE.SR701",
+  "period_seconds": 900,
+  "requested_count": 200,
+  "source": {
+    "sha256": {
+      "market_gateway.py": "0c8aee61f62d0a916814db87f01a496c665f4716f1aed7c4316c10b029295912",
+      "trade_gateway.py": "d04b4c71c898025d6dc8de31df6ea1aee7318e6a63785b83d8a876b09c89894c",
+      "local_history.py": "bca5ee50088f45b290f592cdf243429e0cdb216baef34151c163ef7d97bedeee"
+    },
+    "matches_deployed": true
+  },
+  "before": {
+    "pid": 600931,
+    "mode": "unified-sdk",
+    "connected": true,
+    "tracked": 31,
+    "ready": 31,
+    "sdk_sessions": 1,
+    "sdk_subscriptions": 31,
+    "max_live_series": 128,
+    "max_memory_series": 256,
+    "history_length": 1200,
+    "rss_kib": 330596
+  },
+  "first": {
+    "bars": 200,
+    "local_bars": 200,
+    "first_frame_ms": 2.5,
+    "overlap": 198,
+    "local_only": 0,
+    "sse_only": 0,
+    "mismatches": {
+      "open": 0,
+      "high": 0,
+      "low": 0,
+      "close": 0,
+      "volume": 0,
+      "openInterest": 0,
+      "closeInterest": 0
+    },
+    "optional_missing": {
+      "openInterest": 0,
+      "closeInterest": 0
+    },
+    "result": "MATCH"
+  },
+  "after": {
+    "pid": 600931,
+    "mode": "unified-sdk",
+    "connected": true,
+    "tracked": 31,
+    "ready": 31,
+    "sdk_sessions": 1,
+    "sdk_subscriptions": 31,
+    "max_live_series": 128,
+    "max_memory_series": 256,
+    "history_length": 1200,
+    "rss_kib": 332176
+  },
+  "stream": {
+    "clean_end": true,
+    "first_seen": true,
+    "full_frames": 1,
+    "delta_frames": 0,
+    "changed_frames": 0,
+    "heartbeats": 4,
+    "observed_seconds": 48,
+    "same_pid": true,
+    "session_delta": 0,
+    "live_evidence": "NOT_OBSERVED"
+  },
+  "scope": "Sunday loopback test on existing subscription. Excludes potentially open last candles and compares common interval only. No live market updates observed; no cold-start, WAN/mobile latency, independent SDK data, long-run memory, or authenticated trade verification."
+}

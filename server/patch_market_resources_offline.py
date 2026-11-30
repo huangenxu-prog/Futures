@@ -3,6 +3,11 @@
 Never replace unrelated local changes. Stage both patches before changing
 either installed file; retain backups and roll back on failed local health.
 """
+if __name__ == "__main__":
+    import sys
+    print("QIHUI_LEGACY_DEPLOY_BLOCKED: historical source; use a separately verified release.", file=sys.stderr)
+    raise SystemExit(78)
+
 import hashlib
 import json
 import os

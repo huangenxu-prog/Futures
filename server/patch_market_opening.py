@@ -1,4 +1,9 @@
 """Add the trading-day opening quote to the deployed gateway without replacing other code."""
+if __name__ == "__main__":
+    import sys
+    print("QIHUI_LEGACY_DEPLOY_BLOCKED: historical source; use a separately verified release.", file=sys.stderr)
+    raise SystemExit(78)
+
 import os
 from pathlib import Path
 import shutil

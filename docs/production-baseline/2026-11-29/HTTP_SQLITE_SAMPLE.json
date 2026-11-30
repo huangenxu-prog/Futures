@@ -1,0 +1,115 @@
+{
+  "scope": "Production loopback local=1 HTTP versus SQLite; exact ordered rows incl optional OI; before/after DB snapshots equal; identity verified; count 200 each",
+  "rows": [
+    [
+      "CZCE.SR701",
+      300,
+      200,
+      true,
+      true,
+      true,
+      null
+    ],
+    [
+      "CFFEX.IM2612",
+      300,
+      200,
+      true,
+      true,
+      true,
+      40.9
+    ],
+    [
+      "SHFE.ag2702",
+      60,
+      200,
+      true,
+      true,
+      true,
+      3.2
+    ],
+    [
+      "DCE.m2701",
+      900,
+      200,
+      true,
+      true,
+      true,
+      3
+    ],
+    [
+      "CZCE.CF701",
+      1800,
+      200,
+      true,
+      true,
+      true,
+      3.1
+    ],
+    [
+      "INE.nr2701",
+      7200,
+      200,
+      true,
+      true,
+      true,
+      3.4
+    ],
+    [
+      "GFEX.lc2701",
+      3600,
+      200,
+      true,
+      true,
+      true,
+      3.2
+    ],
+    [
+      "SHFE.au2612",
+      86400,
+      200,
+      true,
+      true,
+      true,
+      3.2
+    ]
+  ],
+  "columns": [
+    "symbol",
+    "period_seconds",
+    "bars",
+    "db_stable",
+    "exact_match",
+    "identity",
+    "elapsed_ms"
+  ],
+  "total_bars": 1600,
+  "mismatches": 0,
+  "limits": "Owner-provided production test results; not independent exchange data validation, real-time SSE or client latency.",
+  "diagnostic": {
+    "deployed_sha256": "1e0edb50fd9a2ff49265eba0fd11dd0cfc4a2f33a586b4e501c974c0e9c0f8bf",
+    "restart": "owner executed; active",
+    "after_restart": [
+      {
+        "tracked": 0,
+        "ready": 0,
+        "sdk_sessions": 0,
+        "rss_kib": 198412
+      },
+      {
+        "tracked": 17,
+        "ready": 17,
+        "sdk_sessions": 1,
+        "rss_kib": 305204
+      },
+      {
+        "tracked": 37,
+        "ready": 37,
+        "sdk_sessions": 1,
+        "rss_kib": 597328
+      }
+    ],
+    "new_diag_lines": 0,
+    "root_cause": "unresolved"
+  }
+}
