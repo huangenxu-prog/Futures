@@ -35,11 +35,11 @@ struct TradingChartHost: View {
         configuration.viewport.minVisibleBars = 5
         // Keep the newest candle immediately before the price axis, like
         // a dense futures terminal. Preserve a fraction of one bar as breathing room.
-        // With the large live-price badge disabled there is no badge-overhang
-        // requirement forcing several extra bars of blank space.
+        // Use the native compact live-price badge and its measured overhang;
+        // retain the existing dense trailing-padding preferences.
         configuration.viewport.trailingPaddingBars = 0.7
         configuration.viewport.maxTrailingPaddingFraction = 0.04
-        configuration.showsPriceBadge = false
+        configuration.showsPriceBadge = true
         configuration.showsCurrentPriceLine = true
         configuration.paneHeight = 110
         configuration.maxLiveBarCount = nil
@@ -151,9 +151,10 @@ struct TradingChartHost: View {
         value.currentPriceLine = MarketPalette.accent.opacity(0.65)
         value.priceBadgeBackground = MarketPalette.accent
         value.priceBadgeText = .white
+        value.priceBadgeFont = .system(size: 9, weight: .medium, design: .monospaced)
         // The old 64pt dedicated price-label column swallowed too much of
         // the iPhone chart; 32pt still fits numbers like 5,150 at axis font 9.
-        // The price is already readable in the contract header and quote strip.
+        // Keep the live-price badge on the same compact price scale.
         value.axisFont = .system(size: 9, weight: .medium)
         value.yAxisLabelWidth = 32
         value.indicatorPalette = [MarketPalette.sma, MarketPalette.ema20,

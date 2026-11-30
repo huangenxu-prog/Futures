@@ -40,7 +40,7 @@ struct PriceBadgeOverlay: View {
     @Environment(\.tradingChartStrings) private var strings
 
     /// Horizontal padding inside the badge, shared with ``PriceBadgeWidthProbe``.
-    static let horizontalPadding: CGFloat = 6
+    static let horizontalPadding: CGFloat = 3
 
     var body: some View {
         // The Y follows the autoscaled domain on every scroll step; this small view is all that is evaluated for it.
@@ -85,11 +85,11 @@ struct PriceBadgeOverlay: View {
         }
         .foregroundStyle(theme.priceBadgeText)
         .padding(.horizontal, Self.horizontalPadding)
-        .padding(.vertical, 2)
+        .padding(.vertical, 1)
         .frame(minWidth: theme.yAxisLabelWidth)
         .background(
             (theme.priceBadgeBackground ?? theme.line)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .clipShape(RoundedRectangle(cornerRadius: 3))
         )
         // What keeps clear of the badge (the high/low labels) needs its measured size, with the chevron when it has one.
         .onGeometryChange(for: CGSize.self) { proxy in

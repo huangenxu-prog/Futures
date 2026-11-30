@@ -141,7 +141,7 @@
     "Vendor/TradingChart/Sources/TradingChart/View/MainChartPane.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
     "Vendor/TradingChart/Sources/TradingChart/View/PaneAxes.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
     "Vendor/TradingChart/Sources/TradingChart/View/PaneOverlays.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
-    "Vendor/TradingChart/Sources/TradingChart/View/PriceBadgeOverlay.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
+    "Vendor/TradingChart/Sources/TradingChart/View/PriceBadgeOverlay.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.; Owner-approved compact native TradingChart current-price badge; preserve measured width probe and live-edge action.",
     "Vendor/TradingChart/Sources/TradingChart/View/ScrollAncestors.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
     "Vendor/TradingChart/Sources/TradingChart/View/ScrollBinding.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
     "Vendor/TradingChart/Sources/TradingChart/View/SeriesInterpolation+Charts.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
@@ -184,7 +184,7 @@
     "App/Models/TradingChartIndicatorBridge.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
     "App/Views/CandleKitChartHost.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
     "App/Views/IndicatorSettingsView.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
-    "App/Views/TradingChartHost.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation."
+    "App/Views/TradingChartHost.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.; Owner-approved compact native TradingChart current-price badge; preserve measured width probe and live-edge action."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "f85401069563a97b68e573ff065a191be109e79a",
@@ -289,7 +289,7 @@
     "App/Models/TradingChartIndicatorBridge.swift": "c95ae4a6898c4971f187ad34df3ba44e67b0c0de",
     "App/Models/TradingSessionAxis.swift": "f819a03f1242f6f286a6eaf9befe3c9a6c588603",
     "App/Views/CandleKitChartHost.swift": "dfe988c5bcc6446a85c1fa4bf3e72f214c828d71",
-    "App/Views/TradingChartHost.swift": "199acbf2184e191750b12cfcd402d8c728dd3306",
+    "App/Views/TradingChartHost.swift": "d4a8b5cd106b91c4d5be2e68102d14df4ad74ecc",
     "Vendor/TradingChart/LICENSE": "7d9e128a2b3e9e75dc895b3c988a54525b1726b3",
     "Vendor/TradingChart/Package.swift": "a800e4c10f8308099c5399813535754ada89c298",
     "Vendor/TradingChart/README.md": "c51a7563b9e188b3a6ec7bf808d33390faf8a58f",
@@ -345,7 +345,7 @@
     "Vendor/TradingChart/Sources/TradingChart/View/MainChartPane.swift": "935f999fee2350b953cdf31722f1017114c14192",
     "Vendor/TradingChart/Sources/TradingChart/View/PaneAxes.swift": "19add0b50b429a5c811a139b495de76e1fe1587a",
     "Vendor/TradingChart/Sources/TradingChart/View/PaneOverlays.swift": "5147aad8c615c984d6d82b6596f1d350b52ebdf1",
-    "Vendor/TradingChart/Sources/TradingChart/View/PriceBadgeOverlay.swift": "4f810940ca378311ed6572a2a6d58e388c3dd5e8",
+    "Vendor/TradingChart/Sources/TradingChart/View/PriceBadgeOverlay.swift": "b15801d33b141a1ddef71df45c65943fa8a76656",
     "Vendor/TradingChart/Sources/TradingChart/View/ScrollAncestors.swift": "02c0062a674639a02e64c959435f919c75f01157",
     "Vendor/TradingChart/Sources/TradingChart/View/ScrollBinding.swift": "3df4dc082d6c2117596d98fe766c403851094598",
     "Vendor/TradingChart/Sources/TradingChart/View/SeriesInterpolation+Charts.swift": "11c70f2aa8a47fca2e4cae5892c44221ccb69f6e",
