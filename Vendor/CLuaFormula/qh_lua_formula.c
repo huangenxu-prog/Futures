@@ -14,7 +14,6 @@
 #define HOOK_LIMIT 3000
 typedef struct {
     size_t allocated;
-    size_t variance_work;
     int hooks, calls, count, used, capacity;
     const double *bars;
     QHLuaPlot *plots;
@@ -217,21 +216,17 @@ static int extended_indicator(lua_State *L){
         if(ok&&sel==5)ok=filtered_series(b,n,p,d,out,TA_EMA);
         if(ok)for(int i=0;i<n;i++)a[i]=sel==4?2*a[i]-b[i]:3*a[i]-3*b[i]+d[i];
     }else if(sel==6){
-        /* Centered population variance uses the existing TA-Lib adapter.
-           Bound its O(window * count) work across the entire VM invocation. */
+        /* Official TA-Lib population standard deviation. */
         for(int i=0;i<n;i++)a[i]=NAN;
         for(int start=0;start<n;){
             if(!isfinite(x[start])){start++;continue;}
             int end=start+1;while(end<n&&isfinite(x[end]))end++;
             if(p==1){for(int i=start;i<end;i++)a[i]=0;}
             else if(end-start>=p){
-                size_t work=(size_t)p*(end-start-p+1);
-                if(work>30000000u-c->variance_work)return luaL_error(L,"STD work limit");
-                c->variance_work+=work;
                 int begin=0,k=0;
-                if(QH_CENTERED_VAR(x+start,end-start,p,&begin,&k,out)!=TA_SUCCESS||
+                if(TA_STDDEV(0,end-start-1,x+start,p,1.0,&begin,&k,out)!=TA_SUCCESS||
                    begin<0||k<0||begin+k>end-start){ok=0;break;}
-                for(int i=0;i<k;i++)a[start+begin+i]=sqrt(out[i]);
+                for(int i=0;i<k;i++)a[start+begin+i]=out[i];
             }
             start=end;
         }

@@ -60,7 +60,7 @@ enum TALibMath {
                         case .maximum: return TA_MAX(0, last, source.baseAddress, n, &begin, &count, target.baseAddress)
                         case .minimum: return TA_MIN(0, last, source.baseAddress, n, &begin, &count, target.baseAddress)
                         case .sum: return TA_SUM(0, last, source.baseAddress, n, &begin, &count, target.baseAddress)
-                        case .variance: return QH_CENTERED_VAR(source.baseAddress, Int32(input.count), n, &begin, &count, target.baseAddress)
+                        case .variance: return TA_VAR(0, last, source.baseAddress, n, 1.0, &begin, &count, target.baseAddress)
                         case .highestDistance, .lowestDistance: return TA_BAD_PARAM
                         }
                     }
