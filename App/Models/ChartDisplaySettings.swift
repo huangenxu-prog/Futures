@@ -235,15 +235,10 @@ struct ChartDisplaySettings: Codable, Equatable {
     }
 
     private func movingAverage(_ average: AdditionalMovingAverage) -> (any ChartIndicator)? {
-        switch average.type {
-        case .sma,.ema,.wma:
-            return Self.movingAverage(type:average.type,period:average.period,style:averageStyle(key:average.id.uuidString,type:average.type,period:average.period))
-        default:
-            guard let expression = try? average.expression(),
-                  let program = try? FormulaProgram("A:"+expression+";") else { return nil }
-            let style = averageStyle(key:average.id.uuidString,type:average.type,period:average.type == .dma ? 20 : average.period)
-            return QihuiExtendedMovingAverage(average:average,program:program,style:style)
-        }
+        guard let expression = try? average.expression(),
+              let program = try? FormulaProgram(luaSource:"plot('A',"+expression+",'auto',1)") else { return nil }
+        let style = averageStyle(key:average.id.uuidString,type:average.type,period:average.type == .dma ? 20 : average.period)
+        return QihuiExtendedMovingAverage(average:average,program:program,style:style)
     }
 
     func indicators(darkAppearance: Bool = true) -> [any ChartIndicator] {

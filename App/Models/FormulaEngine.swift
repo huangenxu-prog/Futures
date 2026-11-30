@@ -68,7 +68,7 @@ struct FormulaDefinition: Codable, Equatable, Identifiable, Sendable {
     var effectivePlatform: FormulaPlatform { platform ?? .native }
     var parameterText: String { parameters ?? "" }
     func program() throws -> FormulaProgram {
-        if composition != nil { return try FormulaProgram(source) }
+        if let composition { return try FormulaProgram(luaSource:composition.validatedSource()) }
         return try FormulaProgram(luaSource:source)
     }
     var compilationIdentity: String {

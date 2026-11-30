@@ -216,7 +216,7 @@ struct FormulaComposerView: View {
         do {
             try await Task.sleep(for:.milliseconds(150))
             let calculation = Task.detached(priority:.userInitiated) {
-                try FormulaProgram(snapshot.validatedSource()).evaluate(bars)
+                try FormulaProgram(luaSource:snapshot.validatedSource()).evaluate(bars)
             }
             let outputs = try await withTaskCancellationHandler {
                 try await calculation.value

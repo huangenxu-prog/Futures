@@ -48,6 +48,35 @@ static void push_value(lua_State *L,double value) {
     if(isfinite(value)) lua_pushnumber(L,value);
     else lua_pushboolean(L,0);
 }
+static double sample(lua_State *L,int arg,int i);
+static void new_series(lua_State *L,int count){
+    lua_createtable(L,count,0);
+    luaL_setmetatable(L,"qh.series");
+}
+static int series_operation(lua_State *L){
+    Context *c=context(L);
+    if(++c->calls>128)return luaL_error(L,"indicator call limit");
+    int op=(int)lua_tointeger(L,lua_upvalueindex(1));
+    new_series(L,c->count);int table=lua_gettop(L);
+    for(int i=1;i<=c->count;i++){
+        double a=sample(L,1,i),b=op==5?0:sample(L,2,i),v=NAN;
+        if(isfinite(a)&&isfinite(b))switch(op){
+            case 0:v=a+b;break;case 1:v=a-b;break;case 2:v=a*b;break;
+            case 3:if(b!=0)v=a/b;break;case 4:v=pow(a,b);break;case 5:v=-a;break;
+        }
+        push_value(L,v);lua_rawseti(L,table,i);
+    }
+    return 1;
+}
+static int as_series(lua_State *L){
+    Context *c=context(L);
+    if(lua_istable(L,1)){lua_settop(L,1);return 1;}
+    if(lua_type(L,1)!=LUA_TNUMBER)return luaL_error(L,"expected numeric series");
+    double x=number_or_nan(L,1);
+    new_series(L,c->count);int table=lua_gettop(L);
+    for(int i=1;i<=c->count;i++){push_value(L,x);lua_rawseti(L,table,i);}
+    return 1;
+}
 static int plot(lua_State *L) {
     Context *c=context(L);
     if(c->used>=c->capacity) return luaL_error(L,"too many plots");
@@ -98,7 +127,7 @@ static int indicator(lua_State *L) {
     for(int i=0;i<c->count;i++){
         lua_rawgeti(L,1,i+1);input[i]=number_or_nan(L,-1);lua_pop(L,1);
     }
-    lua_createtable(L,c->count,0);
+    new_series(L,c->count);
     int table=lua_gettop(L);
     for(int i=0;i<c->count;i++){lua_pushboolean(L,0);lua_rawseti(L,table,i+1);}
     for(int start=0;start<c->count;){
@@ -116,8 +145,8 @@ static int indicator(lua_State *L) {
     }
     return 1;
 }
-/* Keep the original raw Lua EMA (TA-Lib default seed). QH_EMA uses the
-   existing Qihui first-value seed for generated formulas. Every gap resets. */
+/* Explicit-alpha SMA and Wilder use their own defined seed. Standard EMA,
+   DEMA and TEMA use TA-Lib EMA warm-up; every gap resets. */
 static int smooth_series(const double *x,int count,int seed_period,double alpha,
                          double *y,double *scratch,double *out) {
     for(int i=0;i<count;i++)y[i]=NAN;
@@ -140,7 +169,7 @@ static int smooth_series(const double *x,int count,int seed_period,double alpha,
     }
     return 1;
 }
-static int weighted_series(const double *x,int count,int p,double *y,double *out) {
+static int filtered_series(const double *x,int count,int p,double *y,double *out,Kernel kernel) {
     for(int i=0;i<count;i++)y[i]=NAN;
     for(int start=0;start<count;){
         if(!isfinite(x[start])){start++;continue;}
@@ -148,7 +177,7 @@ static int weighted_series(const double *x,int count,int p,double *y,double *out
         if(p==1){for(int i=start;i<end;i++)y[i]=x[i];}
         else if(end-start>=p){
             int begin=0,n=0;
-            if(TA_WMA(0,end-start-1,x+start,p,&begin,&n,out)!=TA_SUCCESS||
+            if(kernel(0,end-start-1,x+start,p,&begin,&n,out)!=TA_SUCCESS||
                begin<0||n<0||begin+n>end-start)return 0;
             for(int i=0;i<n;i++)y[start+begin+i]=out[i];
         }
@@ -176,16 +205,16 @@ static int extended_indicator(lua_State *L){
     double *x=buf,*a=x+stride,*b=a+stride,*d=b+stride,*scratch=d+stride,*out=scratch+stride;
     for(int i=0;i<n;i++){lua_rawgeti(L,1,i+1);x[i]=number_or_nan(L,-1);lua_pop(L,1);}
     int ok=1;
-    if(sel<=2){
+    if(sel==1||sel==2){
         ok=smooth_series(x,n,sel==2?p:1,alpha,a,scratch,out);
     }else if(sel==3){
         int half=p/2>0?p/2:1,root=(int)sqrt((double)p);
-        ok=weighted_series(x,n,half,a,out)&&weighted_series(x,n,p,b,out);
+        ok=filtered_series(x,n,half,a,out,TA_WMA)&&filtered_series(x,n,p,b,out,TA_WMA);
         for(int i=0;i<n;i++)d[i]=2*a[i]-b[i];
-        if(ok)ok=weighted_series(d,n,root,a,out);
+        if(ok)ok=filtered_series(d,n,root,a,out,TA_WMA);
     }else if(sel==4||sel==5){
-        ok=smooth_series(x,n,1,alpha,a,scratch,out)&&smooth_series(a,n,1,alpha,b,scratch,out);
-        if(ok&&sel==5)ok=smooth_series(b,n,1,alpha,d,scratch,out);
+        ok=filtered_series(x,n,p,a,out,TA_EMA)&&filtered_series(a,n,p,b,out,TA_EMA);
+        if(ok&&sel==5)ok=filtered_series(b,n,p,d,out,TA_EMA);
         if(ok)for(int i=0;i<n;i++)a[i]=sel==4?2*a[i]-b[i]:3*a[i]-3*b[i]+d[i];
     }else if(sel==6){
         /* Centered population variance uses the existing TA-Lib adapter.
@@ -208,7 +237,7 @@ static int extended_indicator(lua_State *L){
         }
     }else ok=0;
     if(!ok)return luaL_error(L,"extended TA-Lib calculation failed");
-    lua_createtable(L,n,0);
+    new_series(L,n);
     int table=lua_gettop(L);
     for(int i=0;i<n;i++){push_value(L,a[i]);lua_rawseti(L,table,i+1);}
     return 1;
@@ -230,7 +259,7 @@ static int pointwise(lua_State *L) {
         if(p<0||p>QH_LUA_MAX_BARS)return luaL_error(L,"invalid REF offset");
     }
     if(selector==2 && !lua_istable(L,2))luaL_checknumber(L,2);
-    lua_createtable(L,c->count,0);
+    new_series(L,c->count);
     int table=lua_gettop(L);double previous=NAN;
     for(int i=1;i<=c->count;i++){
         double x=sample(L,1,i),out=NAN;
@@ -252,7 +281,7 @@ static int cross(lua_State *L) {
     Context *c=context(L);
     if(++c->calls>128)return luaL_error(L,"indicator call limit");
     luaL_checktype(L,1,LUA_TTABLE);luaL_checktype(L,2,LUA_TTABLE);
-    lua_createtable(L,c->count,0);
+    new_series(L,c->count);
     int table=lua_gettop(L);
     double a=NAN,b=NAN;
     for(int i=1;i<=c->count;i++){
@@ -267,10 +296,17 @@ static int execute(lua_State *L) {
     Context *c=context(L);
     /* No standard libraries are opened: no io/os/debug/package/load,
        require, pcall, coroutine, filesystem, network or native modules. */
+    luaL_newmetatable(L,"qh.series");
+    const char *operators[]={"__add","__sub","__mul","__div","__pow","__unm"};
+    for(int k=0;k<6;k++){
+        lua_pushinteger(L,k);lua_pushcclosure(L,series_operation,1);lua_setfield(L,-2,operators[k]);
+    }
+    lua_pop(L,1);
+    lua_pushcfunction(L,as_series);lua_setglobal(L,"SERIES");
     const char *columns[]={"O","H","L","C","V","OPEN_OI","OPI"};
     const char *derived[]={"OI_CHANGE","HL2","HLC3","OHLC4"};
     for(int k=0;k<QH_LUA_BAR_FIELDS+4;k++){
-        lua_createtable(L,c->count,0);
+        new_series(L,c->count);
         for(int i=0;i<c->count;i++){
             const double *b=c->bars+QH_LUA_BAR_FIELDS*i;
             double x;
@@ -295,8 +331,8 @@ static int execute(lua_State *L) {
         lua_pushinteger(L,k);lua_pushcclosure(L,indicator,1);lua_setglobal(L,names[k]);
     }
     lua_getglobal(L,"WMA");lua_setglobal(L,"EMA2");
-    const char *extended[]={"QH_EMA","SMA","WILDER","HMA","DEMA","TEMA","STD"};
-    for(int k=0;k<7;k++){
+    const char *extended[]={NULL,"SMA","WILDER","HMA","DEMA","TEMA","STD"};
+    for(int k=1;k<7;k++){
         lua_pushinteger(L,k);lua_pushcclosure(L,extended_indicator,1);lua_setglobal(L,extended[k]);
     }
     const char *pointwise_names[]={"ABS","REF","DMA"};

@@ -163,8 +163,20 @@ struct FormulaComposition: Codable, Equatable, Sendable {
     }
 
     func validatedSource() throws -> String {
-        let text = try source()
-        _ = try FormulaProgram(text)
+        guard (1...8).contains(lines.count) else { throw FormulaFailure("每个组合指标需要1～8条输出") }
+        var names = Set<String>()
+        let reserved: Set<String> = ["O","H","L","C","V","OPEN","HIGH","LOW","CLOSE","VOL","VOLUME","OPI","OI","OPEN_OI","CLOSE_OI","OI_CHANGE","HL2","HLC3","OHLC4","N"]
+        let statements = try lines.enumerated().map { index,line -> String in
+            let name = line.outputName(index:index+1)
+            guard name.count <= 24, FormulaIdentifier.valid(name), !reserved.contains(name),
+                  names.insert(name).inserted else { throw FormulaFailure("曲线名称无效或重复") }
+            let colors: [CompositionColor:String] = [.automatic:"auto",.blue:"blue",.yellow:"yellow",.red:"red",.green:"green",.cyan:"cyan",.purple:"purple",.white:"white",.black:"black"]
+            let style = line.histogram ? "histogram" : line.lineType == "dash" ? "dash" : line.lineType == "dot" ? "dot" : "solid"
+            let value = try line.calculationExpression()
+            return "plot('\(name)',SERIES(\(value)),'\(colors[line.color] ?? "auto")',\(line.width),'\(style)')"
+        }
+        let text = statements.joined(separator:"\n")
+        _ = try FormulaProgram(luaSource:text)
         return text
     }
 }
