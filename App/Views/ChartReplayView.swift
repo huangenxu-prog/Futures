@@ -2,7 +2,7 @@
 import SwiftUI
 
 /// Simulator-only deterministic replay. No network, no synthetic prices in
-/// production, identical data/indicators/viewport in the two renderer runs.
+/// production, the production chart path.
 private final class ChartReplayProbe {
     var samples: [[String: Double]] = []
 }

@@ -82,6 +82,7 @@
         const key=frame.symbol+"/"+frame.period+"/"+frame.precision;
         if(history&&current===key){queuedFrame=frame;return true;}
         if(history){history=null;queuedFrame=null;}
+        const previouslyMore=moreHistory;
         moreHistory=!!frame.hasMoreHistory;
         scope=frame.symbol+"/"+frame.period;
         let mode="none";
@@ -93,26 +94,27 @@
           chart.scrollToRealTime();
           tools.changeScope(scope,frame.nativePreferences);
           mode="initial";
-        } else if(next.length && rows.length && live &&
+        } else if(previouslyMore===moreHistory && next.length && rows.length && live &&
                   ((next.length===rows.length && next.slice(0,-1).every((b,i)=>same(b,rows[i])) && next.at(-1).timestamp===rows.at(-1).timestamp) ||
                    (next.length===rows.length+1 && rows.every((b,i)=>same(b,next[i]))))) {
           if(!same(next.at(-1),rows.at(-1))){live(next.at(-1));mode="tail";}
           rows=next;
-        } else if(next.length!==rows.length || next.some((b,i)=>!same(b,rows[i]))) {
+        } else if(previouslyMore!==moreHistory || next.length!==rows.length || next.some((b,i)=>!same(b,rows[i]))) {
           const range=chart.getVisibleRange(), anchor=rows[Math.max(0,Math.min(rows.length-1,Math.floor(range.to)-1))]?.timestamp;
           const atEdge=!rows.length || range.to>=rows.length;
           rows=next;chart.resetData();
           if(atEdge) chart.scrollToRealTime(); else if(anchor) chart.scrollToTimestamp(anchor);
           mode="snapshot";
         }
-        const migrated=tools.importLegacy(frame.legacyDrawings??[],next);
+        document.getElementById("native-tools").hidden=!!frame.preview;
+        tools.syncSettings(frame.nativeIndicators??[]);
         const indicatorCount=indicators.sync(frame.indicators??[]);
         const nativeProbe=frame.symbol==="REPLAY"?tools.probe(next):null;
         if(mode==="tail")tailUpdates++;
         const actual=chart.getDataList(), last=next.at(-1);
         if(actual.length!==next.length || (last && !same(actual.at(-1),last))) throw Error("chart data mismatch");
         report({kind:"applied",ok:true,symbol:frame.symbol,period:frame.period,rows:next.length,
-          time:last?last.timestamp/1000:null,volume:last?.volume??null,close:last?.close??null,mode,frames:++frames,tailUpdates,indicatorCount,nativeProbe,migrated});
+          time:last?last.timestamp/1000:null,volume:last?.volume??null,close:last?.close??null,mode,frames:++frames,tailUpdates,indicatorCount,nativeProbe});
         return true;
       } catch(e){error(e);throw e;}
     }};

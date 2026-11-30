@@ -4,44 +4,13 @@ import WebKit
 
 /// Local, offline WKWebView transport; no quote retrieval or synthetic timestamps.
 struct KLineChartCandidate: UIViewRepresentable {
-    struct Palette: Encodable, Equatable {
+    struct Palette: Encodable, Equatable, Sendable {
         let dark: Bool
         let hollow: Bool
         let up: String
         let down: String
         let doji: String
         let background: String
-    }
-    struct Point: Encodable, Equatable {
-        let time: Int64
-        let value: Double
-        let color: String?
-    }
-    struct Figure: Encodable, Equatable {
-        let name: String
-        let kind: String
-        let color: String
-        let width: Double
-        let dash: [Double]
-        let baseline: Double
-        let points: [Point]
-    }
-    struct Indicator: Encodable, Equatable {
-        let id: String
-        let name: String
-        let overlay: Bool
-        let minimum: Double?
-        let maximum: Double?
-        let figures: [Figure]
-    }
-    struct LegacyDrawing: Encodable, Equatable {
-        let id: String
-        let kind: String
-        let points: [Point]
-        let locked: Bool
-        let color: String?
-        let width: Double
-        let dash: [Double]
     }
     struct HistoryPage: Encodable {
         let bars: [MarketBar]
@@ -53,18 +22,20 @@ struct KLineChartCandidate: UIViewRepresentable {
         let bars: [MarketBar]
         let palette: Palette
         let precision: Int
-        let indicators: [Indicator]
+        let indicators: [KLineIndicatorData.Indicator]
         let hasMoreHistory: Bool
-        let legacyDrawings: [LegacyDrawing]
+        let nativeIndicators: [KLineIndicatorData.Native]
+        let preview: Bool
     }
     let symbol: String
     let period: Int
     let bars: [MarketBar]
     let palette: Palette
     let precision: Int
-    let indicators: [Indicator]
+    let indicators: [KLineIndicatorData.Indicator]
+    let nativeIndicators: [KLineIndicatorData.Native]
     let hasMoreHistory: Bool
-    let legacyDrawings: [LegacyDrawing]
+    let preview: Bool
     var onCrosshair: (Int64?) -> Void
     var onHistory: (Int64) async -> HistoryPage
 
@@ -100,7 +71,7 @@ struct KLineChartCandidate: UIViewRepresentable {
         context.coordinator.onHistory = onHistory
         context.coordinator.submit(Frame(symbol: symbol, period: period, bars: bars,
                                          palette: palette, precision: precision, indicators: indicators,
-                                         hasMoreHistory: hasMoreHistory, legacyDrawings: legacyDrawings))
+                                         hasMoreHistory: hasMoreHistory, nativeIndicators: nativeIndicators, preview: preview))
     }
     static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
         coordinator.historyTask?.cancel()
@@ -134,7 +105,7 @@ struct KLineChartCandidate: UIViewRepresentable {
                 // callAsyncJavaScript passes data as an argument, not executable text.
                 let scope = frame.symbol + "/" + String(frame.period)
                 if activeScope != scope { historyTask?.cancel(); historyTask = nil; activeScope = scope }
-                let preferences = UserDefaults.standard.string(forKey: "qihui.klc.native." + scope) ?? "{}"
+                let preferences = UserDefaults.standard.string(forKey: "qihui.klc.native.v2." + scope) ?? "{}"
                 web.callAsyncJavaScript("const frame=JSON.parse(payload); frame.nativePreferences=preferences; return window.QihuiChart.apply(frame);",
                     arguments: ["payload": json, "preferences": preferences], in: nil, in: .page) { [weak self] result in
                     guard let self else { return }
@@ -186,8 +157,8 @@ struct KLineChartCandidate: UIViewRepresentable {
                 guard let scope = value["scope"] as? String,
                       let preferences = value["preferences"] as? String,
                       preferences.utf8.count <= 2_000_000,
-                      scope == activeScope, !scope.hasPrefix("REPLAY/") else { return }
-                UserDefaults.standard.set(preferences, forKey: "qihui.klc.native." + scope)
+                      scope == activeScope, !scope.hasPrefix("REPLAY/"), !scope.hasPrefix("PREVIEW/") else { return }
+                UserDefaults.standard.set(preferences, forKey: "qihui.klc.native.v2." + scope)
             case "applied", "error": record(value)
             default: break
             }

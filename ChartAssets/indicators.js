@@ -29,8 +29,8 @@ const QihuiIndicatorBridge = (() => {
         if(active.get(item.id)===serialized)continue;
         const figures=item.figures.map((f,i)=>({
           key:"v"+i,title:f.name?f.name+": ":"",type:f.kind,baseValue:f.baseline,
-          styles:({data})=>f.kind==="bar"
-            ? {color:data?.current?.["c"+i]??f.color,style:"fill"}
+          styles:({data})=>(f.kind==="bar"||f.kind==="circle")
+            ? {color:data?.current?.["c"+i]??f.color,style:"fill",size:f.width}
             : {color:f.color,size:f.width,style:f.dash.length?"dashed":"solid",dashedValue:f.dash,smooth:false}
         }));
         const options={id:item.id,name,shortName:item.name,paneId:item.overlay?"candle_pane":"qihui_"+item.id,

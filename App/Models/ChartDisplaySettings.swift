@@ -1,5 +1,4 @@
 import Foundation
-import TradingChart
 
 enum ChartIndicatorKind: String, Codable, CaseIterable, Hashable, Identifiable {
     case sma, emaFast, emaSlow, wma, boll, volume, macd, rsi, kdj, atr, sar, opi, intraday
@@ -56,7 +55,7 @@ struct ChartDisplaySettings: Codable, Equatable {
     var sarMaximum = 0.2
 
     // New indicator schema; reset of previous indicator preferences was approved.
-    private static let key = "qihui.chart.custom-indicator-settings.v2"
+    private static let key = "qihui.klc.formulas.v1"
 
     init() {}
 
@@ -187,12 +186,12 @@ struct ChartDisplaySettings: Codable, Equatable {
 
     // A line's colour depends only on its type and period; toggling another
     // indicator does not silently change the line's colour.
-    static func averageColor(type: MovingAverageType, period: Int) -> ChartColor {
+    static func averageColor(type: MovingAverageType, period: Int) -> FormulaLineColor {
         if type == .ema && period == 20 {
-            return ChartColor(hex: "366EB8")!
+            return FormulaLineColor(hex: "366EB8")!
         }
         if type == .ema && period == 50 {
-            return ChartColor(hex: "F18B31")!
+            return FormulaLineColor(hex: "F18B31")!
         }
         let colors = ["8952BA", "159A92", "C06077", "A47A31",
                       "416DB0", "C75743", "588047", "8158B1",
@@ -209,67 +208,13 @@ struct ChartDisplaySettings: Codable, Equatable {
         case .dma: offset = 6
         case .wilder: offset = 7
         }
-        return ChartColor(hex: colors[(period * 7 + offset) % colors.count])!
+        return FormulaLineColor(hex: colors[(period * 7 + offset) % colors.count])!
     }
 
-    func averageStyle(key: String, type: MovingAverageType, period: Int) -> IndicatorLineStyle {
-        let color = averageColors[key].flatMap { ChartColor(hex: $0) } ?? Self.averageColor(type: type, period: period)
+    func averageStyle(key: String, type: MovingAverageType, period: Int) -> FormulaLineStyle {
+        let color = averageColors[key].flatMap { FormulaLineColor(hex: $0) } ?? Self.averageColor(type: type, period: period)
         let width = averageWidths[key].flatMap { $0.isFinite && (0.5...4).contains($0) ? $0 : nil } ?? 1.7
         let dash: [Double] = averageLineTypes[key] == "dash" ? [5,3] : averageLineTypes[key] == "dot" ? [1,3] : []
-        return IndicatorLineStyle(color: color, width: width, dash: dash)
-    }
-    private static func movingAverage(type: MovingAverageType, period: Int, style: IndicatorLineStyle) -> any ChartIndicator {
-        switch type {
-        case .sma: return SMA(period: period, style: style)
-        case .ema: return EMA(period: period, style: style)
-        case .wma: return WMA(period: period, style: style)
-        default:
-            // The legacy fixed slots only use the three native types.
-            // Extended rows are routed through the overload below.
-            return SMA(period: period, style: style)
-        }
-    }
-
-    private func movingAverage(_ average: AdditionalMovingAverage) -> (any ChartIndicator)? {
-        guard let expression = try? average.expression(),
-              let program = try? FormulaProgram(luaSource:"plot('A',"+expression+",'auto',1)") else { return nil }
-        let style = averageStyle(key:average.id.uuidString,type:average.type,period:average.type == .dma ? 20 : average.period)
-        return QihuiExtendedMovingAverage(average:average,program:program,style:style)
-    }
-
-    func indicators(darkAppearance: Bool = true) -> [any ChartIndicator] {
-        var result: [any ChartIndicator] = []
-        for kind in ChartIndicatorKind.available where enabled.contains(kind) && toolbarKinds.contains(kind) {
-            switch kind {
-            case .sma: result.append(Self.movingAverage(type: .sma, period: sma, style: averageStyle(key: ChartIndicatorKind.sma.rawValue, type: .sma, period: sma)))
-            case .emaFast: result.append(Self.movingAverage(type: .ema, period: emaFast, style: averageStyle(key: ChartIndicatorKind.emaFast.rawValue, type: .ema, period: emaFast)))
-            case .emaSlow: result.append(Self.movingAverage(type: .ema, period: emaSlow, style: averageStyle(key: ChartIndicatorKind.emaSlow.rawValue, type: .ema, period: emaSlow)))
-            case .wma: result.append(Self.movingAverage(type: .wma, period: wma, style: averageStyle(key: ChartIndicatorKind.wma.rawValue, type: .wma, period: wma)))
-            case .boll: result.append(BollingerBands(period: bollPeriod, multiplier: bollMultiplier))
-            case .volume: result.append(Volume(movingAveragePeriod: volumeMA))
-            case .macd:
-                let diff = IndicatorLineStyle(color: ChartColor(hex: darkAppearance ? "FFFFFF" : "242D3B")!)
-                let dea = IndicatorLineStyle(color: ChartColor(hex: darkAppearance ? "FFD34E" : "996000")!)
-                result.append(MACD(fast: macdFast, slow: macdSlow, signal: macdSignal,
-                                   macdStyle: diff, signalStyle: dea))
-            case .rsi: result.append(RSI(period: rsi))
-            case .kdj: result.append(QihuiKDJ(period: kdjPeriod, kPeriod: kdjK, dPeriod: kdjD))
-            case .atr: result.append(QihuiATR(period: atrPeriod))
-            case .sar: result.append(QihuiSAR(step: sarStep, maximum: sarMaximum))
-            case .opi: result.append(QihuiOpenInterest())
-            case .intraday: break // Independent minute-series pane, not a main-period indicator.
-            }
-        }
-        for average in additionalAverages where average.enabled && toolbarAverages.contains(average.type) && activeAverages.contains(average.type) {
-            if let indicator = movingAverage(average) { result.append(indicator) }
-        }
-        for formula in formulas where formula.enabled && toolbarFormulas.contains(formula.id) {
-            if let program = try? formula.program() {
-                result.append(QihuiFormulaIndicator(definition:formula,program:program))
-            }
-        }
-        return result
+        return FormulaLineStyle(color: color, width: width, dash: dash)
     }
 }
-
-// Indicator workspace build verification.

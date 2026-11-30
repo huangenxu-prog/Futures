@@ -87,10 +87,10 @@ struct AppearanceSettingsView: View {
 /// Independent display preferences: no changes to indicator parameters,
 /// trading colors, quotes, history, or real-time chart data.
 enum CandleAppearance {
-    static let hollowKey = "qihui.chart.rising-hollow.v1"
-    static let upKey = "qihui.chart.candle-up-rgb.v1"
-    static let downKey = "qihui.chart.candle-down-rgb.v1"
-    static let dojiKey = "qihui.chart.candle-doji-rgb.v1"
+    static let hollowKey = "qihui.klc.rising-hollow.v1"
+    static let upKey = "qihui.klc.candle-up-rgb.v1"
+    static let downKey = "qihui.klc.candle-down-rgb.v1"
+    static let dojiKey = "qihui.klc.candle-doji-rgb.v1"
     static let automatic = -1
 
     static var defaultDoji: Color {

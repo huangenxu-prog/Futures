@@ -11,7 +11,7 @@ xcrun simctl terminate "$UDID" "$BUNDLE" || true
 xcrun simctl install "$UDID" "$APP"
 DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
 rm -f "$DATA/Documents/klc-candidate.json" "$DATA/Documents/chart-replay.json"
-xcrun simctl launch "$UDID" "$BUNDLE" -qihui-chart-replay -qihui-klc-candidate
+xcrun simctl launch "$UDID" "$BUNDLE" -qihui-chart-replay
 for i in $(seq 1 60); do
   if [[ -s "$DATA/Documents/klc-candidate.json" ]] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get("volume")==524 and d.get("ok") else 1)' "$DATA/Documents/klc-candidate.json"; then break; fi
   sleep 1

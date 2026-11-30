@@ -5,8 +5,6 @@ options:
     iOS: "18.0"
   createIntermediateGroups: true
 packages:
-  TradingChart:
-    path: Vendor/TradingChart
   CTALib:
     path: Vendor/CTALib
   CLuaFormula:
@@ -24,8 +22,6 @@ targets:
       - path: ChartAssets
         type: folder
     dependencies:
-      - package: TradingChart
-        product: TradingChart
       - package: CTALib
         product: CTALib
       - package: CLuaFormula

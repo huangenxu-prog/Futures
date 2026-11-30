@@ -1,38 +1,31 @@
 import SwiftUI
-import TradingChart
 
-/// Preview the real indicator implementation on an immutable OHLC snapshot.
-/// The synthetic time axis represents bar order only, not actual market timestamps.
-struct IndicatorWorkspacePreview: View {
-    let bars: [FormulaBar]
-    let settings: ChartDisplaySettings
+/// Preview shares the official renderer and numerical pipeline.
+struct IndicatorWorkspacePreview:View {
+    let bars:[FormulaBar]
+    let settings:ChartDisplaySettings
     @Environment(\.colorScheme) private var scheme
-    @State private var model = TradingChartModel()
-    var body: some View {
-        TradingChartView(model:model)
-            .allowsHitTesting(false)
-            .task(id:try? JSONEncoder().encode(settings)) { update() }
-            .onChange(of:scheme) { _,_ in update() }
-            .accessibilityLabel("真实K线指标预览")
-    }
-    private func update() {
-        var configuration = TradingChartConfiguration()
-        configuration.viewport.candleVisibleBars = 52
-        configuration.showsPriceBadge = false
-        configuration.showsCurrentPriceLine = false
-        configuration.showsHighLowMarkers = false
-        configuration.showsLegend = false
-        configuration.stylePicker = nil
-        configuration.isDrawingEnabled = false
-        configuration.isCrosshairEnabled = false
-        configuration.isZoomEnabled = false
-        configuration.paneHeight = 85
-        model.configuration = configuration
-        model.style = .candles
-        let candles = bars.enumerated().map { i,b in
-            Candle(time:Date(timeIntervalSince1970:Double(i)*60),open:b.open,high:b.high,low:b.low,close:b.close,volume:b.volume,openInterest:b.openInterest,closeInterest:b.closeInterest)
+    @State private var output=KLineIndicatorData.Result()
+    private var samples:[MarketBar] {
+        bars.enumerated().map{i,b in
+            MarketBar(time:1_700_000_000+Int64(i)*60,open:b.open,high:b.high,low:b.low,close:b.close,
+                      preSettlement:nil,volume:Int64(exactly:b.volume ?? 0) ?? 0,openInterest:b.openInterest,closeInterest:b.closeInterest)
         }
-        model.indicators = settings.indicators(darkAppearance:scheme == .dark)
-        model.setSeries(ChartSeries(candles:candles,interval:ChartInterval(seconds:60)))
+    }
+    var body:some View {
+        let dark=scheme == .dark
+        let p=KLineChartCandidate.Palette(dark:dark,hollow:true,up:"#FF4444",down:"#00B578",doji:dark ? "#FFFFFF":"#000000",background:dark ? "#101010":"#FFFFFF")
+        KLineChartCandidate(symbol:"PREVIEW",period:60,bars:samples,palette:p,precision:2,
+          indicators:output.indicators,nativeIndicators:KLineIndicatorData.native(settings),hasMoreHistory:false,preview:true,
+          onCrosshair:{_ in},onHistory:{_ in .init(bars:[],more:false)})
+          .allowsHitTesting(false)
+          .task(id:try? JSONEncoder().encode(settings)){
+              let data=samples,config=settings
+              let result=await Task.detached(priority:.userInitiated){
+                  KLineIndicatorData.calculate(data,settings:config,colors:["#FFD34E","#4C8DFF","#B57CFF"],up:p.up,down:p.down,neutral:p.doji)
+              }.value
+              if !Task.isCancelled{output=result}
+          }
+          .accessibilityLabel("指标预览")
     }
 }

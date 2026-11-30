@@ -15,6 +15,7 @@ jobs:
           sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
           brew install xcodegen
           swift scripts/generate-app-icon.swift
+          bash scripts/prepare-klinechart.sh
           xcodegen generate
       - name: Test on an available iPhone
         run: |

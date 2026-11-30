@@ -2,7 +2,7 @@ import Foundation
 
 /// The active chart owns one synchronous subscriber. Snapshot replay covers
 /// the race between the first HTTP/SSE response and the view's appearance.
-/// All reads/writes occur on the main actor, like TradingChartModel itself.
+/// All reads/writes occur on the main actor, like the chart host itself.
 final class DirectChartFeed<Snapshot: Equatable> {
     private var key: String?
     private var latest: Snapshot?

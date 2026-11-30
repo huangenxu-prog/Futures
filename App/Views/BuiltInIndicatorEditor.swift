@@ -1,5 +1,4 @@
 import SwiftUI
-import TradingChart
 
 struct BuiltInIndicatorEditor:View {
     @State private var draft:ChartDisplaySettings

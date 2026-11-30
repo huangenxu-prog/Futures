@@ -32,7 +32,10 @@ for name in ("ChanStructure.swift", "StructureIndicators.swift"):
     require(not (ROOT / "App/Models" / name).exists(), "retired module: " + name)
 for path in (ROOT / "App").rglob("*.swift"):
     require(not re.search(r"\b(?:ChanStructure|HuntSignals|HuntConfirmation|MultiPeriodHunt|QihuiChanStructure|QihuiHuntPreview)\b", path.read_text()), "retired structure reference: " + str(path))
-subprocess.run(["git", "diff", "--exit-code", BASE, "HEAD", "--", "Vendor/TradingChart"], cwd=ROOT, check=True)
+require(not (ROOT / "Vendor/TradingChart").exists(), "retired chart package")
+require("TradingChart" not in (ROOT / "project.yml").read_text(), "retired chart dependency")
+for path in (ROOT / "App").rglob("*.swift"):
+    require(not re.search(r"\b(?:TradingChart|TradingChartModel|TradingChartView|TradingSessionAxis)\b", path.read_text()), "retired chart reference: " + str(path))
 for path in (ROOT / "App").rglob("*.swift"):
     require(not re.search(r"\b(?:PaperLedger|PaperOrder|PaperPosition|PaperFill|PaperOrderStatus|PaperPositionSide|PaperFailure)\b", path.read_text()), "retired local simulator reference: " + str(path))
 for name in ("CloudOrderState.swift", "OpenCandleQuotePolicy.swift"):

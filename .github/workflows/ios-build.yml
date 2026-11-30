@@ -25,10 +25,6 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Verify continuous trading-time axis
-        run: |
-          swiftc App/Models/TradingSessionAxis.swift scripts/SessionAxisSelfTest.swift -o /tmp/trading-session-axis-test
-          /tmp/trading-session-axis-test
 
       - name: Build and verify upstream TA-Lib numerical core
         run: bash scripts/build-talib-host.sh
@@ -77,10 +73,6 @@ jobs:
           swiftc App/Models/MarketPricePrecision.swift scripts/MarketPricePrecisionSelfTest.swift -o /tmp/market-price-precision-test
           /tmp/market-price-precision-test
 
-      - name: Verify native TradingChart window reconciliation
-        run: |
-          swiftc Vendor/TradingChart/Sources/TradingChartCore/{Candle,ChartInterval,ChartSeries,Search,SeriesStyle}.swift scripts/KlineCorrectionSelfTest.swift -o /tmp/kline-correction-test
-          /tmp/kline-correction-test
 
       - name: Verify parallel cached-history and SSE merge
         run: |
@@ -109,9 +101,8 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build
 
-      - name: Compare native and hollow live candle renderers
-        timeout-minutes: 8
-        run: bash scripts/compare-chart-renderers.sh "$RUNNER_TEMP/QihuiReplayBuild/Build/Products/Debug-iphonesimulator/Futures.app" "$RUNNER_TEMP/chart-replay"
+      - name: Replay the single chart engine
+        run: bash scripts/test-klc-candidate.sh "$RUNNER_TEMP/QihuiReplayBuild/Build/Products/Debug-iphonesimulator/Futures.app" "$RUNNER_TEMP/chart-replay"
 
       - name: Upload live chart replay evidence
         if: always()

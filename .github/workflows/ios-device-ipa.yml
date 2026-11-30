@@ -77,10 +77,6 @@ jobs:
           swiftc App/Models/MarketPricePrecision.swift scripts/MarketPricePrecisionSelfTest.swift -o /tmp/market-price-precision-test
           /tmp/market-price-precision-test
 
-      - name: Verify native TradingChart window reconciliation
-        run: |
-          swiftc Vendor/TradingChart/Sources/TradingChartCore/{Candle,ChartInterval,ChartSeries,Search,SeriesStyle}.swift scripts/KlineCorrectionSelfTest.swift -o /tmp/kline-correction-test
-          /tmp/kline-correction-test
 
       - name: Verify parallel cached-history and SSE merge
         run: |
