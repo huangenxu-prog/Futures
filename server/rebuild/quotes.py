@@ -33,19 +33,6 @@ def board_row(code, quote):
             result[key] = float(value)
     if "last" not in result:
         return None
-    # These are display estimates, not broker account-specific margin.
-    margin = getattr(quote, "margin", None)
-    last, interest = result["last"], result.get("interest")
-    previous, settlement = result.get("previousInterest"), result.get("settlement")
-    if (getattr(quote, "ins_class", "") == "FUTURE" and finite(margin) and margin > 0
-            and last > 0 and finite(interest) and interest >= 0):
-        funds = interest * margin
-        if finite(funds):
-            result["estimatedFunds"] = funds
-            if finite(previous) and previous >= 0 and finite(settlement) and settlement > 0:
-                flow = funds - previous * margin * settlement / last
-                if finite(flow):
-                    result["estimatedFundFlow"] = flow
     return result
 
 class QuoteBoard:

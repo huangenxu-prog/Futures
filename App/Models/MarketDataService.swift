@@ -148,8 +148,6 @@ enum MarketDataService {
         var opening: Double? = nil
         var highest: Double? = nil
         var lowest: Double? = nil
-        var estimatedFunds: Double? = nil
-        var estimatedFundFlow: Double? = nil
         let time: String?
 
         var identity: MainContract {
@@ -193,8 +191,6 @@ enum MarketDataService {
         var highest: Double? = nil
         var lowest: Double? = nil
         var previousInterest: Double? = nil
-        var estimatedFunds: Double? = nil
-        var estimatedFundFlow: Double? = nil
         var interestChange: Double? {
             guard let interest, let previousInterest else { return nil }
             return interest - previousInterest

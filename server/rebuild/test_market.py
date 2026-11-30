@@ -129,11 +129,12 @@ def test_quote_board_and_contract_rollover(tmp_path):
     from quotes import board_row, QuoteBoard
     q = SimpleNamespace(datetime="2026-11-30 10:00:00.000000", delivery_year=2027,
                         delivery_month=1,last_price=2500.,pre_settlement=2450.,
-                        bid_price1=float("nan"),open_interest=100.,margin=200.,
+                        bid_price1=float("nan"),open_interest=100.,pre_open_interest=90.,margin=200.,
                         ins_class="FUTURE",expired=False)
     row = board_row("CZCE.MA701", q)
     assert row["month"] == "2701" and row["last"] == 2500.
-    assert "bid" not in row and row["estimatedFunds"] == 20000.
+    assert "bid" not in row and row["interest"] == 100. and row["previousInterest"] == 90.
+    assert "estimatedFunds" not in row and "estimatedFundFlow" not in row
     app = create_app(Config((KEY,OTHER),ACCESS,Path("unused"),tmp_path/"unused"),
                      start_feed=False)
     with TestClient(app) as client:

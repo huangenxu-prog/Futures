@@ -21,7 +21,7 @@
 |---|---|---|
 | SDK 与 HTTP 桥接 | server/rebuild/market.py、quotes.py、catalog.py、options.py、production_trade.py；server/trade_gateway.py 的 Session | TqSdk 对象和异步订阅与现有 iOS JSON/SSE 协议之间需要适配；未发现可原样使用的官方同协议网关 |
 | 合约代码、目录及期权标的映射 | quotes.product_for、options.option_underlying、catalog.meta_row | 已使用 SDK 官方目录与期权查询；现有合约输入格式及 JSON 字段仍需映射 |
-| 资金沉淀、资金流向估算 | quotes.board_row | 使用 SDK margin 与持仓量推导，非直接官方资金流向字段；未验证等价字段，待决定保留或取消 |
+| 资金沉淀、资金流向估算 | quotes.board_row | 用户明确选择 A：删除现行服务端估算和客户端展示，不使用替代估算；保留 SDK 持仓及保证金字段。历史回退版本不修改。 |
 | 历史数据归档 | history.Archive、cold_history.ColdHistory | SQLite 已负责存取、排序及去重；真实历史接口权益和覆盖待确认，不能先删除历史数据路径 |
 | 委托身份与成交状态 | trade_gateway.OrderIntentLedger、Session；TradeQuotePolicy.PendingBook | SDK 是委托及成交权威，应用 HTTP 请求身份、重启后的未确认记录尚无已验证的直接替代；不得以删除为由丢弃既有未确认委托 |
 | 逐笔平仓盈亏 | trade_gateway.ClosedProfitTracker、close_profit_points | SDK 账户平仓盈亏不等同逐笔明细；现有推导逻辑待讨论 |

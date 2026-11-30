@@ -38,9 +38,13 @@ async def generate(out):
                           {symbol:dict(code=symbol,month="2701",priceTick=1.,volumeMultiple=10.)})
     q = SimpleNamespace(datetime="2026-11-23 09:01:00",delivery_year=2027,delivery_month=1,
                        last_price=2501.,price_tick=1.,volume_multiple=10.,expired=False,
-                       bid_price1=float("nan"),open_min_limit_order_volume=2.)
+                       bid_price1=float("nan"),open_interest=100.,pre_open_interest=90.,
+                       margin=200.,ins_class="FUTURE",pre_settlement=2490.,open_min_limit_order_volume=2.)
     row = exact_row(symbol,q)
     assert row is not None
+    assert row["interest"] == 100. and row["previousInterest"] == 90.
+    assert row["referenceMargin"] == 200.
+    assert "estimatedFunds" not in row and "estimatedFundFlow" not in row
     state.catalog.quote(symbol,row)
     state.quote_board.publish("CZCE.MA",row)
     opt = option_row(symbol+"P2500",symbol,SimpleNamespace(
