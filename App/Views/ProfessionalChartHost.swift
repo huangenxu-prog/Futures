@@ -253,7 +253,7 @@ struct ProfessionalChartHost: View {
                 attachChartFeed()
             } else if model.series.isEmpty {
                 // Keep a static chart for the existing pager transition.
-                synchronizeBars(previous: [], incoming: bars)
+                synchronizeBars(incoming: bars)
             }
         }
         .onChange(of: isInteractive) { _, active in
@@ -415,8 +415,8 @@ struct ProfessionalChartHost: View {
         feed.attach(key: feedKey, owner: feedOwner, fallback: bars,
                     receiveTail: { incoming in
             synchronizeTail(incoming)
-        }) { previous, incoming in
-            synchronizeBars(previous: previous ?? [], incoming: incoming)
+        }) { _, incoming in
+            synchronizeBars(incoming: incoming)
         }
     }
 
@@ -446,7 +446,7 @@ struct ProfessionalChartHost: View {
     private func synchronizeTail(_ incoming: [MarketBar]) {
         guard let last = incoming.last else { return }
         guard !model.series.isEmpty else {
-            synchronizeBars(previous: [], incoming: incoming)
+            synchronizeBars(incoming: incoming)
             return
         }
         let started = ProcessInfo.processInfo.systemUptime
@@ -455,7 +455,7 @@ struct ProfessionalChartHost: View {
         }
         guard sessionAxis.chartTime(for: last.time) != nil,
               model.update(chartCandle(last), interval: interval) != .ignored else {
-            synchronizeBars(previous: [], incoming: incoming)
+            synchronizeBars(incoming: incoming)
             return
         }
         model.currentPrice = last.close
@@ -469,7 +469,7 @@ struct ProfessionalChartHost: View {
     }
 
     @MainActor
-    private func synchronizeBars(previous: [MarketBar], incoming: [MarketBar]) {
+    private func synchronizeBars(incoming: [MarketBar]) {
         guard !incoming.isEmpty else { return }
         let modelStarted = ProcessInfo.processInfo.systemUptime
         defer {
@@ -487,44 +487,24 @@ struct ProfessionalChartHost: View {
             restoreDrawings()
             drawingsRestored = true
         }
-        // A TqSdk history reconciliation can revise the *previous* closed
-        // candle without changing the number of bars or the newest candle.
-        // Updating only the newest candle here silently leaves the prior
-        // candlestick (and all following indicators) rendered from stale data.
-        // A 500-bar server window rolling forward by one is an append,
-        // provided the entire overlapping closed history is unchanged.
-        if !model.series.isEmpty, let prior = previous.last, let last = incoming.last,
-           model.series.lastTime == sessionAxis.chartTime(for: prior.time),
-           KlineCorrectionPolicy.isUnchangedRollingAppend(previous: previous, incoming: incoming, time: { $0.time }),
-           model.update(chartCandle(last), interval: interval) != .ignored {
-            model.currentPrice = last.close
-            return
-        }
-        let earlierCandleChanged = KlineCorrectionPolicy.hasEarlierCorrection(
-            previous: previous, incoming: incoming)
-        let requiresReset = model.series.isEmpty
-            || incoming.count < previous.count
-            || previous.first?.time != incoming.first?.time
-            || (previous.last?.time ?? 0) > (incoming.last?.time ?? 0)
-            || incoming.count > previous.count + 1
-            || earlierCandleChanged
-
-        if requiresReset {
-            // A corrected history snapshot must not discard older pages that
-            // the user has already scrolled into; preserve the viewport when
-            // only OHLCV values of existing candles were corrected.
-            guard let incomingStart = sessionAxis.chartTime(for: incoming[0].time) else { return }
-            let retained = model.series.candles?.filter { $0.time < incomingStart } ?? []
-            let combined = retained + incoming.map(chartCandle)
-            model.setSeries(ChartSeries(candles: combined, interval: interval),
-                            scroll: earlierCandleChanged ? .preserve : .automatic)
-            model.currentPrice = incoming.last?.close
-            // A shorter first live page still supports older K-line paging.
+        // Let TradingChart itself normalize, prepend and compare series.
+        // The authoritative SDK window replaces its overlap exactly.
+        var desired = ChartSeries(candles: incoming.map(chartCandle), interval: interval)
+        desired.prepend(model.series)
+        if desired != model.series {
+            if let last = desired.candles?.last, !model.series.isEmpty {
+                var nativeUpdate = model.series
+                let result = nativeUpdate.upsert(last, maxCount: nil)
+                if result != .ignored && nativeUpdate == desired {
+                    model.update(last, interval: interval)
+                    model.currentPrice = incoming.last?.close
+                    return
+                }
+            }
+            model.setSeries(desired, scroll: model.series.isEmpty ? .liveEdge : .automatic)
             model.hasMoreHistory = !isReplay && remainingHistory > 0 && incoming[0].time > historyCutoff && exhaustedHistoryBefore != model.series.firstTime.flatMap { sessionAxis.actualTime(for: $0) }
-        } else if let last = incoming.last, last != previous.last {
-            model.update(chartCandle(last), interval: interval)
-            model.currentPrice = last.close
         }
+        model.currentPrice = incoming.last?.close
     }
 
     private func chartCandle(_ bar: MarketBar) -> Candle {

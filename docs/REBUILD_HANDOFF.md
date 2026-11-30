@@ -70,3 +70,7 @@
 ## 交易状态：仅使用天勤官方字段
 - 删除基于撤单文案关键词、GFD、空消息、交易所编号和模拟模式推断 CANCELED/PARTIAL_CANCELED 的规则。服务端仅使用 status、volume_orign、volume_left、is_dead、is_error 映射现有展示状态；FINISHED 不推断原因。原始 last_msg 保留。UI 原委托信息行显示已结束及原始状态信息（若有），无需改变布局或交易指令。
 - 官方说明：https://doc.shinnytech.com/tqsdk/latest/reference/tqsdk.objs.html 与 https://doc.shinnytech.com/tqsdk/latest/usage/trade.html 。撤单量在无法确认原因时不可推断。意图账本与会话流程本批未改变，未触发真实订单或部署。
+
+## 图表序列更新使用 TradingChart 原生能力
+- 删除自研 KlineCorrectionPolicy 及其判定分支，完整 SDK 窗口由 ChartSeries 正规化，原生 prepend 保留更早历史；原生 upsert 的结果与完整窗口一致时直接 update，否则 setSeries 原生替换。测试直接编译现有 TradingChartCore 源码，覆盖滚动、新末根及前根修正。TradingChart 源码本身未改。
+- 当前图表为连续日期轴，没有原生非交易时段压缩能力；为保持无休市空白的交互体验，TradingSessionAxis 暂保留。官方 Tick.average 与 get_trading_calendar 可用于分时数据改造，尚未接入；不把估算均价宣称为官方均价。未部署正式环境。
