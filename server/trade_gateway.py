@@ -88,36 +88,17 @@ def position_count(raw):
         return None
     return int(value)
 
-def order_state(status, quantity, remaining, message, is_error, exchange_order_id,
-                *, is_dead=None, is_online=None, simulation=False, time_condition=None):
-    # SDK certainty flags are tri-state: None is not evidence of success.
+def order_state(status, quantity, remaining, *, is_dead=None, is_error=None):
+    """Translate documented SDK fields for the existing UI; no guessed cancel cause."""
     if quantity <= 0 or remaining < 0 or remaining > quantity:
         return "UNKNOWN"
-    if is_dead is not True and status == "ALIVE":
+    if is_error is True and remaining == quantity:
+        return "REJECTED"
+    if status == "FINISHED" or is_dead is True:
+        return "FILLED" if remaining == 0 else "FINISHED"
+    if status == "ALIVE":
         return "PARTIAL" if 0 < remaining < quantity else "ALIVE"
-    if status != "FINISHED" and is_dead is not True:
-        return "UNKNOWN"
-    if remaining == 0:
-        return "FILLED"
-    if is_error is True:
-        return "REJECTED" if remaining == quantity else "FINISHED"
-    # An explicit SDK terminal flag proves completion, not its cause.
-    # Keep unknown causes distinct from successful cancellation.
-    if any(x in message for x in ("撤单失败", "撤单拒绝", "撤单错误", "无法撤单", "不能撤单")):
-        return "FINISHED"
-    if is_error is not True and any(x in message for x in
-            ("已撤", "撤单成功", "撤单完成", "撤单已完成", "撤销成功", "已撤销", "部成部撤", "全部撤单")):
-        return "PARTIAL_CANCELED" if remaining < quantity else "CANCELED"
-    # TqKq may report an accepted day order with a canceled remainder as
-    # FINISHED without last_msg or certainty flags. Both observed orders
-    # were shown as canceled in the official client. This describes the
-    # canceled remainder, not proof of who initiated cancellation.
-    if (simulation and status == "FINISHED" and remaining > 0
-            and time_condition == "GFD" and isinstance(exchange_order_id, str)
-            and exchange_order_id.strip() and not message.strip()
-            and is_error is not True and is_online is not True):
-        return "PARTIAL_CANCELED" if remaining < quantity else "CANCELED"
-    return "FINISHED"
+    return "UNKNOWN"
 
 def order_row(oid, o):
     message = str(o.last_msg or "")
@@ -135,9 +116,8 @@ def order_row(oid, o):
             "is_error": is_error if isinstance(is_error, bool) else None,
             "is_dead": is_dead if isinstance(is_dead, bool) else None,
             "is_online": is_online if isinstance(is_online, bool) else None,
-            "display_state": order_state(str(o.status), int(o.volume_orign), int(o.volume_left), message, is_error, exchange_order_id, is_dead=is_dead, is_online=is_online,
-                                         simulation=TRADE_MODE == "simulation",
-                                         time_condition=getattr(o, "time_condition", None))}
+            "display_state": order_state(str(o.status), int(o.volume_orign), int(o.volume_left),
+                                         is_dead=is_dead, is_error=is_error)}
 
 def fill_row(tid, t):
     fee = number(getattr(t, "commission", None))

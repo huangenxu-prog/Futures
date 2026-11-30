@@ -2,7 +2,7 @@
   "experience_reference": "6a2f22f2a285575472202386ed99d5161fb901b5",
   "verified_client_tree": "e3d90d82d7db4e4437db5168e9d6f943f695a3d1",
   "approved_exceptions": {
-    "App/Views/CloudTradingAccountView.swift": "PR #4 SDK relay and confirmed exact close contract, latest navigation retained; trade UI still requires acceptance; ALIVE display requires SDK online evidence, unchanged layout and command eligibility; persistent confirmed intent/account and SDK acknowledgement reconciliation, no layout or command eligibility policy change except existing protection record integrity; atomic multi-intent persistence and per-record reconciliation/manual review, retain existing sequential HTTP mutation and UI layout",
+    "App/Views/CloudTradingAccountView.swift": "Owner-approved removal of guessed cancellation status; existing order state label and message row reflect terminal SDK status and original message.",
     "App/Models/TradeQuotePolicy.swift": "Exchange chronology and confirmed-contract checks; SDK working-state presentation validation; persistent confirmed intent/account and SDK acknowledgement reconciliation, no layout or command eligibility policy change except existing protection record integrity; atomic multi-intent persistence and per-record reconciliation/manual review, retain existing sequential HTTP mutation and UI layout",
     "App/Models/FormulaEngine.swift": "Single Lua authored formula runtime and approved editor/strategy syntax change; no chart layout or Chan/hunting change. Direct standard Lua/TA-Lib routing, remove compatibility EMA, no layout changes; C/Swift assertions updated; CI pending. Remove legacy parser/evaluator and route all signals to Lua; new runtime tests; no UI or structure strategy changes.",
     "App/Models/KlineStartupMerge.swift": "Reject explicit mismatched HTTP candle response symbol/period before merge or cache; historical strict period unchanged; no rendering or SSE changes Monthly chart explicit 300 bar budget, broad 100-year age ceiling; no formula or backtest change. Remove HTTP preview, hydration and cross-source startup merge; SSE-only full-frame replacement and delta application; unchanged UI and pager. Remove client delta reconstruction; validate and assign complete SDK windows only.",
@@ -107,7 +107,7 @@
     "App/Views/ChartPreviewView.swift": "fc7bec8ab1b519375447479da576ee6ec43d6c13",
     "App/Views/ChartReplayView.swift": "db58b583a0e4721063750f9b3079c2a951e1ad64",
     "App/Views/ChartTouchSurface.swift": "a0b5be77f1af80093847b2d9dce0878161dccc0a",
-    "App/Views/CloudTradingAccountView.swift": "6649e320158c9597c93b55021fed3bbcffa90778",
+    "App/Views/CloudTradingAccountView.swift": "029573ccd96ab8e66e6fc4cd080527671e5781c4",
     "App/Views/ContractListView.swift": "7e0728854620dd93358a6d2e9c2b513c5b4adae9",
     "App/Views/FavoriteNameTouch.swift": "473f23a763c9517c9bb527abcc902e7cc7c6fc15",
     "App/Views/FormulaComposerView.swift": "2ef4995f950825a422e035b58ea581d38acd4826",

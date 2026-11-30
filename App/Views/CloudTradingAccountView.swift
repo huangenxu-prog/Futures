@@ -101,7 +101,7 @@ private struct CloudSnapshot: Decodable {
             case "CANCELED": return "已撤"
             case "PARTIAL_CANCELED": return "部成部撤"
             case "REJECTED": return "废单"
-            default: return terminal ? "结束待确认" : "待确认"
+            default: return terminal ? "已结束" : "待确认"
             }
         }
     }
@@ -1581,7 +1581,7 @@ struct TradingCenterView: View {
     }
 
     private func rejectionReason(_ order: CloudSnapshot.Order) -> String? {
-        guard order.display_state == "REJECTED" else { return nil }
+        guard order.display_state == "REJECTED" || order.display_state == "FINISHED" else { return nil }
         let message = order.message.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         return message.isEmpty ? nil : message
     }

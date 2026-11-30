@@ -66,3 +66,7 @@
 
 ## 删除无调用的手机行情缓存模块
 - 删除 MarketSnapshotStore.swift、MarketDataService 的缓存 API、缓存专项测试、GRDB 构建依赖。保留服务器 SQLite 历史归档和现有用户设置；没有删除设备旧缓存文件或用户数据。DEBUG 分页测试从完整 SSE 消息形状获得确定性测试数据，不再依赖生产缓存；Release 不包含测试数据入口。
+
+## 交易状态：仅使用天勤官方字段
+- 删除基于撤单文案关键词、GFD、空消息、交易所编号和模拟模式推断 CANCELED/PARTIAL_CANCELED 的规则。服务端仅使用 status、volume_orign、volume_left、is_dead、is_error 映射现有展示状态；FINISHED 不推断原因。原始 last_msg 保留。UI 原委托信息行显示已结束及原始状态信息（若有），无需改变布局或交易指令。
+- 官方说明：https://doc.shinnytech.com/tqsdk/latest/reference/tqsdk.objs.html 与 https://doc.shinnytech.com/tqsdk/latest/usage/trade.html 。撤单量在无法确认原因时不可推断。意图账本与会话流程本批未改变，未触发真实订单或部署。
