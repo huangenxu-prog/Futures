@@ -220,19 +220,17 @@ private final class CloudTradeSession: ObservableObject {
             if self.pendingOrder == nil { self.actionMessage = nil }
         }
     }
-    private func confirmedOrderDetail(_ order: CloudSnapshot.Order, quantity: Int) -> String {
-        let direction = order.direction == "BUY" ? "买入" : "卖出"
-        let offset = order.offset == "OPEN" ? "开仓" : (order.offset == "CLOSETODAY" ? "平今" : "平仓")
-        return order.symbol + "\n" + direction + offset + "，\(quantity)手"
+    private func tradeNotice(_ title: String, order: CloudSnapshot.Order, quantity: Int) -> String {
+        "\(title),合约:\(order.symbol),手数:\(quantity)"
     }
     private func reconcile(_ data: CloudSnapshot) {
         if let id = awaitingCancelID, let order = data.orders?.first(where: { $0.id == id }), order.terminal {
             awaitingCancelID = nil
             switch order.presentationState {
             case "CANCELED", "PARTIAL_CANCELED":
-                showFeedback(confirmedOrderDetail(order, quantity: order.remaining) + "未成交部分已撤销", transient: true, success: "撤单成功")
+                showFeedback(tradeNotice("撤单通知", order: order, quantity: order.remaining), transient: true, success: "撤单通知")
             case "FILLED" where order.quantity > 0 && order.remaining == 0:
-                showFeedback(confirmedOrderDetail(order, quantity: order.quantity), transient: true, success: "委托已成交")
+                showFeedback(tradeNotice("成交通知", order: order, quantity: order.quantity), transient: true, success: "成交通知")
             default:
                 showFeedback("委托状态：" + order.stateText)
             }
@@ -266,18 +264,17 @@ private final class CloudTradeSession: ObservableObject {
         case "FILLED" where order.quantity > 0 && order.remaining == 0:
             lastFilledOrderID = id
             trackedOrderID = nil
-            showFeedback(confirmedOrderDetail(order, quantity: filled), transient: true,
-                         success: order.offset == "OPEN" ? "开仓成功" : "平仓成功")
+            showFeedback(tradeNotice("成交通知", order: order, quantity: filled), transient: true, success: "成交通知")
         case "PARTIAL":
-            showFeedback(confirmedOrderDetail(order, quantity: filled) + " / 共\(order.quantity)手", transient: true, success: "部分成交")
+            showFeedback(tradeNotice("部分成交", order: order, quantity: filled), transient: true, success: "部分成交")
         case "ALIVE":
-            showFeedback(confirmedOrderDetail(order, quantity: order.quantity), transient: true, success: "下单成功 · 已挂单")
+            showFeedback(tradeNotice("挂单通知", order: order, quantity: order.quantity), transient: true, success: "挂单通知")
         case "REJECTED":
             trackedOrderID = nil
             showFeedback(prefix + "拒单" + (order.message.isEmpty ? "" : " · " + order.message))
         case "CANCELED", "PARTIAL_CANCELED":
             trackedOrderID = nil
-            showFeedback(confirmedOrderDetail(order, quantity: order.remaining) + "未成交部分已撤销", transient: true, success: "撤单成功")
+            showFeedback(tradeNotice("撤单通知", order: order, quantity: order.remaining), transient: true, success: "撤单通知")
         default:
             if order.terminal { trackedOrderID = nil }
             showFeedback(prefix + order.stateText + (order.message.isEmpty ? "" : " · " + order.message))
@@ -639,28 +636,6 @@ struct TradingCenterView: View {
             .safeAreaInset(edge: .top, spacing: 0) {
                 if quickOnly { quickHeader }
             }
-            .overlay {
-                if session.signedIn, let title = session.successTitle,
-                   let message = session.actionMessage,
-                   pendingAction == nil, cancelID == nil, closingSide == nil {
-                    VStack(spacing: 10) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 34, weight: .regular))
-                            .foregroundStyle(Color.green)
-                        Text(title).font(.headline).foregroundStyle(MarketPalette.ink)
-                        Text(message).font(.subheadline).foregroundStyle(MarketPalette.muted)
-                            .multilineTextAlignment(.center)
-                    }
-                    .padding(.horizontal, 24).padding(.vertical, 20)
-                    .frame(maxWidth: 300)
-                    .background(MarketPalette.raised, in: RoundedRectangle(cornerRadius: 14))
-                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(MarketPalette.divider))
-                    .shadow(radius: 8)
-                    .padding(.horizontal, 20)
-                    .accessibilityElement(children: .combine)
-                    .allowsHitTesting(false)
-                }
-            }
             .toolbar(quickOnly ? .hidden : .visible, for: .navigationBar)
             .navigationTitle(quickOnly ? "快捷开仓" : (session.signedIn ? (session.isLive ? "实盘交易" : "模拟交易") : (defaultMode == "live_readonly" ? "实盘交易" : "模拟交易")))
             .navigationBarTitleDisplayMode(.inline)
@@ -763,7 +738,26 @@ struct TradingCenterView: View {
                     do { try await Task.sleep(for: .seconds(session.signedIn ? 1 : 3)) } catch { return }
                 }
             }
-        }.tint(MarketPalette.accent)
+        }
+        .tint(MarketPalette.accent)
+        .overlay(alignment: .top) {
+            if session.signedIn, session.successTitle != nil,
+               let message = session.actionMessage {
+                Text(message)
+                    .font(.system(size: 15, weight: .regular))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                    .padding(.horizontal, 24)
+                    .frame(height: 40)
+                    .background(Color(red: 234.0 / 255, green: 82.0 / 255, blue: 76.0 / 255), in: Capsule())
+                    .padding(.horizontal, 12)
+                    .padding(.top, 4)
+                    .offset(y: inPageStack && !quickOnly ? -36 : 0)
+                    .allowsHitTesting(false)
+                    .accessibilityLabel(message)
+            }
+        }
     }
     private var quickFilledID: String? {
         guard quickOnly, !session.busy, let id = quickSubmittedID, session.lastFilledOrderID == id,
