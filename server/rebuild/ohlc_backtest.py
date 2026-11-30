@@ -1,7 +1,7 @@
 """Offline OHLC replay using Backtrader's broker, fills, commission and P&L.
 
 No TqAuth, account connection, live orders or independent execution ledger.
-This is a numerical/strategy adapter, not yet the production HTTP endpoint.
+This strategy adapter is invoked by the isolated Backtrader HTTP worker.
 """
 import math
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -219,7 +219,11 @@ def run(request:Request):
             self.equity.append(float(self.broker.getvalue()))
             r=self.active
             if r and self.position and not r["closing"] and "entry" in r and i<last:
-                if not p.ignoreMargin and self.broker.getvalue()<abs(float(self.data.close[0]))*unit*p.marginRate:
+                # The strategy still decides when to liquidate; the official
+                # commission model defines required margin for actual size.
+                required=self.broker.getcommissioninfo(self.data).getvaluesize(
+                    self.position.size,float(self.data.close[0]))
+                if not p.ignoreMargin and self.broker.getvalue()<required:
                     self.marginCalls+=1
                     self.flatten(r,"模拟保证金不足")
                 elif p.breakEvenAfterProfit and not r["armed"]:

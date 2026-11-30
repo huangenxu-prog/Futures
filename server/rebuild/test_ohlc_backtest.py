@@ -33,3 +33,32 @@ def test_no_decisions_or_invalid_input():
     r=run(req)
     assert r["trades"]==[] and r["final"]==10000.
     with pytest.raises(ValueError): fixture(signals=[Signal(unavailableInput="C") for _ in range(7)])
+
+
+def test_short_native_pnl_and_commissions():
+    req=fixture(signals=[Signal(short=i==1) for i in range(7)])
+    r=run(req)
+    assert len(r["trades"])==1
+    trade=r["trades"][0]
+    assert trade["side"]==-1 and trade["entry"]==103 and trade["exit"]==109
+    assert trade["net"]==pytest.approx(-64)
+    assert trade["fees"]==pytest.approx(4)
+    assert r["final"]==pytest.approx(9936)
+    assert r["final"]==pytest.approx(r["initial"]+sum(t["net"] for t in r["trades"]))
+
+def test_native_broker_rejects_unaffordable_margin():
+    req=fixture()
+    req.parameters=req.parameters.model_copy(update={"initial":20.,"ignoreMargin":False})
+    r=run(req)
+    assert r["rejected"]==1 and r["trades"]==[]
+    assert r["final"]==pytest.approx(20)
+
+def test_native_margin_and_flat_account_conservation():
+    req=fixture()
+    req.parameters=req.parameters.model_copy(update={"ignoreMargin":False,"lots":2,"stopRisk":200.})
+    r=run(req)
+    assert len(r["trades"])==1 and r["rejected"]==0
+    assert r["trades"][0]["net"]==pytest.approx(112)
+    assert r["trades"][0]["fees"]==pytest.approx(8)
+    assert r["final"]==pytest.approx(r["initial"]+sum(t["net"] for t in r["trades"]))
+    assert r["equity"][-1]==pytest.approx(r["final"])
