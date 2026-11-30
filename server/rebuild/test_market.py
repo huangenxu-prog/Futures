@@ -75,3 +75,30 @@ def test_api_and_archive(tmp_path):
         status = client.get("/health",headers=HEADERS).json()["kline_cache"]
         assert status["ready"] == 1 and status["sdk_sessions"] == 0
         assert client.get("/v1/stream/klines?symbol=GFEX.lc2701&period=900",headers=HEADERS).status_code == 503
+
+def test_native_sse_wire_format(tmp_path):
+    import json
+    import httpx
+    async def run():
+        app = create_app(Config((KEY,), ACCESS, Path("unused"), tmp_path/"unused"),
+                         start_feed=False)
+        store = app.state.snapshots
+        store.publish(KEY, tuple(bar(n) for n in range(1, 21)))
+        async def wrapped(scope, receive, send):
+            async def observe(message):
+                await send(message)
+                if message["type"] == "http.response.body" and b"data:" in message.get("body", b""):
+                    store.invalidate(KEY)
+            await app(scope, receive, observe)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=wrapped),
+                                     base_url="http://test") as client:
+            response = await asyncio.wait_for(client.get(
+                "/v1/stream/klines?symbol=CZCE.MA701&period=900&count=5",
+                headers=HEADERS), timeout=3)
+            assert response.status_code == 200
+            assert response.headers["content-type"].startswith("text/event-stream")
+            data = next(line[5:] for line in response.text.splitlines() if line.startswith("data:"))
+            payload = json.loads(data)
+            assert payload["symbol"] == KEY[0]
+            assert [b["time"] for b in payload["bars"]] == list(range(16,21))
+    asyncio.run(run())

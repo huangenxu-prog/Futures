@@ -16,7 +16,7 @@ from contextlib import asynccontextmanager, closing
 from dataclasses import dataclass
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 PERIODS = frozenset((60, 180, 300, 600, 900, 1800, 3600, 7200, 86400, 604800))
@@ -243,24 +243,27 @@ def create_app(config, *, start_feed=True):
             raise HTTPException(503, "archive_page_incomplete")
         return payload(symbol, period, bars)
 
-    @app.get("/v1/stream/klines", dependencies=[Depends(authorize)])
-    async def stream(request: Request, symbol: str, period: int,
-                     count: int = Query(200, ge=5, le=500)):
+    async def stream_ready(symbol: str, period: int, _=Depends(authorize)):
         key = key_for(symbol, period)
         require_live(key)
-        async def events():
-            last = None
-            while not await request.is_disconnected():
-                event = store.events[key]
-                rows = store.rows.get(key)
-                if not rows:
-                    return
-                current = rows[-count:]
-                if current != last:
-                    yield ServerSentEvent(data={"symbol": symbol, "bars": list(current)})
-                    last = current
-                await event.wait()
-        return EventSourceResponse(events())
+        return key
+
+    @app.get("/v1/stream/klines", response_class=EventSourceResponse)
+    async def stream(symbol: str, period: int,
+                     count: int = Query(200, ge=5, le=500),
+                     key=Depends(stream_ready)):
+        # Native routing encodes ServerSentEvent, pings and cancels on disconnect.
+        last = None
+        while True:
+            event = store.events[key]
+            rows = store.rows.get(key)
+            if not rows:
+                return
+            current = rows[-count:]
+            if current != last:
+                yield ServerSentEvent(data={"symbol": symbol, "bars": list(current)})
+                last = current
+            await event.wait()
 
     return app
 
