@@ -99,3 +99,6 @@
 ## 移除交易后台重复对账扫描
 - 删除每30秒全量读取 SQLite 历史委托意图并与 SDK 当前订单列表比对的诊断扫描、未被交易客户端使用的 order_reconciliation 响应字段及 reconcile_snapshot 方法。实际提交/重试仍通过原有订单 ID、SDK get_order 与 SQLite 唯一身份记录，未改变命令执行路径，不新增功能。
 - 分时历史均价的官方数据来源已确认是 Tick.average；完整历史覆盖及账号权限仍未实测，不能据此替换整条分钟均价曲线。尚未部署生产。
+
+## 分时交易日归属由 SDK 负责
+- 60秒 SSE 增加 trading_day、session_start、session_complete，由已锁定的 TqSdk 3.10.6 自身 `_get_trading_day_from_timestamp` 计算，删除 Swift 18点/周末日界算法。SDK 私有函数并非稳定公开接口，当前锁定版本使用并通过专项测试；升级时必须复核。它只处理18点和周末，不识别法定节假日；公开 get_trading_calendar 只提供日期是否开市，完整假日归属尚未接入。分时均价依然是明确标注的估算，未宣称官方均价。新客户端分时页依赖新服务端元数据，须先部署匹配服务端；其他周期 SSE 不变。

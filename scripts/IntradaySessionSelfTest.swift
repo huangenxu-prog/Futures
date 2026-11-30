@@ -7,17 +7,11 @@ struct IntradaySessionSelfTest {
         func bar(_ s:String,_ close:Double,_ volume:Int64)->MarketBar {
             MarketBar(time:timestamp(s),open:close,high:close,low:close,close:close,preSettlement:nil,volume:volume)
         }
-        // Friday night and Saturday after midnight belong to Monday's
-        // observed session, not Friday daytime. No synthetic weekend bars.
-        let fri = bar("2026-11-20 14:59",90,1)
         let night = bar("2026-11-20 21:00",100,2)
         let early = bar("2026-11-21 00:01",110,3)
         let monday = bar("2026-11-23 09:00",120,5)
-        precondition(IntradaySession.latest([fri,night,early,monday]) == [night,early,monday])
         precondition(IntradaySession.averages([night,early,monday]) == [100,106,113])
-        let next = bar("2026-11-23 21:00",130,0)
-        precondition(IntradaySession.latest([fri,night,early,monday,next]) == [next])
-        precondition(IntradaySession.averages([next]) == [nil])
-        print("Intraday rollover, volume-weighted approximation, and session selection passed")
+        precondition(IntradaySession.averages([bar("2026-11-23 21:00",130,0)]) == [nil])
+        print("Intraday display approximation passed; trading day tested in server SDK tests")
     }
 }

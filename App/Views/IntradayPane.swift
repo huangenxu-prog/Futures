@@ -11,7 +11,8 @@ struct IntradayPane: View {
     @State private var status = "加载中"
     @State private var selected: Int?
     @State private var historyReady = false
-    private var session: [MarketBar] { IntradaySession.latest(bars) }
+    @State private var tradingDay: Int64?
+    private var session: [MarketBar] { bars }
 
     var body: some View {
         let data = session
@@ -49,6 +50,7 @@ struct IntradayPane: View {
         .background(backgroundStyle.surface)
         .task(id:symbol+(scenePhase == .active && isActive ? "/active" : "/paused")) {
             bars = []
+            tradingDay = nil
             selected = nil
             historyReady = false
             status = "加载中"
@@ -64,10 +66,16 @@ struct IntradayPane: View {
                 try await MarketDataService.streamCandles(symbol:symbol,period:60,count:500) { event in
                     guard !Task.isCancelled,event.symbol == symbol else { return }
                     guard let full = event.bars, !full.isEmpty, event.bar == nil else { return }
-                    let oldDay = bars.last.map { IntradaySession.day($0.time) }
-                    bars = full
-                    historyReady = IntradaySession.day(full[0].time) != IntradaySession.day(full[full.count-1].time)
-                    if oldDay != full.last.map({ IntradaySession.day($0.time) }) { selected = nil }
+                    guard let day = event.trading_day, let start = event.session_start,
+                          let complete = event.session_complete,
+                          full.contains(where: { $0.time == start }) else {
+                        status = "交易日数据未就绪"
+                        return
+                    }
+                    if tradingDay != day { selected = nil }
+                    tradingDay = day
+                    bars = full.filter { $0.time >= start }
+                    historyReady = complete
                     if let selected, !session.indices.contains(selected) { self.selected = nil }
                     retryDelay = 3
                     status = "已连接"

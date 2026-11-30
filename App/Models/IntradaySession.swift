@@ -1,25 +1,11 @@
 import Foundation
 
-/// Uses observed minute bars and the TqSdk example's Shanghai evening /
-    /// weekend rollover. Exchange holiday calendar is not available in the
-    /// current gateway, so never infer or fabricate unobserved minutes.
+/// Display formatting and the existing explicitly approximate mean-price line.
 enum IntradaySession {
     private static var calendar:Calendar {
         var c = Calendar(identifier:.gregorian)
         c.timeZone = TimeZone(identifier:"Asia/Shanghai")!
         return c
-    }
-    static func day(_ time:Int64)->Date {
-        let c = calendar, date = Date(timeIntervalSince1970:Double(time))
-        var day = c.startOfDay(for:date)
-        if c.component(.hour,from:date) >= 18 { day = c.date(byAdding:.day,value:1,to:day)! }
-        while [1,7].contains(c.component(.weekday,from:day)) { day = c.date(byAdding:.day,value:1,to:day)! }
-        return day
-    }
-    static func latest(_ bars:[MarketBar])->[MarketBar] {
-        guard let last = bars.last else { return [] }
-        let key = day(last.time)
-        return Array(bars.reversed().prefix{day($0.time) == key}.reversed())
     }
     /// Kline close * volume is an approximation, not exchange turnover VWAP.
     static func averages(_ bars:[MarketBar])->[Double?] {

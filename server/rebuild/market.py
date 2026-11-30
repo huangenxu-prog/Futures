@@ -93,6 +93,23 @@ def convert(serial):
         result.append(bar)
     return tuple(result)
 
+def intraday_session(rows):
+    """Use the pinned SDK's own timestamp-to-trading-day convention."""
+    from tqsdk.datetime import _get_trading_day_from_timestamp
+    if not rows:
+        return {}
+    def day(bar):
+        return _get_trading_day_from_timestamp(bar["time"] * 1_000_000_000)
+    trading_day = day(rows[-1])
+    start = len(rows) - 1
+    while start > 0 and day(rows[start - 1]) == trading_day:
+        start -= 1
+    return {
+        "trading_day": int(trading_day // 1_000_000_000),
+        "session_start": rows[start]["time"],
+        "session_complete": start > 0,
+    }
+
 class Snapshots:
     """Small API adapter: all access takes place on the ASGI event loop."""
     def __init__(self, keys):
@@ -541,7 +558,10 @@ def create_app(config, *, start_feed=True):
                 return
             current = rows[-count:]
             if current != last:
-                yield ServerSentEvent(data=payload(symbol, period, current))
+                data = payload(symbol, period, current)
+                if period == 60:
+                    data.update(intraday_session(current))
+                yield ServerSentEvent(data=data)
                 last = current
             await event.wait()
 

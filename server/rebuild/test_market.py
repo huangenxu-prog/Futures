@@ -496,3 +496,22 @@ def test_first_exact_quote_request_waits_for_original_symbol(tmp_path):
             app.state.catalog.quote(new, dict(code=new, time="10:00:00", last=2000))
             assert (await pending).json()["last"] == 2000
     asyncio.run(run())
+
+
+def test_minute_session_uses_sdk_trading_day():
+    from datetime import datetime, timezone, timedelta
+    from market import intraday_session
+    tz = timezone(timedelta(hours=8))
+    def ts(s):
+        return int(datetime.fromisoformat(s).replace(tzinfo=tz).timestamp())
+    friday = bar(ts("2026-11-20T14:59"))
+    night = bar(ts("2026-11-20T21:00"))
+    early = bar(ts("2026-11-21T00:01"))
+    monday = bar(ts("2026-11-23T09:00"))
+    result = intraday_session([friday, night, early, monday])
+    assert result == dict(trading_day=ts("2026-11-23T00:00"),
+                          session_start=night["time"], session_complete=True)
+    assert intraday_session([night, early, monday])["session_complete"] is False
+    next_night = bar(ts("2026-11-23T21:00"))
+    assert intraday_session([monday, next_night])["session_start"] == next_night["time"]
+    assert intraday_session([]) == {}
