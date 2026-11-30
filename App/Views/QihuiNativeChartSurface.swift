@@ -27,7 +27,8 @@ struct QihuiNativeChartSurface: View {
         switch engine {
         case .nativeKLine:
             QihuiNativeKLineSurface(bars:bars,period:period,palette:palette,precision:precision,
-                                    main:main,sub:sub,tool:nativeTool,command:nativeCommand)
+                                    main:main,sub:sub,tool:nativeTool,command:nativeCommand,more:more,
+                                    onCrosshair:onCrosshair,onHistory:onHistory)
         case .candleKit:
             CandlestickChart(bars.map { Candle(time:Date(timeIntervalSince1970:Double($0.time)),
                 open:$0.open,high:$0.high,low:$0.low,close:$0.close,volume:Double($0.volume)) })
@@ -65,6 +66,9 @@ struct QihuiNativeKLineSurface: UIViewRepresentable {
     let sub:Int
     let tool:Int
     let command:Int
+    let more:Bool
+    let onCrosshair:(Int64?)->Void
+    let onHistory:(Int64) async -> Void
 
     final class Coordinator {
         let codec=QihuiNativeDemoCodec()
@@ -72,11 +76,26 @@ struct QihuiNativeKLineSurface: UIViewRepresentable {
         var lastOptions:String?
         var lastTool:Int?=nil
         var lastCommand:Int?=nil
+        var lastHistoryRequest:Int64?
+        var active=true
     }
     func makeCoordinator()->Coordinator { Coordinator() }
     func makeUIView(context:Context)->NativeKLineView { NativeKLineView(frame:.zero) }
+    static func dismantleUIView(_ uiView:NativeKLineView,coordinator:Coordinator) {
+        coordinator.active=false
+        uiView.qihuiSelection=nil;uiView.qihuiReachedOldest=nil
+    }
     func updateUIView(_ view:NativeKLineView,context:Context) {
         let c=context.coordinator
+        view.qihuiSelection={ [weak c] time in
+            DispatchQueue.main.async { if c?.active == true { onCrosshair(time.map{Int64($0/1000)}) } }
+        }
+        view.qihuiReachedOldest={ [weak c] in
+            guard let c,c.active,more,let before=bars.first?.time,c.lastHistoryRequest != before else{return}
+            c.lastHistoryRequest=before
+            Task { @MainActor in if c.active { await onHistory(before) };c.lastHistoryRequest=nil }
+        }
+        guard !bars.isEmpty else{return}
         let rows=bars.map{[Double($0.time)*1000,$0.open,$0.high,$0.low,$0.close,Double($0.volume)]}
         // Time formatting uses upstream period categories. The actual candle
         // timestamps and periods are never synthesized by either adapter.
@@ -85,7 +104,8 @@ struct QihuiNativeKLineSurface: UIViewRepresentable {
         if let options=c.codec.encode(rows:rows,dark:palette.dark,period:timeType,main:main,sub:sub,
                                       digits:precision,colors:colors,scrollToEnd:c.previous.isEmpty),
            options != c.lastOptions {
-            view.optionList=options
+            let prepend = c.previous.first.map { $0.time > bars[0].time } ?? false
+            view.qihuiApply(options,prepend:prepend)
             c.lastOptions=options
             c.previous=bars
         }
@@ -94,7 +114,7 @@ struct QihuiNativeKLineSurface: UIViewRepresentable {
                                     "drawShouldContinue":true,"shouldFixDraw":false]
             if c.lastCommand != nil && c.lastCommand != command { draw["shouldClearDraw"]=true }
             if let data=try? JSONSerialization.data(withJSONObject:["drawList":draw]),
-               let json=String(data:data,encoding:.utf8) { view.optionList=json }
+               let json=String(data:data,encoding:.utf8) { view.qihuiApply(json) }
             c.lastTool=tool;c.lastCommand=command
         }
     }

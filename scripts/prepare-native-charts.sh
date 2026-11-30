@@ -25,6 +25,58 @@ exclude={"RNKLineView.swift","HTKLineContainerView.swift"}
 for p in sorted((src/"ios/Classes").glob("*.swift")):
     if p.name not in exclude:
         (files/p.name).write_bytes(p.read_bytes())
+# The original pod compiles as Swift 4. SPM compiles as modern Swift.
+# Update only obsolete spellings and add event forwarding at the native
+# scroll/selection boundary. No replacement gesture recognizers.
+for p in files.glob("*.swift"):
+    text=p.read_text()
+    text=text.replace("UIGestureRecognizerState", "UIGestureRecognizer.State").replace("NSAttributedStringKey", "NSAttributedString.Key")
+    p.write_text(text)
+def replace_exact(path, old, new):
+    p=files/path
+    text=p.read_text()
+    if text.count(old)!=1:
+        raise RuntimeError("upstream patch mismatch: "+str(path)+" "+old[:60])
+    p.write_text(text.replace(old,new,1))
+replace_exact("HTKLineView.swift","    var selectedIndex = -1",'''    var qihuiSelection: ((Double?) -> Void)?
+    var qihuiReachedOldest: (() -> Void)?
+    var selectedIndex = -1 {
+        didSet {
+            if oldValue != selectedIndex {
+                let time = configManager.modelArray.indices.contains(selectedIndex) ? Double(configManager.modelArray[selectedIndex].id) : nil
+                qihuiSelection?(time)
+            }
+        }
+    }''')
+replace_exact("HTKLineView.swift","        let contentOffsetX = scrollView.contentOffset.x\n        var visibleStartIndex",'''        guard !configManager.modelArray.isEmpty, configManager.itemWidth > 0 else { return }
+        let contentOffsetX = scrollView.contentOffset.x
+        if contentOffsetX <= configManager.itemWidth * 2,
+           scrollView.isDragging || scrollView.isDecelerating {
+            qihuiReachedOldest?()
+        }
+        var visibleStartIndex''')
+# Avoid queue races between live data and native drawing commands. The host
+# invokes this API from UIKit's main thread. Preserve the original reload.
+replace_exact("NativeKLineContainerView.swift","    public var optionList: String? {",'''    public var qihuiSelection: ((Double?) -> Void)? {
+        didSet { klineView.qihuiSelection = qihuiSelection }
+    }
+    public var qihuiReachedOldest: (() -> Void)? {
+        didSet { klineView.qihuiReachedOldest = qihuiReachedOldest }
+    }
+    @MainActor public func qihuiApply(_ json: String, prepend: Bool = false) {
+        guard let data = json.data(using: .utf8),
+              let options = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        let oldFirst = configManager.modelArray.first?.id
+        let oldOffset = klineView.contentOffset.x
+        configManager.reloadOptionList(options)
+        guard !configManager.modelArray.isEmpty else { return }
+        reloadConfigManager(configManager)
+        if prepend, let oldFirst,
+           let index = configManager.modelArray.firstIndex(where: { $0.id == oldFirst }) {
+            klineView.reloadContentOffset(oldOffset + CGFloat(index) * configManager.itemWidth)
+        }
+    }
+    public var optionList: String? {''')
 (out/"Package.swift").write_text('''// swift-tools-version: 5.9
 import PackageDescription
 let package = Package(

@@ -37,6 +37,7 @@ struct ProfessionalChartHost: View {
     @State private var nativeTool=0
     @State private var nativeCommand=0
     @State private var candleDrawings:[Drawing]=[]
+    private var candleDrawingKey:String {"qihui.native-chart.candle.drawings.v1."+symbol+"."+String(period)}
     @State private var candleTool:DrawingTool?
     @State private var candleSelected:UUID?
     @State private var outputRevision=0
@@ -44,6 +45,7 @@ struct ProfessionalChartHost: View {
     private var selectedNativeIndicators:Set<String> { Set(candleIndicatorRaw.split(separator:",").map(String.init)) }
     private var selectedFormulas:[FormulaDefinition] { displaySettings.formulas.filter{displaySettings.toolbarFormulas.contains($0.id)} }
     private var candleIndicators:[ChartIndicator] {
+        guard engine == .candleKit else{return []}
         let built=IndicatorCatalog.full.entries.filter{selectedNativeIndicators.contains($0.identifier)}.map{ChartIndicator(indicator:$0.makeDefault())}
         let custom=output.indicators.filter{$0.id.hasPrefix("formula:")}.map {
             ChartIndicator(indicator:QihuiCandleFormula(data:$0,revision:outputRevision),colors:$0.figures.map{QihuiNativeChartSurface.color($0.color)})
@@ -97,7 +99,13 @@ struct ProfessionalChartHost: View {
             indicatorToolbar.padding(.horizontal,6).background(backgroundStyle.surface)
         }
         .background(backgroundStyle.surface)
-        .onAppear {if isInteractive || isReplay {attach()} else if window.isEmpty {accept(bars)}}
+        .onAppear {
+            if let data=UserDefaults.standard.data(forKey:candleDrawingKey),let saved=try? JSONDecoder().decode([Drawing].self,from:data){candleDrawings=saved}
+            if isInteractive || isReplay {attach()} else if window.isEmpty {accept(bars)}
+        }
+        .onChange(of:candleDrawings){_,drawings in
+            if let data=try? JSONEncoder().encode(drawings){UserDefaults.standard.set(data,forKey:candleDrawingKey)}
+        }
         .onChange(of:isInteractive){_,active in
             if active {displaySettings=ChartDisplaySettings.load();attach()}
             else {feed.detach(owner:feedOwner);stopCalculation()}
@@ -147,10 +155,14 @@ struct ProfessionalChartHost: View {
         calculationID=UUID();calculation?.cancel();calculation=nil;dirty=false
     }
     @MainActor private func scheduleCalculation(){
+        guard isReplay || engine == .candleKit else {stopCalculation();output=KLineIndicatorData.Result();return}
         dirty=true
         guard calculation==nil else{return}
         dirty=false
-        let id=UUID(),snapshot=window,settings=displaySettings,p=palette
+        let id=UUID(),snapshot=window,p=palette
+        var formulaSettings=displaySettings
+        if !isReplay {formulaSettings.enabled=[];formulaSettings.activeAverages=[]}
+        let settings=formulaSettings
         calculationID=id
         calculation=Task { @MainActor in
             let started=DevicePerformanceCapture.shared.beginTiming()

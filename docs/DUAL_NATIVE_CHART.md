@@ -4,3 +4,6 @@ Pinned NativeKLineView 3c7688d and CandleKit 834f561 are the same author samples
 - A native-only surface dispatches between the two engines and shares the host's data window.
 - First checkpoint: built-in indicators, CandleKit drawings/history/crosshair, NativeKLineView original draw commands. Existing KLineChart remains on non-production preview paths until the full replacement is verified.
 - Blocking follow-ups: NativeKLineView custom formula plots, selected candle/history callbacks, hollow/doji styling, per-indicator parameter/color controls, persistence and pagination gesture acceptance. CandleKit formula protocol and full catalog adapter also require completion. Do not promote this checkpoint to production or claim feature parity.
+
+## Follow-up
+Modern Swift compatibility aliases are patched only in the generated NativeKLineView package. Original gesture handlers forward timestamp selection and oldest-edge events; live data and drawing commands are applied in order on the UI thread. Native chart does not trigger CandleKit's formula/indicator calculation. CandleKit drawings are stored by symbol and period. Native formula rendering, doji/hollow style, native drawing persistence, independent full parameter editor and real-device verification remain open.
