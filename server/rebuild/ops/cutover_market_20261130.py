@@ -64,8 +64,20 @@ def main():
     pid=run("systemctl","show",OLD,"-p","MainPID","--value").stdout.strip()
     env=dict(x.split(b"=",1) for x in pathlib.Path("/proc",pid,"environ").read_bytes().split(b"\0") if b"=" in x)
     key=env.get(b"QIHUI_MARKET_ACCESS_KEY",b"").decode("ascii")
-    if len(key)<32:
-        raise RuntimeError("missing original market access configuration")
+    if not key:
+        # Legacy market allows an empty key; do not carry anonymous access
+        # into the new gateway. Operator must save this key on the existing
+        # iOS settings page before cutover. Never print it to service logs.
+        provisioned=CONF/"migration-market.key"
+        if not provisioned.is_file() or provisioned.is_symlink():
+            raise RuntimeError("provision market key and configure iOS first")
+        st=provisioned.stat()
+        if st.st_uid!=0 or st.st_mode & 0o077:
+            raise RuntimeError("migration key file must be root private")
+        key=provisioned.read_text(encoding="ascii").strip()
+        print("USING_PROVISIONED_MARKET_KEY",flush=True)
+    if not 32<=len(key)<=256 or any(not 33<=ord(c)<=126 for c in key):
+        raise RuntimeError("invalid market access configuration")
     authpath=pathlib.Path(os.fsdecode(env.get(b"TQ_AUTH_FILE",b"/root/tq_test/auth.json")))
     auth=json.loads(authpath.read_text())
     if not all(isinstance(auth.get(k),str) and auth[k] for k in ("username","password")):
