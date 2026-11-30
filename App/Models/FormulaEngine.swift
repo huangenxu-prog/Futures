@@ -68,7 +68,8 @@ struct FormulaDefinition: Codable, Equatable, Identifiable, Sendable {
     var effectivePlatform: FormulaPlatform { platform ?? .native }
     var parameterText: String { parameters ?? "" }
     func program() throws -> FormulaProgram {
-        try FormulaProgram(source, platform:effectivePlatform, parameters:parameterText)
+        if composition != nil { return try FormulaProgram(source) }
+        return try FormulaProgram(luaSource:source)
     }
     var compilationIdentity: String {
         [effectivePlatform.rawValue, parameterText, source].map { "\($0.utf8.count):\($0)" }.joined()
@@ -149,15 +150,24 @@ struct FormulaSignalChoice: Identifiable, Sendable {
 struct FormulaProgram: Sendable {
     private let statements: [FormulaStatement]
     private let parameterConstants: [String:Double]
+    private let luaSource: String?
+    private let luaChoices: [FormulaSignalChoice]
     static let maximumBars = 20_000
 
     init(_ source: String, platform: FormulaPlatform = .native, parameters: String = "") throws {
+        luaSource = nil; luaChoices = []
         parameterConstants = try Self.parseParameters(parameters)
         var parser = try FormulaParser(source, platform: platform)
         statements = try parser.parse()
         // Validate even an empty chart: functions and variables cannot be
         // deferred until live data happens to arrive.
         _ = try evaluate([])
+    }
+
+    init(luaSource source:String) throws {
+        statements = []; parameterConstants = [:]; luaSource = source
+        let outputs = try LuaFormulaRuntime.evaluate(source,bars:[])
+        luaChoices = outputs.map { FormulaSignalChoice(id:$0.name,label:$0.name) }
     }
 
     private static func parseParameters(_ raw: String) throws -> [String:Double] {
@@ -181,6 +191,7 @@ struct FormulaProgram: Sendable {
     /// Conservative warm-up estimate, not a guarantee of convergence or
     /// coverage for data-dependent offsets and recursive formulas.
     var suggestedWarmup: Int {
+        if luaSource != nil { return 500 }
         let cap = Self.maximumBars
         var constants = parameterConstants
         var dependencies: [String: Int] = [:]
@@ -251,10 +262,12 @@ struct FormulaProgram: Sendable {
         }
     }
     var seriesChoices: [FormulaSignalChoice] {
-        statements.filter { !$0.drawing && ($0.visible || $0.legendOnly) }.map { FormulaSignalChoice(id:$0.name,label:$0.name) }
+        if luaSource != nil { return luaChoices }
+        return statements.filter { !$0.drawing && ($0.visible || $0.legendOnly) }.map { FormulaSignalChoice(id:$0.name,label:$0.name) }
     }
 
     func evaluate(_ bars: [FormulaBar], signalConditions: Bool = false) throws -> [FormulaOutput] {
+        if let luaSource { return try LuaFormulaRuntime.evaluate(luaSource,bars:bars) }
         guard bars.count <= Self.maximumBars else { throw FormulaFailure("K线数量超出公式计算上限") }
         let n = bars.count
         var env: [String: [Double?]] = [

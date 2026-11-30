@@ -9,6 +9,8 @@ packages:
     path: Vendor/TradingChart
   CTALib:
     path: Vendor/CTALib
+  CLuaFormula:
+    path: Vendor/CLuaFormula
   GRDB:
     url: https://github.com/groue/GRDB.swift.git
     exactVersion: 7.12.0
@@ -27,6 +29,8 @@ targets:
         product: TradingChart
       - package: CTALib
         product: CTALib
+      - package: CLuaFormula
+        product: CLuaFormula
       - package: GRDB
         product: GRDB
     settings:

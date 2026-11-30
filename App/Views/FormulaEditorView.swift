@@ -49,21 +49,7 @@ struct FormulaEditorView: View {
                 HStack {
                     Text("公式编辑").font(.subheadline.weight(.semibold)).foregroundStyle(MarketPalette.accent)
                     Spacer()
-                    Picker("公式来源",selection:Binding(get:{ draft.effectivePlatform },set:{ draft.platform = $0 })) {
-                        ForEach(FormulaPlatform.allCases,id:\.self) { platform in
-                            Text(platform.title).tag(platform)
-                        }
-                    }.pickerStyle(.menu).font(.caption)
-                }
-                if draft.effectivePlatform != .native || !draft.parameterText.isEmpty {
-                    HStack {
-                        Text("参数").font(.caption).foregroundStyle(MarketPalette.muted)
-                        TextField("N=9 M1=3",text:Binding(get:{ draft.parameterText },set:{ draft.parameters = $0 }))
-                            .font(.caption.monospaced()).textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .focused($focusedField,equals:"parameters")
-                    }.padding(10).background(Color.primary.opacity(0.055),in:RoundedRectangle(cornerRadius:10))
-                    Text("兼容子集测试版：未适配函数会明确报错，参数按原平台实际设置填写。")
-                        .font(.caption2).foregroundStyle(MarketPalette.muted)
+                    Text("Lua").font(.caption).foregroundStyle(MarketPalette.muted)
                 }
                 VStack(spacing:0) {
                 HStack(spacing:14) {
@@ -79,7 +65,7 @@ struct FormulaEditorView: View {
                 ZStack(alignment:.topLeading) {
                     NativeFormulaTextView(text:$draft.source,errorRange:errorRange,jump:jump,selection:$selection,insertion:insertion,command:command,commandID:commandID,contentHeight:$editorHeight)
                     if draft.source.isEmpty {
-                        Text("在此输入或粘贴"+draft.effectivePlatform.title+"公式").font(.system(size:13)).foregroundStyle(.secondary)
+                        Text("在此输入或粘贴 Lua 公式").font(.system(size:13)).foregroundStyle(.secondary)
                             .padding(.top,8).padding(.leading,38).allowsHitTesting(false)
                     }
                 }.frame(maxWidth:.infinity).frame(height:max(320,editorHeight)).clipped()
@@ -111,31 +97,12 @@ struct FormulaEditorView: View {
                 if showHelp {
                     ScrollView {
                         VStack(alignment:.leading,spacing:8) {
-                    if draft.effectivePlatform != .native {
-                        Text(draft.effectivePlatform.title+"：仅开放已适配函数。支持 := 中间变量、: 命名输出；不支持未来引用、交易指令或任意代码。")
-                        Text("按原平台输入颜色和柱线参数，外部参数填写 名称=数值。检查会报告不支持的函数。")
-                    } else {
-                    Text(":= 定义中间变量，: 绘制输出，每行以 ; 分隔。变量名支持中文、英文字母、数字和下划线，不能以数字开头。")
-                    Text("行情：OPEN HIGH LOW CLOSE VOL（O H L C V），HL2 HLC3 OHLC4；支持自定义价格表达式。")
-                    Text("持仓：OPI（期末持仓），OPEN_OI（期初持仓），OI_CHANGE（本根K线持仓变化）。旧历史可能缺少持仓数据。")
-                    Text("均线：MA EMA SMA WMA EMA2 HMA DEMA TEMA DMA WILDER")
-                    Text("其他：HHV LLV SUM STD REF COUNT IF CROSS BARSLAST ABS MAX MIN")
-                    Text("状态：VALUEWHEN、FILTER、HHVBARS、LLVBARS、EXIST、EVERY、NOT、BARSCOUNT；REF 支持非负动态偏移。")
-                    Text("HHVBARS/LLVBARS 同值取最近一根；FILTER 保留信号并屏蔽随后N根。")
-                    Text("EMA2 与 WMA 等价；HMA 半周期、平方根周期向下取整。DMA 支持 0～1 的权重表达式。")
-                    Text("嵌套示例：HMA(EMA((3*C+H+L+O)/6,5),20)")
-                    Text("样式：COLORRED、COLORGREEN、COLORBLUE、COLORYELLOW、COLORWHITE、COLORCYAN、COLORMAGENTA、LINETHICK1～5、COLORSTICK。")
-                    Text("条件绘图（独立成句）：STICKLINE(条件,起点,终点,宽度,空心),COLORRED;")
-                    Text("STICKLINE 宽度0～10，0为细线，空心参数0实心、1空心。")
-                    Text("DRAWICON(CROSS(EMA(C,20),EMA(C,50)),L,1),COLORRED;")
-                    Text("图标编号1～4依次为↑、↓、●、×；不是其他平台完整图标库。")
-                    Text("DRAWTEXT(C>O,H,'上涨'),COLORYELLOW; 文字最多32字。")
-                    Text("DRAWLINE(起点条件,起点值,终点条件,终点值,0),COLORBLUE;")
-                    Text("DRAWLINE 暂仅支持不延长：最近起点配对第一个后续终点，终点成立才补画历史线段；不代表起点当时已确认。")
-                    Text("DRAWNULL 表示缺失值，适用于条件输出。当前未收盘K线的信号可能变化。")
-                    Text("仅支持期汇原生公式；EMA/SMA 从首个有效值递推，MA 等窗口函数需足够历史。缺失值不补零，不支持未来引用或任意代码。")
-                    Text("DOT 点线；DASHLINE 虚线；NODRAW 仅显示数值；ISUP、ISDOWN、ISEQUAL 判断K线方向。")
-                    }
+                    Text("Lua 5.4：用 local 定义变量，plot(名称,数列,颜色,线宽) 输出指标。")
+                    Text("行情数组 O H L C V，N 为根数；从 1 开始索引，false 表示缺值。")
+                    Text("函数：MA EMA WMA HHV LLV SUM CROSS。EMA 使用 TA-Lib 标准预热。")
+                    Text("示例：plot(\"LINE1\", EMA(EMA(C,20),50), \"yellow\", 3)")
+                    Text("可使用 Lua 循环和条件语句。系统、文件、网络、动态代码加载不可用。")
+                    Text("其他平台公式须先翻译为 Lua，不再自动兼容。")
                         }.font(.caption).foregroundStyle(MarketPalette.muted).frame(maxWidth:.infinity,alignment:.leading)
                     }.frame(maxHeight:150)
                 }
@@ -174,7 +141,7 @@ struct FormulaEditorView: View {
                            (try? composition.source()) != draft.source {
                             draft.composition = nil
                         }
-                        draft.composition=nil
+                        draft.composition=nil; draft.platform=nil; draft.parameters=nil
                         onSave(draft); if let onExit { onExit() } else { dismiss() }
                     }
                     .disabled(draft.source.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
@@ -187,17 +154,9 @@ struct FormulaEditorView: View {
 
     private var previewSettings: ChartDisplaySettings {
         var settings=ChartDisplaySettings(); settings.enabled=[]; settings.activeAverages=[]; settings.toolbarKinds=[]
-        var formula=draft; formula.enabled=true; settings.formulas=[formula]; settings.toolbarFormulas=[formula.id]; return settings
+        var formula=draft; formula.enabled=true; formula.composition=nil; settings.formulas=[formula]; settings.toolbarFormulas=[formula.id]; return settings
     }
-    private func colorToken(_ hex:String) -> String {
-        switch draft.effectivePlatform {
-        case .native: return "COLOR"+hex
-        case .tongdaxin,.hexin: return "COLOR"+String(hex.suffix(2))+String(hex.dropFirst(2).prefix(2))+String(hex.prefix(2))
-        case .wenhua:
-            let r=Int(hex.prefix(2),radix:16) ?? 0, g=Int(hex.dropFirst(2).prefix(2),radix:16) ?? 0, b=Int(hex.suffix(2),radix:16) ?? 0
-            return "RGB(\(r),\(g),\(b))"
-        }
-    }
+    private func colorToken(_ hex:String) -> String { "\""+hex+"\"" }
     private func runCommand(_ value:String) { command=value;commandID += 1 }
     private func findNext() {
         guard !query.isEmpty else { return }
@@ -233,7 +192,7 @@ struct FormulaEditorView: View {
             let name = draft.name.trimmingCharacters(in:.whitespacesAndNewlines)
             guard !name.isEmpty, name.count <= 24 else { throw FormulaFailure("指标名称长度需为1～24字") }
             guard !draft.source.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { throw FormulaFailure("请输入公式") }
-            _ = try draft.program()
+            _ = try FormulaProgram(luaSource:draft.source)
             errorRange = nil; passed = true; result = "公式检查通过。"
             return true
         } catch {

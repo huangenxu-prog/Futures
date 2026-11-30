@@ -514,8 +514,14 @@ struct FormulaEngineSelfTest {
         dialectImportFixture.source = "RESULT:STD(C,N)+OFFSET;"
         let dialectRoundTrip = try JSONDecoder().decode(FormulaDefinition.self,from:JSONEncoder().encode(dialectImportFixture))
         precondition(dialectRoundTrip == dialectImportFixture && dialectRoundTrip.effectivePlatform == .tongdaxin)
-        let dialectImportValues = try dialectRoundTrip.program().evaluate(bars)
-        precondition(dialectImportValues[0].values == [nil,nil,-1,-1,-1,-1])
+        do {
+            _ = try dialectRoundTrip.program()
+            preconditionFailure("external dialect unexpectedly executed")
+        } catch is FormulaFailure {}
+        var lua = FormulaDefinition()
+        lua.source = "plot('LINE1',EMA(C,2),'yellow',3)"
+        let luaOutput = try lua.program().evaluate(bars)
+        precondition(luaOutput.count == 1 && luaOutput[0].name == "LINE1" && luaOutput[0].width == 3)
         var changedDialectImport = dialectRoundTrip
         changedDialectImport.parameters = "N=3 OFFSET=1"
         precondition(changedDialectImport.compilationIdentity != dialectRoundTrip.compilationIdentity)

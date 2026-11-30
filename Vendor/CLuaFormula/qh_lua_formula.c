@@ -105,6 +105,21 @@ static int indicator(lua_State *L) {
     }
     return 1;
 }
+static int cross(lua_State *L) {
+    Context *c=context(L);
+    if(++c->calls>128)return luaL_error(L,"indicator call limit");
+    luaL_checktype(L,1,LUA_TTABLE);luaL_checktype(L,2,LUA_TTABLE);
+    lua_createtable(L,c->count,0);
+    int table=lua_gettop(L);
+    double a=NAN,b=NAN;
+    for(int i=1;i<=c->count;i++){
+        lua_rawgeti(L,1,i);double x=number_or_nan(L,-1);lua_pop(L,1);
+        lua_rawgeti(L,2,i);double y=number_or_nan(L,-1);lua_pop(L,1);
+        push_value(L,isfinite(a)&&isfinite(b)&&isfinite(x)&&isfinite(y)?(x>y&&a<=b?1.0:0.0):NAN);
+        lua_rawseti(L,table,i);a=x;b=y;
+    }
+    return 1;
+}
 static int execute(lua_State *L) {
     Context *c=context(L);
     /* No standard libraries are opened: no io/os/debug/package/load,
@@ -121,6 +136,7 @@ static int execute(lua_State *L) {
         lua_pushinteger(L,k);lua_pushcclosure(L,indicator,1);lua_setglobal(L,names[k]);
     }
     lua_pushcfunction(L,plot);lua_setglobal(L,"plot");
+    lua_pushcfunction(L,cross);lua_setglobal(L,"CROSS");
     lua_sethook(L,limit_hook,LUA_MASKCOUNT,HOOK_COUNT);
     if(luaL_loadbufferx(L,c->source,c->source_size,"indicator","t")!=LUA_OK) return lua_error(L);
     lua_call(L,0,0);

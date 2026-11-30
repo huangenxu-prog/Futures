@@ -45,7 +45,7 @@ struct StrategyBacktestView: View {
             return a == b ? $0.name.localizedCompare($1.name) == .orderedAscending : a < b
         }
     }
-    @State private var source = "LONG:CROSS(EMA(C,20),EMA(C,50));\nSHORT:CROSS(EMA(C,50),EMA(C,20));"
+    @State private var source = "local fast = EMA(C,20)\nlocal slow = EMA(C,50)\nplot(\"LONG\",CROSS(fast,slow),\"green\",1)\nplot(\"SHORT\",CROSS(slow,fast),\"red\",1)"
     @State private var initial = 50_000.0
     @State private var lots = 1
     @State private var longSignal = ""
@@ -65,7 +65,7 @@ struct StrategyBacktestView: View {
             guard let definition = selectedDefinition(for:strategyID) else { throw FormulaFailure("指标已不存在") }
             return try definition.program()
         }
-        return try FormulaProgram(source)
+        return try FormulaProgram(luaSource:source)
     }
     private func sourceIdentity(for id:String) -> String {
         guard let definition=selectedDefinition(for:id),
@@ -113,7 +113,7 @@ struct StrategyBacktestView: View {
             .onAppear { restoreParameters(for: strategyID) }
             .onChange(of: strategyID) { old, value in
                 persistParameters(for: old)
-                if value == "default" { source = "LONG:CROSS(EMA(C,20),EMA(C,50));\nSHORT:CROSS(EMA(C,50),EMA(C,20));" }
+                if value == "default" { source = "local fast = EMA(C,20)\nlocal slow = EMA(C,50)\nplot(\"LONG\",CROSS(fast,slow),\"green\",1)\nplot(\"SHORT\",CROSS(slow,fast),\"red\",1)" }
                 else if let formula = formulas.first(where: { $0.id.uuidString == value }) { source = formula.source }
                 restoreParameters(for: value)
                 result = nil; error = nil
@@ -171,7 +171,7 @@ struct StrategyBacktestView: View {
                         TextEditor(text: $source).font(.system(size:12,design:.monospaced))
                             .focused($focusedField,equals:"source").frame(minHeight:110)
                             .autocorrectionDisabled().textInputAutocapitalization(.never)
-                        Text("LONG / SHORT：入场；EXIT：平仓；STOP：结构止损。").font(.caption)
+                        Text("Lua plot 输出 LONG / SHORT 入场、EXIT 平仓、STOP 结构止损。").font(.caption)
                     }.disabled(running)
                 }
                 if mapped { mappingSection }
@@ -294,7 +294,7 @@ struct StrategyBacktestView: View {
         longSignal=unchanged ? (p.longSignal ?? "") : "";shortSignal=unchanged ? (p.shortSignal ?? "") : "";stopSeries=unchanged ? (p.stopSeries ?? "") : ""
         crossA=unchanged ? (p.crossA ?? "") : "";crossB=unchanged ? (p.crossB ?? "") : "";crossMode=unchanged ? (p.crossMode ?? false) : false
         if id == "custom" {
-            source = p.customSource ?? "LONG:CROSS(EMA(C,20),EMA(C,50));\nSHORT:CROSS(EMA(C,50),EMA(C,20));"
+            source = p.customSource ?? "local fast = EMA(C,20)\nlocal slow = EMA(C,50)\nplot(\"LONG\",CROSS(fast,slow),\"green\",1)\nplot(\"SHORT\",CROSS(slow,fast),\"red\",1)"
         }
     }
 
@@ -302,7 +302,7 @@ struct StrategyBacktestView: View {
         guard risk.isFinite, risk > 0, target.isFinite, (0...100).contains(target) else { return }
         var all = (try? JSONDecoder().decode([String: StrategyParameters].self, from: savedParameters)) ?? [:]
         all[id] = StrategyParameters(risk: risk, target: target, protectProfit: protectProfit,
-                                     customSource: id == "custom" ? ((try? FormulaProgram(source)) != nil ? source : all[id]?.customSource) : nil,
+                                     customSource: id == "custom" ? ((try? FormulaProgram(luaSource:source)) != nil ? source : all[id]?.customSource) : nil,
             longSignal:longSignal,shortSignal:shortSignal,stopSeries:stopSeries,crossA:crossA,crossB:crossB,crossMode:crossMode,reverse:reverse,reverseCross:reverseCross,capital:initial,contracts:lots,history:historyCount,sourceSnapshot:sourceIdentity(for:id))
         if let data = try? JSONEncoder().encode(all) { savedParameters = data }
     }
@@ -359,7 +359,7 @@ struct StrategyBacktestView: View {
             error = "回测参数无效，样本须为50～\(FormulaProgram.maximumBars - warmup)根（另留指标预热数据）"; return
         }
         persistParameters(for: strategyID)
-        let code = source, executionPeriod = period, executionSymbol = symbol
+        let executionPeriod = period, executionSymbol = symbol
         let useMapping=mapped, useCross=crossMode, long=longSignal, short=shortSignal, stop=stopSeries, a=crossA,b=crossB, direction=reverseCross
         if useMapping && (useCross ? (a.isEmpty || b.isEmpty || a==b) : (long.isEmpty && short.isEmpty)) { error="请选择交易信号";return }
         running = true; error = nil; result = nil; resultTimes = []; phase = "获取历史K线"
@@ -383,7 +383,7 @@ struct StrategyBacktestView: View {
                     volume:Double($0.volume),openInterest:$0.openInterest,closeInterest:$0.closeInterest) }
                 phase = "计算信号与模拟成交"
                 let calculation = Task.detached(priority:.utility) {
-                    let signals = try useMapping ? FuturesBacktest.mappedSignals(compiled,bars:bars,long:useCross ? "":long,short:useCross ? "":short,stop:stop,crossA:useCross ? a:"",crossB:useCross ? b:"",reverseCross:direction) : FuturesBacktest.formulaSignals(code,bars:bars)
+                    let signals = try useMapping ? FuturesBacktest.mappedSignals(compiled,bars:bars,long:useCross ? "":long,short:useCross ? "":short,stop:stop,crossA:useCross ? a:"",crossB:useCross ? b:"",reverseCross:direction) : FuturesBacktest.formulaSignals(compiled,bars:bars)
                     let replay = closed.map { FuturesBacktest.ReplayBar(time:$0.time,open:$0.open,high:$0.high,low:$0.low,close:$0.close,volume:Double($0.volume)) }
                     return try FuturesBacktest.request(bars:replay,signals:signals,p:p,startIndex:startIndex)
                 }

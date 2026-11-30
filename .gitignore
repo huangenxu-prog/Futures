@@ -18,3 +18,6 @@ xcuserdata/
 .env
 .env.*
 Secrets/
+
+# Verified Lua sources generated from the pinned archive at build time
+Vendor/CLuaFormula/lua-source/
