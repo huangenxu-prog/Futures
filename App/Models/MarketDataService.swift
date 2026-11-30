@@ -390,7 +390,7 @@ enum MarketDataService {
     }
 
     static func streamCandles(
-        symbol: String, period: Int, count: Int = 200,
+        symbol: String, period: Int, count: Int = 200, intraday: Bool = false,
         onEvent: @MainActor @escaping (CandlePush) -> Void
     ) async throws {
         #if DEBUG
@@ -408,7 +408,8 @@ enum MarketDataService {
             .appending(queryItems: [
                 URLQueryItem(name: "symbol", value: symbol),
                 URLQueryItem(name: "period", value: String(period)),
-                URLQueryItem(name: "count", value: String(count))
+                URLQueryItem(name: "count", value: String(count)),
+                URLQueryItem(name: "intraday", value: intraday ? "true" : "false")
             ])
         try await events(from: url, stamp: { (event: CandlePush, epoch, uptime) in
             var timed = event

@@ -178,13 +178,14 @@ class Snapshots:
     def session(self):
         self.sessions += 1
 
-def collect(config, store, board, catalog, requests, quote_requests, options, option_requests, archive, loop, stop):
+def collect(config, store, board, catalog, requests, quote_requests, options, option_requests, average_requests, archive, loop, stop):
     """Official asynchronous subscription pattern; no synchronous batch loop."""
     from tqsdk import TqApi, TqAuth, TqSim
     def send(fn, *args):
         if not stop.is_set():
             loop.call_soon_threadsafe(fn, *args)
     wanted = set(config.keys)
+    wanted_averages = set()
     exact = {s for s, _ in config.keys}
     while not stop.is_set():
         api = None
@@ -209,8 +210,6 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
 
             async def watch(key):
                 saved_tail = None
-                if key[1] == 60:
-                    api.create_task(watch_averages(key))
                 try:
                     serial = await api.get_kline_serial(key[0], duration_seconds=key[1], data_length=1200)
                     async def refresh():
@@ -237,6 +236,8 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                     send(store.fail, key, type(exc).__name__)
             for key in wanted:
                 api.create_task(watch(key))
+            for key in wanted_averages:
+                api.create_task(watch_averages(key))
             main_tasks = {}
             def configure_products(products):
                 active = set(products)
@@ -275,6 +276,14 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                         continue
                     wanted.add(key)
                     api.create_task(watch(key))
+                while True:
+                    try:
+                        key = average_requests.get_nowait()
+                    except queue.Empty:
+                        break
+                    if key not in wanted_averages:
+                        wanted_averages.add(key)
+                        api.create_task(watch_averages(key))
                 api.wait_update(deadline=time.time() + 0.5)
         except Exception as exc:
             for key in wanted:
@@ -302,6 +311,7 @@ def create_app(config, *, start_feed=True):
     cold = ColdHistory(config.history_auth, archive, convert) if config.history_auth else None
     store = Snapshots(config.keys)
     requests = queue.SimpleQueue()
+    average_requests = queue.SimpleQueue()
     quote_requests = queue.SimpleQueue()
     quote_symbols = {s for s, _ in config.keys}
     board = QuoteBoard(tuple(sorted({product_for(s) for s, _ in config.keys})))
@@ -317,7 +327,7 @@ def create_app(config, *, start_feed=True):
                 raise ValueError('separate pilot archive required')
             await asyncio.to_thread(archive.initialize)
             thread = threading.Thread(target=collect,
-                args=(config, store, board, catalog, requests, quote_requests, options, option_requests, archive, asyncio.get_running_loop(), stop), daemon=True)
+                args=(config, store, board, catalog, requests, quote_requests, options, option_requests, average_requests, archive, asyncio.get_running_loop(), stop), daemon=True)
             thread.start()
         try:
             yield
@@ -332,6 +342,7 @@ def create_app(config, *, start_feed=True):
     app.state.quote_board = board
     app.state.catalog = catalog
     app.state.subscription_requests = requests
+    app.state.average_requests = average_requests
     app.state.quote_requests = quote_requests
     app.state.option_book = options
     app.state.option_requests = option_requests
@@ -576,14 +587,19 @@ def create_app(config, *, start_feed=True):
             raise HTTPException(503, "archive_page_incomplete")
         return payload(symbol, period, bars)
 
-    async def stream_ready(symbol: str, period: int, _=Depends(authorize)):
+    async def stream_ready(symbol: str, period: int, intraday: bool = False, _=Depends(authorize)):
+        if intraday and period != 60:
+            raise HTTPException(400, "intraday requires period 60")
         key = key_for(symbol, period)
         await require_live(key)
+        if intraday:
+            average_requests.put(key)
         return key
 
     @app.get("/v1/stream/klines", response_class=EventSourceResponse)
     async def stream(symbol: str, period: int,
                      count: int = Query(200, ge=5, le=500),
+                     intraday: bool = False,
                      key=Depends(stream_ready)):
         # Native routing encodes ServerSentEvent, pings and cancels on disconnect.
         last = None
@@ -596,6 +612,7 @@ def create_app(config, *, start_feed=True):
             data = payload(symbol, period, current)
             if period == 60:
                 data.update(intraday_session(current))
+            if intraday:
                 averages = store.averages.get(key, {})
                 data["averages"] = [averages.get(row["time"]) for row in current]
             if data != last:

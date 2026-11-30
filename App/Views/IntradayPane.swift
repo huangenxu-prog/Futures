@@ -62,7 +62,7 @@ struct IntradayPane: View {
         var retryDelay = 3.0
         while !Task.isCancelled {
             do {
-                try await MarketDataService.streamCandles(symbol:symbol,period:60,count:500) { event in
+                try await MarketDataService.streamCandles(symbol:symbol,period:60,count:500,intraday:true) { event in
                     guard !Task.isCancelled,event.symbol == symbol else { return }
                     guard let full = event.bars, !full.isEmpty, event.bar == nil else { return }
                     guard let day = event.trading_day, let start = event.session_start,

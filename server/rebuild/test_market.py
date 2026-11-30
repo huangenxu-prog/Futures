@@ -526,3 +526,39 @@ def test_official_tick_averages_only():
     assert minute_averages(ticks) == {60: 101., 180: 103.}
     assert 120 not in minute_averages(ticks)
     assert minute_averages(ticks.iloc[:0]) == {}
+
+
+def test_tick_average_subscription_only_for_intraday_view(tmp_path):
+    import asyncio
+    import httpx
+    import json
+    async def run():
+        key = (KEY[0], 60)
+        app = create_app(Config((key,), ACCESS, Path("unused"), tmp_path/"unused"), start_feed=False)
+        store = app.state.snapshots
+        rows = tuple(bar(n * 60) for n in range(1, 8))
+        async def wrapped(scope, receive, send):
+            async def observe(message):
+                await send(message)
+                if message["type"] == "http.response.body" and b"data:" in message.get("body", b""):
+                    store.invalidate(key)
+            await app(scope, receive, observe)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=wrapped), base_url="http://test") as client:
+            base = "/v1/stream/klines?symbol="+key[0]+"&period=60&count=5"
+            store.publish(key, rows)
+            plain = await asyncio.wait_for(client.get(base, headers=HEADERS), timeout=3)
+            assert plain.status_code == 200
+            frame = json.loads(next(l[5:] for l in plain.text.splitlines() if l.startswith("data:")))
+            assert "averages" not in frame
+            assert app.state.average_requests.empty()
+            store.publish(key, rows)
+            store.publish_averages(key, {rows[-1]["time"]: 123.})
+            intraday = await asyncio.wait_for(client.get(base+"&intraday=true", headers=HEADERS), timeout=3)
+            assert intraday.status_code == 200
+            frame = json.loads(next(l[5:] for l in intraday.text.splitlines() if l.startswith("data:")))
+            assert frame["averages"] == [None, None, None, None, 123.]
+            assert app.state.average_requests.get_nowait() == key
+            assert app.state.average_requests.empty()
+            bad = await client.get(base.replace("period=60","period=300")+"&intraday=true", headers=HEADERS)
+            assert bad.status_code == 400
+    asyncio.run(run())
