@@ -562,19 +562,16 @@ private struct InstrumentDetailPage: View {
         let current = selectedContract == nil ? main : nil
         let change = selectedContract == nil ? current?.interestChange : exact?.interestChange ?? selectedContract?.interestChange
         return GeometryReader { geometry in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 0) {
+            HStack(spacing: 0) {
                     Group {
                         smallQuote("成交", CompactMarketQuantity.format(selectedContract == nil ? current?.volume : exact?.volume ?? selectedContract?.volume), MarketPalette.ink)
                         smallQuote("持仓", CompactMarketQuantity.format(selectedContract == nil ? current?.interest : exact?.interest ?? selectedContract?.interest), MarketPalette.ink)
                         smallQuote("增仓", change?.formatted() ?? "--", MarketPalette.ink)
                         smallQuote("今开", (selectedContract == nil ? current?.opening : exact?.opening ?? selectedContract?.opening)?.formatted() ?? "--", MarketPalette.ink)
-                        smallQuote("昨结", (selectedContract == nil ? current?.settlement : exact?.settlement ?? selectedContract?.settlement)?.formatted() ?? "--", MarketPalette.ink)
                     }
-                    .frame(width: max(0, (geometry.size.width - 20) / 4), alignment: .leading)
+                    .frame(width: max(0, (geometry.size.width - 20) / 4), alignment: .center)
                     .clipped()
                 }
-            }
             .frame(width: max(0, geometry.size.width - 20))
             .clipped()
             .padding(.horizontal, 10)

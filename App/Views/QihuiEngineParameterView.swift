@@ -1,86 +1,74 @@
 import SwiftUI
 import CandleKit
 
-struct QihuiNativePreferences {
-    static let defaults:[String:Int] = ["ma1":5,"ma2":10,"ma3":20,"vol1":5,"vol2":10,"bollN":20,"bollP":2,"macdS":12,"macdL":26,"macdM":9,"kdjN":9,"kdjM1":3,"kdjM2":3,"rsi1":6,"rsi2":12,"rsi3":24,"wr":14]
+enum QihuiCandlePreferences {
+    static let toolbarKey="qihui.candlekit.toolbar.v1"
+    static let defaultToolbar="volume,ma,bollinger,vwap,macd,rsi"
+    static let colorsKey="qihui.candlekit.indicator-colors.v1"
+    static let parameterKey="qihui.native-chart.candle.parameters.v1"
+    static let paletteKey="qihui.native-chart.candle.palette.v1"
     static let colors=["#FFD34E","#4C8DFF","#B57CFF","#F18B31","#70CB3D","#8A7AFF"]
-    static func values(_ raw:Data)->[String:Int] {
-        let saved=(try? JSONDecoder().decode([String:Int].self,from:raw)) ?? [:]
-        var result=defaults
-        for (key,value) in saved where defaults[key] != nil {result[key]=min(key=="bollP" ? 10:500,max(2,value))}
-        if (result["macdS"] ?? 12) >= (result["macdL"] ?? 26) {result["macdS"]=12;result["macdL"]=26}
-        return result
-    }
-    static func candle(_ raw:Data)->[String:[String:IndicatorParameterValue]] {
+    static func parameters(_ raw:Data)->[String:[String:IndicatorParameterValue]] {
         (try? JSONDecoder().decode([String:[String:IndicatorParameterValue]].self,from:raw)) ?? [:]
     }
+    static func indicatorColors(_ raw:Data)->[String:[String]] {
+        (try? JSONDecoder().decode([String:[String]].self,from:raw)) ?? [:]
+    }
     static func palette(_ raw:Data)->[String] {
-        guard let value=try? JSONDecoder().decode([String].self,from:raw),value.count==6 else{return colors}
-        return value
+        guard let p=try? JSONDecoder().decode([String].self,from:raw),p.count==6 else{return colors}
+        return p
+    }
+    static func isMain(_ entry:IndicatorCatalogEntry)->Bool {
+        if case .price=entry.makeDefault().pane{return true}
+        return false
+    }
+    static func title(_ entry:IndicatorCatalogEntry)->String {
+        ["ma":"MA","bollinger":"BOLL","atr":"ATR","rsi":"RSI","macd":"MACD","stochastic":"STOCH","obv":"OBV","vwap":"VWAP","donchian":"DONCHIAN","keltner":"KC","supertrend":"SuperTrend","psar":"SAR","ichimoku":"ICHIMOKU","pivots":"PIVOT","adx":"ADX / DMI","cci":"CCI","mfi":"MFI","williamsR":"WR","roc":"ROC","cmf":"CMF"][entry.identifier] ?? entry.displayName
+    }
+    static func parameterTitle(_ key:String,_ fallback:String)->String {
+        ["period":"周期","fast":"快线","slow":"慢线","signal":"信号","multiplier":"倍数","method":"算法","mode":"模式","step":"步长","maximum":"最大值"][key] ?? fallback
     }
 }
-
-struct QihuiEngineParameterView:View {
-    let engine:QihuiChartEngine
-    @Binding var nativeData:Data
-    @Binding var candleData:Data
-    @Binding var paletteData:Data
-    private var native:[String:Int] {QihuiNativePreferences.values(nativeData)}
-    private var candle:[String:[String:IndicatorParameterValue]] {QihuiNativePreferences.candle(candleData)}
-    private var palette:[String] {QihuiNativePreferences.palette(paletteData)}
-    private func nativeRow(_ title:String,_ key:String)->some View {
-        Stepper(value:Binding(get:{native[key] ?? 14},set:{value in
-            var p=native;p[key]=value
-            if key=="macdS",value >= (p["macdL"] ?? 26){return}
-            if key=="macdL",value <= (p["macdS"] ?? 12){return}
-            nativeData=(try? JSONEncoder().encode(p)) ?? Data()
-        }),in:2...(key=="bollP" ? 10:500)){Text(title+"  "+String(native[key] ?? 14))}
-    }
+struct QihuiCandleParameterView:View {
+    let identifier:String
+    @AppStorage(QihuiCandlePreferences.parameterKey) private var candleData=Data()
+    @AppStorage(QihuiCandlePreferences.colorsKey) private var colorData=Data()
+    @AppStorage(QihuiCandlePreferences.paletteKey) private var paletteData=Data()
+    private var palette:[String] {QihuiCandlePreferences.indicatorColors(colorData)[identifier] ?? QihuiCandlePreferences.palette(paletteData)}
     private func put(_ entry:IndicatorCatalogEntry,_ p:IndicatorParameter,_ value:IndicatorParameterValue) {
         var param=p;param.setValue(value)
-        var all=candle;all[entry.identifier,default:[:]][p.key]=param.value
+        var all=QihuiCandlePreferences.parameters(candleData);all[entry.identifier,default:[:]][p.key]=param.value
         candleData=(try? JSONEncoder().encode(all)) ?? Data()
     }
     @ViewBuilder private func parameter(_ entry:IndicatorCatalogEntry,_ p:IndicatorParameter)->some View {
         switch p.kind {
         case .integer(let range,let step):
-            Stepper(value:Binding(get:{p.value.intValue ?? range.lowerBound},set:{put(entry,p,.integer($0))}),in:range,step:step){Text(p.name+"  "+String(p.value.intValue ?? range.lowerBound))}
+            Stepper(value:Binding(get:{p.value.intValue ?? range.lowerBound},set:{put(entry,p,.integer($0))}),in:range,step:step){Text(QihuiCandlePreferences.parameterTitle(p.key,p.name)+"  "+String(p.value.intValue ?? range.lowerBound))}
         case .number(let range,let step):
-            Stepper(value:Binding(get:{p.value.doubleValue ?? range.lowerBound},set:{put(entry,p,.number($0))}),in:range,step:step){Text(p.name+"  "+String(format:"%.3g",p.value.doubleValue ?? range.lowerBound))}
+            Stepper(value:Binding(get:{p.value.doubleValue ?? range.lowerBound},set:{put(entry,p,.number($0))}),in:range,step:step){Text(QihuiCandlePreferences.parameterTitle(p.key,p.name)+"  "+String(format:"%.3g",p.value.doubleValue ?? range.lowerBound))}
         case .boolean:
-            Toggle(p.name,isOn:Binding(get:{p.value.boolValue ?? false},set:{put(entry,p,.boolean($0))}))
+            Toggle(QihuiCandlePreferences.parameterTitle(p.key,p.name),isOn:Binding(get:{p.value.boolValue ?? false},set:{put(entry,p,.boolean($0))}))
         case .choice(let options):
-            Picker(p.name,selection:Binding(get:{p.value.stringValue ?? options.first ?? ""},set:{put(entry,p,.choice($0))})){
+            Picker(QihuiCandlePreferences.parameterTitle(p.key,p.name),selection:Binding(get:{p.value.stringValue ?? options.first ?? ""},set:{put(entry,p,.choice($0))})){
                 ForEach(options,id:\.self){Text($0).tag($0)}
             }
         }
     }
     var body:some View {
         Form {
-            if engine == .nativeKLine {
-                Section("MA"){nativeRow("MA 1","ma1");nativeRow("MA 2","ma2");nativeRow("MA 3","ma3")}
-                Section("VOL"){nativeRow("均量 1","vol1");nativeRow("均量 2","vol2")}
-                Section("BOLL"){nativeRow("周期","bollN");nativeRow("倍数","bollP")}
-                Section("MACD"){nativeRow("快线","macdS");nativeRow("慢线","macdL");nativeRow("信号","macdM")}
-                Section("KDJ"){nativeRow("周期","kdjN");nativeRow("K","kdjM1");nativeRow("D","kdjM2")}
-                Section("RSI"){nativeRow("RSI 1","rsi1");nativeRow("RSI 2","rsi2");nativeRow("RSI 3","rsi3")}
-                Section("WR"){nativeRow("周期","wr")}
-            } else {
-                ForEach(IndicatorCatalog.full.entries){ entry in
-                    let configured=entry.makeIndicator(parameters:candle[entry.identifier] ?? [:])
-                    if !configured.parameters.isEmpty {
-                        Section(entry.displayName){ForEach(configured.parameters){p in parameter(entry,p)}}
+            if let entry=IndicatorCatalog.full.entry(for:identifier) {
+                let configured=entry.makeIndicator(parameters:QihuiCandlePreferences.parameters(candleData)[identifier] ?? [:])
+                Section("参数"){ForEach(configured.parameters){p in parameter(entry,p)}}
+                Section("指标线颜色"){
+                    ForEach(palette.indices,id:\.self){i in
+                        ColorPicker("颜色 "+String(i+1),selection:Binding(get:{QihuiNativeChartSurface.color(palette[i])},set:{color in
+                            var colors=palette;colors[i]=KLineChartCandidate.cssColor(color,dark:true)
+                            var all=QihuiCandlePreferences.indicatorColors(colorData);all[identifier]=colors
+                            colorData=(try? JSONEncoder().encode(all)) ?? Data()
+                        }),supportsOpacity:false)
                     }
                 }
-            }
-            Section("指标线颜色") {
-                ForEach(palette.indices,id:\.self){i in
-                    ColorPicker("颜色 "+String(i+1),selection:Binding(get:{QihuiNativeChartSurface.color(palette[i])},set:{color in
-                        var colors=palette;colors[i]=KLineChartCandidate.cssColor(color,dark:true)
-                        paletteData=(try? JSONEncoder().encode(colors)) ?? Data()
-                    }),supportsOpacity:false)
-                }
-            }
-        }.navigationTitle(engine.rawValue)
+            } else {Text("成交量采用 CandleKit 原生配色及显示方式。")}
+        }.navigationTitle(identifier=="volume" ? "VOL":IndicatorCatalog.full.entry(for:identifier).map(QihuiCandlePreferences.title) ?? identifier)
     }
 }

@@ -100,7 +100,7 @@ struct QihuiSettingsView: View {
                         HStack { Text("策略回测"); Spacer(); Image(systemName: "chevron.right") }
                     }
                     Button("周期排序") { route = .period }
-                    Picker("图表引擎", selection: $chartEngine) {
+                    Picker("图表引擎", selection: Binding(get:{QihuiChartEngine.resolve(chartEngine).rawValue},set:{chartEngine=$0})) {
                         ForEach(QihuiChartEngine.allCases) { engine in Text(engine.rawValue).tag(engine.rawValue) }
                     }
                 }

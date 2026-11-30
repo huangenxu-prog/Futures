@@ -1,9 +1,14 @@
 import SwiftUI
+import CandleKit
 
 struct IndicatorSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.qihuiInPageStack) private var inPageStack
     @State private var draft:ChartDisplaySettings
+    let engine:QihuiChartEngine
+    @AppStorage(QihuiCandlePreferences.toolbarKey) private var candleToolbarRaw=QihuiCandlePreferences.defaultToolbar
+    @AppStorage("qihui.native-chart.candle.indicators") private var candleActiveRaw="ma,macd"
+    @AppStorage("qihui.native-chart.candle.volume") private var candleVolume=true
     @State private var main=true
     @State private var route:Route?
     private var backgroundStyle=MarketBackgroundStyle()
@@ -11,12 +16,14 @@ struct IndicatorSettingsView: View {
     let onSave:(ChartDisplaySettings)->Void
     var onExit:(()->Void)?=nil
     private enum Route:Hashable {
+        case candle(String)
         case average(MovingAverageType)
         case builtIn(ChartIndicatorKind)
         case formula(UUID)
         case newFormula
     }
-    init(settings:ChartDisplaySettings,previewBars:[FormulaBar]=[],onExit:(()->Void)?=nil,onSave:@escaping(ChartDisplaySettings)->Void) {
+    init(settings:ChartDisplaySettings,engine:QihuiChartEngine = .resolve(UserDefaults.standard.string(forKey:QihuiChartEngine.storageKey) ?? ""),previewBars:[FormulaBar]=[],onExit:(()->Void)?=nil,onSave:@escaping(ChartDisplaySettings)->Void) {
+        self.engine=engine
         _draft=State(initialValue:settings)
         self.previewBars=previewBars
         self.onExit=onExit
@@ -33,6 +40,12 @@ struct IndicatorSettingsView: View {
                 .padding(4).background(Color.primary.opacity(0.05),in:RoundedRectangle(cornerRadius:12))
             List {
                 Section {
+                    if engine == .candleKit {
+                        if !main {row("VOL",detail:"成交量",visible:candleVisibility("volume")){route = .candle("volume")}}
+                        ForEach(IndicatorCatalog.full.entries.filter{QihuiCandlePreferences.isMain($0)==main}){entry in
+                            row(QihuiCandlePreferences.title(entry),detail:"",visible:candleVisibility(entry.identifier)){route = .candle(entry.identifier)}
+                        }
+                    } else {
                     if main {
                         ForEach(MovingAverageType.allCases) { type in
                             row(type.title,detail:description(type),visible:Binding(get:{draft.toolbarAverages.contains(type)},set:{draft.setToolbarAverage(type,$0)})) { route = .average(type) }
@@ -40,6 +53,7 @@ struct IndicatorSettingsView: View {
                     }
                     ForEach(main ? ChartDisplaySettings.mainKinds : ChartDisplaySettings.subKinds) { kind in
                         row(kind.title,detail:"",visible:Binding(get:{draft.toolbarKinds.contains(kind)},set:{draft.setToolbarKind(kind,$0)})) { route = .builtIn(kind) }
+                    }
                     }
                 } header:{Text("内置指标")} footer:{Text("开关仅控制K线底栏入口，绘制状态由底栏控制。")}
                 Section("公式指标") {
@@ -63,6 +77,8 @@ struct IndicatorSettingsView: View {
         .onChange(of:draft){_,updated in if updated.isValid { updated.save(); onSave(updated) } }
         .navigationDestination(item:$route) { current in
                 switch current {
+                case .candle(let identifier):
+                    QihuiCandleParameterView(identifier:identifier)
                 case .average(let type):
                     BuiltInIndicatorEditor(settings:draft,type:type,kind:nil,bars:previewBars,onSave:{ commit($0) })
                 case .builtIn(let kind):
@@ -73,6 +89,13 @@ struct IndicatorSettingsView: View {
                     formulaEditor(newFormula)
                 }
         }.tint(MarketPalette.accent)
+    }
+    private func candleVisibility(_ id:String)->Binding<Bool> {
+        Binding(get:{Set(candleToolbarRaw.split(separator:",").map(String.init)).contains(id)},set:{visible in
+            var ids=Set(candleToolbarRaw.split(separator:",").map(String.init))
+            if visible{ids.insert(id)}else{ids.remove(id);var active=Set(candleActiveRaw.split(separator:",").map(String.init));active.remove(id);candleActiveRaw=active.sorted().joined(separator:",");if id=="volume"{candleVolume=false}}
+            candleToolbarRaw=ids.sorted().joined(separator:",")
+        })
     }
     private func commit(_ updated:ChartDisplaySettings) {
         guard updated.isValid else { return }
