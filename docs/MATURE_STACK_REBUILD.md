@@ -180,3 +180,9 @@ https://fastapi.tiangolo.com/tutorial/server-sent-events/
   4. 在该主机受保护的 shell 中导出匹配的 QIHUI_MARKET_ACCESS_KEY，然后 python3 server/rebuild/ops/accept_market.py --symbols DCE.m2701 SHFE.rb2701（替换为当时真实挂牌合约）。脚本发出 100 次切换、核验响应身份/时间顺序和 SDK 会话数，打印 P50/P95/max；任意超 100 ms 或会话重建时非零退出。测试的是服务器接口，首屏与跳 K 需要另在手机录像核对。
   5. 回滚用 bash server/rebuild/ops/rollback.sh；有上一版时恢复上个独立 release 与 unit 并启动；首次安装时仅停止。保留独立历史库。生产的反向代理、服务及历史库均不参与本流程。将来若修改试验库的不兼容 schema，需额外做离线备份迁移，当前部署无此迁移。
 - 离线校验脚本语法、验收 CLI。未执行目标机器部署。市场阶段17 f6befe7 本地 61 项通过。
+
+## 阶段19：冻结客户端的模拟交易协议
+- 阶段18 d0e03c9。新增 FastAPI/Pydantic 模拟交易适配，供现有 iOS 的 X-Qihui-Access、Bearer token、login/snapshot/order/cancel/logout 使用。行情服务与交易服务分开，单 worker。
+- 实际交易适配固定为 TqKq 云模拟。复用现有已验证的期汇账户映射、SDK 单线程会话、SQLite 意图账本、撤单状态证据及平今平昨容量字段。未导入新的撮合、资金账本或 VeighNa OMS。已有 TqSim 与只读候选入口仍可分别离线测试。模拟下单和撤单收到本地受理时明确返回 broker_acknowledged=false；未知状态不自动重放。
+- 默认关闭；另用 bash server/rebuild/ops/deploy.sh sim，配置 /etc/qihui-rebuild/sim.env（参考 sim.env.example，0600），启用仅针对隔离模拟账户，systemctl restart qihui-rebuild-sim.service。独立端口 18766、目录 /opt/qihui-rebuild-sim 和 /var/lib/qihui-rebuild-sim。回滚用 bash server/rebuild/ops/rollback.sh sim。行情部署不启动交易。SDK 线程失效后旧 bearer 失效，客户端重新登录、按官方快照和已有意图账本对账；未引入自动重发。
+- 现有 SDK 业务适配将缺失或不足的平仓容量标为警示并交给模拟柜台裁定；未更改其既有口径。新增 HTTP 验证包含失败认证、模式、非法手数、登录/快照/下单/撤单/退出。全部使用测试替身，不调用任何账户。云模拟实际订单回报、部分成交与断线需后续隔离验收。

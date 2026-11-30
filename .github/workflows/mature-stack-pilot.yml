@@ -23,3 +23,5 @@ jobs:
           cd server/rebuild
           python -m compileall -q market.py test_market.py
           python -m pytest -q
+      - name: Verify reused simulation safety and recovery rules
+        run: python -m unittest discover -s server -p "test_trade_*.py"

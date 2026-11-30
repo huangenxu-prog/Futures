@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=/opt/qihui-rebuild
-unit=qihui-rebuild-market.service
+service=${1:-market}
+case "$service" in
+  market) ;;
+  sim) root=/opt/qihui-rebuild-sim ;;
+  *) echo "Expected market or sim" >&2; exit 2 ;;
+esac
+unit="qihui-rebuild-$service.service"
 exec 9>"$root/deploy.lock"
 flock -x 9
 systemctl stop "$unit"

@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+release=$(dirname "$(readlink -f "$0")")
+exec "$release/venv/bin/python" -m uvicorn server.rebuild.ios_sim:app_factory --app-dir "$release" --factory --host 127.0.0.1 --port 18766 --workers 1

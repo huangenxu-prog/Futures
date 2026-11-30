@@ -2,7 +2,13 @@
 # Isolated staging only. Run from a clean rebuild/mature-stack checkout.
 set -euo pipefail
 root=/opt/qihui-rebuild
-unit=qihui-rebuild-market.service
+service=${1:-market}
+case "$service" in
+  market) ;;
+  sim) root=/opt/qihui-rebuild-sim ;;
+  *) echo "Expected market or sim" >&2; exit 2 ;;
+esac
+unit="qihui-rebuild-$service.service"
 repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 [[ $(id -u) == 0 && $(git -C "$repo" branch --show-current) == rebuild/mature-stack ]]
 [[ -z $(git -C "$repo" status --porcelain --untracked-files=no) ]]
@@ -13,11 +19,11 @@ sha=$(git -C "$repo" rev-parse HEAD)
 release="$root/releases/$sha"
 if [[ ! -f "$release/ready" ]]; then
   install -d -m 0755 "$release"
-  git -C "$repo" archive "$sha" server/rebuild | tar -x -C "$release"
+  git -C "$repo" archive "$sha" server/rebuild server/trade_gateway.py | tar -x -C "$release"
   python3 -m venv "$release/venv"
   "$release/venv/bin/pip" install -r "$release/server/rebuild/requirements.txt"
   "$release/venv/bin/python" -c 'import fastapi, uvicorn, tqsdk, talib'
-  install -m 0755 "$release/server/rebuild/ops/start-market" "$release/start-market"
+  install -m 0755 "$release/server/rebuild/ops/start-$service" "$release/start-$service"
   touch "$release/ready"
 fi
 # Installation deliberately stages files only. Activation is a separate step.
