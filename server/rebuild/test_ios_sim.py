@@ -25,5 +25,5 @@ def test_staging_uses_production_app_with_isolated_configuration(tmp_path, monke
     assert sim.app_factory() == "shared-app"
     state = tmp_path/"staging"
     assert state.is_dir()
-    assert calls == [(("a"*32, state/"sim-order-intents.db"),
+    assert calls == [(("a"*32,),
                      dict(audit_path=state/"sim-audit.jsonl", auto_login=False))]

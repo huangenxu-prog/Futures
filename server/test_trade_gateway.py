@@ -162,20 +162,6 @@ class FillCommissionTests(unittest.TestCase):
         self.assertEqual(data["fills"][0]["quantity"], 3)
         self.assertNotIn("calculated_close_profit", data["fills"][0])
 
-    def test_existing_ledger_table_is_not_modified(self):
-        import tempfile, os, sqlite3
-        from trade_gateway import OrderIntentLedger
-        with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, "ledger.sqlite3")
-            with sqlite3.connect(path) as db:
-                db.execute("CREATE TABLE closed_profits (account TEXT, fill_key TEXT, profit REAL)")
-                db.execute("INSERT INTO closed_profits VALUES ('a', 'f', 12.5)")
-            ledger = OrderIntentLedger(path)
-            with sqlite3.connect(path) as db:
-                self.assertEqual(db.execute("SELECT * FROM closed_profits").fetchall(), [("a", "f", 12.5)])
-                self.assertIn("intents", {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")})
-            self.assertFalse(hasattr(ledger, "save_closed_profit"))
-
     def test_explicit_fee_only(self):
         from trade_gateway import fill_row
         base = dict(order_id="o", exchange_id="CZCE", instrument_id="MA701",

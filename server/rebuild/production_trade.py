@@ -1,7 +1,7 @@
 """Production simulation HTTP adapter: FastAPI + Pydantic + official TqKq session.
 
 No live trading. The SDK is the sole account/order/position authority.
-The existing SQLite intent ledger and SDK command safety adapter are reused;
+The SDK command adapter is reused without an application intent ledger;
 the old BaseHTTPRequestHandler is never started by this entrypoint.
 """
 import asyncio
@@ -50,7 +50,7 @@ def equal(a, b):
     return hmac.compare_digest(a.encode(), b.encode())
 
 
-def create_app(access, ledger_path, *, audit_path=None, auto_login=False):
+def create_app(access, *, audit_path=None, auto_login=False):
     if not isinstance(access, str) or len(access) < 32 or not access.isascii():
         raise ValueError("private trade access required")
     if sdk.TRADE_MODE != "simulation":
@@ -77,7 +77,6 @@ def create_app(access, ledger_path, *, audit_path=None, auto_login=False):
         sdk.LAST_LOGIN = 0.
         sdk.MAINTENANCE.clear()
         sdk.AUTO_RECOVERY_PAUSED.clear()
-        sdk.ORDER_LEDGER = sdk.OrderIntentLedger(ledger_path)
         if audit_path is not None:
             sdk.configure_audit(str(audit_path))
         if auto_login:
@@ -237,11 +236,6 @@ def create_app(access, ledger_path, *, audit_path=None, auto_login=False):
 
 
 def app_factory():
-    # Keep the production ledger in the existing working directory.
-    # Refuse a missing database instead of silently creating an empty ledger.
-    path = Path(os.environ.get("QIHUI_TRADE_INTENT_DB","trade-intents.sqlite3")).resolve()
-    if not path.is_file():
-        raise RuntimeError("production intent ledger is missing")
-    return create_app(os.environ["QIHUI_TRADE_ACCESS_KEY"], path,
-                      audit_path=path.parent/"trade-audit.jsonl",
+    return create_app(os.environ["QIHUI_TRADE_ACCESS_KEY"],
+                      audit_path=Path.cwd()/"trade-audit.jsonl",
                       auto_login=os.environ.get("QIHUI_TRADE_AUTO_LOGIN")=="1")

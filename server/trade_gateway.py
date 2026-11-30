@@ -11,7 +11,6 @@ import re
 import os
 import secrets
 import signal
-import sqlite3
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -211,37 +210,6 @@ def snapshot(account, positions, orders=None, fills=None):
             "fills": [fill_row(k, v) for k, v in (fills or {}).items() if v.instrument_id and v.volume > 0],
             "simulation_orders": True}
 
-class OrderIntentLedger:
-    """Durable simulation order intents. Never replay an uncertain submission."""
-    def __init__(self, path):
-        self.path = path
-        fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-        try:
-            os.fchmod(fd, 0o600)
-        finally:
-            os.close(fd)
-        with sqlite3.connect(path) as db:
-            db.execute("CREATE TABLE IF NOT EXISTS intents (account TEXT NOT NULL, oid TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(account, oid))")
-    def lookup(self, account, oid):
-        with sqlite3.connect(self.path, timeout=5) as db:
-            row = db.execute("SELECT payload FROM intents WHERE account=? AND oid=?", (account, oid)).fetchone()
-            return tuple(json.loads(row[0])) if row else None
-
-    def reserve(self, account, payload):
-        oid = payload[0]
-        encoded = json.dumps(payload, separators=(",", ":"), allow_nan=False)
-        with sqlite3.connect(self.path, timeout=5) as db:
-            db.execute("PRAGMA synchronous=FULL")
-            cursor = db.execute("INSERT OR IGNORE INTO intents VALUES (?, ?, ?)", (account, oid, encoded))
-            if cursor.rowcount == 1:
-                return "new"
-            row = db.execute("SELECT payload FROM intents WHERE account=? AND oid=?", (account, oid)).fetchone()
-            return "same" if row and row[0] == encoded else "conflict"
-
-
-ORDER_LEDGER = None
-
-
 class Session:
     def __init__(self, username, password, keepalive=False):
         self.keepalive = keepalive
@@ -256,8 +224,6 @@ class Session:
         self.data_lock = threading.Lock()
         self.data = None
         self.commands = queue.Queue(maxsize=16)
-        self.seen = {}
-        self.submitted = set()
         self.snapshot_monotonic = None
         self.sdk_update_monotonic = None
         self.last_access = time.monotonic()
@@ -355,66 +321,20 @@ class Session:
                 except Exception:
                     pass
 
-    def ledger_namespace(self):
-        if self.mode == "simulation":
-            identity = "TqKq:" + self.username
-        else:
-            identity = "TqAccount:" + os.environ.get("QIHUI_LIVE_BROKER", "") + ":" + os.environ.get("QIHUI_LIVE_ACCOUNT", "")
-        return hashlib.sha256(identity.encode("utf-8")).hexdigest()
-
     def submit_order(self, api, orders, payload, positions=None):
-        # Owner thread only. Record intent before SDK submission; never replay
-        # an uncertain request, even if insert_order raised after transmission.
+        # No application intent ledger or replay. The official SDK order set
+        # is the only existing-order source. One request, one insert_order call.
         if self.mode != "simulation":
             return 403
         oid, symbol, direction, offset, qty, price = payload
-        if oid in self.seen:
-            if self.seen[oid] != payload:
-                return 409
-            if oid in self.submitted:
-                return 200
-            if oid not in orders:
-                return 503
         if oid in orders:
-            # Only acknowledge an existing order if the durable intent matches
-            # and the SDK record contains matching identity and quantity.
-            prior = ORDER_LEDGER.lookup(self.ledger_namespace(), oid) if ORDER_LEDGER is not None else None
-            if prior != payload:
-                return 409
-            try:
-                row = order_row(oid, orders[oid])
-            except (AttributeError, ValueError, TypeError, OverflowError):
-                return 503
-            actual = (oid, row["symbol"], row["direction"], row["offset"], row["quantity"], row["price"])
-            if actual != payload:
-                audit("order_reconcile_conflict", id=oid)
-                return 409
-            if not row["exchange_order_id"] and row["display_state"] not in ("FILLED", "REJECTED"):
-                return 503
-            audit("order_reconciled", id=oid, state=row["display_state"])
-            return 200
+            return 409
         if offset != "OPEN":
-            # Existing durable intents must remain uncertain, not be interpreted
-            # as rejected merely because the position has changed.
-            prior = ORDER_LEDGER.lookup(self.ledger_namespace(), oid) if ORDER_LEDGER is not None else None
-            if prior is not None:
-                return 503 if prior == payload else 409
             capacity = close_capacity(positions, symbol, direction, offset)
             if capacity is None or qty > capacity:
                 audit("close_capacity_warning", id=oid, quantity=qty, capacity=capacity)
-        if ORDER_LEDGER is not None:
-            namespace = self.ledger_namespace()
-            reservation = ORDER_LEDGER.reserve(namespace, payload)
-            if reservation == "conflict":
-                return 409
-            if reservation == "same":
-                # A prior process may have transmitted this order. Require
-                # reconciliation, even if the broker currently lists no order.
-                return 503
-        self.seen[oid] = payload
         api.insert_order(symbol=symbol, direction=direction, offset=offset,
                          volume=qty, limit_price=price, order_id=oid)
-        self.submitted.add(oid)
         return 200
 
     def read(self):
@@ -577,8 +497,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def drain_session(timeout=30):
     """Stop admission, wait for local command processing, then close SDK worker.
-    This is not a broker acknowledgement; durable intents remain authoritative
-    for replay protection when the outcome is uncertain.
+    This is not a broker acknowledgement; consult official order records.
     """
     with LOCK:
         MAINTENANCE.set()
@@ -647,7 +566,6 @@ class RecoverySupervisor:
 
 
 def main():
-    global ORDER_LEDGER
     if len(ACCESS) < 32:
         raise SystemExit("Set a private QIHUI_TRADE_ACCESS_KEY of at least 32 characters")
     if TRADE_MODE not in ("simulation", "live_readonly"):
@@ -658,11 +576,9 @@ def main():
         if ACCESS == os.environ.get("QIHUI_TRADE_ACCESS_KEY", ""):
             raise SystemExit("Live read-only access key must differ from simulation")
         configure_audit("live-readonly-audit.jsonl")
-        ORDER_LEDGER = OrderIntentLedger("live-readonly-intents.sqlite3")
         port = 8767
     else:
         configure_audit("trade-audit.jsonl")
-        ORDER_LEDGER = OrderIntentLedger("trade-intents.sqlite3")
         port = 8766
     def request_maintenance(signum, frame):
         MAINTENANCE.set()

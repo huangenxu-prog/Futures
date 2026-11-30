@@ -16,7 +16,6 @@ def test_production_transport_without_sdk(tmp_path, monkeypatch):
     monkeypatch.setattr(sdk,"SESSION",None)
     monkeypatch.setattr(sdk,"MAINTENANCE",threading.Event())
     monkeypatch.setattr(sdk,"AUTO_RECOVERY_PAUSED",threading.Event())
-    monkeypatch.setattr(sdk,"ORDER_LEDGER",None)
 
     class Worker:
         mode = "simulation"
@@ -75,7 +74,7 @@ def test_production_transport_without_sdk(tmp_path, monkeypatch):
 
     monkeypatch.setattr(sdk,"Session",Worker)
     key = "a"*32
-    app=mod.create_app(key,tmp_path/"intents.db")
+    app=mod.create_app(key)
     base="/v1/trade/"
     with TestClient(app) as noauth:
         assert noauth.get(base+"health").status_code==403
@@ -117,3 +116,4 @@ def test_production_transport_without_sdk(tmp_path, monkeypatch):
         assert sdk.AUTO_RECOVERY_PAUSED.is_set()
         assert c.get(base+"snapshot",headers=bearer).status_code==401
     assert not s.worker.is_alive()
+    assert not (tmp_path/"intents.db").exists()

@@ -23,7 +23,7 @@
 | 合约代码、目录及期权标的映射 | quotes.product_for、options.option_underlying、catalog.meta_row | 已使用 SDK 官方目录与期权查询；现有合约输入格式及 JSON 字段仍需映射 |
 | 资金沉淀、资金流向估算 | quotes.board_row | 用户明确选择 A：删除现行服务端估算和客户端展示，不使用替代估算；保留 SDK 持仓及保证金字段。历史回退版本不修改。 |
 | 历史数据归档 | history.Archive、cold_history.ColdHistory | 用户明确选择 A：保留天勤＋SQLite 现有历史归档与查询适配，不自行扩展。生产验证历史权益、覆盖及查询速度。 |
-| 委托身份与成交状态 | trade_gateway.OrderIntentLedger、Session；TradeQuotePolicy.PendingBook | SDK 是委托及成交权威，应用 HTTP 请求身份、重启后的未确认记录尚无已验证的直接替代；不得以删除为由丢弃既有未确认委托 |
+| 委托身份与成交状态 | 原 trade_gateway.OrderIntentLedger、Session；TradeQuotePolicy.PendingBook | 用户明确选择 B：删除自研持久化和内存意图账本、客户端待确认锁；SDK 委托集合与 order_id 为唯一委托来源。未验证 SDK 跨重启幂等；不自动重发，升级前核对待确认委托。旧数据库/Keychain 数据不销毁。 |
 | 逐笔平仓盈亏 | 原 trade_gateway.ClosedProfitTracker、close_profit_points | 用户明确选择 A：删除估算、附加订阅、数据库读写及成交列表估算列；保留官方账户平仓盈亏与成交。历史表不删除。 |
 | SDK 会话退出与恢复 | trade_gateway.drain_session、RecoverySupervisor | 与 SDK 会话生命周期及服务进程有关，不自研新的行情重连或交易补偿 |
 | 旧运行入口 | server/market_gateway.py、trade_gateway.Handler、既有固定版本部署脚本 | 尚未完成最新生产切换，保留正在运行或回退可能依赖的入口；旧 HTTP 模拟入口不再是新 FastAPI 的运行路径 |

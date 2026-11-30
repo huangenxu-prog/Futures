@@ -10,5 +10,5 @@ def app_factory():
         raise ValueError("isolated cloud simulation must be enabled explicitly")
     path = Path(os.environ["QIHUI_REBUILD_TRADE_STATE"]).resolve()
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return create_app(os.environ["QIHUI_TRADE_PILOT_KEY"], path / "sim-order-intents.db",
+    return create_app(os.environ["QIHUI_TRADE_PILOT_KEY"],
                       audit_path=path / "sim-audit.jsonl", auto_login=False)

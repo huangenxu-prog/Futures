@@ -171,34 +171,6 @@ private final class CloudTradeSession: ObservableObject {
     private var recovering = false
     private var retryAfter = Date.distantPast
     private var manualLogout = false
-    private var savedPendingAddress = ""
-    private var activeUsername = ""
-    private var pendingBook = TradeQuotePolicy.PendingBook()
-    @Published private var pendingStoreReadable = false
-    private func persistPending(_ next: TradeQuotePolicy.PendingBook) -> Bool {
-        guard pendingStoreReadable, !savedPendingAddress.isEmpty else { return false }
-        let saved: Bool
-        if next.isEmpty {
-            saved = TradeKeychain.remove(savedPendingAddress, kind: "pending")
-        } else {
-            guard let encoded = try? JSONEncoder().encode(next),
-                  let record = String(data: encoded, encoding: .utf8) else { return false }
-            saved = TradeKeychain.save(record, address: savedPendingAddress, kind: "pending")
-        }
-        guard saved else { return false }
-        pendingBook = next
-        pendingOrder = next.firstID(account: activeUsername)
-        return true
-    }
-    @discardableResult private func clearPending(_ id: String, manuallyReviewed: Bool = false) -> Bool {
-        var next = pendingBook
-        guard next.remove(account: activeUsername, id: id, manuallyReviewed: manuallyReviewed) else { return false }
-        guard persistPending(next) else {
-            showFeedback("委托保护记录未能安全清除，请核对后重试")
-            return false
-        }
-        return true
-    }
     func allowManualLogin() { manualLogout = false; retryAfter = .distantPast }
     private var awaitingCancelID: String?
     private var trackedOrderID: String?
@@ -211,7 +183,7 @@ private final class CloudTradeSession: ObservableObject {
         guard transient else { return }
         feedbackTask = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(3)) } catch { return }
-            guard let self, self.actionMessage == message, self.pendingOrder == nil else { return }
+            guard let self, self.actionMessage == message else { return }
             self.actionMessage = nil
         }
     }
@@ -220,24 +192,7 @@ private final class CloudTradeSession: ObservableObject {
             awaitingCancelID = nil
             showFeedback("委托状态：" + order.stateText, transient: order.display_state == "CANCELED" || order.display_state == "PARTIAL_CANCELED" || order.display_state == "FILLED")
         }
-        // Reconcile each persisted intent independently. An unknown earlier
-        // order must not prevent a later matching record from being cleared.
-        let current = pendingBook.forAccount(activeUsername)
-        for intent in current {
-            guard let order = data.orders?.first(where: { $0.id == intent.id }) else { continue }
-            guard intent.matches(account: activeUsername, id: order.id, symbol: order.symbol,
-                                 direction: order.direction, offset: order.offset,
-                                 quantity: order.quantity, price: order.price) else {
-                showFeedback("委托身份核对不一致，请核对官方委托记录：" + intent.id)
-                continue
-            }
-            guard TradeQuotePolicy.PendingIntent.hasAcknowledgement(status: order.status,
-                display: order.display_state, quantity: order.quantity, remaining: order.remaining,
-                exchangeID: order.exchange_order_id, isOnline: order.is_online,
-                isDead: order.is_dead, isError: order.is_error) else { continue }
-            if clearPending(intent.id), trackedOrderID == nil { trackedOrderID = intent.id }
-        }
-        guard let id = trackedOrderID, !pendingBook.contains(account: activeUsername, id: id),
+        guard let id = trackedOrderID,
               let order = data.orders?.first(where: { $0.id == id }) else { return }
         trackedOrderID = id
         let filled = max(0, order.quantity - order.remaining)
@@ -266,29 +221,10 @@ private final class CloudTradeSession: ObservableObject {
         }
     }
     private func install(_ data: CloudSnapshot, token: String, url: URL, address: String, key: String, username: String, requestStarted: TimeInterval) {
-        self.token = token; endpoint = url; accessKey = key; activeAddress = address; activeUsername = username
+        self.token = token; endpoint = url; accessKey = key; activeAddress = address
         generation = UUID(); refreshRequest = nil; lastPollStarted = nil
-        savedPendingAddress = address
-        pendingBook = TradeQuotePolicy.PendingBook()
-        pendingOrder = nil; pendingStoreReadable = false
         feedbackTask?.cancel(); actionMessage = nil; awaitingCancelID = nil
-        if !isLive {
-            let stored = TradeKeychain.read(address, kind: "pending")
-            if stored.readable, let book = TradeQuotePolicy.PendingBook.restore(stored.value) {
-                pendingStoreReadable = true
-                pendingBook = book
-                pendingOrder = book.firstID(account: username)
-                if book.legacyID != nil {
-                    showFeedback("旧委托保护记录缺少完整身份，请在快期核对后解除锁定")
-                } else if pendingOrder != nil {
-                    showFeedback("存在待确认委托，请在快期核对，勿重复提交")
-                }
-            } else {
-                showFeedback("无法读取委托保护记录，请重新登录核对；未发送委托")
-            }
-        }
-        trackedOrderID = pendingBook.forAccount(username).first?.id
-        trackedFeedbackKey = nil; lastFilledOrderID = nil
+        trackedOrderID = nil; trackedFeedbackKey = nil; lastFilledOrderID = nil
         reconcile(data)
         snapshotRequestStarted = requestStarted
         snapshot = data; signedIn = true
@@ -305,10 +241,9 @@ private final class CloudTradeSession: ObservableObject {
         defer { recovering = false }
         await login(address: address, key: key, username: user, password: password, mode: mode)
     }
-    @Published private(set) var pendingOrder: String?
     @Published private(set) var actionMessage: String?
     private var mutating = false
-    var canTrade: Bool { signedIn && !isLive && snapshot?.order_submission_enabled != false && snapshot?.maintenance != true && !busy && !mutating && pendingStoreReadable && pendingBook.legacyID == nil }
+    var canTrade: Bool { signedIn && !isLive && snapshot?.order_submission_enabled != false && snapshot?.maintenance != true && !busy && !mutating }
     @discardableResult
     func submit(symbol: String, direction: String, offset: String, price: String, quantity: String) async -> String? {
         guard canTrade, let url = endpoint, let token else { return nil }
@@ -317,16 +252,8 @@ private final class CloudTradeSession: ObservableObject {
         refreshRequest = nil; snapshotRequestStarted = nil
         defer { mutating = false; busy = false }
         let id = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
-        guard let exactQuantity = Int(quantity), let exactPrice = Double(price), exactPrice.isFinite else {
+        guard let exactQuantity = Int(quantity), exactQuantity > 0, let exactPrice = Double(price), exactPrice.isFinite, exactPrice > 0 else {
             showFeedback("委托格式无效，未发送委托")
-            return nil
-        }
-        let intent = TradeQuotePolicy.PendingIntent(id: id, account: activeUsername, symbol: symbol,
-            direction: direction, offset: offset, quantity: exactQuantity, price: exactPrice)
-        var next = pendingBook
-        guard !activeAddress.isEmpty, !activeUsername.isEmpty,
-              next.append(intent), persistPending(next) else {
-            showFeedback("无法保存委托保护记录，未发送委托")
             return nil
         }
         trackedOrderID = id; trackedFeedbackKey = nil; lastFilledOrderID = nil
@@ -334,9 +261,9 @@ private final class CloudTradeSession: ObservableObject {
         do {
             _ = try await request(base: url, action: "order", key: accessKey, token: token,
                                   body: ["id": id, "symbol": symbol, "direction": direction, "offset": offset, "price": price, "quantity": quantity])
-            if pendingBook.contains(account: activeUsername, id: id) { showFeedback("网关已接收指令，等待SDK回报") }
+            showFeedback("网关已接收指令，等待SDK回报")
         } catch {
-            if pendingBook.contains(account: activeUsername, id: id) { showFeedback("提交结果未确认，请查看委托列表，勿重复下单。编号：" + id) }
+            showFeedback("提交结果未确认，请查看委托列表，勿重复下单。编号：" + id)
         }
         await refresh(afterMutation: true)
         return id
@@ -355,11 +282,6 @@ private final class CloudTradeSession: ObservableObject {
             showFeedback("撤单结果未确认，请核对委托状态")
         }
         await refresh(afterMutation: true)
-    }
-    func acknowledgeUncertainOrder(_ id: String) {
-        guard signedIn, !isLive, !busy, clearPending(id, manuallyReviewed: true) else { return }
-        if trackedOrderID == id { trackedOrderID = nil; trackedFeedbackKey = nil }
-        showFeedback("已解除该笔委托保护，其他待确认委托不受影响")
     }
     private let http: URLSession = {
         let config = URLSessionConfiguration.ephemeral
@@ -511,8 +433,6 @@ struct TradingCenterView: View {
     @AppStorage("qihui.trade.default-mode.v1") private var defaultMode = "simulation"
     @AppStorage("qihui.trade.live-endpoint.v1") private var liveEndpoint = ""
     @State private var showConnectionSettings = false
-    @State private var unlock = false
-    @State private var unlockOrderID: String?
     @State private var cancelID: String?
     @Environment(\.futuresCatalog) private var catalog
     @Environment(\.mainContracts) private var liveMainQuotes
@@ -655,14 +575,6 @@ struct TradingCenterView: View {
                 guard quickFilledID == id, !session.busy, pendingAction == nil, closingSide == nil else { return }
                 dismiss()
             }
-            .confirmationDialog("确认已在快期核对委托结果？", isPresented: $unlock) {
-                Button("解除锁定") {
-                    if let id = unlockOrderID { session.acknowledgeUncertainOrder(id) }
-                    unlockOrderID = nil
-                }
-            } message: {
-                Text("未知结果可能已经下单，切勿重复提交。委托编号：" + (unlockOrderID ?? ""))
-            }
             .task(id: "\(heldSymbols.joined(separator: ","))-\(scenePhase)-\(session.signedIn)") {
                 let symbols = heldSymbols
                 guard scenePhase == .active, session.signedIn, !symbols.isEmpty else { return }
@@ -766,12 +678,6 @@ struct TradingCenterView: View {
                         if !quickOnly { Divider(); recordsPanel }
 
                     if let message = session.actionMessage { Text(message).font(.caption).foregroundStyle(MarketPalette.ink).lineLimit(3).padding(.vertical, 5) }
-                    if session.pendingOrder != nil {
-                        Button("已核对官方委托，解除锁定") {
-                            unlockOrderID = session.pendingOrder
-                            unlock = unlockOrderID != nil
-                        }.disabled(session.busy).font(.caption)
-                    }
                     if !session.isLive && !session.snapshotUsable {
                         Text("账户快照待更新，委托结果以SDK回报为准").font(.caption).foregroundStyle(Color.yellow)
                     }
