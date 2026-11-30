@@ -55,3 +55,15 @@ enum ChartHistoryBudget {
         max(0, limit(period: period).bars - loaded)
     }
 }
+
+/// The SDK's incoming window is authoritative for its overlapping timestamps.
+/// Explicit historical pages may extend the window, but live streaming must
+/// not accumulate an unbounded archive. No prices or timestamps are invented.
+enum KLineWindow {
+    static func update(_ previous:[MarketBar], incoming:[MarketBar], limit:Int)->[MarketBar] {
+        guard !incoming.isEmpty, zip(incoming,incoming.dropFirst()).allSatisfy({$0.0.time<$0.1.time}),
+              previous.last.map({incoming.last!.time >= $0.time}) ?? true else {return previous}
+        let combined=Array(previous.prefix{$0.time<incoming[0].time})+incoming
+        return Array(combined.suffix(max(limit,incoming.count)))
+    }
+}

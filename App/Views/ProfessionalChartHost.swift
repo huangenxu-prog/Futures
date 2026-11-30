@@ -88,7 +88,9 @@ struct ProfessionalChartHost: View {
     @MainActor private func accept(_ incoming:[MarketBar]){
         guard !incoming.isEmpty,zip(incoming,incoming.dropFirst()).allSatisfy({$0.0.time<$0.1.time}) else{return}
         let started=ProcessInfo.processInfo.systemUptime
-        window=Array(window.prefix{$0.time<incoming[0].time})+incoming
+        let next=KLineWindow.update(window,incoming:incoming,limit:ChartHistoryBudget.limit(period:period).bars)
+        guard next != window else {return}
+        window=next
         scheduleCalculation()
         KlineDiagnostics.chartUpdated(symbol:symbol,period:period,newest:incoming.last,started:started)
         if isReplay,let last=incoming.last {onReplayApplied?(last,(ProcessInfo.processInfo.systemUptime-started)*1000)}

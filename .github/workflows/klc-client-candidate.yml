@@ -2,7 +2,7 @@ name: KLineChart client verification
 on:
   push:
     branches: [rebuild/mature-stack]
-    paths: ['ChartAssets/**','App/Views/KLineChartCandidate.swift','App/Views/ProfessionalChartHost.swift','App/Models/KLineIndicatorData.swift','App/Models/ChartDisplaySettings.swift','scripts/KLineIndicatorDataSelfTest.swift','scripts/*klc*','scripts/prepare-klinechart.sh','project.yml','.github/workflows/klc-client-candidate.yml']
+    paths: ['ChartAssets/**','App/Views/KLineChartCandidate.swift','App/Views/ProfessionalChartHost.swift','App/Models/KLineIndicatorData.swift','App/Models/ChartDisplaySettings.swift','scripts/KLineIndicatorDataSelfTest.swift','scripts/KLineWindowSelfTest.swift','App/Models/KlineStartupMerge.swift','scripts/*klc*','scripts/prepare-klinechart.sh','project.yml','.github/workflows/klc-client-candidate.yml']
   workflow_dispatch:
 jobs:
   replay:
@@ -20,8 +20,12 @@ jobs:
         run: |
           swiftc -O -I Vendor/CTALib/Sources/CTALib/include -L "$RUNNER_TEMP/qihui-talib" -I Vendor/CLuaFormula/include -L "$RUNNER_TEMP/qihui-lua" -lqihuilua -lqihuitalib App/Models/TALibMath.swift App/Models/LuaFormulaRuntime.swift App/Models/FormulaEngine.swift App/Models/FormulaComposition.swift App/Models/MovingAverageConfiguration.swift App/Models/FuturesIndicatorMath.swift App/Models/MarketBar.swift App/Models/ChartDisplaySettings.swift App/Models/KLineIndicatorData.swift scripts/KLineIndicatorDataSelfTest.swift -o "$RUNNER_TEMP/klc-indicator-test"
           "$RUNNER_TEMP/klc-indicator-test"
+      - name: Verify bounded live window
+        run: |
+          swiftc App/Models/MarketBar.swift App/Models/KlineStartupMerge.swift scripts/KLineWindowSelfTest.swift -o "$RUNNER_TEMP/klc-window-test"
+          "$RUNNER_TEMP/klc-window-test"
       - run: bash scripts/prepare-klinechart.sh
-      - run: node --check ChartAssets/native-tools.js && node --check ChartAssets/indicators.js && node scripts/test-klc-indicator-bridge.js
+      - run: node --check ChartAssets/native-tools.js && node --check ChartAssets/indicators.js && node scripts/test-klc-indicator-bridge.js && node scripts/test-klc-window-bridge.js
       - run: swift scripts/generate-app-icon.swift
       - run: xcodegen generate
       - run: xcodebuild -project Futures.xcodeproj -scheme Futures -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/klc-dd" CODE_SIGNING_ALLOWED=NO build
