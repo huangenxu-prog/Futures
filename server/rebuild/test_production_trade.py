@@ -1,4 +1,6 @@
 import importlib
+import os
+from types import SimpleNamespace as NS
 import queue
 import threading
 from pathlib import Path
@@ -34,7 +36,28 @@ def test_production_transport_without_sdk(tmp_path, monkeypatch):
         def matches(self,username,password):
             return self.credentials==(username,password)
         def read(self):
-            return dict(trade_mode="simulation",simulation_orders=True,
+            account=NS(balance=100000., available=80000., margin=20000.,
+                       risk_ratio=float("nan"), commission=12.)
+            position=NS(pos_long=3,pos_short=0,volume_long_frozen=1,volume_short_frozen=0,
+                        pos_long_today=2,pos_long_his=1,volume_long_frozen_today=1,
+                        volume_long_frozen_his=0,pos_short_today=0,pos_short_his=0,
+                        volume_short_frozen_today=0,volume_short_frozen_his=0,
+                        open_price_long=2500.)
+            def order(status,remaining,**flags):
+                return NS(exchange_id="SHFE",instrument_id="rb2701",direction="BUY",
+                          offset="OPEN",limit_price=2500.,volume_orign=3,volume_left=remaining,
+                          status=status,last_msg="SDK原始消息",insert_date_time=1796000000000000000,
+                          **flags)
+            orders={"working":order("ALIVE",3,is_online=True),
+                    "partial":order("ALIVE",2,is_online=True),
+                    "terminal":order("FINISHED",2,is_dead=True,is_error=False),
+                    "filled":order("FINISHED",0,is_dead=True),
+                    "rejected":order("FINISHED",3,is_dead=True,is_error=True)}
+            fills={"fill1":NS(order_id="filled",exchange_id="SHFE",instrument_id="rb2701",
+                               direction="BUY",offset="OPEN",price=2500.,volume=3,
+                               trade_date_time=1796000000000000000)}
+            data=sdk.snapshot(account,{"SHFE.rb2701":position},orders,fills)
+            return dict(data,trade_mode="simulation",simulation_orders=True,
                         order_submission_enabled=True,snapshot_age_ms=self.age,
                         sdk_update_age_ms=60_000)
         def run(self):
@@ -65,7 +88,14 @@ def test_production_transport_without_sdk(tmp_path, monkeypatch):
         login=c.post(base+"login",json=creds)
         assert login.status_code==200
         bearer={"Authorization":"Bearer "+login.json()["token"]}
-        assert c.get(base+"snapshot",headers=bearer).json()["snapshot"]==login.json()["snapshot"]
+        snapshot_reply=c.get(base+"snapshot",headers=bearer)
+        assert snapshot_reply.json()["snapshot"]==login.json()["snapshot"]
+        fixture_dir=os.environ.get("QIHUI_WIRE_FIXTURE_DIR")
+        if fixture_dir:
+            out=Path(fixture_dir)
+            out.mkdir(parents=True,exist_ok=True)
+            (out/"trade-login.json").write_bytes(login.content)
+            (out/"trade-snapshot.json").write_bytes(snapshot_reply.content)
         assert c.post(base+"login",json=creds).status_code==429
         req=dict(id="b"*32,symbol="DCE.m2701",direction="BUY",offset="OPEN",quantity=1,price=2000)
         assert c.post(base+"order",headers=bearer,json=dict(req,quantity=True)).status_code==400

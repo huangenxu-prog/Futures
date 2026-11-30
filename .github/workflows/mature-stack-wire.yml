@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [rebuild/mature-stack]
-    paths: ['App/**','Vendor/**','server/rebuild/**','scripts/MarketWireIntegration.swift','scripts/test-lua-formula.sh','scripts/build-talib-host.sh','.github/workflows/mature-stack-wire.yml']
+    paths: ['App/**','Vendor/**','server/rebuild/**','scripts/MarketWireIntegration.swift','scripts/TradeWireIntegration.swift','scripts/test-lua-formula.sh','scripts/build-talib-host.sh','.github/workflows/mature-stack-wire.yml']
 jobs:
   server-fixtures:
     runs-on: ubuntu-latest
@@ -12,8 +12,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: pip install -r server/rebuild/requirements.txt -r server/rebuild/requirements-backtest.txt httpx
+      - run: pip install -r server/rebuild/requirements.txt -r server/rebuild/requirements-backtest.txt httpx pytest
       - run: python server/rebuild/generate_wire_fixtures.py "$RUNNER_TEMP/wire"
+      - run: QIHUI_WIRE_FIXTURE_DIR="$RUNNER_TEMP/wire" python -m pytest -q server/rebuild/test_production_trade.py
       - uses: actions/upload-artifact@v4
         with:
           name: offline-wire-fixtures
@@ -34,3 +35,19 @@ jobs:
         run: |
           swiftc -O -I Vendor/CTALib/Sources/CTALib/include -L "$RUNNER_TEMP/qihui-talib" -I Vendor/CLuaFormula/include -L "$RUNNER_TEMP/qihui-lua" -lqihuilua -lqihuitalib App/ThirdParty/LDSSE/*.swift App/Models/{MarketDataService,MarketBar,FuturesInstrument,PaperTrading,SSELineBuffer,SSEReceiveTrace,KlineStartupMerge,TALibMath,LuaFormulaRuntime,FormulaEngine,FormulaComposition,FuturesBacktest}.swift scripts/MarketWireIntegration.swift -o "$RUNNER_TEMP/wire-test"
           "$RUNNER_TEMP/wire-test" "$RUNNER_TEMP/wire"
+
+      - name: Verify actual trade replies with unmodified private Swift models
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          source=Path("App/Views/CloudTradingAccountView.swift").read_text()
+          start=source.index("private struct CloudSnapshot: Decodable {")
+          end=source.index("private enum CloudTradeError:",start)
+          body=source[start:end]
+          assert "private struct CloudReply: Decodable" in body
+          target=Path(os.environ["RUNNER_TEMP"])/"TradeWireHost.swift"
+          target.write_text("import Foundation\n"+body+Path("scripts/TradeWireIntegration.swift").read_text())
+          PY
+          swiftc App/Models/TradeQuotePolicy.swift "$RUNNER_TEMP/TradeWireHost.swift" -o "$RUNNER_TEMP/trade-wire"
+          "$RUNNER_TEMP/trade-wire" "$RUNNER_TEMP/wire"

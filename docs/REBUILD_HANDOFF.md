@@ -150,3 +150,6 @@
 
 ## 第二阶段：跨语言实际响应契约测试
 - 新增 Mature stack wire integration CI。Ubuntu 使用现行 FastAPI ASGI 路由、SDK 形状的离线样本、官方日归属函数、pandas Tick 均价及真实 Backtrader 子进程生成 HTTP/SSE 响应；macOS 直接编译生产 Swift 模型及 LaunchDarkly SSE 解析器，逐字节输入服务端 SSE，验证目录、主力、合约、期权、精确报价、K线/历史、分时缺失均价及回测输出。不是两个独立手写 JSON 样本。无真实 SDK 登录、无实际网络/真机、无生产代码变化。私有 HTTP KlineResponse 未直接调用，K线使用生产 CandlePush 解码与 source 字段检查。实际 CI 待确认。
+
+## 第二阶段：交易跨语言协议验收
+- 现行 FastAPI 模拟交易测试使用共享 trade_gateway.snapshot 生成完整 SDK 形状账户/持仓/委托/成交样本，并在独立 wire CI 导出实际 login、snapshot HTTP 响应。macOS 原样提取 CloudTradingAccountView.swift 中私有 CloudSnapshot/CloudReply 与现有 TradeQuotePolicy 编译，验证缺失字段、分仓可平量、挂单/部分成交/终结/全成/拒绝状态及原始消息。保留原有模拟登录、下单、撤单、退出测试；无真实交易、无生产代码修改。仅测试源码中实际解码类型，不是真机网络或 UI 自动化。
