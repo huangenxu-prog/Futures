@@ -3,7 +3,7 @@ name: iOS Device IPA
 on:
   workflow_dispatch:
   push:
-    branches: [main, test]
+    branches: [main, test, rebuild/mature-stack]
     paths:
       - '.github/workflows/ios-device-ipa.yml'
       - 'App/**'
