@@ -354,6 +354,7 @@ class Session:
             return result
 
 class Handler(BaseHTTPRequestHandler):
+    """Legacy transport retained exclusively for the existing live read-only service."""
     def log_message(self, *args):
         pass
 
@@ -381,7 +382,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def handle_request(self, method):
         global SESSION, LAST_LOGIN
-        if not self.authorized():
+        if TRADE_MODE != "live_readonly" or not self.authorized():
             return self.reply(403)
         if self.path == PREFIX + "login" and method == "POST":
             try:
@@ -452,45 +453,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"snapshot": data}) if data is not None else self.reply(503)
         if method != "POST" or self.path not in (PREFIX + "order", PREFIX + "cancel"):
             return self.reply(405)
-        if s.mode != "simulation":
-            return self.reply(403)
-        if data is None:
-            return self.reply(503)
-        age = data.get("snapshot_age_ms")
-        action = self.path[len(PREFIX):]
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= 8192:
-                return self.reply(400)
-            body = json.loads(self.rfile.read(length))
-            payload = validate_order(body) if action == "order" else body["id"]
-            if action == "cancel" and (not isinstance(payload, str) or not 0 < len(payload) <= 128):
-                return self.reply(400)
-        except (ValueError, TypeError, KeyError, OSError, OverflowError):
-            return self.reply(400)
-        done, result = threading.Event(), {}
-        with LOCK:
-            if MAINTENANCE.is_set():
-                return self.reply(503, {"error": "maintenance"})
-            if s is not SESSION or s.stop.is_set() or not equal(self.headers.get("Authorization", ""), "Bearer " + s.token):
-                return self.reply(401)
-            if s.inflight:
-                return self.reply(409)
-            try:
-                s.inflight += 1
-                s.commands.put_nowait((action, payload, done, result))
-            except queue.Full:
-                s.inflight -= 1
-                return self.reply(429)
-        if not done.wait(12):
-            with LOCK:
-                if not done.is_set():
-                    if not result.get("started"):
-                        result["abandoned"] = True
-                    audit("command_wait_timeout", action=action, id=payload[0] if action == "order" else payload)
-                    return self.reply(503)
-        status = result.get("status", 503)
-        return self.reply(status, {"broker_acknowledged": False, "local_request_processed": True} if status == 200 else None)
+        # This legacy transport never admits a trading command.
+        return self.reply(403)
 
 def drain_session(timeout=30):
     """Stop admission, wait for local command processing, then close SDK worker.
@@ -540,20 +504,16 @@ def start_configured_session():
 
 
 def main():
+    if TRADE_MODE != "live_readonly":
+        raise SystemExit("Legacy simulation HTTP entry retired; use server.rebuild.production_trade:app_factory")
     if len(ACCESS) < 32:
-        raise SystemExit("Set a private QIHUI_TRADE_ACCESS_KEY of at least 32 characters")
-    if TRADE_MODE not in ("simulation", "live_readonly"):
-        raise SystemExit("Unsupported QIHUI_TRADE_MODE")
-    if TRADE_MODE == "live_readonly":
-        if not all(os.environ.get(k) for k in ("QIHUI_LIVE_BROKER", "QIHUI_LIVE_ACCOUNT", "QIHUI_LIVE_PASSWORD")):
-            raise SystemExit("Live read-only account configuration missing")
-        if ACCESS == os.environ.get("QIHUI_TRADE_ACCESS_KEY", ""):
-            raise SystemExit("Live read-only access key must differ from simulation")
-        configure_audit("live-readonly-audit.jsonl")
-        port = 8767
-    else:
-        configure_audit("trade-audit.jsonl")
-        port = 8766
+        raise SystemExit("Set a private QIHUI_LIVE_READONLY_ACCESS_KEY of at least 32 characters")
+    if not all(os.environ.get(k) for k in ("QIHUI_LIVE_BROKER", "QIHUI_LIVE_ACCOUNT", "QIHUI_LIVE_PASSWORD")):
+        raise SystemExit("Live read-only account configuration missing")
+    if ACCESS == os.environ.get("QIHUI_TRADE_ACCESS_KEY", ""):
+        raise SystemExit("Live read-only access key must differ from simulation")
+    configure_audit("live-readonly-audit.jsonl")
+    port = 8767
     def request_maintenance(signum, frame):
         MAINTENANCE.set()
 

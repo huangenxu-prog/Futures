@@ -26,7 +26,7 @@
 | 委托身份与成交状态 | 原 trade_gateway.OrderIntentLedger、Session；TradeQuotePolicy.PendingBook | 用户明确选择 B：删除自研持久化和内存意图账本、客户端待确认锁；SDK 委托集合与 order_id 为唯一委托来源。未验证 SDK 跨重启幂等；不自动重发，升级前核对待确认委托。旧数据库/Keychain 数据不销毁。 |
 | 逐笔平仓盈亏 | 原 trade_gateway.ClosedProfitTracker、close_profit_points | 用户明确选择 A：删除估算、附加订阅、数据库读写及成交列表估算列；保留官方账户平仓盈亏与成交。历史表不删除。 |
 | SDK 会话退出与恢复（交易网关） | 原 trade_gateway.RecoverySupervisor；保留 drain_session、SDK Session | 用户明确选择 B：删除会话终止后的自动重登监督器及退避；SDK 内部网络重连交由 SDK。可选配置仅在进程启动时登录一次，SDK 会话彻底终止后须明确重新登录；不重放交易请求。保留维护排空与官方 SDK 关闭。真实断网与重登尚待验收。 |
-| 旧运行入口 | server/market_gateway.py、trade_gateway.Handler、既有固定版本部署脚本 | 尚未完成最新生产切换，保留正在运行或回退可能依赖的入口；旧 HTTP 模拟入口不再是新 FastAPI 的运行路径 |
+| 旧运行入口 | 原 server/market_gateway.py、旧 HTTP 模拟入口、已封存的旧部署脚本 | 用户选择 B：删除旧行情入口、旧预热脚本、已封存旧部署脚本及重复模拟交易路由；历史版本仍在 Git。保留当前 FastAPI 行情/模拟入口、共享 SDK Session、尚有独立用途的实盘只读 HTTP 入口、现有固定版本回滚证据与部署脚本。服务器现状未复核，不执行删除或部署。 |
 | 图表坐标与交互 | TradingSessionAxis、DirectChartFeed、ProfessionalChartHost、KlineStartupMerge | 现有图表/分页/复盘体验需保留，均非新的行情源或独立撮合算法；不改 TradingChart 上游 |
 | 国内指标组合及脚本 ABI | FuturesIndicatorMath.kdj、qh_lua_formula.c、qihui_talib_bridge.c、FormulaComposition | 官方 TA-Lib 数值原语与 Lua 运行时已接入；KDJ、HMA、DMA、REF、CROSS、国内 SMA 及自定义序列绘图的现行语义未发现可直接等价替代的完整 API |
 | 回测策略业务条件 | ohlc_backtest.py Strategy、FuturesBacktest.swift | Backtrader 原生 broker 负责撮合/手续费/盈亏；用户参数、开平仓信号与止损止盈策略仍是应用业务规则，不将其误称为独立撮合引擎 |

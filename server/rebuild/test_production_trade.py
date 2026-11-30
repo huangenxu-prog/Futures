@@ -82,7 +82,9 @@ def test_production_transport_without_sdk(tmp_path, monkeypatch):
         assert c.get(base+"snapshot").status_code==401
         creds={"username":"u","password":"secret","mode":"simulation"}
         assert c.post(base+"login",json=dict(creds,mode="live_readonly")).status_code==400
-        assert c.post(base+"login",json=[]).status_code==400
+        for invalid in (None, [], [1], 1, True, "login"):
+            assert c.post(base+"login",json=invalid).status_code==400
+        assert sdk.SESSION is None
         login=c.post(base+"login",json=creds)
         assert login.status_code==200
         bearer={"Authorization":"Bearer "+login.json()["token"]}
@@ -98,6 +100,10 @@ def test_production_transport_without_sdk(tmp_path, monkeypatch):
             (out/"trade-snapshot.json").write_bytes(snapshot_reply.content)
         assert c.post(base+"login",json=creds).status_code==429
         req=dict(id="b"*32,symbol="DCE.m2701",direction="BUY",offset="OPEN",quantity=1,price=2000)
+        for action in ("order","cancel"):
+            for invalid in (None, [], 1, False, "invalid"):
+                assert c.post(base+action,headers=bearer,json=invalid).status_code==400
+        assert sdk.SESSION.calls==[]
         assert c.post(base+"order",headers=bearer,json=dict(req,quantity=True)).status_code==400
         assert c.post(base+"order",headers=bearer,json=dict(req,price="2000")).status_code==400
         assert c.post(base+"order",headers=bearer,json=dict(req,offset="CLOSETODAY")).status_code==400

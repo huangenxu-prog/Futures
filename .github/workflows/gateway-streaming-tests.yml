@@ -1,49 +1,22 @@
 name: Gateway Streaming Tests
-
 on:
   push:
     branches: [main, test]
-    paths:
-      - 'server/**'
-      - '.github/workflows/gateway-streaming-tests.yml'
+    paths: ['server/**', '.github/workflows/gateway-streaming-tests.yml']
   workflow_dispatch:
-
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          fetch-depth: 0
-      - name: Python syntax and offline stream checks
+          python-version: '3.11'
+      - run: pip install -r server/rebuild/requirements.txt -r server/rebuild/requirements-backtest.txt pytest httpx
+      - name: Verify current gateway contracts and retired entrypoints
         run: |
-          python3 -m py_compile server/market_gateway.py server/upgrade_gateway.py server/diagnose_kline.py server/benchmark_cold_kline.py server/prefetch_main_history.py
-          python3 -m unittest discover -s server -p 'test_gateway_stream.py' -v
-      - name: Verify archived deployment entrypoints are blocked
-        run: python3 -m unittest discover -s server -p 'test_legacy_deployment_guard.py' -v
-      - name: Verify read-only market baseline audit
-        run: python3 -m unittest discover -s server -p 'test_inspect_market_baseline.py' -v
-      - name: Verify offline K-line sample identity and completed overlap
-        run: python3 -m unittest discover -s server -p 'test_audit_kline_samples.py' -v
-      - name: Check full-market historical cache planner
-        run: python3 -m unittest discover -s server -p 'test_prefetch_main_history.py' -v
-      - name: Verify Ubuntu 24.04 bootstrap
-        run: bash server/test_bootstrap.sh
-      - name: Verify IP HTTPS installer
-        run: bash server/test_ip_https.sh
-      - name: Verify whole-market installer
-        run: |
-          python3 -m py_compile server/install_aliyun_main_prefetch.py
-          python3 -m unittest discover -s server -p 'test_install_aliyun_main_prefetch.py' -v
-      - name: Verify Alibaba systemd updater
-        run: bash server/test_aliyun_update.sh
-      - name: Verify safe gateway updater
-        run: bash server/test_gateway_upgrade.sh
-      - name: Verify simulation trading gateway
-        run: |
-          python3 -m py_compile server/trade_gateway.py server/upgrade_trade_gateway.py
-          python3 -m unittest discover -s server -p 'test_trade_gateway.py' -v
-          python3 -m unittest discover -s server -p 'test_trade_order_state.py' -v
-          python3 -m unittest discover -s server -p 'test_trade_session_recovery.py' -v
-      - name: Verify audit deployment delta round trip
-        run: python3 server/upgrade_audit_offline.py self-test
+          python -m pytest -q server/rebuild
+          python -m unittest discover -s server -p 'test_trade_*.py'
+          python -m unittest discover -s server -p 'test_legacy_deployment_guard.py'
+          python -m unittest discover -s server -p 'test_inspect_market_baseline.py'
+          python -m unittest discover -s server -p 'test_audit_kline_samples.py'

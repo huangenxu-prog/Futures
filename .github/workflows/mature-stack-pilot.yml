@@ -42,4 +42,6 @@ jobs:
           python -m compileall -q market.py test_market.py
           python -m pytest -q
       - name: Verify reused simulation safety and recovery rules
-        run: python -m unittest discover -s server -p "test_trade_*.py"
+        run: |
+          python -m unittest discover -s server -p "test_trade_*.py"
+          python -m unittest discover -s server -p "test_legacy_deployment_guard.py"

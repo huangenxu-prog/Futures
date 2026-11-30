@@ -8,15 +8,19 @@ class CommandQueueTests(unittest.TestCase):
         with patch.object(g, "TRADE_MODE", "simulation"), patch.object(g.threading.Thread, "start"):
             return g.Session("test", "password")
 
-    def handler(self, session, action, payload):
-        import io
-        import json
-        from types import SimpleNamespace
-        from unittest.mock import Mock
-        raw = json.dumps(payload).encode("utf-8")
-        return SimpleNamespace(path=g.PREFIX + action,
-            headers={"Content-Length": str(len(raw)), "Authorization": "Bearer " + session.token},
-            rfile=io.BytesIO(raw), authorized=lambda: True, reply=Mock())
+    def dispatch(self, session, action, payload, status, event=None):
+        from contextlib import nullcontext
+        from fastapi import HTTPException
+        from server.rebuild import production_trade as p
+        with patch.object(p, "sdk", g), patch.object(g, "TRADE_MODE", "simulation"):
+            app = p.create_app("a"*32)
+            route = next(r for r in app.routes if r.path == g.PREFIX + action)
+            body = p.Order(**payload) if action == "order" else p.Cancel(**payload)
+            event_patch = patch.object(p.threading, "Event", return_value=event) if event is not None else nullcontext()
+            with patch.object(g, "SESSION", session), patch.object(g, "MAINTENANCE", g.threading.Event()):
+                with event_patch, self.assertRaises(HTTPException) as caught:
+                    route.endpoint(body, authorization="Bearer " + session.token)
+            self.assertEqual(caught.exception.status_code, status)
 
     def order(self, oid, **changes):
         return dict(dict(id=oid, symbol="CZCE.SR701", direction="BUY", offset="OPEN",
@@ -24,7 +28,7 @@ class CommandQueueTests(unittest.TestCase):
 
     def ready_session(self):
         s = self.session()
-        s.data = {"account": {}}
+        s.data = {"account": {}, "trade_mode": "simulation", "simulation_orders": True, "order_submission_enabled": True}
         s.snapshot_monotonic = g.time.monotonic()
         return s
 
@@ -44,10 +48,7 @@ class CommandQueueTests(unittest.TestCase):
     def test_single_inflight_admission_rejects_second_request(self):
         s = self.ready_session()
         s.inflight = 1
-        h = self.handler(s, "order", self.order("a"*32))
-        with patch.object(g, "SESSION", s), patch.object(g, "MAINTENANCE", g.threading.Event()):
-            g.Handler.handle_request(h, "POST")
-        h.reply.assert_called_once_with(409)
+        self.dispatch(s, "order", self.order("a"*32), 409)
         self.assertEqual(s.inflight, 1)
         self.assertTrue(s.commands.empty())
 
@@ -56,13 +57,10 @@ class CommandQueueTests(unittest.TestCase):
         for action, payload in (("order", self.order("c"*32)), ("cancel", {"id": "c"*32})):
             with self.subTest(action=action):
                 s = self.ready_session()
-                h = self.handler(s, action, payload)
                 e = Mock()
                 e.wait.return_value = False
                 e.is_set.return_value = False
-                with patch.object(g, "SESSION", s), patch.object(g, "MAINTENANCE", g.threading.Event()), patch.object(g.threading, "Event", return_value=e):
-                    g.Handler.handle_request(h, "POST")
-                h.reply.assert_called_once_with(503)
+                self.dispatch(s, action, payload, 503, e)
                 self.assertTrue(s.commands.queue[0][3]["abandoned"])
                 api = Mock()
                 self.run_worker(s, api)
@@ -74,7 +72,6 @@ class CommandQueueTests(unittest.TestCase):
     def test_started_timeout_is_uncertain_and_not_replayed(self):
         from unittest.mock import Mock
         s = self.ready_session()
-        h = self.handler(s, "order", self.order("d"*32))
         e = Mock()
         e.wait.return_value = False
         e.is_set.return_value = False
@@ -82,9 +79,8 @@ class CommandQueueTests(unittest.TestCase):
         def started(item):
             item[3]["started"] = True
             enqueue(item)
-        with patch.object(g, "SESSION", s), patch.object(g, "MAINTENANCE", g.threading.Event()), patch.object(g.threading, "Event", return_value=e), patch.object(s.commands, "put_nowait", side_effect=started):
-            g.Handler.handle_request(h, "POST")
-        h.reply.assert_called_once_with(503)
+        with patch.object(s.commands, "put_nowait", side_effect=started):
+            self.dispatch(s, "order", self.order("d"*32), 503, e)
         self.assertFalse(s.commands.queue[0][3].get("abandoned"))
         api = Mock()
         self.run_worker(s, api)
@@ -95,10 +91,7 @@ class CommandQueueTests(unittest.TestCase):
         s = self.ready_session()
         for _ in range(s.commands.maxsize):
             s.commands.put_nowait(None)
-        h = self.handler(s, "order", self.order("e"*32))
-        with patch.object(g, "SESSION", s), patch.object(g, "MAINTENANCE", g.threading.Event()):
-            g.Handler.handle_request(h, "POST")
-        h.reply.assert_called_once_with(429)
+        self.dispatch(s, "order", self.order("e"*32), 429)
         self.assertEqual(s.inflight, 0)
         self.assertEqual(s.commands.qsize(), s.commands.maxsize)
 
