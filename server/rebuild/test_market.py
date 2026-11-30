@@ -409,7 +409,7 @@ def test_ios_favorite_warm_and_interactive_instruments(tmp_path):
             assert candles(label).json()["detail"] == "kline_not_ready"
             assert (sdk, 300) in store.keys
             client.portal.call(store.publish, (sdk, 300), (bar(100),))
-            assert candles(label).json() == {"symbol": label, "period": 300, "bars": [bar(100)]}
+            assert candles(label).json() == {"symbol": label, "period": 300, "bars": [bar(100)], "source": "live"}
         assert len(store.keys) == 7
 
 def test_candle_frames_preserve_earlier_corrections_and_skipped_ticks():
