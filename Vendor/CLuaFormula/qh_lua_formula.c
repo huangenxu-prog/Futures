@@ -111,6 +111,22 @@ static int plot(lua_State *L) {
     return 0;
 }
 typedef TA_RetCode (*Kernel)(int,int,const double*,int,int*,int*,double*);
+static int filtered_series(const double *x,int count,int p,double *y,double *out,Kernel kernel) {
+    for(int i=0;i<count;i++)y[i]=NAN;
+    for(int start=0;start<count;){
+        if(!isfinite(x[start])){start++;continue;}
+        int end=start+1;while(end<count&&isfinite(x[end]))end++;
+        if(p==1){for(int i=start;i<end;i++)y[i]=x[i];}
+        else if(end-start>=p){
+            int begin=0,n=0;
+            if(kernel(0,end-start-1,x+start,p,&begin,&n,out)!=TA_SUCCESS||
+               begin<0||n<0||begin+n>end-start)return 0;
+            for(int i=0;i<n;i++)y[start+begin+i]=out[i];
+        }
+        start=end;
+    }
+    return 1;
+}
 static int indicator(lua_State *L) {
     Context *c=context(L);
     if(++c->calls>128) return luaL_error(L,"indicator call limit");
@@ -120,28 +136,19 @@ static int indicator(lua_State *L) {
     int selector=(int)lua_tointeger(L,lua_upvalueindex(1));
     Kernel kernels[]={TA_SMA,TA_EMA,TA_WMA,TA_MAX,TA_MIN,TA_SUM};
     if(selector<0 || selector>=6) return luaL_error(L,"invalid indicator");
-    /* Lua-managed scratch survives a Lua allocation error without C leaks. */
-    double *input=lua_newuserdatauv(L,(size_t)(c->count?c->count:1)*sizeof(double),0);
-    double *output=lua_newuserdatauv(L,(size_t)(c->count?c->count:1)*sizeof(double),0);
+    /* Reuse the same TA-Lib gap alignment for all rolling kernels.
+       Scratch is VM-owned, including on allocation failure. */
+    size_t stride=(size_t)(c->count?c->count:1);
+    double *buf=lua_newuserdatauv(L,3*stride*sizeof(double),0);
+    double *input=buf,*aligned=buf+stride,*output=buf+2*stride;
     for(int i=0;i<c->count;i++){
         lua_rawgeti(L,1,i+1);input[i]=number_or_nan(L,-1);lua_pop(L,1);
     }
+    if(!filtered_series(input,c->count,(int)period,aligned,output,kernels[selector]))
+        return luaL_error(L,"TA-Lib calculation failed");
     new_series(L,c->count);
     int table=lua_gettop(L);
-    for(int i=0;i<c->count;i++){lua_pushboolean(L,0);lua_rawseti(L,table,i+1);}
-    for(int start=0;start<c->count;){
-        if(!isfinite(input[start])){start++;continue;}
-        int end=start+1;while(end<c->count&&isfinite(input[end]))end++;
-        if(period==1){
-            for(int i=start;i<end;i++){push_value(L,input[i]);lua_rawseti(L,table,i+1);}
-        }else if(end-start>=period){
-            int begin=0,n=0;
-            TA_RetCode rc=kernels[selector](0,end-start-1,input+start,(int)period,&begin,&n,output);
-            if(rc!=TA_SUCCESS || begin<0 || n<0 || begin+n>end-start) return luaL_error(L,"TA-Lib calculation failed");
-            for(int i=0;i<n;i++){push_value(L,output[i]);lua_rawseti(L,table,start+begin+i+1);}
-        }
-        start=end;
-    }
+    for(int i=0;i<c->count;i++){push_value(L,aligned[i]);lua_rawseti(L,table,i+1);}
     return 1;
 }
 /* Explicit-alpha SMA and Wilder use their own defined seed. Standard EMA,
@@ -163,22 +170,6 @@ static int smooth_series(const double *x,int count,int seed_period,double alpha,
             if(QH_EMA_ALPHA(scratch,end-seed+1,alpha,&begin,&n,out)!=TA_SUCCESS||begin!=1||n!=end-seed)return 0;
             for(int i=0;i<n;i++)y[seed+i]=out[i];
             y[seed]=value;
-        }
-        start=end;
-    }
-    return 1;
-}
-static int filtered_series(const double *x,int count,int p,double *y,double *out,Kernel kernel) {
-    for(int i=0;i<count;i++)y[i]=NAN;
-    for(int start=0;start<count;){
-        if(!isfinite(x[start])){start++;continue;}
-        int end=start+1;while(end<count&&isfinite(x[end]))end++;
-        if(p==1){for(int i=start;i<end;i++)y[i]=x[i];}
-        else if(end-start>=p){
-            int begin=0,n=0;
-            if(kernel(0,end-start-1,x+start,p,&begin,&n,out)!=TA_SUCCESS||
-               begin<0||n<0||begin+n>end-start)return 0;
-            for(int i=0;i<n;i++)y[start+begin+i]=out[i];
         }
         start=end;
     }

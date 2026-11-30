@@ -53,6 +53,17 @@ int main(void){
     assert(run("plot('std1',STD(C,1),'auto',1)")==1&&values[0]==0);
     assert(run("plot('gap',EMA(OI_CHANGE,3),'auto',1)")==1&&isnan(values[0])&&isnan(values[2])&&isnan(values[3])&&values[5]==5);
     assert(run("plot('gap_wilder',WILDER(OI_CHANGE,3),'auto',1)")==1&&isnan(values[3])&&isnan(values[4])&&values[5]==5);
+    /* Every rolling kernel shares warm-up, period-one and gap rules. */
+    const char *kernels[]={"MA","EMA","WMA","HHV","LLV","SUM","DEMA","TEMA"};
+    char source[200];
+    for(size_t k=0;k<sizeof(kernels)/sizeof(kernels[0]);k++){
+        snprintf(source,sizeof(source),"plot('unit',%s(OI_CHANGE,1),'auto',1)",kernels[k]);
+        assert(run(source)==1&&values[0]==5&&isnan(values[2])&&values[3]==5);
+        snprintf(source,sizeof(source),"plot('gap',%s(OI_CHANGE,3),'auto',1)",kernels[k]);
+        assert(run(source)==1&&isnan(values[0])&&isnan(values[2])&&isnan(values[3])&&isnan(values[4]));
+        int first=(k==6?7:k==7?9:5);
+        assert(isfinite(values[first])&&fabs(values[first]-(k==5?15:5))<1e-9);
+    }
     puts("Lua 5.4 sandbox, native compatible smoothing, fields and styles passed");
     return 0;
 }

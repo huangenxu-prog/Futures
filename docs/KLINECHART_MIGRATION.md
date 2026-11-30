@@ -18,3 +18,6 @@ The app's first launch on the clean single-engine version removes explicitly nam
 
 ## Window and transport verification
 Use the existing per-period history budget as a bound on the live window (never truncate a supplied SDK snapshot). Added Swift window tests for authoritative overlap and long streams and a JS public-API harness for transport callback ordering and stale history after a contract change. The JS harness is not a substitute for the real engine's device replay and physical gestures. No server changes.
+
+## Numerical layer audit
+Lua 5.4 is the only script VM; TA-Lib supplies MA/EMA/WMA, extrema, SUM, DEMA/TEMA, STD, ATR and SAR. Consolidated duplicate missing-data alignment in the C adapter into one helper, using the same upstream numerical kernels and warm-up semantics. The Chinese SMA, Wilder seed, HMA composition, dynamic DMA, REF and CROSS remain explicit formula semantics, not competing chart engines. KDJ retains its existing seed/J definition; its underlying EMA and extrema are TA-Lib. QH_EMA_ALPHA is a thin call to TA_INT_EMA (internal API of the pinned vendor version, not an independent calculation). No new compatibility layer. Added tests for each common rolling kernel with period one and gaps. Native KLineChart indicators remain separate choices with their own upstream definitions.
