@@ -68,7 +68,6 @@ struct ProfessionalChartHost: View {
     @State private var displaySettings = ChartDisplaySettings.load()
     @State private var sessionAxis = TradingSessionAxis()
     @State private var drawingsRestored = false
-    @State private var historyDepth = 0
     @State private var exhaustedHistoryBefore: Int64?
     @State private var historyTask: Task<Void, Never>?
 
@@ -567,54 +566,32 @@ struct ProfessionalChartHost: View {
             return
         }
         do {
-            // TqSdk's rolling serial has a bounded depth. Expand the lookback
-            // only when needed; the chart keeps the user's historical anchor.
-            while !Task.isCancelled {
-                let requested = min(KlineStartupMerge.historyPageCount, remainingHistory)
-                guard requested > 0 else { model.hasMoreHistory = false; return }
-                // Upstream serial depth may exceed the local visible history budget.
-                // Never change the backtest endpoint's limit.
-                let depthLimit = min(8964, max(500, historyBudget + 300))
-                historyDepth = min(depthLimit, max(historyDepth, model.series.count + requested))
-                let page: (bars: [MarketBar], retryAfter: Int?)
-                let requestStarted = DevicePerformanceCapture.shared.beginTiming()
-                do {
-                    page = try await MarketDataService.fetchOlderPage(
-                        symbol: symbol, period: period, before: before,
-                        count: max(5, requested), depth: historyDepth
-                    )
-                    DevicePerformanceCapture.shared.endTiming("history_request", requestStarted, detail: "symbol=\(symbol) period=\(period) depth=\(historyDepth) requested=\(requested) returned=\(page.bars.count) retry=\(page.retryAfter ?? 0)")
-                } catch {
-                    DevicePerformanceCapture.shared.endTiming("history_request", requestStarted, detail: "symbol=\(symbol) period=\(period) depth=\(historyDepth) failed=true cancelled=\(Task.isCancelled)")
-                    throw error
-                }
-                try Task.checkCancellation()
-                let older = Array(page.bars.filter { $0.time >= historyCutoff }.suffix(min(requested, remainingHistory)))
-                if older.isEmpty && !page.bars.isEmpty { model.hasMoreHistory = false; return }
-                if !older.isEmpty {
-                    sessionAxis.register(older.map(\.time), period: period)
-                    model.prependHistory(ChartSeries(candles: older.map(chartCandle),
-                                                     interval: interval))
-                    historyDepth = min(depthLimit, historyDepth + 300)
-                    if remainingHistory == 0 || older.count < page.bars.count || (older.count < requested && historyDepth == depthLimit) {
-                        model.hasMoreHistory = false
-                    }
-                    return
-                }
-                if page.retryAfter != nil {
-                    exhaustedHistoryBefore = before
-                    // No older bars at two depths; stop this chart's search.
-                    // Reopening the chart can retry a transient upstream gap.
-                    model.hasMoreHistory = false
-                    return
-                }
-                if historyDepth >= depthLimit {
-                    exhaustedHistoryBefore = before
-                    model.hasMoreHistory = false
-                    model.isLoadingHistory = false
-                    return
-                }
-                historyDepth = min(depthLimit, historyDepth + 300)
+            let requested = min(KlineStartupMerge.historyPageCount, remainingHistory)
+            guard requested > 0 else { model.hasMoreHistory = false; return }
+            let depth = min(8964, min(max(500, historyBudget + 300), max(500, model.series.count + requested)))
+            let requestStarted = DevicePerformanceCapture.shared.beginTiming()
+            let page: [MarketBar]
+            do {
+                page = try await MarketDataService.fetchOlder(
+                    symbol: symbol, period: period, before: before,
+                    count: max(5, requested), depth: depth
+                )
+                DevicePerformanceCapture.shared.endTiming("history_request", requestStarted, detail: "symbol=\(symbol) period=\(period) depth=\(depth) requested=\(requested) returned=\(page.count)")
+            } catch {
+                DevicePerformanceCapture.shared.endTiming("history_request", requestStarted, detail: "symbol=\(symbol) period=\(period) depth=\(depth) failed=true cancelled=\(Task.isCancelled)")
+                throw error
+            }
+            try Task.checkCancellation()
+            let older = Array(page.filter { $0.time >= historyCutoff }.suffix(min(requested, remainingHistory)))
+            guard !older.isEmpty else {
+                exhaustedHistoryBefore = before
+                model.hasMoreHistory = false
+                return
+            }
+            sessionAxis.register(older.map(\.time), period: period)
+            model.prependHistory(ChartSeries(candles: older.map(chartCandle), interval: interval))
+            if remainingHistory == 0 || older.count < page.count || older.count < requested {
+                model.hasMoreHistory = false
             }
         } catch is CancellationError {
             model.isLoadingHistory = false

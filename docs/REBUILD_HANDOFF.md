@@ -83,3 +83,7 @@
 - /v1/klines 删除 archive 回退：只返回当前 TqSdk 完整序列。local/ready_only 保留为兼容现有运维验收的即时只读查询参数，无就绪数据返回503，不自动建立订阅，也不再从磁盘补旧行情。/v1/history 继续承担历史翻页。
 - Snapshots 不再保留完整 latest 备用窗口；断开后仅记录每合约周期末根时间戳以维持已有时间单调性检查，不保存或回放旧快照。测试验证归档有数据而实时未就绪时仍返回503、历史接口可用、实时与兼容即时查询一致。
 - 行情任务本身已使用 TqSdk get_kline_serial、register_update_notify、create_task 和 wait_update。ASGI 与 SDK 跨线程使用 Python 标准 queue，尚未找到可直接替代现有订阅桥接并保留全部合约功能的官方组件。未删除正在使用的调度桥接；未改变服务器部署。
+
+## 历史分页客户端精简
+- `/v1/history` 已按时间升序返回严格早于 before 的非空完整页。客户端删除二次排序、字典去重、历史重试深度状态及旧 retry_after_seconds 协议；仅验证页身份与顺序。回测使用 Swift Array 前置标准操作，图表继续 TradingChart 原生 prependHistory。原有历史根数和时间限制不变。
+- 服务端专业历史接口自身已有 SDK 下载缓存，是否具备所需权限未核实；现有 SQLite 历史归档仍保留，以免删除既有历史覆盖。无生产部署。

@@ -38,7 +38,6 @@ private struct KlineResponse: Decodable {
     let symbol: String
     let period: Int?
     let bars: [MarketBar]
-    let retry_after_seconds: Int?
     let source: String?
 }
 
@@ -421,13 +420,6 @@ enum MarketDataService {
         symbol: String, period: Int, before: Int64,
         count: Int = 300, depth: Int = 1100
     ) async throws -> [MarketBar] {
-        try await fetchOlderPage(symbol: symbol, period: period, before: before, count: count, depth: depth).bars
-    }
-
-    static func fetchOlderPage(
-        symbol: String, period: Int, before: Int64,
-        count: Int = 300, depth: Int = 1100
-    ) async throws -> (bars: [MarketBar], retryAfter: Int?) {
         let url = try baseURL().appendingPathComponent("v1/history")
             .appending(queryItems: [
                 URLQueryItem(name: "symbol", value: symbol),
@@ -447,7 +439,11 @@ enum MarketDataService {
                 requestedSymbol: symbol, requestedPeriod: period, requirePeriod: true) else {
             throw MarketDataError.invalidResponse
         }
-        return (result.bars.filter { $0.time < before }.sorted { $0.time < $1.time }, result.retry_after_seconds)
+        guard !result.bars.isEmpty, result.bars.allSatisfy({ $0.time < before }),
+              zip(result.bars, result.bars.dropFirst()).allSatisfy({ $0.0.time < $0.1.time }) else {
+            throw MarketDataError.invalidResponse
+        }
+        return result.bars
     }
 
     /// Read-only backtest: seed with the gateway SDK snapshot, then page the archive.
@@ -474,26 +470,16 @@ enum MarketDataService {
 
     static func backtestHistory(symbol: String, period: Int, count: Int) async throws -> [MarketBar] {
         let wanted = max(1, count)
-        var indexed: [Int64:MarketBar] = [:]
-        // Do not treat an archived tail as the latest market snapshot.
-        let recent = try await fetch(symbol:symbol,period:period,count:min(500,max(5,wanted)))
-        for bar in recent { indexed[bar.time] = bar }
-        guard var before = indexed.keys.min() else { throw MarketDataError.noData }
-        var depth = min(8964, max(1200, min(wanted, 8964)))
-        while indexed.count < wanted {
+        var history = try await fetch(symbol:symbol,period:period,count:min(500,max(5,wanted)))
+        let depth = min(8964, max(1200, wanted))
+        while history.count < wanted {
             try Task.checkCancellation()
-            let page = try await fetchOlderPage(symbol:symbol,period:period,before:before,
-                count:min(300,max(5,wanted-indexed.count)),depth:depth)
-            let valid = page.bars.filter { $0.time < before }
-            if let next = valid.map(\.time).min(), next < before {
-                for bar in valid { indexed[bar.time] = bar }
-                before = next
-            } else {
-                if page.retryAfter != nil || depth == 8964 { break }
-                depth = min(8964, depth + 1200)
-            }
+            guard let before = history.first?.time else { throw MarketDataError.noData }
+            let older = try await fetchOlder(symbol:symbol,period:period,before:before,
+                count:min(300,max(5,wanted-history.count)),depth:depth)
+            history.insert(contentsOf: older, at: 0)
         }
-        return Array(indexed.values.sorted { $0.time < $1.time }.suffix(wanted))
+        return Array(history.suffix(wanted))
     }
 
     static func fetch(symbol: String, period: Int, count: Int = 100) async throws -> [MarketBar] {
