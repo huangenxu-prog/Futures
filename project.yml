@@ -5,6 +5,10 @@ options:
     iOS: "18.0"
   createIntermediateGroups: true
 packages:
+  NativeKLineView:
+    path: .native-chart-deps/NativeKLineView
+  CandleKit:
+    path: .native-chart-deps/CandleKit
   CTALib:
     path: Vendor/CTALib
   CLuaFormula:
@@ -22,6 +26,9 @@ targets:
       - path: ChartAssets
         type: folder
     dependencies:
+      - package: NativeKLineView
+      - package: CandleKit
+        product: CandleKit
       - package: CTALib
         product: CTALib
       - package: CLuaFormula

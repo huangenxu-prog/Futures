@@ -11,6 +11,7 @@ struct QihuiSettingsView: View {
     let favoriteIDs: [String]
     let mainCodes: [String:String]
     private enum SettingsGroup: String { case general, quote, candle, chart, trade, server }
+    @AppStorage(QihuiChartEngine.storageKey) private var chartEngine = QihuiChartEngine.initial.rawValue
     @State private var expandedGroup: SettingsGroup?
     @State private var captureRunning = DevicePerformanceCapture.shared.running
     @State private var reportCopied = false
@@ -99,6 +100,9 @@ struct QihuiSettingsView: View {
                         HStack { Text("策略回测"); Spacer(); Image(systemName: "chevron.right") }
                     }
                     Button("周期排序") { route = .period }
+                    Picker("图表引擎", selection: $chartEngine) {
+                        ForEach(QihuiChartEngine.allCases) { engine in Text(engine.rawValue).tag(engine.rawValue) }
+                    }
                 }
                 }
                 groupHeader(.trade, "交易连接", icon: "wallet.bifold")

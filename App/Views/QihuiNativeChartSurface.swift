@@ -1,0 +1,101 @@
+import SwiftUI
+import NativeKLineView
+import CandleKit
+
+// Native-only adapters. The parent owns the authoritative market window.
+struct QihuiNativeChartSurface: View {
+    let engine: QihuiChartEngine
+    let symbol: String
+    let period: Int
+    let bars: [MarketBar]
+    let palette: KLineChartCandidate.Palette
+    let precision: Int
+    let main: Int
+    let sub: Int
+    let nativeTool: Int
+    let nativeCommand: Int
+    let candleIndicators: [ChartIndicator]
+    let more: Bool
+    let onCrosshair: (Int64?) -> Void
+    let onHistory: (Int64) async -> Void
+    @Binding var candleDrawings: [Drawing]
+    @Binding var candleTool: DrawingTool?
+    @Binding var candleSelected: UUID?
+
+    var body: some View {
+        switch engine {
+        case .nativeKLine:
+            QihuiNativeKLineSurface(bars:bars,period:period,palette:palette,precision:precision,
+                                    main:main,sub:sub,tool:nativeTool,command:nativeCommand)
+        case .candleKit:
+            CandlestickChart(bars.map { Candle(time:Date(timeIntervalSince1970:Double($0.time)),
+                open:$0.open,high:$0.high,low:$0.low,close:$0.close,volume:Double($0.volume)) })
+                .candleChartStyle(CandleChartStyle(upColor:Self.color(palette.up),downColor:Self.color(palette.down),
+                                                 hollowUpCandles:palette.hollow))
+                .indicators(candleIndicators)
+                .headerVisible(false)
+                .volumeVisible(sub != 0)
+                .priceFractionDigits(precision)
+                .onCrosshairChange { onCrosshair($0.map { Int64($0.time.timeIntervalSince1970) }) }
+                .onReachOldestCandle { if more,let before=bars.first?.time { Task { await onHistory(before) } } }
+                .drawings($candleDrawings)
+                .drawingTool($candleTool)
+                .selectedDrawing($candleSelected)
+                .background(Self.color(palette.background))
+        }
+    }
+    static func color(_ value:String)->Color {
+        let hex=value.trimmingCharacters(in:CharacterSet(charactersIn:"#"))
+        guard let n=UInt32(hex,radix:16),hex.count==6 else{return .secondary}
+        return Color(red:Double((n>>16)&255)/255,green:Double((n>>8)&255)/255,blue:Double(n&255)/255)
+    }
+}
+
+struct QihuiNativeKLineSurface: UIViewRepresentable {
+    let bars:[MarketBar]
+    let period:Int
+    let palette:KLineChartCandidate.Palette
+    let precision:Int
+    let main:Int
+    let sub:Int
+    let tool:Int
+    let command:Int
+
+    final class Coordinator {
+        let codec=QihuiNativeDemoCodec()
+        var previous:[MarketBar]=[]
+        var lastOptions:String?
+        var lastTool:Int?=nil
+        var lastCommand:Int?=nil
+    }
+    func makeCoordinator()->Coordinator { Coordinator() }
+    func makeUIView(context:Context)->NativeKLineView { NativeKLineView(frame:.zero) }
+    func updateUIView(_ view:NativeKLineView,context:Context) {
+        let c=context.coordinator
+        let rows=bars.map{[Double($0.time)*1000,$0.open,$0.high,$0.low,$0.close,Double($0.volume)]}
+        // Time formatting uses upstream period categories. The actual candle
+        // timestamps and periods are never synthesized by either adapter.
+        let timeType=[60:2,180:3,300:4,600:4,900:5,1800:6,3600:7,7200:8,86400:10,604800:11][period] ?? 6
+        let colors=["up":packed(palette.up),"down":packed(palette.down),"background":packed(palette.background)]
+        if let options=c.codec.encode(rows:rows,dark:palette.dark,period:timeType,main:main,sub:sub,
+                                      digits:precision,colors:colors,scrollToEnd:c.previous.isEmpty),
+           options != c.lastOptions {
+            view.optionList=options
+            c.lastOptions=options
+            c.previous=bars
+        }
+        if c.lastTool != tool || c.lastCommand != command {
+            var draw:[String:Any]=["drawType":tool,"shouldReloadDrawItemIndex":tool==0 ? -3 : -1,
+                                    "drawShouldContinue":true,"shouldFixDraw":false]
+            if c.lastCommand != nil && c.lastCommand != command { draw["shouldClearDraw"]=true }
+            if let data=try? JSONSerialization.data(withJSONObject:["drawList":draw]),
+               let json=String(data:data,encoding:.utf8) { view.optionList=json }
+            c.lastTool=tool;c.lastCommand=command
+        }
+    }
+    private func packed(_ css:String)->Int {
+        let h=css.trimmingCharacters(in:CharacterSet(charactersIn:"#"))
+        guard let rgb=UInt32(h,radix:16),h.count==6 else { return Int(0xFF888888) }
+        return Int(0xFF000000 | rgb)
+    }
+}

@@ -176,7 +176,10 @@
     "Vendor/TradingChart/Sources/TradingChartIndicators/RSI.swift": "Owner-approved deletion of retired chart component.",
     "Vendor/TradingChart/Sources/TradingChartIndicators/TradingChartIndicators.docc/TradingChartIndicators.md": "Owner-approved deletion of retired chart component.",
     "Vendor/TradingChart/Sources/TradingChartIndicators/Volume.swift": "Owner-approved deletion of retired chart component.",
-    "App/Models/KLineIndicatorData.swift": " Owner-approved single KLineChart engine, no old preference migration."
+    "App/Models/KLineIndicatorData.swift": " Owner-approved single KLineChart engine, no old preference migration.",
+    "App/Models/QihuiChartEngine.swift": "Owner-approved native chart evaluation adapters and engine selection; no outer layout, market or trade changes; staged, not accepted.",
+    "App/Views/QihuiNativeChartSurface.swift": "Owner-approved native chart evaluation adapters and engine selection; no outer layout, market or trade changes; staged, not accepted.",
+    "App/Views/QihuiSettingsView.swift": "Owner-approved native chart evaluation adapters and engine selection; no outer layout, market or trade changes; staged, not accepted."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "f85401069563a97b68e573ff065a191be109e79a",
@@ -223,7 +226,7 @@
     "App/Views/OptionChainView.swift": "4bcd0b7e85522e4834f24ab674afe0193e302295",
     "App/Views/ProfessionalChartHost.swift": "e58f4ba9b43aa255624a600f0743a32485f1ddd9",
     "App/Views/QihuiPageStack.swift": "4fd4abbc988ada18c0b102d3bdde653afce751fa",
-    "App/Views/QihuiSettingsView.swift": "c023771d5da9f2fd54a59971c6c999b5a2ee844e",
+    "App/Views/QihuiSettingsView.swift": "cf56e71160ae5f59220b1e88f759502baa11426d",
     "App/Views/StrategyBacktestView.swift": "3377fe715c484ccc87f58a9b064c8b91edbdc270",
     "App/Views/StrategyCenterView.swift": "6eccdbdc8554b343fa06dcee9e73ea376a6ac8fc",
     "App/Views/TermStructureView.swift": "48649b4f973445ec0c009f90dbfdb5f2bf8d5ee9",
@@ -271,6 +274,8 @@
     "Vendor/CTALib/Sources/CTALib/ta_DEMA.c": "631a845932f463ce1c7449bbb8f3152367b77bd6",
     "Vendor/CTALib/Sources/CTALib/ta_TEMA.c": "9d0a2b386b99da93f9e31a1131c3488f8ddb4b3f",
     "App/Views/KLineChartCandidate.swift": "4b74f1fcd2d49a0c46cb8d266c12b361b6faf077",
-    "App/Models/KLineIndicatorData.swift": "707bbdbd2edc4ec20cea11b5d53e68ac8df64c31"
+    "App/Models/KLineIndicatorData.swift": "707bbdbd2edc4ec20cea11b5d53e68ac8df64c31",
+    "App/Models/QihuiChartEngine.swift": "8face6ed316734951bc2f1a837b2321193a39a5e",
+    "App/Views/QihuiNativeChartSurface.swift": "2fa0d3158551ecb802be909c0eb175044e70922f"
   }
 }

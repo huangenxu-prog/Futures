@@ -1,0 +1,6 @@
+# Dual native renderer evaluation — implementation checkpoint
+Pinned NativeKLineView 3c7688d and CandleKit 834f561 are the same author samples already tested on-device. This isolated branch does not change mature-stack/main, the production gateway, or pagination.
+- Prepare both original dependencies via CI, preserving upstream renderers. NativeKLineView upstream demo calculation/serialization helpers are extracted into a generated adapter, without the demo UI or mock data.
+- A native-only surface dispatches between the two engines and shares the host's data window.
+- First checkpoint: built-in indicators, CandleKit drawings/history/crosshair, NativeKLineView original draw commands. Existing KLineChart remains on non-production preview paths until the full replacement is verified.
+- Blocking follow-ups: NativeKLineView custom formula plots, selected candle/history callbacks, hollow/doji styling, per-indicator parameter/color controls, persistence and pagination gesture acceptance. CandleKit formula protocol and full catalog adapter also require completion. Do not promote this checkpoint to production or claim feature parity.
