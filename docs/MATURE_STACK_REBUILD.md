@@ -197,3 +197,9 @@ https://fastapi.tiangolo.com/tutorial/server-sent-events/
 - 已获准切换旧行情服务；部署 b4503011，100次真实服务器暖缓存请求 p50 5.58ms、p95 7.03ms、max 8.30ms，1 SDK 会话；手机仍有首帧跳动。
 - 实际白糖900秒归档与实时均200根，重叠199根且差异0，归档缺最后一根；修复只读副本 WAL 读取失败（DELETE 日志模式）。新写库继续 WAL。
 - /v1/klines?local=1 优先已就绪 SDK 快照；ready_only=1 冷序列明确503，不新增订阅；source=live/archive 区分来源。SSE 不变。测试覆盖冷、暖及断开。尚不能解决旧手机磁盘缓存，下一阶段修正客户端数据装载，不改 UI。
+
+## 阶段22：首帧权威快照客户端数据路径（无 UI 变更）
+- 真机录像显示休市时旧K线价格被新快照覆盖；原时间戳无条件并集会保留权威窗口中不存在的旧时间戳，日志出现首帧数量增长。不能将全部跳动归因于同一机制。
+- 新进入合约/周期时不先渲染未验证磁盘快照。相邻页只从 ready_only=1 且 source=live 的服务端响应预览；冷页沿用原加载状态，活跃页直接等待 SSE。此取舍消除旧缓存闪现，但冷首屏可能等网络。
+- 首帧全窗按权威时间区间替换，只有存在重叠才保留早期前缀；拒绝旧窗口内残余时间戳及尾部之后旧数据。HTTP 与 SSE 并发合并仍以最新 SSE 为先；相同数组不发布。保留分页、TradingChart、布局、颜色、手势、指标等原代码。
+- 仅允许 App/Models/KlineStartupMerge.swift、App/Models/MarketDataService.swift、App/Views/InstrumentDetailView.swift 的明确数据路径改动；更新这三项客户端基线哈希，其他冻结路径保持基准。增加 Swift 权威窗口回归，需构建及真机验收。必须先部署阶段21服务端，再验收新IPA。

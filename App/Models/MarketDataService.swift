@@ -39,6 +39,7 @@ private struct KlineResponse: Decodable {
     let period: Int?
     let bars: [MarketBar]
     let retry_after_seconds: Int?
+    let source: String?
 }
 
 enum MarketDataError: LocalizedError {
@@ -505,7 +506,7 @@ enum MarketDataService {
         return Array(indexed.values.sorted { $0.time < $1.time }.suffix(wanted))
     }
 
-    static func fetch(symbol: String, period: Int, count: Int = 100, mergeCached: Bool = true, localOnly: Bool = false) async throws -> [MarketBar] {
+    static func fetch(symbol: String, period: Int, count: Int = 100, mergeCached: Bool = true, localOnly: Bool = false, readyOnly: Bool = false) async throws -> [MarketBar] {
         let url = try baseURL().appendingPathComponent("v1/klines")
         guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             throw MarketDataError.invalidResponse
@@ -516,6 +517,7 @@ enum MarketDataService {
             URLQueryItem(name: "count", value: String(count))
         ]
         if localOnly { parts.queryItems?.append(URLQueryItem(name: "local", value: "1")) }
+        if readyOnly { parts.queryItems?.append(URLQueryItem(name: "ready_only", value: "1")) }
         guard let endpoint = parts.url else { throw MarketDataError.invalidResponse }
         var request = authorizedRequest(url: endpoint)
         request.timeoutInterval = localOnly ? 4 : 25
@@ -528,6 +530,8 @@ enum MarketDataService {
                 requestedSymbol: symbol, requestedPeriod: period, requirePeriod: false) else {
             throw MarketDataError.invalidResponse
         }
+        // A preview must not accidentally accept a legacy archive response.
+        if readyOnly && responseBars.source != "live" { throw MarketDataError.noData }
         let bars = responseBars.bars
         guard !bars.isEmpty else { throw MarketDataError.noData }
         // The chart startup merges on the main actor with the latest SSE bar.

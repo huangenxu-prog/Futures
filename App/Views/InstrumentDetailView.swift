@@ -368,14 +368,15 @@ private struct InstrumentDetailPage: View {
             let seconds = periodSeconds
             let key = chartKey
             if displayedKey != key {
-                let cached = await MarketDataService.cachedAsync(symbol: symbol, period: seconds)
                 guard !Task.isCancelled, chartKey == key else { return }
-                prepareCachedCandles(prepared: cached ?? [])
+                // Disk cache may describe an older exchange window. Do not
+                // draw it before a current authoritative preview or SSE frame.
+                prepareCachedCandles(prepared: [])
             }
             if !isActive {
                 // Adjacent pages own their own rendered chart, but no live stream.
                 // Their single HTTP history request is cancelled on activation.
-                if rawBars.isEmpty, let fetched = try? await MarketDataService.fetch(symbol: symbol, period: seconds, count: KlineStartupMerge.initialCount, mergeCached: false, localOnly: true),
+                if rawBars.isEmpty, let fetched = try? await MarketDataService.fetch(symbol: symbol, period: seconds, count: KlineStartupMerge.initialCount, mergeCached: false, localOnly: true, readyOnly: true),
                    !Task.isCancelled, chartKey == key, !fetched.isEmpty {
                     rawBars = fetched
                     chartFeed.publish(key: key, snapshot: fetched)
@@ -482,14 +483,15 @@ private struct InstrumentDetailPage: View {
             // History wins over an older phone cache, but a newer live bar
             // must not be rolled back by the later HTTP completion.
             let hasLive = lastStreamCandleKey == requestedKey
-            let merged = KlineStartupMerge.combine(
+            let merged = KlineStartupMerge.authoritative(
                 server: hasLive ? rawBars : bars,
                 existing: hasLive ? bars : rawBars,
-                live: hasLive ? mostRecentStreamBar : nil,
                 timestamp: { $0.time })
             guard !merged.isEmpty else { return }
-            if rawBars != merged { rawBars = merged }
-            chartFeed.publish(key: requestedKey, snapshot: rawBars)
+            if rawBars != merged {
+                rawBars = merged
+                chartFeed.publish(key: requestedKey, snapshot: merged)
+            }
             MarketDataService.cache(merged, symbol: symbol, period: requestedPeriod)
         } catch is CancellationError {
             return
@@ -507,13 +509,10 @@ private struct InstrumentDetailPage: View {
         let updated: [MarketBar]
         var tailOnly = false
         if let full = event.bars, !full.isEmpty {
-            // The new gateway sends only two live bars at startup. Merge
-            // by exchange K-line time so a short frame cannot replace the
-            // phone's existing MA120 history with just two candles.
-            var byTime: [Int64: MarketBar] = [:]
-            for bar in rawBars { byTime[bar.time] = bar }
-            for bar in full { byTime[bar.time] = bar }
-            updated = Array(byTime.values.sorted { $0.time < $1.time }.suffix(500))
+            // Ready previews and SSE share a source. A full SSE window is
+            // authoritative for its covered timestamps, not an additive union.
+            updated = KlineStartupMerge.authoritative(
+                server: full, existing: rawBars, timestamp: { $0.time })
         } else if let bar = event.bar, let last = rawBars.last {
             var next = rawBars
             if bar.time == last.time {

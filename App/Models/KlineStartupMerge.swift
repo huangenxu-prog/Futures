@@ -17,6 +17,28 @@ enum KlineStartupMerge {
         return period == requestedPeriod
     }
 
+    /// A full authoritative snapshot replaces its entire covered interval.
+    /// Preserve an older prefix only when a shared timestamp proves overlap.
+    /// Never keep cached timestamps inside the authoritative interval or
+    /// beyond its tail; a union would retain obsolete candle boundaries.
+    static func authoritative<Bar>(
+        server: [Bar], existing: [Bar], limit: Int = 500,
+        timestamp: (Bar) -> Int64
+    ) -> [Bar] {
+        guard !server.isEmpty else { return existing }
+        let current = Dictionary(server.map { (timestamp($0), $0) },
+                                 uniquingKeysWith: { _, newer in newer })
+        guard let first = current.keys.min() else { return existing }
+        let overlaps = existing.contains { current[timestamp($0)] != nil }
+        var byTime = current
+        if overlaps {
+            for bar in existing where timestamp(bar) < first {
+                byTime[timestamp(bar)] = bar
+            }
+        }
+        return byTime.keys.sorted().suffix(max(1, limit)).compactMap { byTime[$0] }
+    }
+
     static func combine<Bar>(
         server: [Bar],
         existing: [Bar],

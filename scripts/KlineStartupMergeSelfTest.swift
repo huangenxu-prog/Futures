@@ -56,6 +56,22 @@ struct KlineStartupMergeSelfTest {
         precondition(page.count == 200 && warmed.count == 500 && warmed.first?.time == 151 && warmed.last == live,
                      "first page preserves cached history and newest live bar")
 
+        let oldWindow = [B(time: 50, price: 5), B(time: 100, price: 1),
+                         B(time: 150, price: 999), B(time: 200, price: 2),
+                         B(time: 350, price: 999)]
+        assertPrices(KlineStartupMerge.authoritative(
+            server: server, existing: oldWindow, timestamp: { $0.time }),
+            [B(time: 50, price: 5)] + server, "drop stale interior and future timestamps")
+        assertPrices(KlineStartupMerge.authoritative(
+            server: server, existing: [B(time: 10, price: 1)], timestamp: { $0.time }),
+            server, "do not stitch disjoint windows")
+        assertPrices(KlineStartupMerge.authoritative(
+            server: server, existing: server, timestamp: { $0.time }),
+            server, "identical preview and first SSE are stable")
+        assertPrices(KlineStartupMerge.authoritative(
+            server: [B(time: 300, price: 31)], existing: existing, timestamp: { $0.time }),
+            [B(time: 100, price: 1), B(time: 200, price: 2), B(time: 300, price: 31)],
+            "authoritative short overlapping window retains older history")
         precondition(ChartHistoryBudget.remainingInteractive(loaded: 4800) == 200)
         precondition(ChartHistoryBudget.remainingInteractive(loaded: 5000) == 0)
         precondition(ChartHistoryBudget.remainingInteractive(loaded: 5100) == 0)
