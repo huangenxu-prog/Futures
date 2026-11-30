@@ -108,14 +108,7 @@ jobs:
         run: xcodebuild -resolvePackageDependencies -project Futures.xcodeproj -scheme Futures
 
       - name: Build device archive without signing
-        env:
-          ACCEPTANCE_GATEWAY: ${{ inputs.acceptance_gateway }}
         run: |
-          args=()
-          if [[ -n "$ACCEPTANCE_GATEWAY" ]]; then
-            python3 -c 'import sys,urllib.parse; p=urllib.parse.urlsplit(sys.argv[1]); assert p.scheme=="https" and p.hostname and not p.username and not p.password and p.path in ("", "/") and not p.query and not p.fragment and not any(c.isspace() for c in sys.argv[1]), "expected an isolated HTTPS origin"' "$ACCEPTANCE_GATEWAY"
-            args+=("INFOPLIST_KEY_QIHUI_API_BASE_URL=${ACCEPTANCE_GATEWAY%/}")
-          fi
           xcodebuild \
             -project Futures.xcodeproj \
             -scheme Futures \
@@ -123,9 +116,11 @@ jobs:
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/Futures.xcarchive" \
             CODE_SIGNING_ALLOWED=NO \
-            archive ${args[@]+"${args[@]}"}
+            archive
 
       - name: Package unsigned IPA
+        env:
+          ACCEPTANCE_GATEWAY: ${{ inputs.acceptance_gateway }}
         run: |
           APP_PATH="$RUNNER_TEMP/Futures.xcarchive/Products/Applications/Futures.app"
           test -d "$APP_PATH"
@@ -135,10 +130,38 @@ jobs:
             cmp "ChartAssets/$file" "$APP_PATH/ChartAssets/$file"
           done
           shasum -a 256 "$APP_PATH/ChartAssets/klinecharts.js" | awk '{print $1}' > "$RUNNER_TEMP/klinechart-sha256.txt"
-          /usr/libexec/PlistBuddy -c 'Print :QIHUI_API_BASE_URL' "$APP_PATH/Info.plist" > "$RUNNER_TEMP/gateway-origin.txt"
           printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/source-commit.txt"
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/Futures.app"
+          # Xcode may omit arbitrary INFOPLIST_KEY_* keys. Set and verify
+          # the explicit key in the unsigned payload before external signing.
+          python3 - "$RUNNER_TEMP/ipa/Payload/Futures.app/Info.plist" "$RUNNER_TEMP/gateway-origin.txt" <<'PY'
+          import os, plistlib, pathlib, re, sys, urllib.parse
+          default = re.search(r'^\s*INFOPLIST_KEY_QIHUI_API_BASE_URL: "([^"]+)"          cd "$RUNNER_TEMP/ipa"
+          /usr/bin/zip -r "$RUNNER_TEMP/Futures-unsigned.ipa" Payload
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Futures-unsigned-ipa
+          path: |
+            ${{ runner.temp }}/Futures-unsigned.ipa
+            ${{ runner.temp }}/source-commit.txt
+            ${{ runner.temp }}/gateway-origin.txt
+            ${{ runner.temp }}/klinechart-sha256.txt
+          if-no-files-found: error
+          retention-days: 7
+, pathlib.Path("project.yml").read_text(), re.M).group(1)
+          origin = (os.environ.get("ACCEPTANCE_GATEWAY") or default).rstrip("/")
+          p = urllib.parse.urlsplit(origin)
+          assert p.scheme == "https" and p.hostname and not p.username and not p.password and not p.path and not p.query and not p.fragment and not any(c.isspace() for c in origin), "expected an HTTPS origin"
+          path = pathlib.Path(sys.argv[1])
+          data = plistlib.loads(path.read_bytes())
+          data["QIHUI_API_BASE_URL"] = origin
+          path.write_bytes(plistlib.dumps(data, fmt=plistlib.FMT_BINARY))
+          assert plistlib.loads(path.read_bytes())["QIHUI_API_BASE_URL"] == origin
+          pathlib.Path(sys.argv[2]).write_text(origin + "\n")
+          PY
           cd "$RUNNER_TEMP/ipa"
           /usr/bin/zip -r "$RUNNER_TEMP/Futures-unsigned.ipa" Payload
 
