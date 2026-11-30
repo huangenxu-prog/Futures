@@ -222,6 +222,16 @@ def collect(config, store, board, catalog, requests, options, option_requests, a
                     pass
         stop.wait(5)
 
+def candle_frame(symbol, previous, current):
+    """Only use the iOS single-bar path when it reproduces the new window."""
+    if previous:
+        if previous[-1]["time"] == current[-1]["time"] and previous[:-1] == current[:-1]:
+            return {"symbol": symbol, "bar": current[-1]}
+        if previous[-1]["time"] < current[-1]["time"] and (
+                previous == current[:-1] or previous[1:] == current[:-1]):
+            return {"symbol": symbol, "bar": current[-1]}
+    return {"symbol": symbol, "bars": list(current)}
+
 def read_archive(path,key,count,before=None):
     # Compatibility helper for existing offline tests.
     return Archive(path).read(key,count,before)
@@ -494,7 +504,7 @@ def create_app(config, *, start_feed=True):
                 return
             current = rows[-count:]
             if current != last:
-                yield ServerSentEvent(data={"symbol": symbol, "bars": list(current)})
+                yield ServerSentEvent(data=candle_frame(symbol, last, current))
                 last = current
             await event.wait()
 

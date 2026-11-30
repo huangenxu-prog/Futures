@@ -397,3 +397,18 @@ def test_ios_favorite_warm_and_interactive_instruments(tmp_path):
             client.portal.call(store.publish, (sdk, 300), (bar(100),))
             assert candles(label).json() == {"symbol": label, "period": 300, "bars": [bar(100)]}
         assert len(store.keys) == 7
+
+def test_candle_frames_preserve_earlier_corrections_and_skipped_ticks():
+    from market import candle_frame
+    initial = tuple(bar(n) for n in range(10))
+    def frame(previous, current):
+        return candle_frame(KEY[0], previous, current)
+    assert frame(None, initial)["bars"] == list(initial)
+    changed = initial[:-1] + (dict(initial[-1], close=3.),)
+    assert frame(initial, changed)["bar"] == changed[-1]
+    assert frame(initial, initial[1:] + (bar(10),))["bar"] == bar(10)
+    assert frame(initial, initial + (bar(10),))["bar"] == bar(10)
+    corrected = (dict(initial[0], volume=20),) + changed[1:]
+    assert frame(initial, corrected)["bars"] == list(corrected)
+    skipped = initial[2:] + (bar(10), bar(11))
+    assert frame(initial, skipped)["bars"] == list(skipped)
