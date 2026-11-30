@@ -619,13 +619,13 @@ struct TradingCenterView: View {
             .overlay {
                 if pendingAction != nil || cancelID != nil || closingSide != nil {
                     ZStack {
-                        Color.black.opacity(0.55).ignoresSafeArea()
+                        Color.black.opacity(0.20).ignoresSafeArea()
                         ViewThatFits(in: .vertical) {
                             confirmationContent
                             ScrollView { confirmationContent }
                                 .scrollDismissesKeyboard(.interactively)
                         }
-                        .frame(maxWidth: 380)
+                        .frame(maxWidth: 314)
                         .padding(.horizontal, 24)
                         .padding(.vertical, 12)
                         .accessibilityAddTraits(.isModal)
@@ -1011,14 +1011,23 @@ struct TradingCenterView: View {
                     priceMode = .limit
                     priceInputFocused = true
                 } label: {
-                    Text(priceMode.rawValue).font(.system(size: 13)).lineLimit(1)
+                    Text(priceMode == .opponent ? "对价" : priceMode.rawValue).font(.system(size: 16)).lineLimit(1)
                         .frame(maxWidth: .infinity).frame(height: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).disabled(selected == nil)
                     .accessibilityLabel("编辑委托价格")
             }
             Button { stepPrice(1) } label: { Image(systemName: "plus").font(.system(size: 13)).frame(width: 30, height: 44) }
                 .buttonStyle(.plain).disabled(selected?.tick == nil)
-        }.frame(height: 44).overlay(RoundedRectangle(cornerRadius: 6).stroke(MarketPalette.divider))
+        }.frame(height: 40).overlay(RoundedRectangle(cornerRadius: 6).stroke(MarketPalette.divider))
+            .contextMenu {
+                ForEach(PriceMode.allCases, id: \.self) { mode in
+                    Button(mode == .opponent ? "对价" : mode.rawValue) {
+                        IndicatorKeyboard.dismiss()
+                        if mode == .limit && priceMode != .limit { selectedPrice = selected?.last.map { priceText($0) } ?? "" }
+                        priceMode = mode
+                    }
+                }
+            }
     }
     private var quantityInput: some View {
         HStack(spacing: 2) {
@@ -1034,7 +1043,7 @@ struct TradingCenterView: View {
             Button { if selectedQuantity < Int.max { selectedQuantity += 1 } } label: {
                 Image(systemName: "plus").font(.system(size: 13)).frame(width: 30, height: 44)
             }.buttonStyle(.plain).accessibilityLabel("增加手数")
-        }.frame(height: 44).overlay(RoundedRectangle(cornerRadius: 6).stroke(MarketPalette.divider))
+        }.frame(height: 40).overlay(RoundedRectangle(cornerRadius: 6).stroke(MarketPalette.divider))
     }
     private var fundingIsFresh: Bool {
         guard !quoteError, tradeMetadataReady, selectedQuantity > 0 else { return false }
@@ -1081,50 +1090,75 @@ struct TradingCenterView: View {
         }
     }
 
+    private var tradeContractHeader: some View {
+        Button {
+            if !quickOnly { selecting = true }
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "magnifyingglass").foregroundStyle(MarketPalette.muted)
+                Text(selected.map { contractName($0.symbol) } ?? initialContract.map { contractName($0.symbol) } ?? "选择交易合约")
+                    .font(.system(size: 16)).foregroundStyle(MarketPalette.ink)
+                    .lineLimit(1).minimumScaleFactor(0.65)
+                Spacer(minLength: 0)
+            }.padding(.horizontal, 9).frame(height: 36)
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(MarketPalette.divider))
+        }.buttonStyle(.plain).disabled(quickOnly).accessibilityLabel("选择交易合约")
+    }
+
+    private var tradeLatestLine: some View {
+        HStack(spacing: 4) {
+            Text("最新价").foregroundStyle(MarketPalette.muted)
+            Text(priceText(selected?.last)).foregroundStyle(quoteColor(selected?.last))
+            Spacer(minLength: 2)
+            Text("涨跌").foregroundStyle(MarketPalette.muted)
+            Text(quoteChange.map { priceText($0) + "/" + quoteChangeText } ?? "--")
+                .foregroundStyle(MarketPalette.movement(quoteChange))
+        }.font(.system(size: 12)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
+    }
+
     private var sharedTradeControls: some View {
         VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                VStack(spacing: 12) {
-                    HStack(spacing: 5) {
-                        Text("价格").font(.system(size: 13)).foregroundStyle(MarketPalette.muted).fixedSize()
-                        priceInput
-                    }
-                    HStack(spacing: 5) {
-                        Text("手数").font(.system(size: 13)).foregroundStyle(MarketPalette.muted).fixedSize()
-                        quantityInput
-                    }
+            HStack(alignment: .top, spacing: 12) {
+                VStack(spacing: 8) {
+                    tradeContractHeader
+                    tradeLatestLine
+                    priceInput
+                    quantityInput
                 }.frame(maxWidth: .infinity)
-                Divider().frame(height: 100)
-                VStack(spacing: 6) {
-                    quoteLine("卖一", selected?.ask, volume: optionQuote?.askVolume ?? detailedQuote?.askVolume)
-                    quoteLine("买一", selected?.bid, volume: optionQuote?.bidVolume ?? detailedQuote?.bidVolume)
-                    Divider()
-                    ticketInfo("保证金", ticketMargin)
-                    ticketInfo(selected?.isOption == true ? "买开权利金" : "手续费", ticketFeeOrPremium)
-                }.frame(width: 150)
-            }.padding(8).overlay(RoundedRectangle(cornerRadius: 8).stroke(MarketPalette.divider))
-            priceModePicker
-            openingLimitNotice
-            tradeQuoteNotice
+                VStack(spacing: 7) {
+                    quoteLine("涨停", optionQuote?.upperLimit ?? detailedQuote?.upperLimit)
+                    quoteLine("最高", optionQuote?.highest ?? detailedQuote?.highest)
+                    quoteLine("卖", selected?.ask, volume: optionQuote?.askVolume ?? detailedQuote?.askVolume)
+                    quoteLine("买", selected?.bid, volume: optionQuote?.bidVolume ?? detailedQuote?.bidVolume)
+                    quoteLine("最低", optionQuote?.lowest ?? detailedQuote?.lowest)
+                    quoteLine("跌停", optionQuote?.lowerLimit ?? detailedQuote?.lowerLimit)
+                }.padding(7).frame(width: 116)
+                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(MarketPalette.divider))
+            }
             HStack(spacing: 8) {
-                tradeButton("开多", color: MarketPalette.up, title: openingButtonTitle(buy: true))
+                Text("最大可开：多--手，空--手")
+                Spacer(minLength: 0)
+                Text(selected?.isOption == true ? "卖出预占保证金：--" : "预占保证金：" + perLotMargin)
+            }.font(.system(size: 11)).foregroundStyle(MarketPalette.muted)
+                .lineLimit(1).minimumScaleFactor(0.65)
+            HStack(spacing: 6) {
+                tradeButton("开多", color: quickBuy, title: openingButtonTitle(buy: true))
                 if !quickOnly || selected?.isOption != true {
-                    tradeButton("开空", color: MarketPalette.down, title: openingButtonTitle(buy: false))
+                    tradeButton("开空", color: quickSell, title: openingButtonTitle(buy: false))
                 }
                 if !quickOnly || selected?.isOption == true { unifiedCloseButton }
             }
+            openingLimitNotice
+            tradeQuoteNotice
         }
+    }
+    private var perLotMargin: String {
+        guard fundingIsFresh, selected?.isOption == false,
+              let value = detailedQuote?.referenceMargin, value.isFinite, value > 0 else { return "--" }
+        return value.formatted(.number.precision(.fractionLength(0...2))) + "元/手"
     }
     private var quickOrderPanel: some View {
         VStack(spacing: 8) {
-            HStack {
-                Text(selected.map { contractName($0.symbol) } ?? initialContract.map { contractName($0.symbol) } ?? "--")
-                    .font(.headline).lineLimit(1).minimumScaleFactor(0.7)
-                Spacer()
-                Text(priceText(selected?.last)).font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(quoteColor(selected?.last)).monospacedDigit()
-                Text(quoteChangeText).font(.caption2).foregroundStyle(MarketPalette.movement(quoteChange))
-            }
             sharedTradeControls
             if let quickConfirmationError { Text(quickConfirmationError).font(.caption).foregroundStyle(.red) }
         }.padding(.vertical, 8)
@@ -1148,29 +1182,7 @@ struct TradingCenterView: View {
         return String(format: "%+.2f%%", change / reference * 100)
     }
     private var orderPanel: some View {
-        VStack(spacing: 7) {
-            HStack(alignment: .center, spacing: 8) {
-                Button { selecting = true } label: {
-                    HStack(spacing: 5) {
-                        Text(selected.map { contractName($0.symbol) } ?? "选择交易合约")
-                            .font(.system(size: 17, weight: .semibold))
-                            .lineLimit(1).minimumScaleFactor(0.7)
-                        Image(systemName: "chevron.down").font(.caption2)
-                    }.foregroundStyle(MarketPalette.ink)
-                        .frame(minHeight: 36, alignment: .leading)
-                        .contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel("选择交易合约")
-                Spacer(minLength: 4)
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(priceText(selected?.last))
-                        .font(.system(size: 22, weight: .semibold, design: .rounded))
-                        .foregroundStyle(quoteColor(selected?.last))
-                    Text(quoteChangeText).font(.caption2)
-                        .foregroundStyle(MarketPalette.movement(quoteChange))
-                }.monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
-            }
-            sharedTradeControls
-        }.padding(.vertical, 6)
+        sharedTradeControls.padding(.vertical, 6)
     }
 
     private func openingButtonTitle(buy: Bool) -> String {
@@ -1178,7 +1190,7 @@ struct TradingCenterView: View {
             return buy == side ? (buy ? "加多" : "加空") : "锁仓"
         }
         if selected?.isOption == true { return buy ? "买开" : "卖开" }
-        return buy ? "开多" : "开空"
+        return buy ? "买多" : "卖空"
     }
 
     private var closeCandidates: [Bool] {
@@ -1203,11 +1215,11 @@ struct TradingCenterView: View {
             else { chooseCloseSide = true }
         } label: {
             VStack(spacing: 5) {
-                Text(priceText(side.flatMap { effectivePrice(buy: !$0) })).font(.system(size: 22, weight: .semibold).monospacedDigit())
+                Text(side == nil ? "先开先平" : priceText(side.flatMap { effectivePrice(buy: !$0) })).font(.system(size: 19).monospacedDigit())
                 Text("平仓").font(.system(size: 16, weight: .medium))
             }.foregroundStyle(.white)
                 .frame(maxWidth: .infinity).frame(height: 64)
-                .background(MarketPalette.accent.opacity(enabled ? 0.85 : 0.25), in: RoundedRectangle(cornerRadius: 8))
+                .background(quickClose, in: RoundedRectangle(cornerRadius: 8))
         }.buttonStyle(.plain).disabled(!enabled)
             .confirmationDialog("选择平仓方向", isPresented: $chooseCloseSide) {
                 if let p = session.snapshot?.positions.first(where: { $0.symbol == selected?.symbol }) {
@@ -1273,7 +1285,7 @@ struct TradingCenterView: View {
                 Text(title ?? (selected?.option != nil ? (action == "开多" ? "买开" : "卖开") : action))
             }.font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 64)
-                .background(color.opacity(validOrder(action) ? 0.85 : 0.25), in: RoundedRectangle(cornerRadius: 8))
+                .background(color.opacity(validOrder(action) ? 1 : 0.25), in: RoundedRectangle(cornerRadius: 8))
         }.buttonStyle(.borderless).disabled(!validOrder(action))
     }
     private func stepPrice(_ delta: Int) {
@@ -1514,7 +1526,7 @@ struct TradingCenterView: View {
                                         .background(MarketPalette.up, in: Circle())
                                 }
                             }
-                            Rectangle().fill(tab == item ? MarketPalette.accent : Color.clear).frame(width: 30, height: 2)
+                            Capsule().fill(tab == item ? quickDialogRed : Color.clear).frame(width: 30, height: 3)
                         }.frame(maxWidth: .infinity).padding(.top, 5)
                     }.buttonStyle(.plain)
                 }
@@ -1544,11 +1556,11 @@ struct TradingCenterView: View {
     }
 
     private func compactPositions(_ positions: [CloudSnapshot.Position], width: CGFloat) -> some View {
-        let layout = RecordLayout(width: width, weights: [112, 66, 80, 88])
+        let layout = RecordLayout(width: width, weights: [104, 32, 33, 33, 78, 75])
         let held = positions.filter { $0.long > 0 || $0.short > 0 }
         return VStack(spacing: 0) {
             recordBand(height: recordHeaderHeight) {
-                recordGrid(layout, ["合约 / 多空", "手数/可平", "开仓均价", "浮盈"], header: true)
+                recordGrid(layout, ["合约", "多空", "手数", "可用", "开仓均价", "浮动盈亏"], header: true)
             }
             ForEach(held) { p in
                 if p.long > 0 { compactPositionRow(p, long: true, layout: layout) }
@@ -1566,21 +1578,12 @@ struct TradingCenterView: View {
         let selectedRow = expandedHolding == p.symbol + (long ? "/long" : "/short")
         return recordBand(height: recordRowHeight, selected: selectedRow) {
             Button { selectPosition(p, long: long) } label: {
-                HStack(spacing: layout.gap) {
-                    HStack(spacing: 3) {
-                        Text(contractName(p.symbol)).font(.system(size: 13, weight: .medium))
-                            .lineLimit(1).truncationMode(.tail)
-                        Text(long ? "多" : "空").font(.system(size: 13))
-                            .foregroundStyle(long ? MarketPalette.up : MarketPalette.down).fixedSize()
-                    }.frame(width: layout.widths[0], alignment: .leading)
-                    Text(String(qty) + "/" + (frozen.map { String(max(0, qty-$0)) } ?? "--"))
-                        .frame(width: layout.widths[1])
-                    Text(average.map { $0.formatted(.number.precision(.fractionLength(2))) } ?? "--")
-                        .frame(width: layout.widths[2])
-                    Text(money(profit, suffix: false)).foregroundStyle(MarketPalette.movement(profit))
-                        .frame(width: layout.widths[3])
-                }.font(.system(size: 13)).monospacedDigit().lineLimit(1)
-                    .foregroundStyle(MarketPalette.ink).contentShape(Rectangle())
+                recordGrid(layout, [contractName(p.symbol), long ? "多" : "空", String(qty),
+                    frozen.map { String(max(0, qty - $0)) } ?? "--",
+                    average.map { $0.formatted(.number.precision(.fractionLength(1...2))) } ?? "--",
+                    money(profit, suffix: false)],
+                    colors: [nil, long ? quickBuy : quickSell, nil, nil, nil, MarketPalette.movement(profit)])
+                    .contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel(contractName(p.symbol) + (long ? " 多" : " 空"))
         }
     }
@@ -1603,10 +1606,10 @@ struct TradingCenterView: View {
             }
         }
         let total: Double? = completeProfit && profit.isFinite ? profit : nil
-        let quantity = String(lots) + "/" + (completeClosable ? String(closable) : "--")
+        let count = positions.reduce(0) { $0 + ($1.long > 0 ? 1 : 0) + ($1.short > 0 ? 1 : 0) }
         return recordBand(height: recordRowHeight) {
-            recordGrid(layout, ["合计", quantity, "", money(total, suffix: false)],
-                       colors: [nil, nil, nil, MarketPalette.movement(total)], bold: true)
+            recordGrid(layout, ["合计(\(count))", "", String(lots), "", "", money(total, suffix: false)],
+                       colors: [nil, nil, nil, nil, nil, MarketPalette.movement(total)], bold: true)
         }
     }
     private func compactFills(_ fills: [CloudSnapshot.Fill], width: CGFloat) -> some View {
@@ -1761,44 +1764,66 @@ struct TradingCenterView: View {
         }.font(.system(size: 15)).frame(minHeight: 32)
     }
 
+    private let quickDialogBackground = Color(red: 38.0 / 255, green: 42.0 / 255, blue: 58.0 / 255)
+    private let quickDialogText = Color(red: 0.80, green: 0.81, blue: 0.84)
+    private let quickDialogRed = Color(red: 223.0 / 255, green: 31.0 / 255, blue: 23.0 / 255)
+    private let quickBuy = Color(red: 234.0 / 255, green: 82.0 / 255, blue: 76.0 / 255)
+    private let quickSell = Color(red: 79.0 / 255, green: 179.0 / 255, blue: 104.0 / 255)
+    private let quickClose = Color(red: 80.0 / 255, green: 137.0 / 255, blue: 200.0 / 255)
+
     private func confirmationCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        VStack(spacing: 4, content: content)
-            .padding(12).background(MarketPalette.background, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(MarketPalette.divider))
+        VStack(alignment: .leading, spacing: 8, content: content)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .foregroundStyle(quickDialogText)
     }
 
     private func confirmationPanel<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(spacing: 12) {
-            Text(title).font(.headline).frame(maxWidth: .infinity)
+        VStack(spacing: 22) {
+            Text(title).font(.system(size: 18, weight: .regular))
+                .foregroundStyle(.white).frame(maxWidth: .infinity)
             content()
-        }.padding(16).frame(maxWidth: .infinity)
-            .background(MarketPalette.raised, in: RoundedRectangle(cornerRadius: 18))
-            .overlay(RoundedRectangle(cornerRadius: 18).stroke(MarketPalette.divider))
+        }
+        .padding(20).frame(maxWidth: .infinity)
+        .background(quickDialogBackground, in: RoundedRectangle(cornerRadius: 7))
+        .environment(\.colorScheme, .dark)
     }
 
     private func confirmationButtons(_ title: String, tint: Color, enabled: Bool,
                                      cancel: @escaping () -> Void, confirm: @escaping () -> Void) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 15) {
             Button(action: cancel) {
-                Text("取消").font(.system(size: 16, weight: .medium)).frame(maxWidth: .infinity).frame(height: 44)
-                    .foregroundStyle(MarketPalette.ink)
-                    .background(MarketPalette.surface, in: RoundedRectangle(cornerRadius: 9))
+                Text("取消").font(.system(size: 16)).frame(maxWidth: .infinity).frame(height: 38)
+                    .foregroundStyle(quickDialogText)
+                    .background(Color(red: 81.0 / 255, green: 84.0 / 255, blue: 97.0 / 255), in: RoundedRectangle(cornerRadius: 5))
             }.buttonStyle(.plain)
             Button(action: confirm) {
-                Text(title).font(.system(size: 16, weight: .medium)).frame(maxWidth: .infinity).frame(height: 44)
+                Text(title).font(.system(size: 16)).frame(maxWidth: .infinity).frame(height: 38)
                     .foregroundStyle(.white)
-                    .background(tint.opacity(enabled ? 0.9 : 0.3), in: RoundedRectangle(cornerRadius: 9))
+                    .background(quickDialogRed.opacity(enabled ? 1 : 0.35), in: RoundedRectangle(cornerRadius: 5))
             }.buttonStyle(.plain).disabled(!enabled)
         }
+    }
+
+    private func quickOrderDetails(symbol: String, price: String, direction: String, quantity: Int, buy: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("交易明细").font(.system(size: 13)).foregroundStyle(Color.gray)
+            Text("当前交易账户：" + session.accountDisplayName)
+            Text(contractName(symbol) + "，" + price).monospacedDigit()
+            Text(direction + "，\(quantity)手").foregroundStyle(buy ? quickBuy : quickSell)
+        }
+        .font(.system(size: 15))
+        .foregroundStyle(quickDialogText)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func closingBar(_ long: Bool) -> some View {
         let available = availableForCloseOffset(long)
         let title = long ? "卖出平多" : "买入平空"
-        return confirmationPanel("确认平仓") {
+        return confirmationPanel("是否确认下单") {
             confirmationCard {
-                confirmationRow("合约") { Text(closingSymbol.map { contractName($0) } ?? "--") }
-                confirmationRow("持仓") { Text((long ? "多头" : "空头") + " · 总可平 " + (availableToClose(long).map { String($0) } ?? "--") + " 手") }
+                quickOrderDetails(symbol: closingSymbol ?? "--", price: priceText(Double(closePrice)),
+                    direction: long ? "卖出平仓" : "买入平仓", quantity: closeQuantity, buy: !long)
+                confirmationRow("可平手数") { Text(availableToClose(long).map { String($0) } ?? "--") }
                 Divider()
                 HStack {
                     Button("买一 " + (selected?.bid.map { $0.formatted() } ?? "--")) {
@@ -1843,7 +1868,7 @@ struct TradingCenterView: View {
 
             }
             tradeQuoteNotice
-            confirmationButtons("确认" + title, tint: long ? MarketPalette.down : MarketPalette.up,
+            confirmationButtons("确认", tint: quickDialogRed,
                                 enabled: validClose(long), cancel: { closingSide = nil; closingSymbol = nil; closeConfirm = false }) {
                 IndicatorKeyboard.dismiss()
                 submitClose(long)
@@ -1864,7 +1889,7 @@ struct TradingCenterView: View {
     }
     private func cancelConfirmationBar(_ id: String) -> some View {
         let order = session.snapshot?.orders?.first(where: { $0.id == id })
-        return confirmationPanel("确认撤销模拟委托") {
+        return confirmationPanel("是否确认撤单") {
             confirmationCard {
                 if let order {
                     confirmationRow("合约") { Text(contractName(order.symbol) + " · " + actionName(order.direction, order.offset)) }
@@ -1874,7 +1899,7 @@ struct TradingCenterView: View {
                     Text("委托状态暂不可用").font(.subheadline)
                 }
             }
-            confirmationButtons("确认撤单", tint: MarketPalette.up,
+            confirmationButtons("确认", tint: quickDialogRed,
                                 enabled: order?.potentiallyOpen == true && !session.busy && !session.isLive,
                                 cancel: { cancelID = nil }) {
                 cancelID = nil
@@ -1886,34 +1911,16 @@ struct TradingCenterView: View {
         confirmationPanel("是否确认下单") {
             confirmationCard {
                 if let draft = openingDraft {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("交易明细").font(.caption).foregroundStyle(MarketPalette.muted)
-                        Text("当前交易账户：" + session.accountDisplayName)
-                            .foregroundStyle(MarketPalette.ink)
-                        Text(contractName(draft.symbol) + "，" + draft.price)
-                            .foregroundStyle(MarketPalette.ink).monospacedDigit()
-                        Text((draft.action == "开多" ? "买入开仓" : "卖出开仓") + "，\(draft.quantity)手")
-                            .foregroundStyle(draft.action == "开多" ? MarketPalette.up : MarketPalette.down)
-                        if draft.title == "锁仓" {
-                            Text("反方向开仓，并非平仓；实际数量以本次委托为准")
-                                .font(.caption).foregroundStyle(MarketPalette.muted)
-                        }
-                    }.font(.system(size: 15)).frame(maxWidth: .infinity, alignment: .leading)
-                    Divider()
-                    if let c = selected, c.symbol == draft.symbol, c.isOption {
-                        let amount = TradeQuotePolicy.premium(price: Double(draft.price), multiplier: c.multiplier, quantity: draft.quantity)
-                        confirmationRow(draft.action == "开多" ? "预计支付权利金" : "预计收取权利金") {
-                            Text(amount.map { money($0) } ?? "--")
-                        }
-                    }
+                    quickOrderDetails(symbol: draft.symbol, price: priceText(Double(draft.price)),
+                        direction: draft.action == "开多" ? "买入开仓" : "卖出开仓",
+                        quantity: draft.quantity, buy: draft.action == "开多")
                     if draft.priceMode != .limit && !TradeQuotePolicy.isFresh(draft.sourceStamp) {
-                        Text("本次委托取价时的行情陈旧或时间未知，确认价格不会自动更新").font(.caption).foregroundStyle(Color.yellow)
+                        Text("取价时行情陈旧或时间未知，请核对价格").font(.caption).foregroundStyle(Color.yellow)
                     }
                 } else { Text("委托信息不可用").font(.subheadline) }
+                tradeQuoteNotice
             }
-            tradeQuoteNotice
-            confirmationButtons("确认",
-                                tint: action == "开多" ? MarketPalette.up : MarketPalette.down,
+            confirmationButtons("确认", tint: quickDialogRed,
                                 enabled: validDraft(action), cancel: { pendingAction = nil; openingDraft = nil }) {
                 submitConfirmed(action)
             }
