@@ -64,6 +64,9 @@ def test_api_and_archive(tmp_path):
         local = client.get(url+"&local=1",headers=HEADERS)
         assert local.status_code == 200
         assert [x["time"] for x in local.json()["bars"]] == list(range(16,21))
+        assert local.json()["source"] == "archive"
+        assert client.get(url+"&local=1&ready_only=1",headers=HEADERS).status_code == 503
+        assert app.state.subscription_requests.empty()
         history = "/v1/history?symbol=CZCE.MA701&period=900&before=16&count=5"
         assert [x["time"] for x in client.get(history,headers=HEADERS).json()["bars"]] == list(range(11,16))
         assert client.get(history.replace("before=16","before=2"),headers=HEADERS).status_code == 503
@@ -72,6 +75,16 @@ def test_api_and_archive(tmp_path):
         client.portal.call(store.publish, KEY, tuple(bar(n) for n in range(1,21)))
         for _ in range(100):
             assert client.get(url,headers=HEADERS).json()["bars"][-1]["time"] == 20
+        client.portal.call(store.publish, KEY, tuple(bar(n) for n in range(2,22)))
+        live=client.get(url,headers=HEADERS).json()
+        assert live["source"] == "live"
+        assert live["bars"][-1]["time"] == 21
+        assert client.get(url+"&local=1",headers=HEADERS).json() == live
+        assert client.get(url+"&local=1&ready_only=1",headers=HEADERS).json() == live
+        client.portal.call(store.invalidate, KEY)
+        assert client.get(url+"&local=1&ready_only=1",headers=HEADERS).status_code == 503
+        assert client.get(url+"&local=1",headers=HEADERS).json()["source"] == "archive"
+        client.portal.call(store.publish, KEY, tuple(bar(n) for n in range(2,22)))
         status = client.get("/health",headers=HEADERS).json()["kline_cache"]
         assert status["ready"] == 1 and status["sdk_sessions"] == 0
         assert client.get("/v1/stream/klines?symbol=GFEX.lc2701&period=900",headers=HEADERS).status_code == 503

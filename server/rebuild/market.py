@@ -485,19 +485,29 @@ def create_app(config, *, start_feed=True):
 
     @app.get("/v1/klines", dependencies=[Depends(authorize)])
     async def klines(symbol: str, period: int, count: int = Query(100, ge=5, le=500),
-                     local: bool = False):
+                     local: bool = False, ready_only: bool = False):
         key = key_for(symbol, period)
-        if local:
+        # Preview and stream must use the same authoritative window whenever
+        # ready. Never substitute a completed-only archive for a ready snapshot.
+        if local or ready_only:
+            rows = store.rows.get(key)
+            if rows:
+                return dict(payload(symbol, period, rows[-count:]), source="live")
+            if ready_only:
+                raise HTTPException(503, "kline_not_ready")
             try:
                 bars = await asyncio.to_thread(archive.read, key, count)
             except sqlite3.Error:
                 raise HTTPException(503, "archive_unavailable")
+            # The SDK may have become ready during the archive read.
+            rows = store.rows.get(key)
+            if rows:
+                return dict(payload(symbol, period, rows[-count:]), source="live")
             if not bars:
                 raise HTTPException(503, "no_data")
-        else:
-            await require_live(key)
-            bars = store.rows[key][-count:]
-        return payload(symbol, period, bars)
+            return dict(payload(symbol, period, bars), source="archive")
+        await require_live(key)
+        return dict(payload(symbol, period, store.rows[key][-count:]), source="live")
 
     @app.get("/v1/history", dependencies=[Depends(authorize)])
     async def history(symbol: str, period: int, before: int = Query(gt=0),

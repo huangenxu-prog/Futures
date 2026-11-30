@@ -192,3 +192,8 @@ https://fastapi.tiangolo.com/tutorial/server-sent-events/
 - /v1/history 先查询只读来源、独立 WAL 和共享实时窗口。仍不足且配置了独立历史权限时，由单线程持有自己的 TqApi，执行官方 get_kline_data_series。相同在途分页合并、最多 4 个不同在途请求、HTTP 等待上限 25 秒。已完成记录落入 WAL，后续访问不再请求 SDK。时间范围每次最多 366 天，不把不完整窗口误判为上市边界。
 - 实时行情线程不执行同步历史下载。此功能选配：历史账号需支持 tq_dl 和独立会话。用 systemctl edit qihui-rebuild-market.service 在 [Service] 中添加 LoadCredential=history-auth.json:/etc/qihui-rebuild/history-auth.json，凭据文件同前，重启仅该隔离服务。非 systemd 环境设置 QIHUI_REBUILD_HISTORY_AUTH_FILE。未配置时保留只读历史及已有实时窗口，返回明确的不可用状态。
 - /v1/history 的 HTTP 并发、官方接口参数、独立 SDK 线程、历史库写入/复用、关闭均有离线回归。未验证真实账号的数据完整度和下载时延。
+
+## 阶段21：生产首帧一致性（服务端）
+- 已获准切换旧行情服务；部署 b4503011，100次真实服务器暖缓存请求 p50 5.58ms、p95 7.03ms、max 8.30ms，1 SDK 会话；手机仍有首帧跳动。
+- 实际白糖900秒归档与实时均200根，重叠199根且差异0，归档缺最后一根；修复只读副本 WAL 读取失败（DELETE 日志模式）。新写库继续 WAL。
+- /v1/klines?local=1 优先已就绪 SDK 快照；ready_only=1 冷序列明确503，不新增订阅；source=live/archive 区分来源。SSE 不变。测试覆盖冷、暖及断开。尚不能解决旧手机磁盘缓存，下一阶段修正客户端数据装载，不改 UI。

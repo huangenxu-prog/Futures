@@ -114,6 +114,9 @@ def main():
     dst=sqlite3.connect(tmp)
     try:
         src.backup(dst,pages=1024,sleep=.05)
+        # A read-only DynamicUser cannot create WAL sidecars in this directory.
+        if dst.execute("PRAGMA journal_mode=DELETE").fetchone()[0]!="delete":
+            raise RuntimeError("archive backup journal conversion failed")
         if dst.execute("PRAGMA quick_check").fetchone()[0]!="ok":
             raise RuntimeError("archive backup failed integrity check")
     finally:
