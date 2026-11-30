@@ -153,3 +153,7 @@
 
 ## 第二阶段：交易跨语言协议验收
 - 现行 FastAPI 模拟交易测试使用共享 trade_gateway.snapshot 生成完整 SDK 形状账户/持仓/委托/成交样本，并在独立 wire CI 导出实际 login、snapshot HTTP 响应。macOS 原样提取 CloudTradingAccountView.swift 中私有 CloudSnapshot/CloudReply 与现有 TradeQuotePolicy 编译，验证缺失字段、分仓可平量、挂单/部分成交/终结/全成/拒绝状态及原始消息。保留原有模拟登录、下单、撤单、退出测试；无真实交易、无生产代码修改。仅测试源码中实际解码类型，不是真机网络或 UI 自动化。
+
+## 第二阶段：离线整体验收与生产只读预检
+- a031a12 离线 CI 46381916892、跨语言 wire CI 46381916926 均成功。客户端未改生产源码；对应最新 IPA 仍以 Actions 实际结果为准。
+- 新增 production-release.json 锁定已通过离线/跨语言测试的 13 个服务端运行文件及源提交。新增 production_preflight.py，仅查询三个现有 systemd 单元、运行目录、源 blob、配置是否存在、聚合 health，不打印访问密钥、账户、持仓或凭据。无写入、无重启、无登录或委托。实际服务器布局未知，需先核查输出再生成适配的统一切换与回滚步骤；旧固定补丁不直接复用。
