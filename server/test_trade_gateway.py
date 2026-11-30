@@ -3,28 +3,12 @@ import unittest
 from types import SimpleNamespace as Obj
 from trade_gateway import snapshot, number, validate_order
 
-class ReadOnlyTransportTests(unittest.TestCase):
-    def test_legacy_simulation_entry_is_disabled(self):
-        from unittest.mock import patch
+class RetiredTransportTests(unittest.TestCase):
+    def test_shared_sdk_has_no_legacy_http_server(self):
         import trade_gateway as gateway
-        with patch.object(gateway, "TRADE_MODE", "simulation"):
-            with self.assertRaisesRegex(SystemExit, "retired"):
-                gateway.main()
-
-    def test_readonly_transport_never_queues_mutations(self):
-        from unittest.mock import Mock, patch
-        import trade_gateway as gateway
-        session = Obj(stop=gateway.threading.Event(), token="test-token",
-                      mode="live_readonly", read=lambda: {}, commands=Mock(), inflight=0)
-        with patch.object(gateway, "TRADE_MODE", "live_readonly"), patch.object(gateway, "SESSION", session):
-            for action in ("order", "cancel"):
-                handler = Obj(path=gateway.PREFIX + action,
-                              headers={"Authorization": "Bearer test-token"},
-                              authorized=lambda: True, reply=Mock())
-                gateway.Handler.handle_request(handler, "POST")
-                handler.reply.assert_called_once_with(403)
-        session.commands.put_nowait.assert_not_called()
-        self.assertEqual(session.inflight, 0)
+        self.assertFalse(hasattr(gateway, "Handler"))
+        self.assertFalse(hasattr(gateway, "ThreadingHTTPServer"))
+        self.assertFalse(hasattr(gateway, "main"))
 
 
 class SnapshotTests(unittest.TestCase):

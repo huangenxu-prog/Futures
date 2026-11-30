@@ -1,5 +1,5 @@
 
-"""Single-owner trading gateway; simulation default, isolated live read-only preview."""
+"""Shared SDK session and data adapter; HTTP transport is supplied by FastAPI."""
 import hmac
 import hashlib
 import json
@@ -10,10 +10,8 @@ import queue
 import re
 import os
 import secrets
-import signal
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PREFIX = "/v1/trade/"
 IDLE = 1200
@@ -22,7 +20,7 @@ MAINTENANCE = threading.Event()
 SESSION = None
 LAST_LOGIN = 0.0
 TRADE_MODE = os.environ.get("QIHUI_TRADE_MODE", "simulation")
-ACCESS = os.environ.get("QIHUI_LIVE_READONLY_ACCESS_KEY" if TRADE_MODE == "live_readonly" else "QIHUI_TRADE_ACCESS_KEY", "")
+
 
 
 def make_account(mode):
@@ -353,109 +351,6 @@ class Session:
                                          if self.snapshot_monotonic is not None else None)
             return result
 
-class Handler(BaseHTTPRequestHandler):
-    """Legacy transport retained exclusively for the existing live read-only service."""
-    def log_message(self, *args):
-        pass
-
-    def setup(self):
-        super().setup()
-        self.connection.settimeout(10)
-
-    def reply(self, code, data=None):
-        payload = json.dumps(data or {}, allow_nan=False).encode("utf-8")
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(payload)))
-        self.end_headers()
-        self.wfile.write(payload)
-
-    def authorized(self):
-        return bool(ACCESS) and equal(self.headers.get("X-Qihui-Access", ""), ACCESS)
-
-    def do_GET(self):
-        self.handle_request("GET")
-
-    def do_POST(self):
-        self.handle_request("POST")
-
-    def handle_request(self, method):
-        global SESSION, LAST_LOGIN
-        if TRADE_MODE != "live_readonly" or not self.authorized():
-            return self.reply(403)
-        if self.path == PREFIX + "login" and method == "POST":
-            try:
-                length = int(self.headers.get("Content-Length", "0"))
-                if not 0 < length <= 8192:
-                    return self.reply(400)
-                body = json.loads(self.rfile.read(length))
-                if not isinstance(body, dict):
-                    return self.reply(400)
-                if body.get("mode", "simulation") != TRADE_MODE:
-                    return self.reply(403)
-                username, password = body["username"], body["password"]
-                if not all(isinstance(x, str) and 0 < len(x) <= 512 for x in (username, password)):
-                    return self.reply(400)
-            except (ValueError, TypeError, KeyError, OSError):
-                return self.reply(400)
-            with LOCK:
-                if MAINTENANCE.is_set():
-                    return self.reply(503, {"error": "maintenance"})
-                now = time.monotonic()
-                if now - LAST_LOGIN < 5:
-                    return self.reply(429)
-                LAST_LOGIN = now
-                if SESSION is not None and SESSION.worker.is_alive():
-                    s = SESSION
-                    if s.stop.is_set():
-                        return self.reply(409)
-                    if not s.matches(username, password):
-                        return self.reply(403)
-                    if s.inflight:
-                        return self.reply(409)
-                    # Reuse the authenticated SDK session, never restart it or replay orders.
-                    # Rotate only once a usable snapshot exists below.
-                    s.last_access = now
-                else:
-                    SESSION = s = Session(username, password)
-            del body, username, password
-            if not s.ready.wait(60):
-                return self.reply(503)
-            with LOCK:
-                if MAINTENANCE.is_set():
-                    return self.reply(503, {"error": "maintenance"})
-                if s is not SESSION or s.stop.is_set():
-                    return self.reply(503)
-                data = s.read()
-                if data is None:
-                    return self.reply(503)
-                if s.inflight:
-                    return self.reply(409)
-                s.token = secrets.token_urlsafe(32)
-                s.last_access = time.monotonic()
-                token = s.token
-            return self.reply(200, {"token": token, "snapshot": data})
-        if self.path not in (PREFIX + "snapshot", PREFIX + "logout", PREFIX + "order", PREFIX + "cancel"):
-            return self.reply(404)
-        with LOCK:
-            s = SESSION
-            if s is None or s.stop.is_set() or not equal(self.headers.get("Authorization", ""), "Bearer " + s.token):
-                return self.reply(401)
-            if self.path == PREFIX + "logout" and method == "POST":
-                if s.inflight:
-                    return self.reply(409)
-                s.stop.set()
-                return self.reply(200)
-            s.last_access = time.monotonic()
-            data = s.read()
-        if self.path == PREFIX + "snapshot" and method == "GET":
-            return self.reply(200, {"snapshot": data}) if data is not None else self.reply(503)
-        if method != "POST" or self.path not in (PREFIX + "order", PREFIX + "cancel"):
-            return self.reply(405)
-        # This legacy transport never admits a trading command.
-        return self.reply(403)
-
 def drain_session(timeout=30):
     """Stop admission, wait for local command processing, then close SDK worker.
     This is not a broker acknowledgement; consult official order records.
@@ -503,33 +398,5 @@ def start_configured_session():
     return True
 
 
-def main():
-    if TRADE_MODE != "live_readonly":
-        raise SystemExit("Legacy simulation HTTP entry retired; use server.rebuild.production_trade:app_factory")
-    if len(ACCESS) < 32:
-        raise SystemExit("Set a private QIHUI_LIVE_READONLY_ACCESS_KEY of at least 32 characters")
-    if not all(os.environ.get(k) for k in ("QIHUI_LIVE_BROKER", "QIHUI_LIVE_ACCOUNT", "QIHUI_LIVE_PASSWORD")):
-        raise SystemExit("Live read-only account configuration missing")
-    if ACCESS == os.environ.get("QIHUI_TRADE_ACCESS_KEY", ""):
-        raise SystemExit("Live read-only access key must differ from simulation")
-    configure_audit("live-readonly-audit.jsonl")
-    port = 8767
-    def request_maintenance(signum, frame):
-        MAINTENANCE.set()
-
-    signal.signal(signal.SIGTERM, request_maintenance)
-    signal.signal(signal.SIGINT, request_maintenance)
-    with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
-        server.timeout = 0.5
-        start_configured_session()
-        while not MAINTENANCE.is_set():
-            server.handle_request()
-        audit("maintenance_started")
-        # Never force-close an in-flight local command ourselves. External
-        # service-manager stop timeouts must be configured separately.
-        while not drain_session():
-            audit("maintenance_drain_pending")
-        audit("maintenance_drained")
-
 if __name__ == "__main__":
-    main()
+    raise SystemExit("Legacy HTTP entry retired; use the FastAPI simulation gateway")
