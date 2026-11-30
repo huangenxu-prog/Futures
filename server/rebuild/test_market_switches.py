@@ -41,12 +41,14 @@ class Notifications:
 
 class Feed:
     def __init__(self):
-        self.loop = asyncio.new_event_loop()
+        self.loop = None
+        self.disconnect = threading.Event()
         self.registrations = []
         self.connections = 0
         self.tasks = set()
 
     def open(self, **kwargs):
+        self.loop = asyncio.new_event_loop()
         self.connections += 1
         return self
 
@@ -57,6 +59,9 @@ class Feed:
         return task
 
     def wait_update(self, deadline):
+        if self.disconnect.is_set():
+            self.disconnect.clear()
+            raise ConnectionError("fixture disconnect")
         self.loop.run_until_complete(asyncio.sleep(.001))
 
     def close(self):
@@ -141,6 +146,22 @@ def test_100_switches_over_http(tmp_path, monkeypatch):
                 assert sorted(sdk.registrations) == sorted(keys)
                 print(f"loopback fixture, 100 warm switches, p50={sorted(durations)[49]:.2f} "
                       f"p95={sorted(durations)[94]:.2f} max={max(durations):.2f} ms")
+                sdk.disconnect.set()
+                deadline = time.monotonic() + 12
+                while True:
+                    health = client.get("/health").json()["kline_cache"]
+                    if health["ready"] == 0:
+                        break
+                    assert time.monotonic() < deadline
+                    time.sleep(.01)
+                while True:
+                    health = client.get("/health").json()["kline_cache"]
+                    if health["ready"] == len(keys) and health["sdk_sessions"] == 2:
+                        break
+                    assert time.monotonic() < deadline
+                    time.sleep(.03)
+                assert sorted(sdk.registrations) == sorted(keys * 2)
+                assert all(fetch(*key) == tails[key] for key in keys)
         finally:
             web.should_exit = True
             thread.join(10)
