@@ -12,66 +12,31 @@ private func assertPrices(_ actual: [B], _ expected: [B], _ label: String) {
 @main
 struct KlineStartupMergeSelfTest {
     static func main() {
-        // An authoritative server backfill corrects old stale phone history. A
-        // concurrently delivered SSE quote for the still-forming last candle wins.
-        let existing = [B(time: 100, price: 1), B(time: 200, price: 2),
-                        B(time: 300, price: 3)]
-        let server = [B(time: 100, price: 11), B(time: 200, price: 22),
-                      B(time: 300, price: 30)]
-        let recent = B(time: 300, price: 35)
-        assertPrices(KlineStartupMerge.combine(
-            server: server, existing: existing, live: recent, timestamp: { $0.time }),
-            [B(time: 100, price: 11), B(time: 200, price: 22),
-             B(time: 300, price: 35)], "live wins last candle")
-
-        // A new server candle must supersede an obsolete stream candle.
-        assertPrices(KlineStartupMerge.combine(
-            server: server + [B(time: 400, price: 40)],
-            existing: existing, live: recent, timestamp: { $0.time }),
-            [B(time: 100, price: 11), B(time: 200, price: 22),
-             B(time: 300, price: 30), B(time: 400, price: 40)],
-            "server is newer")
-
-        // A two-candle server startup must not discard existing historical pages.
-        assertPrices(KlineStartupMerge.combine(
-            server: [B(time: 300, price: 31)],
-            existing: existing, live: nil, timestamp: { $0.time }),
-            [B(time: 100, price: 1), B(time: 200, price: 2),
-             B(time: 300, price: 31)], "short snapshot preserves history")
-
-        let long = (1...650).map { B(time: Int64($0), price: $0) }
-        let limited = KlineStartupMerge.combine(
-            server: long, existing: [], live: nil, limit: 500,
-            timestamp: { $0.time })
-        precondition(limited.count == 500 && limited.first?.time == 151 &&
-                     limited.last?.time == 650, "500-bar memory cap")
-
-        // A 200-bar network page must not discard cached history or a live tick.
-        let page = Array(long.suffix(KlineStartupMerge.initialCount))
-        let prior = Array(long.suffix(500))
-        let live = B(time: 650, price: 999)
-        let warmed = KlineStartupMerge.combine(server: page, existing: prior,
-                                               live: live, timestamp: { $0.time })
+        let old = [B(time: 100, price: 1), B(time: 200, price: 2), B(time: 300, price: 3)]
+        let full = [B(time: 200, price: 22), B(time: 300, price: 30), B(time: 400, price: 40)]
+        func apply(_ existing:[B], _ snapshot:[B]? = nil, _ delta:B? = nil, first:Bool = false) -> (bars:[B],tailOnly:Bool)? {
+            KlineStreamWindow.apply(existing:existing,full:snapshot,delta:delta,requireFull:first,timestamp:{$0.time})
+        }
+        assertPrices(apply(old,full,first:true)!.bars,full,"exact full frame, no retained stale candles")
+        precondition(apply([],nil,full[2],first:true) == nil)
+        precondition(apply(old,nil,full[2],first:true) == nil)
+        precondition(apply(full,old,first:true) == nil)
+        precondition(apply([],[],first:true) == nil)
+        precondition(apply([],Array(full.reversed()),first:true) == nil)
+        precondition(apply([],full+[full.last!],first:true) == nil)
+        precondition(apply([],full,full[2],first:true) == nil)
+        precondition(apply(full,nil,full[0]) == nil)
+        let tick = B(time:400,price:45)
+        let changed = apply(full,nil,tick)!
+        assertPrices(changed.bars,Array(full.dropLast())+[tick],"same timestamp replaces only")
+        precondition(changed.tailOnly)
+        let appended = apply(changed.bars,nil,B(time:500,price:50))!
+        precondition(appended.bars.count == 4 && appended.bars.last?.time == 500 && appended.tailOnly)
+        let long = (1...200).map { B(time:Int64($0),price:$0) }
+        let rolling = apply(long,nil,B(time:201,price:201))!
+        precondition(rolling.bars.count == 200 && rolling.bars.first?.time == 2 && rolling.bars.last?.time == 201)
+        precondition(!apply(rolling.bars,rolling.bars,first:true)!.tailOnly)
         precondition(KlineStartupMerge.initialCount == 200 && KlineStartupMerge.historyPageCount == 300)
-        precondition(page.count == 200 && warmed.count == 500 && warmed.first?.time == 151 && warmed.last == live,
-                     "first page preserves cached history and newest live bar")
-
-        let oldWindow = [B(time: 50, price: 5), B(time: 100, price: 1),
-                         B(time: 150, price: 999), B(time: 200, price: 2),
-                         B(time: 350, price: 999)]
-        assertPrices(KlineStartupMerge.authoritative(
-            server: server, existing: oldWindow, timestamp: { $0.time }),
-            [B(time: 50, price: 5)] + server, "drop stale interior and future timestamps")
-        assertPrices(KlineStartupMerge.authoritative(
-            server: server, existing: [B(time: 10, price: 1)], timestamp: { $0.time }),
-            server, "do not stitch disjoint windows")
-        assertPrices(KlineStartupMerge.authoritative(
-            server: server, existing: server, timestamp: { $0.time }),
-            server, "identical preview and first SSE are stable")
-        assertPrices(KlineStartupMerge.authoritative(
-            server: [B(time: 300, price: 31)], existing: existing, timestamp: { $0.time }),
-            [B(time: 100, price: 1), B(time: 200, price: 2), B(time: 300, price: 31)],
-            "authoritative short overlapping window retains older history")
         precondition(ChartHistoryBudget.remainingInteractive(loaded: 4800) == 200)
         precondition(ChartHistoryBudget.remainingInteractive(loaded: 5000) == 0)
         precondition(ChartHistoryBudget.remainingInteractive(loaded: 5100) == 0)
@@ -97,6 +62,6 @@ struct KlineStartupMergeSelfTest {
             precondition(!KlineStartupMerge.matchesResponse(symbol: "CZCE.SR701P5000", period: 300, requestedSymbol: "CZCE.SR701", requestedPeriod: 300, requirePeriod: strict))
             precondition(KlineStartupMerge.matchesResponse(symbol: "CZCE.SR701", period: nil, requestedSymbol: "CZCE.SR701", requestedPeriod: 300, requirePeriod: strict) == !strict)
         }
-        print("K-line parallel startup merge checks OK")
+        print("SSE-only K-line full frame and delta checks OK")
     }
 }

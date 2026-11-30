@@ -44,10 +44,11 @@ struct PerformanceBaseline {
             let encoded = try JSONEncoder().encode(bars)
             try measure("json_encode",bars:n,iterations:30) { Double(try JSONEncoder().encode(bars).count) }
             try measure("json_decode",bars:n,iterations:30) { Double(try JSONDecoder().decode([MarketBar].self,from:encoded).count) }
-            measure("history_merge",bars:n,iterations:100) {
-                let result = KlineStartupMerge.combine(server:Array(bars.suffix(200)),existing:bars,live:bars.last,limit:n,timestamp:{$0.time})
-                precondition(result == bars)
-                return Double(result.count)
+            let window = Array(bars.suffix(200))
+            measure("sse_full_window",bars:n,iterations:100) {
+                let result = KlineStreamWindow.apply(existing:window,full:window,delta:nil,requireFull:true,timestamp:{$0.time})
+                precondition(result?.bars == window)
+                return Double(result!.bars.count)
             }
             var altered = bars
             let b = bars.last!
@@ -85,6 +86,6 @@ struct PerformanceBaseline {
             return Double(count)
         }
         precondition(count == 10003)
-        print("PASS: numerical tail consistency, history merge, feed and SSE delivery")
+        print("PASS: numerical tail consistency, SSE window, feed and SSE delivery")
     }
 }

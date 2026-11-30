@@ -287,8 +287,7 @@ private struct InstrumentDetailPage: View {
     private var chartSymbol: String { selectedContract?.code ?? quote?.code ?? instrument.id }
     private var chartKey: String { chartSymbol + "/" + period }
     @State private var displayedKey = ""
-    @State private var lastStreamCandleKey: String?
-    @State private var mostRecentStreamBar: MarketBar?
+    @State private var streamRun = UUID()
     @State private var lastCachedCandleAt: Date?
 
     @AppStorage("qihui.change.basis.v1") private var changeBasis = "settlement"
@@ -362,55 +361,48 @@ private struct InstrumentDetailPage: View {
                 do { try await Task.sleep(for: .seconds(15)) } catch { return }
             } while !Task.isCancelled
         }
-        .task(id: chartKey + (scenePhase == .active ? "/foreground" : "/paused") + (isActive ? "/live" : "/preview")) {
-            guard scenePhase == .active else { return }
+        .task(id: chartKey + (scenePhase == .active ? "/foreground" : "/paused") + (isActive ? "/live" : "/inactive")) {
+            guard !Task.isCancelled else { return }
+            // A new activation owns a new stream. Never render an HTTP
+            // preview, disk cache or a previous activation's snapshot.
+            let run = UUID()
+            streamRun = run
+            displayedKey = chartKey
+            rawBars = []
+            chartFeed.publish(key: chartKey, snapshot: [])
+            selectedCandleTime = nil
+            lastCachedCandleAt = nil
+            loadError = nil
+            loading = isActive && scenePhase == .active
+            guard isActive, scenePhase == .active else { return }
             let symbol = chartSymbol
             let seconds = periodSeconds
             let key = chartKey
-            if displayedKey != key {
-                guard !Task.isCancelled, chartKey == key else { return }
-                // Disk cache may describe an older exchange window. Do not
-                // draw it before a current authoritative preview or SSE frame.
-                prepareCachedCandles(prepared: [])
-            }
-            if !isActive {
-                // Adjacent pages own their own rendered chart, but no live stream.
-                // Their single HTTP history request is cancelled on activation.
-                if rawBars.isEmpty, let fetched = try? await MarketDataService.fetch(symbol: symbol, period: seconds, count: KlineStartupMerge.initialCount, mergeCached: false, localOnly: true, readyOnly: true),
-                   !Task.isCancelled, chartKey == key, !fetched.isEmpty {
-                    rawBars = fetched
-                    chartFeed.publish(key: key, snapshot: fetched)
-                    MarketDataService.cache(fetched, symbol: symbol, period: seconds)
-                    loading = false
-                }
-                return
-            }
-            // The SSE handshake already contains an authoritative history page.
-            // Only hydrate by HTTP if it is incomplete or the stream fails.
-            // Never put that request in the live update's critical path.
-            var hydration: Task<Void, Never>?
-            defer { hydration?.cancel() }
             var retryDelay = 1.0
-            while !Task.isCancelled {
+            while !Task.isCancelled && streamRun == run {
+                // Every connection must establish a full authoritative window
+                // before any delta may modify it.
+                var receivedFull = false
                 do {
-                    try await MarketDataService.streamCandles(symbol: symbol, period: seconds) { event in
-                        guard !Task.isCancelled, chartSymbol == symbol, periodSeconds == seconds else { return }
-                        retryDelay = 1
-                        applyLiveCandle(event)
-                        if event.bars != nil, rawBars.count < KlineStartupMerge.initialCount,
-                           hydration == nil {
-                            hydration = Task { @MainActor in await loadCandles() }
+                    try await MarketDataService.streamCandles(symbol: symbol, period: seconds, count: KlineStartupMerge.initialCount) { event in
+                        guard !Task.isCancelled, streamRun == run,
+                              chartKey == key, chartSymbol == symbol, periodSeconds == seconds else { return }
+                        if applyLiveCandle(event, requireFull: !receivedFull) {
+                            receivedFull = true
+                            retryDelay = 1
                         }
                     }
                 } catch is CancellationError {
                     return
                 } catch {
-                    if hydration == nil, rawBars.count < KlineStartupMerge.initialCount {
-                        hydration = Task { @MainActor in await loadCandles() }
+                    guard !Task.isCancelled, streamRun == run, chartKey == key else { return }
+                    if rawBars.isEmpty {
+                        loadError = error.localizedDescription
+                        loading = false
                     }
-                    do { try await Task.sleep(for: .seconds(retryDelay + Double.random(in: 0...0.5))) } catch { return }
-                    retryDelay = min(30, retryDelay * 2)
                 }
+                do { try await Task.sleep(for: .seconds(retryDelay + Double.random(in: 0...0.5))) } catch { return }
+                retryDelay = min(30, retryDelay * 2)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .qihuiLiveQuotes)) { notification in
@@ -455,102 +447,21 @@ private struct InstrumentDetailPage: View {
         }
     }
     @MainActor
-    private func prepareCachedCandles(prepared: [MarketBar]) {
-        displayedKey = chartKey
-        lastStreamCandleKey = nil
-        mostRecentStreamBar = nil
-        lastCachedCandleAt = nil
-        rawBars = prepared
-        chartFeed.publish(key: chartKey, snapshot: rawBars)
-        selectedCandleTime = nil
-        loadError = nil
-        loading = rawBars.isEmpty
-    }
-
-    @MainActor private func loadCandles() async {
-        let requestedPeriod = periodSeconds
-        let symbol = chartSymbol
-        let requestedKey = chartKey
-        loadError = nil
-        loading = rawBars.isEmpty
-        defer { if !Task.isCancelled { loading = false } }
-        do {
-            let bars = try await MarketDataService.fetch(symbol: symbol, period: requestedPeriod, count: KlineStartupMerge.initialCount, mergeCached: false)
-            try Task.checkCancellation()
-            guard symbol == chartSymbol, requestedPeriod == periodSeconds,
-                  displayedKey == requestedKey else { return }
-            // SSE may have delivered newer ticks while HTTP was in flight.
-            // History wins over an older phone cache, but a newer live bar
-            // must not be rolled back by the later HTTP completion.
-            let hasLive = lastStreamCandleKey == requestedKey
-            let merged = KlineStartupMerge.authoritative(
-                server: hasLive ? rawBars : bars,
-                existing: hasLive ? bars : rawBars,
-                timestamp: { $0.time })
-            guard !merged.isEmpty else { return }
-            if rawBars != merged {
-                rawBars = merged
-                chartFeed.publish(key: requestedKey, snapshot: merged)
-            }
-            MarketDataService.cache(merged, symbol: symbol, period: requestedPeriod)
-        } catch is CancellationError {
-            return
-        } catch {
-            guard !Task.isCancelled else { return }
-            if rawBars.isEmpty {
-                loadError = error.localizedDescription
-            }
-        }
-    }
-    @MainActor
-    private func applyLiveCandle(_ event: MarketDataService.CandlePush) {
-        guard event.symbol == chartSymbol, displayedKey == chartKey else { return }
+    @discardableResult
+    private func applyLiveCandle(_ event: MarketDataService.CandlePush, requireFull: Bool) -> Bool {
+        guard event.symbol == chartSymbol, displayedKey == chartKey else { return false }
         let applyStarted = ProcessInfo.processInfo.systemUptime
-        let updated: [MarketBar]
-        var tailOnly = false
-        if let full = event.bars, !full.isEmpty {
-            // Ready previews and SSE share a source. A full SSE window is
-            // authoritative for its covered timestamps, not an additive union.
-            updated = KlineStartupMerge.authoritative(
-                server: full, existing: rawBars, timestamp: { $0.time })
-        } else if let bar = event.bar, let last = rawBars.last {
-            var next = rawBars
-            if bar.time == last.time {
-                next[next.count - 1] = bar
-                tailOnly = true
-            } else if bar.time > last.time {
-                next.append(bar)
-                if next.count > 500 { next.removeFirst(next.count - 500) }
-                tailOnly = true
-            } else if let index = next.lastIndex(where: { $0.time == bar.time }) {
-                next[index] = bar
-            } else {
-                return
-            }
-            updated = next
-        } else {
-            return
-        }
-
+        guard let frame = KlineStreamWindow.apply(
+            existing: rawBars, full: event.bars, delta: event.bar,
+            requireFull: requireFull, timestamp: { $0.time }) else { return false }
+        let updated = frame.bars
         let changed = rawBars != updated
         if changed {
             rawBars = updated
+            chartFeed.publish(key: chartKey, snapshot: updated, tailOnly: frame.tailOnly)
         }
         KlineDiagnostics.record(event, period: periodSeconds, newest: updated.last, started: applyStarted)
-        // Keep stream bookkeeping even for identical authoritative snapshots,
-        // but avoid publishing the same array or invalidating the chart.
-        if changed {
-            chartFeed.publish(key: chartKey, snapshot: updated, tailOnly: tailOnly)
-        }
-        lastStreamCandleKey = chartKey
-        // Retain the freshest authoritative bar while the parallel history
-        // request is pending; never let a late HTTP result roll it back.
-        if let newest = event.bar ?? event.bars?.max(by: { $0.time < $1.time }),
-           mostRecentStreamBar == nil || newest.time >= mostRecentStreamBar!.time {
-            mostRecentStreamBar = newest
-        }
-        // Save the first authoritative live frame and occasionally refresh it.
-        // Throttling prevents thousands of writes per trading session.
+        // Cache is write-only here; never a source for chart startup.
         let now = Date()
         if lastCachedCandleAt == nil ||
            (changed && now.timeIntervalSince(lastCachedCandleAt!) >= 30) {
@@ -559,6 +470,7 @@ private struct InstrumentDetailPage: View {
         }
         loadError = nil
         loading = false
+        return true
     }
 
     private var topBar: some View {

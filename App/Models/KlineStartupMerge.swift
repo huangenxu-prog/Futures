@@ -1,9 +1,6 @@
 import Foundation
 
-/// Reconcile an immediate VPS history snapshot with a concurrently arriving
-/// SSE bar. Server data corrects old phone-cache candles; the newest live
-/// exchange bar remains authoritative if it is at least as recent as the
-/// server snapshot's last candle. The exchange timestamp is the identity.
+/// Request constants and response identity checks; no startup merge remains.
 enum KlineStartupMerge {
     static let initialCount = 200
     static let historyPageCount = 300
@@ -17,50 +14,36 @@ enum KlineStartupMerge {
         return period == requestedPeriod
     }
 
-    /// A full authoritative snapshot replaces its entire covered interval.
-    /// Preserve an older prefix only when a shared timestamp proves overlap.
-    /// Never keep cached timestamps inside the authoritative interval or
-    /// beyond its tail; a union would retain obsolete candle boundaries.
-    static func authoritative<Bar>(
-        server: [Bar], existing: [Bar], limit: Int = 500,
-        timestamp: (Bar) -> Int64
-    ) -> [Bar] {
-        guard !server.isEmpty else { return existing }
-        let current = Dictionary(server.map { (timestamp($0), $0) },
-                                 uniquingKeysWith: { _, newer in newer })
-        guard let first = current.keys.min() else { return existing }
-        let overlaps = existing.contains { current[timestamp($0)] != nil }
-        var byTime = current
-        if overlaps {
-            for bar in existing where timestamp(bar) < first {
-                byTime[timestamp(bar)] = bar
-            }
-        }
-        return byTime.keys.sorted().suffix(max(1, limit)).compactMap { byTime[$0] }
-    }
+}
 
-    static func combine<Bar>(
-        server: [Bar],
-        existing: [Bar],
-        live: Bar?,
-        limit: Int = 500,
+/// Decoder for the existing SSE protocol, not a multi-source merge.
+/// Full frames replace the window exactly. Delta frames may only update
+/// its last timestamp or append a newer SDK candle.
+enum KlineStreamWindow {
+    static func apply<Bar>(
+        existing: [Bar], full: [Bar]?, delta: Bar?, requireFull: Bool,
         timestamp: (Bar) -> Int64
-    ) -> [Bar] {
-        var byTime: [Int64: Bar] = [:]
-        for bar in existing {
-            byTime[timestamp(bar)] = bar
+    ) -> (bars: [Bar], tailOnly: Bool)? {
+        if let full {
+            guard delta == nil, !full.isEmpty, full.count <= KlineStartupMerge.initialCount,
+                  timestamp(full[0]) > 0,
+                  zip(full, full.dropFirst()).allSatisfy({ timestamp($0.0) < timestamp($0.1) }),
+                  existing.last.map({ timestamp(full.last!) >= timestamp($0) }) ?? true else { return nil }
+            return (full, false)
         }
-        for bar in server {
-            byTime[timestamp(bar)] = bar
+        guard !requireFull, let delta, let last = existing.last else { return nil }
+        let time = timestamp(delta), previous = timestamp(last)
+        guard time >= previous else { return nil }
+        var next = existing
+        if time == previous { next[next.count-1] = delta }
+        else {
+            next.append(delta)
+            if next.count > KlineStartupMerge.initialCount { next.removeFirst() }
         }
-        if let live,
-           timestamp(live) >= (server.map(timestamp).max() ?? Int64.min) {
-            byTime[timestamp(live)] = live
-        }
-        let times = byTime.keys.sorted().suffix(max(1, limit))
-        return times.compactMap { byTime[$0] }
+        return (next, true)
     }
 }
+
 
 
 /// Limits discretionary chart paging, not the backtest endpoint or indicator warm-up.
