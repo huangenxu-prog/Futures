@@ -111,6 +111,30 @@ enum TradeQuotePolicy {
         return elapsed + Double(serverAgeMS) / 1000 <= 5
     }
 
+    // UI classification only: never refresh a timestamp or grant trading
+    // permission. Require an observed close near a known DCE/CZCE boundary.
+    // Unknown exchanges, holidays and missing/future timestamps stay unknown.
+    static func isNormalSessionPause(_ stamp: Stamp?, symbol: String, now: Date = Date()) -> Bool {
+        guard let stamp, stamp.date <= now,
+              symbol.hasPrefix("CZCE.") || symbol.hasPrefix("DCE.") else { return false }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        let day = cal.startOfDay(for: stamp.date)
+        let weekday = cal.component(.weekday, from: day)
+        guard (2...6).contains(weekday) else { return false }
+        for (end, next) in [(615,630), (690,810), (900,1260), (1380,1980)] {
+            guard let close = cal.date(byAdding: .minute, value: end, to: day),
+                  var reopen = cal.date(byAdding: .minute, value: next, to: day) else { continue }
+            if end == 1380 && weekday == 6 {
+                guard let monday = cal.date(byAdding: .day, value: 2, to: reopen) else { continue }
+                reopen = monday
+            }
+            if stamp.date >= close.addingTimeInterval(-120), stamp.date <= close,
+               now >= close, now < reopen { return true }
+        }
+        return false
+    }
+
     static func isFresh(_ stamp: Stamp?, now: Date = Date()) -> Bool {
         guard let stamp else { return false }
         let age = now.timeIntervalSince(stamp.date)

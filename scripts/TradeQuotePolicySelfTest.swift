@@ -20,6 +20,15 @@ import Foundation
         precondition(!TradeQuotePolicy.isFresh(c, now: c.date.addingTimeInterval(60)))
         precondition(!TradeQuotePolicy.isFresh(c, now: c.date.addingTimeInterval(-1)))
         precondition(!TradeQuotePolicy.isFresh(nil))
+        let night = TradeQuotePolicy.stamp("2026-11-30 23:00:00")!
+        let later = TradeQuotePolicy.stamp("2026-11-30 23:17:00")!.date
+        precondition(TradeQuotePolicy.isNormalSessionPause(night, symbol: "CZCE.MA701", now: later))
+        precondition(TradeQuotePolicy.isNormalSessionPause(night, symbol: "DCE.y2701-C-8700", now: later))
+        precondition(!TradeQuotePolicy.isNormalSessionPause(night, symbol: "SHFE.ag2702", now: later))
+        precondition(!TradeQuotePolicy.isNormalSessionPause(night, symbol: "CZCE.MA701", now: night.date.addingTimeInterval(-1)))
+        precondition(!TradeQuotePolicy.isNormalSessionPause(night, symbol: "CZCE.MA701", now: TradeQuotePolicy.stamp("2026-12-01 09:00:00")!.date))
+        precondition(!TradeQuotePolicy.isNormalSessionPause(TradeQuotePolicy.stamp("2026-11-30 22:30:00"), symbol: "CZCE.MA701", now: later))
+        precondition(!TradeQuotePolicy.isNormalSessionPause(nil, symbol: "CZCE.MA701", now: later))
         precondition(abs(c.date.timeIntervalSince1970 - 1795762801) < 1)
         // HTTP-only instruments accept equal-time snapshots; an SSE snapshot wins ties.
         precondition(TradeQuotePolicy.accepts(b, over: b, allowEqual: true))
