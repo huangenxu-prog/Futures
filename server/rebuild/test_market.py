@@ -262,3 +262,68 @@ def test_dynamic_subscription_never_restarts_or_evicts(tmp_path):
             assert KEY in store.rows and new in store.rows and store.sessions==1
             assert requests.empty() and extra not in store.keys
     asyncio.run(run())
+
+def test_option_adapter():
+    from options import option_row,option_underlying
+    q=SimpleNamespace(underlying_symbol="CZCE.MA701",expired=False,option_class="PUT",
+                      strike_price=2500.,datetime="2026-11-30 10:00:00",
+                      last_price=35.,price_tick=.5,volume_multiple=10.,
+                      expire_datetime=1799999999000000000)
+    row=option_row("CZCE.MA701P2500","CZCE.MA701",q)
+    assert row["side"]=="PUT" and row["last"]==35.
+    assert row["expireEpoch"]==1799999999.
+    assert option_underlying("CZCE.MA2701P2500")=="CZCE.MA2701"
+    assert option_row("CZCE.MA701P2500","CZCE.MA705",q) is None
+
+def test_options_api(tmp_path):
+    import httpx
+    async def run():
+        app=create_app(Config((KEY,),ACCESS,Path("unused"),tmp_path/"unused"),start_feed=False)
+        catalog=app.state.catalog
+        catalog.replace({"CZCE.MA":{"id":"CZCE.MA","name":"甲醇","exchange":"CZCE"}},
+                        {KEY[0]:{"code":KEY[0],"month":"2701"}})
+        book=app.state.option_book
+        request_queue=app.state.option_requests
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                     base_url="http://test",headers=HEADERS) as client:
+            task=asyncio.create_task(client.get("/v1/options?symbol=CZCE.MA701"))
+            for _ in range(100):
+                if not request_queue.empty():
+                    break
+                await asyncio.sleep(.005)
+            assert request_queue.get_nowait()==KEY[0]
+            row=dict(code="CZCE.MA701P2500",side="PUT",strike=2500.,time="2026-11-30 10:00:00")
+            book.publish(KEY[0],[row])
+            assert (await task).json()==[row]
+            response=await client.get("/v1/option-quote?symbol=CZCE.MA2701P2500&underlying=CZCE.MA2701")
+            assert response.json()==dict(row,code="CZCE.MA2701P2500")
+            assert (await client.get("/v1/option-quote?symbol=CZCE.MA705P2500&underlying=CZCE.MA701")).status_code==400
+            book.reset()
+            assert not book.rows and not book.pending
+    asyncio.run(run())
+
+def test_option_sdk_discovery():
+    from options import OptionBook,collect_chain
+    class Changes:
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self,*args):
+            return False
+        async def recv(self):
+            raise asyncio.CancelledError()
+    class SDK:
+        async def query_options(self,underlying,expired):
+            assert underlying==KEY[0] and expired is False
+            return ["CZCE.MA701P2500"]
+        async def get_quote(self,symbol):
+            return SimpleNamespace(underlying_symbol=KEY[0],expired=False,option_class="PUT",
+                                   strike_price=2500.,last_price=30.)
+        def register_update_notify(self,quotes):
+            return Changes()
+    async def run():
+        book=OptionBook()
+        book.begin(KEY[0])
+        with pytest.raises(asyncio.CancelledError):
+            await collect_chain(SDK(),book,KEY[0],lambda fn,*args:fn(*args))
+        assert book.rows[KEY[0]][0]["last"]==30.
+    asyncio.run(run())

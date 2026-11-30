@@ -21,6 +21,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from quotes import QuoteBoard, product_for, watch_main
 from catalog import Catalog, refresh_catalog, watch_exact
+from options import OptionBook, collect_chain, option_underlying
 
 PERIODS = frozenset((60, 180, 300, 600, 900, 1800, 3600, 7200, 86400, 604800))
 SYMBOL = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+[0-9]{3,4}")
@@ -131,7 +132,7 @@ class Snapshots:
     def session(self):
         self.sessions += 1
 
-def collect(config, store, board, catalog, requests, loop, stop):
+def collect(config, store, board, catalog, requests, options, option_requests, loop, stop):
     """Official asynchronous subscription pattern; no synchronous batch loop."""
     from tqsdk import TqApi, TqAuth, TqSim
     def send(fn, *args):
@@ -167,6 +168,12 @@ def collect(config, store, board, catalog, requests, loop, stop):
             for symbol in sorted(exact):
                 api.create_task(watch_exact(api, catalog, symbol, send))
             while not stop.is_set():
+                while True:
+                    try:
+                        underlying = option_requests.get_nowait()
+                    except queue.Empty:
+                        break
+                    api.create_task(collect_chain(api, options, underlying, send))
                 # Standard queue bridges the ASGI and SDK threads. Only the
                 # SDK thread creates SDK tasks. New keys never reset old ones.
                 while True:
@@ -189,6 +196,7 @@ def collect(config, store, board, catalog, requests, loop, stop):
             send(store.reset)
             send(board.reset)
             send(catalog.reset_quotes)
+            send(options.reset)
             if api is not None:
                 try:
                     api.close()
@@ -216,13 +224,15 @@ def create_app(config, *, start_feed=True):
     requests = queue.SimpleQueue()
     board = QuoteBoard(tuple(sorted({product_for(s) for s, _ in config.keys})))
     catalog = Catalog()
+    options = OptionBook()
+    option_requests = queue.SimpleQueue()
     @asynccontextmanager
     async def lifespan(app):
         stop = threading.Event()
         thread = None
         if start_feed:
             thread = threading.Thread(target=collect,
-                args=(config, store, board, catalog, requests, asyncio.get_running_loop(), stop), daemon=True)
+                args=(config, store, board, catalog, requests, options, option_requests, asyncio.get_running_loop(), stop), daemon=True)
             thread.start()
         try:
             yield
@@ -235,6 +245,8 @@ def create_app(config, *, start_feed=True):
     app.state.quote_board = board
     app.state.catalog = catalog
     app.state.subscription_requests = requests
+    app.state.option_book = options
+    app.state.option_requests = option_requests
 
     def authorize(x_qihui_market_access: str = Header(default="")):
         if not hmac.compare_digest(x_qihui_market_access.encode(), config.access.encode()):
@@ -310,6 +322,50 @@ def create_app(config, *, start_feed=True):
         # Preserve requested identity: iOS checks exact equality.
         # Pilot is display-only; do not route trade tickets through it.
         return dict(row, code=symbol)
+
+    async def option_chain(symbol):
+        try:
+            underlying = normalize(symbol)
+        except ValueError:
+            raise HTTPException(400, "invalid_underlying")
+        if underlying not in catalog.contracts:
+            raise HTTPException(503, "underlying_not_verified")
+        if underlying not in options.rows:
+            if underlying not in options.pending:
+                if not options.begin(underlying):
+                    raise HTTPException(503, "option_pilot_capacity")
+                option_requests.put(underlying)
+            deadline = asyncio.get_running_loop().time() + 5
+            while underlying not in options.rows:
+                if underlying in options.errors:
+                    raise HTTPException(503, "options_unavailable")
+                remaining = deadline - asyncio.get_running_loop().time()
+                if remaining <= 0:
+                    raise HTTPException(503, "options_not_ready")
+                try:
+                    await asyncio.wait_for(options.event.wait(), remaining)
+                except asyncio.TimeoutError:
+                    raise HTTPException(503, "options_not_ready")
+        return options.rows[underlying]
+
+    @app.get("/v1/options", dependencies=[Depends(authorize)])
+    async def list_options(symbol: str):
+        return await option_chain(symbol)
+
+    @app.get("/v1/option-quote", dependencies=[Depends(authorize)])
+    async def option_quote(symbol: str, underlying: str):
+        try:
+            canonical = normalize(underlying)
+            root = option_underlying(symbol)
+            if not root or normalize(root) != canonical:
+                raise ValueError("mismatch")
+            code = canonical + symbol[len(root):]
+        except ValueError:
+            raise HTTPException(400, "invalid_option")
+        for row in await option_chain(underlying):
+            if row["code"] == code and row.get("time"):
+                return dict(row, code=symbol)
+        raise HTTPException(503, "option_quote_unavailable")
 
     @app.get("/v1/main-contracts", dependencies=[Depends(authorize)])
     async def main_contracts():

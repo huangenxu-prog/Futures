@@ -1,0 +1,109 @@
+"""Official TqSdk option discovery and asynchronous quote adapter.
+
+Pilot only: at most two option chains per SDK session. This bound prevents
+unverified quote subscription growth; no orders or production access.
+"""
+import asyncio
+import re
+
+from quotes import finite
+
+def option_underlying(symbol):
+    match = re.fullmatch(r"((?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+[0-9]{3,4})-?[CP]-?[0-9]+(?:\.[0-9]+)?",symbol)
+    return match.group(1) if match else None
+
+def option_row(code, underlying, q):
+    side, strike = getattr(q,"option_class",None), getattr(q,"strike_price",None)
+    if (getattr(q,"underlying_symbol",None)!=underlying or getattr(q,"expired",True)
+            or side not in ("CALL","PUT") or not finite(strike) or strike<=0):
+        return None
+    result=dict(code=code,side=side,strike=float(strike))
+    stamp=getattr(q,"datetime",None)
+    if isinstance(stamp,str) and stamp:
+        result["time"]=stamp
+    fields={"last":"last_price","settlement":"pre_settlement","opening":"open",
+            "bid":"bid_price1","ask":"ask_price1","volume":"volume",
+            "interest":"open_interest","previousInterest":"pre_open_interest",
+            "highest":"highest","lowest":"lowest","bidVolume":"bid_volume1",
+            "askVolume":"ask_volume1","priceTick":"price_tick",
+            "volumeMultiple":"volume_multiple","upperLimit":"upper_limit",
+            "lowerLimit":"lower_limit","expireEpoch":"expire_datetime"}
+    for key,field in fields.items():
+        value=getattr(q,field,None)
+        if finite(value):
+            if key in ("priceTick","volumeMultiple","upperLimit","lowerLimit","expireEpoch") and value<=0:
+                continue
+            result[key]=float(value)/1e9 if key=="expireEpoch" and value>1e12 else float(value)
+    for key,field in (("openMinLimitVolume","open_min_limit_order_volume"),
+                      ("openMaxLimitVolume","open_max_limit_order_volume"),
+                      ("minLimitVolume","min_limit_order_volume"),
+                      ("maxLimitVolume","max_limit_order_volume"),
+                      ("dailyOpenLimit","open_limit")):
+        value=getattr(q,field,None)
+        if finite(value) and 0<value<=2147483647 and int(value)==value:
+            result[key]=int(value)
+    return result
+
+class OptionBook:
+    # Only mutated on ASGI event loop.
+    def __init__(self, capacity=2):
+        self.capacity=capacity
+        self.pending=set()
+        self.rows={}
+        self.errors={}
+        self.event=asyncio.Event()
+
+    def notify(self):
+        old=self.event
+        self.event=asyncio.Event()
+        old.set()
+
+    def begin(self,underlying):
+        if underlying in self.pending:
+            return True
+        if len(self.pending)>=self.capacity:
+            return False
+        self.pending.add(underlying)
+        self.errors.pop(underlying,None)
+        return True
+
+    def publish(self,underlying,rows):
+        if underlying not in self.pending:
+            return
+        if self.rows.get(underlying)!=rows:
+            self.rows[underlying]=rows
+            self.errors.pop(underlying,None)
+            self.notify()
+
+    def fail(self,underlying,reason):
+        self.rows.pop(underlying,None)
+        self.errors[underlying]=reason
+        self.notify()
+
+    def reset(self):
+        self.rows.clear()
+        self.pending.clear()
+        self.errors.clear()
+        self.notify()
+
+async def collect_chain(api,book,underlying,send):
+    try:
+        codes=sorted(set(await api.query_options(underlying,expired=False)))
+        if len(codes)>512 or any(option_underlying(s)!=underlying for s in codes):
+            raise RuntimeError("unsupported_chain")
+        if not codes:
+            send(book.publish,underlying,[])
+            return
+        quotes=await asyncio.gather(*(api.get_quote(code) for code in codes))
+        async with api.register_update_notify(quotes) as changes:
+            while True:
+                rows=[option_row(code,underlying,q) for code,q in zip(codes,quotes)]
+                if any(row is None for row in rows):
+                    send(book.fail,underlying,"incomplete_chain")
+                else:
+                    send(book.publish,underlying,sorted(rows,key=lambda row:(row["strike"],row["side"],row["code"])))
+                await changes.recv()
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        send(book.fail,underlying,type(exc).__name__)
