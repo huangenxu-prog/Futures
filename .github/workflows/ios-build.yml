@@ -89,6 +89,9 @@ jobs:
       - name: Generate app icon asset
         run: swift scripts/generate-app-icon.swift
 
+      - name: Prepare pinned KLineChart local assets
+        run: bash scripts/prepare-klinechart.sh
+
       - name: Generate Xcode project
         run: xcodegen generate
 

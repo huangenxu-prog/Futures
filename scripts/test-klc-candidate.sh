@@ -18,4 +18,4 @@ for i in $(seq 1 60); do
 done
 xcrun simctl io "$UDID" screenshot "$OUT/screenshot.png"
 cp "$DATA/Documents/klc-candidate.json" "$OUT/result.json"
-python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d); assert d["ok"] and d["rows"]==500 and d["volume"]==524 and d["time"]==1795499400 and d["tailUpdates"]>0 and d["indicatorCount"]>0' "$OUT/result.json"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d); assert d["ok"] and d["rows"]==500 and d["volume"]==524 and d["time"]==1795499400 and d["tailUpdates"]>0 and d["indicatorCount"]>0 and d["nativeProbe"]["indicatorCreated"] and d["nativeProbe"]["overlayCreated"] and d["nativeProbe"]["indicatorCount"]>=26 and d["nativeProbe"]["overlayCount"]>=16' "$OUT/result.json"

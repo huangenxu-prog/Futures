@@ -8,6 +8,7 @@
     const chart = window.klinecharts.init(el);
     if (!chart) throw Error("KLineChart init failed");
     let rows=[], live=null, current=null, palette=null, frames=0, tailUpdates=0;
+    const tools=QihuiNativeTools.attach(chart,window.klinecharts,report);
     const indicators=QihuiIndicatorBridge.attach(chart,window.klinecharts);
     const cv = b => ({timestamp:b.time*1000,open:b.open,high:b.high,low:b.low,close:b.close,volume:b.volume});
     const same = (a,b) => a && b && a.timestamp===b.timestamp && a.open===b.open && a.high===b.high && a.low===b.low && a.close===b.close && a.volume===b.volume;
@@ -18,6 +19,7 @@
       if (value >= 3600 && value%3600===0) return {type:"hour",span:value/3600};
       return value%60===0 ? {type:"minute",span:value/60} : {type:"second",span:value};
     }
+    chart.setLocale("zh-CN");
     chart.setTimezone("Asia/Shanghai");
     chart.setBarSpace(7);
     chart.setOffsetRightDistance(5);
@@ -35,13 +37,13 @@
       if (JSON.stringify(p)===JSON.stringify(palette)) return;
       palette=p;
       document.body.style.backgroundColor=p.background;
+      document.body.className=p.dark?"dark":"light";
       chart.setStyles(p.dark?"dark":"light");
       chart.setStyles({candle:{
         type:p.hollow?"candle_up_stroke":"candle_solid",
         bar:{compareRule:"current_open",upColor:p.up,downColor:p.down,noChangeColor:p.doji,
           upBorderColor:p.up,downBorderColor:p.down,noChangeBorderColor:p.doji,
-          upWickColor:p.up,downWickColor:p.down,noChangeWickColor:p.doji},
-        priceMark:{last:{text:{show:false}}}
+          upWickColor:p.up,downWickColor:p.down,noChangeWickColor:p.doji}
       }});
     }
     window.QihuiChart = {apply(frame) {
@@ -57,6 +59,7 @@
           if(!old || old.split("/")[1]!==String(frame.period)) chart.setPeriod(period(frame.period));
           chart.setSymbol({ticker:frame.symbol,pricePrecision:frame.precision,volumePrecision:0});
           chart.scrollToRealTime();
+          tools.changeScope(frame.symbol+"/"+frame.period,frame.nativePreferences);
           mode="initial";
         } else if(next.length && rows.length && live &&
                   ((next.length===rows.length && next.slice(0,-1).every((b,i)=>same(b,rows[i])) && next.at(-1).timestamp===rows.at(-1).timestamp) ||
@@ -71,11 +74,12 @@
           mode="snapshot";
         }
         const indicatorCount=indicators.sync(frame.indicators??[]);
+        const nativeProbe=frame.symbol==="REPLAY"?tools.probe(next):null;
         if(mode==="tail")tailUpdates++;
         const actual=chart.getDataList(), last=next.at(-1);
         if(actual.length!==next.length || (last && !same(actual.at(-1),last))) throw Error("chart data mismatch");
         report({kind:"applied",ok:true,symbol:frame.symbol,period:frame.period,rows:next.length,
-          time:last?last.timestamp/1000:null,volume:last?.volume??null,close:last?.close??null,mode,frames:++frames,tailUpdates,indicatorCount});
+          time:last?last.timestamp/1000:null,volume:last?.volume??null,close:last?.close??null,mode,frames:++frames,tailUpdates,indicatorCount,nativeProbe});
         return true;
       } catch(e){error(e);throw e;}
     }};

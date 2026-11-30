@@ -108,8 +108,10 @@ struct KLineChartCandidate: UIViewRepresentable {
                 guard let json = String(data: data, encoding: .utf8) else { return }
                 sending = true
                 // callAsyncJavaScript passes data as an argument, not executable text.
-                web.callAsyncJavaScript("return window.QihuiChart.apply(JSON.parse(payload));",
-                    arguments: ["payload": json], in: nil, in: .page) { [weak self] result in
+                let scope = frame.symbol + "/" + String(frame.period)
+                let preferences = UserDefaults.standard.string(forKey: "qihui.klc.native." + scope) ?? "{}"
+                web.callAsyncJavaScript("const frame=JSON.parse(payload); frame.nativePreferences=preferences; return window.QihuiChart.apply(frame);",
+                    arguments: ["payload": json, "preferences": preferences], in: nil, in: .page) { [weak self] result in
                     guard let self else { return }
                     self.sending = false
                     switch result {
@@ -137,6 +139,14 @@ struct KLineChartCandidate: UIViewRepresentable {
             switch kind {
             case "ready": ready = true; drain()
             case "crosshair": onCrosshair?((value["time"] as? NSNumber)?.int64Value)
+            case "nativePreferences":
+                guard let scope = value["scope"] as? String,
+                      let preferences = value["preferences"] as? String,
+                      preferences.utf8.count <= 2_000_000,
+                      let frame = sent ?? pending,
+                      scope == frame.symbol + "/" + String(frame.period),
+                      frame.symbol != "REPLAY" else { return }
+                UserDefaults.standard.set(preferences, forKey: "qihui.klc.native." + scope)
             case "applied", "error": record(value)
             default: break
             }

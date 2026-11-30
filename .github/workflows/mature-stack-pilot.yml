@@ -23,6 +23,7 @@ jobs:
           from pathlib import Path
           old = subprocess.check_output(["git", "show", "4486d81521b5bc53f6227c9d4be8923615c3b678:project.yml"], text=True)
           expected = old.replace("    path: Vendor/TradingChart\n", "    path: Vendor/TradingChart\n  CTALib:\n    path: Vendor/CTALib\n  CLuaFormula:\n    path: Vendor/CLuaFormula\n", 1).replace("        product: TradingChart\n", "        product: TradingChart\n      - package: CTALib\n        product: CTALib\n      - package: CLuaFormula\n        product: CLuaFormula\n", 1)
+          expected = expected.replace("      - path: App\n", "      - path: App\n      - path: ChartAssets\n        type: folder\n", 1)
           assert Path("project.yml").read_text() == expected, "unexpected project configuration change"
           PY
       - name: Verify single formula engine and retired structure modules

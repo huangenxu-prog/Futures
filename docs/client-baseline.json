@@ -74,7 +74,7 @@
     "Vendor/CTALib/Sources/CTALib/ta_STDDEV.c": "Unmodified official TA-Lib 0.6.4 STDDEV source; same pinned upstream commit and exact Git blob.",
     "Vendor/CTALib/Sources/CTALib/ta_DEMA.c": "Original pinned TA-Lib 0.6.4 source; verified upstream blob.",
     "Vendor/CTALib/Sources/CTALib/ta_TEMA.c": "Original pinned TA-Lib 0.6.4 source; verified upstream blob.",
-    "App/Views/KLineChartCandidate.swift": " Owner-approved KLineChart migration stage 1; DEBUG-only candidate, real timestamps and configured colors, old production renderer preserved pending parity and CI. Stage 2: display existing numerical outputs by exchange timestamp, preserve formula runtime; candidate only."
+    "App/Views/KLineChartCandidate.swift": " Owner-approved KLineChart migration stage 1; DEBUG-only candidate, real timestamps and configured colors, old production renderer preserved pending parity and CI. Stage 2: display existing numerical outputs by exchange timestamp, preserve formula runtime; candidate only. Stage 3 owner authorization: official built-in tools, isolated preferences, no default renderer switch."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "f85401069563a97b68e573ff065a191be109e79a",
@@ -265,6 +265,6 @@
     "Vendor/CTALib/Sources/CTALib/ta_STDDEV.c": "a799500cb08fb22d78a43c85d7ff81c94d11955c",
     "Vendor/CTALib/Sources/CTALib/ta_DEMA.c": "631a845932f463ce1c7449bbb8f3152367b77bd6",
     "Vendor/CTALib/Sources/CTALib/ta_TEMA.c": "9d0a2b386b99da93f9e31a1131c3488f8ddb4b3f",
-    "App/Views/KLineChartCandidate.swift": "5100923898abfbd9730dcb352599fac0ca809bb7"
+    "App/Views/KLineChartCandidate.swift": "98d58f2fc2605909cd3342e2e8ad31713f027a25"
   }
 }
