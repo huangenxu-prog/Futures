@@ -55,12 +55,21 @@ static int plot(lua_State *L) {
     const char *name=lua_tolstring(L,1,&len),*color=lua_tolstring(L,3,&clen);
     luaL_checktype(L,2,LUA_TTABLE);
     double width=luaL_checknumber(L,4);
+    int style=0;
+    if(!lua_isnoneornil(L,5)){
+        const char *s=luaL_checkstring(L,5);
+        if(!strcmp(s,"solid"))style=0;
+        else if(!strcmp(s,"dash"))style=1;
+        else if(!strcmp(s,"dot"))style=2;
+        else if(!strcmp(s,"histogram"))style=3;
+        else return luaL_error(L,"invalid plot style");
+    }
     if(len==0 || len>=sizeof(c->plots[0].name) || strlen(name)!=len ||
        clen==0 || clen>=sizeof(c->plots[0].color) || strlen(color)!=clen ||
        !isfinite(width) || width<1 || width>5) return luaL_error(L,"invalid plot metadata");
     for(int j=0;j<c->used;j++) if(!strcmp(c->plots[j].name,name)) return luaL_error(L,"duplicate plot");
     QHLuaPlot *p=&c->plots[c->used];
-    memcpy(p->name,name,len+1);memcpy(p->color,color,clen+1);p->width=width;
+    memcpy(p->name,name,len+1);memcpy(p->color,color,clen+1);p->width=width;p->style=style;
     for(int i=0;i<c->count;i++){
         lua_rawgeti(L,2,i+1);
         if(lua_type(L,-1)!=LUA_TNUMBER && !lua_isnil(L,-1) && !(lua_isboolean(L,-1)&&!lua_toboolean(L,-1)))
@@ -105,6 +114,41 @@ static int indicator(lua_State *L) {
     }
     return 1;
 }
+/* Constant or series arguments are explicit; false/nil denotes a missing sample. */
+static double sample(lua_State *L,int arg,int i) {
+    if(lua_istable(L,arg)){
+        lua_rawgeti(L,arg,i);double x=number_or_nan(L,-1);lua_pop(L,1);return x;
+    }
+    return number_or_nan(L,arg);
+}
+static int pointwise(lua_State *L) {
+    Context *c=context(L);
+    if(++c->calls>128)return luaL_error(L,"indicator call limit");
+    luaL_checktype(L,1,LUA_TTABLE);
+    int selector=(int)lua_tointeger(L,lua_upvalueindex(1));
+    if(selector==1 && !lua_istable(L,2)){
+        lua_Integer p=luaL_checkinteger(L,2);
+        if(p<0||p>QH_LUA_MAX_BARS)return luaL_error(L,"invalid REF offset");
+    }
+    if(selector==2 && !lua_istable(L,2))luaL_checknumber(L,2);
+    lua_createtable(L,c->count,0);
+    int table=lua_gettop(L);double previous=NAN;
+    for(int i=1;i<=c->count;i++){
+        double x=sample(L,1,i),out=NAN;
+        if(selector==0)out=fabs(x);
+        else if(selector==1){
+            double p=sample(L,2,i);
+            if(isfinite(p)&&p>=0&&p<i&&floor(p)==p)out=sample(L,1,i-(int)p);
+        }else if(selector==2){
+            double a=sample(L,2,i);
+            if(isfinite(x)&&isfinite(a)&&a>=0&&a<=1)
+                out=isfinite(previous)?previous+a*(x-previous):x;
+            previous=out;
+        }
+        push_value(L,out);lua_rawseti(L,table,i);
+    }
+    return 1;
+}
 static int cross(lua_State *L) {
     Context *c=context(L);
     if(++c->calls>128)return luaL_error(L,"indicator call limit");
@@ -124,16 +168,37 @@ static int execute(lua_State *L) {
     Context *c=context(L);
     /* No standard libraries are opened: no io/os/debug/package/load,
        require, pcall, coroutine, filesystem, network or native modules. */
-    const char *columns[]={"O","H","L","C","V"};
-    for(int k=0;k<5;k++){
+    const char *columns[]={"O","H","L","C","V","OPEN_OI","OPI"};
+    const char *derived[]={"OI_CHANGE","HL2","HLC3","OHLC4"};
+    for(int k=0;k<QH_LUA_BAR_FIELDS+4;k++){
         lua_createtable(L,c->count,0);
-        for(int i=0;i<c->count;i++){push_value(L,c->bars[5*i+k]);lua_rawseti(L,-2,i+1);}
-        lua_setglobal(L,columns[k]);
+        for(int i=0;i<c->count;i++){
+            const double *b=c->bars+QH_LUA_BAR_FIELDS*i;
+            double x;
+            if(k<QH_LUA_BAR_FIELDS)x=b[k];
+            else switch(k-QH_LUA_BAR_FIELDS){
+                case 0:x=b[6]-b[5];break;
+                case 1:x=(b[1]+b[2])/2;break;
+                case 2:x=(b[1]+b[2]+b[3])/3;break;
+                default:x=(b[0]+b[1]+b[2]+b[3])/4;break;
+            }
+            push_value(L,x);lua_rawseti(L,-2,i+1);
+        }
+        lua_setglobal(L,k<QH_LUA_BAR_FIELDS?columns[k]:derived[k-QH_LUA_BAR_FIELDS]);
+    }
+    const char *aliases[][2]={{"OPEN","O"},{"HIGH","H"},{"LOW","L"},{"CLOSE","C"},{"VOL","V"},{"VOLUME","V"},{"OI","OPI"},{"CLOSE_OI","OPI"}};
+    for(size_t i=0;i<sizeof(aliases)/sizeof(aliases[0]);i++){
+        lua_getglobal(L,aliases[i][1]);lua_setglobal(L,aliases[i][0]);
     }
     lua_pushinteger(L,c->count);lua_setglobal(L,"N");
     const char *names[]={"MA","EMA","WMA","HHV","LLV","SUM"};
     for(int k=0;k<6;k++){
         lua_pushinteger(L,k);lua_pushcclosure(L,indicator,1);lua_setglobal(L,names[k]);
+    }
+    lua_getglobal(L,"WMA");lua_setglobal(L,"EMA2");
+    const char *pointwise_names[]={"ABS","REF","DMA"};
+    for(int k=0;k<3;k++){
+        lua_pushinteger(L,k);lua_pushcclosure(L,pointwise,1);lua_setglobal(L,pointwise_names[k]);
     }
     lua_pushcfunction(L,plot);lua_setglobal(L,"plot");
     lua_pushcfunction(L,cross);lua_setglobal(L,"CROSS");

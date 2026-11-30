@@ -8,7 +8,7 @@ enum LuaFormulaRuntime {
         try Task.checkCancellation()
         guard TALibMath.initialized, !source.isEmpty, source.utf8.count <= 32_768,
               bars.count <= 20_000 else { throw FormulaFailure("Lua 公式或数据超限") }
-        let inputs = bars.flatMap { [$0.open,$0.high,$0.low,$0.close,$0.volume ?? .nan] }
+        let inputs = bars.flatMap { [$0.open,$0.high,$0.low,$0.close,$0.volume ?? .nan,$0.openInterest ?? .nan,$0.closeInterest ?? .nan] }
         var plots = [QHLuaPlot](repeating:QHLuaPlot(),count:48)
         var values = [Double](repeating:.nan,count:max(1,bars.count*48))
         var error = [CChar](repeating:0,count:1024)
@@ -38,7 +38,8 @@ enum LuaFormulaRuntime {
             let resolved = palette[hex.lowercased()] ?? (hex.count == 6 && UInt32(hex,radix:16) != nil ? hex.uppercased() : nil)
             guard resolved != nil || color == "auto" else { throw FormulaFailure("Lua 绘图颜色无效："+color) }
             let row = values[(i*bars.count)..<((i+1)*bars.count)].map { $0.isFinite ? Optional($0) : nil }
-            return FormulaOutput(name:name,values:row,color:resolved,width:p.width,histogram:false)
+            let dash: [Double] = p.style == 1 ? [5,3] : p.style == 2 ? [1,3] : []
+            return FormulaOutput(name:name,values:row,color:resolved,width:p.width,histogram:p.style == 3,dash:dash)
         }
     }
 }
