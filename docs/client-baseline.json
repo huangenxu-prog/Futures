@@ -2,7 +2,7 @@
   "experience_reference": "6a2f22f2a285575472202386ed99d5161fb901b5",
   "verified_client_tree": "e3d90d82d7db4e4437db5168e9d6f943f695a3d1",
   "approved_exceptions": {
-    "App/Views/CloudTradingAccountView.swift": "PR #4 SDK relay and confirmed exact close contract, latest navigation retained; trade UI still requires acceptance; ALIVE display requires SDK online evidence, unchanged layout and command eligibility; persistent confirmed intent/account and SDK acknowledgement reconciliation, no layout or command eligibility policy change except existing protection record integrity; atomic multi-intent persistence and per-record reconciliation/manual review, retain existing sequential HTTP mutation and UI layout; user-requested Quick-style centered trade confirmation, explicit open direction, holding-aware button labels, pending-order badge and preserve selected records tab; no change to broker command mapping or live-readonly gate; centered auto-dismissing SDK-confirmed trade success feedback, preserve persistent unknown/rejected warnings and all command gates; replace centered success card with screenshot-matched top red capsule (EA524C), one-line SDK contract and quantity notice, retain 2-second timeout and persistent error handling; screenshot-guided Quick trade layout with six quote fields, separate position columns, exact dialog sampled colors and typography, preserving live-readonly, command mapping and quote warnings; unavailable maximum open and option margin stay unknown",
+    "App/Views/CloudTradingAccountView.swift": "PR #4 SDK relay and confirmed exact close contract, latest navigation retained; trade UI still requires acceptance; ALIVE display requires SDK online evidence, unchanged layout and command eligibility; persistent confirmed intent/account and SDK acknowledgement reconciliation, no layout or command eligibility policy change except existing protection record integrity; atomic multi-intent persistence and per-record reconciliation/manual review, retain existing sequential HTTP mutation and UI layout; user-requested Quick-style centered trade confirmation, explicit open direction, holding-aware button labels, pending-order badge and preserve selected records tab; no change to broker command mapping or live-readonly gate; centered auto-dismissing SDK-confirmed trade success feedback, preserve persistent unknown/rejected warnings and all command gates; replace centered success card with screenshot-matched top red capsule (EA524C), one-line SDK contract and quantity notice, retain 2-second timeout and persistent error handling; screenshot-guided Quick trade layout with six quote fields, separate position columns, exact dialog sampled colors and typography, preserving live-readonly, command mapping and quote warnings; unavailable maximum open and option margin stay unknown Trade-only revision feed, lifecycle, position actions and access to the existing option chart destination.",
     "App/Models/TradeQuotePolicy.swift": "Exchange chronology and confirmed-contract checks; SDK working-state presentation validation; persistent confirmed intent/account and SDK acknowledgement reconciliation, no layout or command eligibility policy change except existing protection record integrity; atomic multi-intent persistence and per-record reconciliation/manual review, retain existing sequential HTTP mutation and UI layout",
     "App/Models/FormulaEngine.swift": "Native STD numerical stability only; population denominator, window and missing semantics preserved; independent two-pass reference regression; additive pure pointwise math and inclusive BETWEEN, no existing formula semantics changed; explicit restricted compiler dialect and stable fixed-window statistics, WH fixed EMA warmup; WH8 dynamic window and sequence semantics, conservative missing-value policy; import color and supported stick/text drawing AST mapping; original rendering unchanged; explicit formula dialect/parameter persistence and unified compilation path, minimal authorized editor picker/parameters",
     "App/Models/KlineStartupMerge.swift": "Reject explicit mismatched HTTP candle response symbol/period before merge or cache; historical strict period unchanged; no rendering or SSE changes Monthly chart explicit 300 bar budget, broad 100-year age ceiling; no formula or backtest change.",
@@ -16,7 +16,8 @@
     "App/Views/ProfessionalChartHost.swift": "Owner-approved performance regression A/B: restore Friday per-period date/bar/depth paging, preserve exhausted-cursor guard; renderer, indicator and pager unchanged. Owner-approved opt-in v2 performance timing only, no business behavior change.",
     "App/Views/InstrumentDetailView.swift": "Owner-approved performance regression A/B: remove extra active archive preview task, keep cache-only adjacent preview, off-main cache read, authoritative SSE and incomplete-stream fallback. Owner-approved opt-in v2 performance timing only, no business behavior change.",
     "App/Models/KlineDiagnostics.swift": " Owner-approved opt-in v2 performance timing only, no business behavior change. Build-only syntax fix: extract bundle version and build strings before interpolation.",
-    "Vendor/TradingChart/Sources/TradingChart/Model/TradingChartModel.swift": " Owner-approved opt-in v2 performance timing only, no business behavior change."
+    "Vendor/TradingChart/Sources/TradingChart/Model/TradingChartModel.swift": " Owner-approved opt-in v2 performance timing only, no business behavior change.",
+    "App/Views/OptionChainView.swift": " Trade-only revision feed, lifecycle, position actions and access to the existing option chart destination."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "f85401069563a97b68e573ff065a191be109e79a",
@@ -58,7 +59,7 @@
     "App/Views/ChartPreviewView.swift": "fc7bec8ab1b519375447479da576ee6ec43d6c13",
     "App/Views/ChartReplayView.swift": "db58b583a0e4721063750f9b3079c2a951e1ad64",
     "App/Views/ChartTouchSurface.swift": "a0b5be77f1af80093847b2d9dce0878161dccc0a",
-    "App/Views/CloudTradingAccountView.swift": "b6bf7f16a4f248ee5b3fcd71cb7bb8e9ffa7e6ed",
+    "App/Views/CloudTradingAccountView.swift": "1b955cd16c90f466874673c34711624f62d9de78",
     "App/Views/ContractListView.swift": "7e0728854620dd93358a6d2e9c2b513c5b4adae9",
     "App/Views/FavoriteNameTouch.swift": "473f23a763c9517c9bb527abcc902e7cc7c6fc15",
     "App/Views/FormulaComposerView.swift": "bb596c743f32cbde38bb08ac6c5feee3c7e35464",
@@ -72,7 +73,7 @@
     "App/Views/LightMarketView.swift": "a321e2db161898b8cd2ce059a51b4fc9b336970c",
     "App/Views/LiveCandleProbeView.swift": "b4c158eb1e68788a0d6fab691e861aa6c3e8b92e",
     "App/Views/MarketHomeView.swift": "50dd5e82331ac9c862bcfdcc4c219dfbdeafdd96",
-    "App/Views/OptionChainView.swift": "a12094b869d7f427a51e9423a243e63bbff29ab2",
+    "App/Views/OptionChainView.swift": "47207d25a29cbd31ffda6b6f2954770040199840",
     "App/Views/ProfessionalChartHost.swift": "347152573b34b4c197c307356760fed240040f54",
     "App/Views/QihuiPageStack.swift": "4fd4abbc988ada18c0b102d3bdde653afce751fa",
     "App/Views/QihuiSettingsView.swift": "c023771d5da9f2fd54a59971c6c999b5a2ee844e",

@@ -412,7 +412,8 @@ class Session:
         self.inflight = 0
         self.stop = threading.Event()
         self.ready = threading.Event()
-        self.data_lock = threading.Lock()
+        self.data_lock = threading.Condition()
+        self.revision = 0
         self.data = None
         self.commands = queue.Queue(maxsize=16)
         self.seen = {}
@@ -454,6 +455,7 @@ class Session:
                             done.set()
                             continue
                         result["started"] = True
+                        started = time.monotonic()
                     try:
                         if self.mode != "simulation":
                             result["status"] = 403
@@ -475,11 +477,18 @@ class Session:
                         audit("command_exception", action=action, error_type=type(exc).__name__)
                     finally:
                         audit("command_result", action=action, id=payload[0] if action == "order" else payload,
-                              status=result.get("status", 503))
+                              status=result.get("status", 503),
+                              queue_ms=round((started - result.get("queued", started)) * 1000, 2),
+                              sdk_call_ms=round((time.monotonic() - started) * 1000, 2))
                         with LOCK:
                             self.inflight -= 1
                         done.set()
-                updated = api.wait_update(deadline=time.time() + 0.5)
+                updated = api.wait_update(deadline=time.time() + 0.10)
+                if not updated and self.data is not None and time.monotonic() < next_reconcile:
+                    # The SDK owner is responsive. No entity changed on this timeout.
+                    with self.data_lock:
+                        self.snapshot_monotonic = time.monotonic()
+                    continue
                 if updated:
                     with self.data_lock:
                         self.sdk_update_monotonic = time.monotonic()
@@ -503,6 +512,9 @@ class Session:
                         next_reconcile = now + 30
                     data["order_reconciliation"] = reconciliation
                 with self.data_lock:
+                    if data != self.data:
+                        self.revision += 1
+                        self.data_lock.notify_all()
                     self.data = data
                     self.snapshot_monotonic = time.monotonic() if data is not None else None
                 if data is not None:
@@ -524,6 +536,7 @@ class Session:
                     done.set()
             with self.data_lock:
                 self.data = None
+                self.data_lock.notify_all()
             self.ready.set()
             if api is not None:
                 try:
@@ -597,7 +610,7 @@ class Session:
         with self.data_lock:
             if self.data is None:
                 return None
-            result = dict(self.data)
+            result = dict(self.data, snapshot_revision=self.revision)
             # Measures worker snapshot age, not upstream exchange connectivity.
             result["sdk_update_age_ms"] = (int((time.monotonic() - self.sdk_update_monotonic) * 1000)
                                            if self.sdk_update_monotonic is not None else None)
@@ -708,6 +721,20 @@ class Handler(BaseHTTPRequestHandler):
             s.last_access = time.monotonic()
             data = s.read()
         if self.path == PREFIX + "snapshot" and method == "GET":
+            after = self.headers.get("X-Qihui-After-Revision")
+            if after is not None:
+                if not re.fullmatch(r"[0-9]{1,18}", after):
+                    return self.reply(400)
+                wait_start = time.monotonic()
+                with s.data_lock:
+                    s.data_lock.wait_for(lambda: s.revision != int(after) or s.stop.is_set()
+                                         or s.data is None, timeout=2)
+                with LOCK:
+                    if s is not SESSION or s.stop.is_set() or not equal(self.headers.get("Authorization", ""), "Bearer " + s.token):
+                        return self.reply(401)
+                    data = s.read()
+                    if data is not None:
+                        data["server_wait_ms"] = int((time.monotonic() - wait_start) * 1000)
             return self.reply(200, {"snapshot": data}) if data is not None else self.reply(503)
         if method != "POST" or self.path not in (PREFIX + "order", PREFIX + "cancel"):
             return self.reply(405)
@@ -737,6 +764,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(409)
             try:
                 s.inflight += 1
+                result["queued"] = time.monotonic()
                 s.commands.put_nowait((action, payload, done, result))
             except queue.Full:
                 s.inflight -= 1

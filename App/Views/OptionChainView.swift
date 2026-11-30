@@ -235,7 +235,7 @@ struct OptionChainView: View {
     }
 }
 
-private struct OptionDetailView: View {
+struct OptionDetailView: View {
     let underlying: String
     let name: String
     let initial: MarketDataService.OptionQuote

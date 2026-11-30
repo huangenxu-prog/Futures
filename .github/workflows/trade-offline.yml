@@ -1,0 +1,19 @@
+name: Trade offline acceptance
+on:
+  push:
+    branches: [test]
+    paths: ['App/Views/CloudTradingAccountView.swift', 'server/trade_gateway.py', 'server/test_trade*.py', 'scripts/*trade-simulator*', '.github/workflows/trade-offline.yml']
+  workflow_dispatch:
+jobs:
+  trade:
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s server -p 'test_trade*.py'
+      - run: brew install xcodegen
+      - run: bash scripts/capture-trade-simulator.sh "$RUNNER_TEMP/trade-captures"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trade-simulator
+          path: ${{ runner.temp }}/trade-captures
