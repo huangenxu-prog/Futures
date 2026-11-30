@@ -95,3 +95,7 @@
 ## 移除已停用的交易定时重启策略
 - 删除硬编码 restart_enabled=False 的固定时刻重启入口、北京时间时刻计算、SQLite 重启槽去重及相应测试。旧 simulation/live_readonly 入口保留现有会话行为；FastAPI 生产入口不受影响，TqSdk 仍负责在线重连。既有重启记录文件不做磁盘删除。
 - 仍保留在 SDK 会话已终止后的显式配置恢复，以及 HTTP 指令身份与 SQLite 意图账本；未发现 TqSdk 为 HTTP 调用者提供跨进程持久化请求重放语义的等价接口。未新增任何交易功能，未部署生产环境。
+
+## 移除交易后台重复对账扫描
+- 删除每30秒全量读取 SQLite 历史委托意图并与 SDK 当前订单列表比对的诊断扫描、未被交易客户端使用的 order_reconciliation 响应字段及 reconcile_snapshot 方法。实际提交/重试仍通过原有订单 ID、SDK get_order 与 SQLite 唯一身份记录，未改变命令执行路径，不新增功能。
+- 分时历史均价的官方数据来源已确认是 Tick.average；完整历史覆盖及账号权限仍未实测，不能据此替换整条分钟均价曲线。尚未部署生产。
