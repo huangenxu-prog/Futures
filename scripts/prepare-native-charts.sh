@@ -98,4 +98,12 @@ replace_candle("BaseLayer.swift","""        context.draw(
             at: CGPoint(x: pane.layout.plot.minX + 6, y: pane.layout.plot.minY + 4),
             anchor: .topLeading
         )""")
+# Allocate exactly the former time-axis height to existing indicator panes.
+# Preserve the original main-pane height and pane spacing; no extra panes.
+replace_candle("ChartFrame.swift","    var timeAxisHeight: CGFloat","    var timeAxisHeight: CGFloat\n    var reclaimedTimeAxisHeight: CGFloat = 0")
+replace_candle("CandlestickChart.swift","                    timeAxisHeight: style.qihuiShowsTimeAxis ? timeAxisHeight : 0,","                    timeAxisHeight: style.qihuiShowsTimeAxis ? timeAxisHeight : 0,\n                    reclaimedTimeAxisHeight: style.qihuiShowsTimeAxis ? 0 : timeAxisHeight,")
+replace_candle("ChartFrame.swift","        let allowed = contentHeight * metrics.maximumIndicatorPaneShare","""        let reclaimed = indicatorPaneHeights.isEmpty ? 0 : min(max(0, metrics.reclaimedTimeAxisHeight), contentHeight)
+        let extraPerPane = indicatorPaneHeights.isEmpty ? 0 : reclaimed / CGFloat(indicatorPaneHeights.count)
+        let allowed = (contentHeight - reclaimed) * metrics.maximumIndicatorPaneShare""")
+replace_candle("ChartFrame.swift","            let height = max(0, entry.height * scale)","            let height = max(0, entry.height * scale + extraPerPane)")
 PY
