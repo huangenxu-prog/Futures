@@ -573,3 +573,50 @@ def test_tick_average_subscription_only_for_intraday_view(tmp_path):
             bad = await client.get(base.replace("period=60","period=300")+"&intraday=true", headers=HEADERS)
             assert bad.status_code == 400
     asyncio.run(run())
+
+
+def test_production_capacity_config_and_interactive_reserve(tmp_path, monkeypatch):
+    import httpx
+    for key, value in {
+        "QIHUI_REBUILD_KEYS": '[["CZCE.MA701",900]]',
+        "QIHUI_MARKET_ACCESS_KEY": ACCESS,
+        "TQ_AUTH_FILE": str(tmp_path/"auth"),
+        "QIHUI_REBUILD_ARCHIVE": str(tmp_path/"source"),
+        "QIHUI_REBUILD_PILOT_ARCHIVE": str(tmp_path/"dest"),
+        "QIHUI_MARKET_MAX_LIVE_SERIES": "640",
+        "QIHUI_MARKET_WARM_LIMIT": "128",
+    }.items():
+        monkeypatch.setenv(key,value)
+    cfg = Config.from_env()
+    assert cfg.capacity == 640 and cfg.warm_limit == 128
+    monkeypatch.setenv("QIHUI_MARKET_MAX_LIVE_SERIES","641")
+    with pytest.raises(ValueError):
+        Config.from_env()
+    monkeypatch.setenv("QIHUI_MARKET_MAX_LIVE_SERIES","640")
+    async def run():
+        # Exercise the former hard ceiling with distinct verified contracts.
+        symbols = [f"DCE.m{2700+i:04d}" for i in range(1, 151)]
+        keys = tuple((s,900) for s in symbols[:128])
+        app = create_app(Config(keys, ACCESS, Path("unused"), tmp_path/"db",
+                                capacity=640, warm_limit=128),start_feed=False)
+        store = app.state.snapshots
+        app.state.catalog.replace({"DCE.m": {}}, {s: {} for s in symbols})
+        for k in keys:
+            store.publish(k,(bar(100),))
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                     base_url="http://fixture",headers=HEADERS) as client:
+            warm = await client.get("/v1/cache/warm",params={"symbol":symbols[128]})
+            assert warm.json()["accepted"] == 0 and len(store.keys) == 128
+            for symbol in symbols[128:]:
+                task = asyncio.create_task(client.get("/v1/klines",params={"symbol":symbol,"period":1800}))
+                async with asyncio.timeout(1):
+                    while app.state.subscription_requests.empty():
+                        await asyncio.sleep(.001)
+                k=app.state.subscription_requests.get_nowait()
+                assert k==(symbol,1800)
+                store.publish(k,(bar(200),))
+                response=await task
+                assert response.status_code==200 and response.json()["symbol"]==symbol
+            h=(await client.get("/health")).json()["kline_cache"]
+            assert h["tracked"]==150 and h["ready"]==150 and h["max_live_series"]==640 and h["warm_ceiling"]==128
+    asyncio.run(run())

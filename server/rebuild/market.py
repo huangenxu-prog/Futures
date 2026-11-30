@@ -29,6 +29,7 @@ PERIODS = frozenset((60, 180, 300, 600, 900, 1800, 3600, 7200, 86400, 604800))
 SYMBOL = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+[0-9]{3,4}")
 
 WARM_PERIODS = (900, 1800, 3600, 7200, 86400)
+MAX_LIVE_SERIES = 640
 PRODUCT = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+")
 
 def normalize(symbol):
@@ -53,18 +54,24 @@ class Config:
     capacity: int = 128
     pilot_archive: Path | None = None
     history_auth: Path | None = None
+    warm_limit: int | None = None
 
     @classmethod
     def from_env(cls):
         raw = json.loads(os.environ["QIHUI_REBUILD_KEYS"])
         keys = tuple(dict.fromkeys((normalize(s), int(p)) for s, p in raw))
         access = os.environ["QIHUI_MARKET_ACCESS_KEY"]
-        if not keys or len(keys) > 128 or any(p not in PERIODS for _, p in keys):
-            raise ValueError("configure 1..128 explicit pilot series")
+        capacity = int(os.environ.get("QIHUI_MARKET_MAX_LIVE_SERIES", "128"))
+        warm_limit = int(os.environ.get("QIHUI_MARKET_WARM_LIMIT", str(max(0, capacity - 2))))
+        if not keys or not len(keys) <= capacity <= MAX_LIVE_SERIES or any(p not in PERIODS for _, p in keys):
+            raise ValueError("invalid configured series or live capacity")
+        if not 0 <= warm_limit <= capacity:
+            raise ValueError("invalid warm limit")
         if len(access) < 32 or not access.isascii():
             raise ValueError("invalid access configuration")
         return cls(keys, access, Path(os.environ["TQ_AUTH_FILE"]),
                    Path(os.environ["QIHUI_REBUILD_ARCHIVE"]),
+                   capacity=capacity, warm_limit=warm_limit,
                    pilot_archive=Path(os.environ["QIHUI_REBUILD_PILOT_ARCHIVE"]),
                    history_auth=Path(os.environ["QIHUI_REBUILD_HISTORY_AUTH_FILE"])
                    if os.environ.get("QIHUI_REBUILD_HISTORY_AUTH_FILE") else None)
@@ -307,8 +314,11 @@ def read_archive(path,key,count,before=None):
     return Archive(path).read(key,count,before)
 
 def create_app(config, *, start_feed=True):
-    if not len(config.keys) <= config.capacity <= 128:
-        raise ValueError('pilot subscription capacity must be within 128')
+    if not 1 <= len(config.keys) <= config.capacity <= MAX_LIVE_SERIES:
+        raise ValueError('invalid live subscription capacity')
+    if config.warm_limit is not None and not 0 <= config.warm_limit <= config.capacity:
+        raise ValueError('invalid warm limit')
+    warm_ceiling = min(max(0, config.capacity - 2), config.warm_limit if config.warm_limit is not None else config.capacity)
     archive = Archive(config.archive,config.pilot_archive)
     cold = ColdHistory(config.history_auth, archive, convert) if config.history_auth else None
     store = Snapshots(config.keys)
@@ -391,7 +401,7 @@ def create_app(config, *, start_feed=True):
         for code in codes:
             previous = len(store.keys)
             for period in WARM_PERIODS:
-                if len(store.keys) >= config.capacity - 2:
+                if len(store.keys) >= warm_ceiling:
                     break
                 register((code, period))
             accepted += int(len(store.keys) > previous)
@@ -432,7 +442,7 @@ def create_app(config, *, start_feed=True):
     async def health():
         return {"ok": True, "kline_cache": {"mode": "official-async-pilot",
                 "tracked": len(store.keys), "ready": len(store.rows),
-                "max_live_series": config.capacity,
+                "max_live_series": config.capacity, "warm_ceiling": warm_ceiling,
                 "sdk_sessions": store.sessions, "errors": len(store.errors)},
                 "quote_feed": {"products": len(board.rows), "expected_products": len(board.products)},
                 "catalog": {"products": len(catalog.products), "contracts": len(catalog.contracts),
