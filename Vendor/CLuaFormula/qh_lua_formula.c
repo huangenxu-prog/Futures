@@ -1,0 +1,149 @@
+#include "qh_lua_formula.h"
+#include "lua.h"
+#include "lauxlib.h"
+#include "ta_common.h"
+#include "ta_func.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define MEMORY_CAP (32u*1024u*1024u)
+#define HOOK_COUNT 1000
+#define HOOK_LIMIT 3000
+typedef struct {
+    size_t allocated;
+    int hooks, calls, count, used, capacity;
+    const double *bars;
+    QHLuaPlot *plots;
+    double *values;
+    const char *source;
+    size_t source_size;
+} Context;
+
+static void *limited_alloc(void *ud, void *p,size_t old,size_t n) {
+    Context *c=ud;
+    if(!p) old=0;
+    if(!n){free(p);c->allocated-=old;return NULL;}
+    if(n>old && n-old>MEMORY_CAP-c->allocated) return NULL;
+    void *q=realloc(p,n);
+    if(q) c->allocated=c->allocated-old+n;
+    return q;
+}
+static Context *context(lua_State *L) {
+    return *(Context**)lua_getextraspace(L);
+}
+static void limit_hook(lua_State *L,lua_Debug *ar) {
+    (void)ar;
+    if(++context(L)->hooks>HOOK_LIMIT) luaL_error(L,"instruction limit");
+}
+static double number_or_nan(lua_State *L,int index) {
+    if(lua_type(L,index)!=LUA_TNUMBER) return NAN;
+    double x=lua_tonumber(L,index);
+    return isfinite(x)?x:NAN;
+}
+static void push_value(lua_State *L,double value) {
+    if(isfinite(value)) lua_pushnumber(L,value);
+    else lua_pushboolean(L,0);
+}
+static int plot(lua_State *L) {
+    Context *c=context(L);
+    if(c->used>=c->capacity) return luaL_error(L,"too many plots");
+    size_t len=0,clen=0;
+    if(lua_type(L,1)!=LUA_TSTRING || lua_type(L,3)!=LUA_TSTRING)
+        return luaL_error(L,"plot name/color must be strings");
+    const char *name=lua_tolstring(L,1,&len),*color=lua_tolstring(L,3,&clen);
+    luaL_checktype(L,2,LUA_TTABLE);
+    double width=luaL_checknumber(L,4);
+    if(len==0 || len>=sizeof(c->plots[0].name) || strlen(name)!=len ||
+       clen==0 || clen>=sizeof(c->plots[0].color) || strlen(color)!=clen ||
+       !isfinite(width) || width<1 || width>5) return luaL_error(L,"invalid plot metadata");
+    for(int j=0;j<c->used;j++) if(!strcmp(c->plots[j].name,name)) return luaL_error(L,"duplicate plot");
+    QHLuaPlot *p=&c->plots[c->used];
+    memcpy(p->name,name,len+1);memcpy(p->color,color,clen+1);p->width=width;
+    for(int i=0;i<c->count;i++){
+        lua_rawgeti(L,2,i+1);
+        if(lua_type(L,-1)!=LUA_TNUMBER && !lua_isnil(L,-1) && !(lua_isboolean(L,-1)&&!lua_toboolean(L,-1)))
+            return luaL_error(L,"plot values must be finite numbers or missing");
+        c->values[(size_t)c->used*c->count+i]=number_or_nan(L,-1);
+        lua_pop(L,1);
+    }
+    c->used++;
+    return 0;
+}
+typedef TA_RetCode (*Kernel)(int,int,const double*,int,int*,int*,double*);
+static int indicator(lua_State *L) {
+    Context *c=context(L);
+    if(++c->calls>128) return luaL_error(L,"indicator call limit");
+    luaL_checktype(L,1,LUA_TTABLE);
+    lua_Integer period=luaL_checkinteger(L,2);
+    if(period<1 || period>QH_LUA_MAX_BARS) return luaL_error(L,"invalid period");
+    int selector=(int)lua_tointeger(L,lua_upvalueindex(1));
+    Kernel kernels[]={TA_SMA,TA_EMA,TA_WMA,TA_MAX,TA_MIN,TA_SUM};
+    if(selector<0 || selector>=6) return luaL_error(L,"invalid indicator");
+    /* Lua-managed scratch survives a Lua allocation error without C leaks. */
+    double *input=lua_newuserdatauv(L,(size_t)(c->count?c->count:1)*sizeof(double),0);
+    double *output=lua_newuserdatauv(L,(size_t)(c->count?c->count:1)*sizeof(double),0);
+    for(int i=0;i<c->count;i++){
+        lua_rawgeti(L,1,i+1);input[i]=number_or_nan(L,-1);lua_pop(L,1);
+    }
+    lua_createtable(L,c->count,0);
+    int table=lua_gettop(L);
+    for(int i=0;i<c->count;i++){lua_pushboolean(L,0);lua_rawseti(L,table,i+1);}
+    for(int start=0;start<c->count;){
+        if(!isfinite(input[start])){start++;continue;}
+        int end=start+1;while(end<c->count&&isfinite(input[end]))end++;
+        if(period==1){
+            for(int i=start;i<end;i++){push_value(L,input[i]);lua_rawseti(L,table,i+1);}
+        }else if(end-start>=period){
+            int begin=0,n=0;
+            TA_RetCode rc=kernels[selector](0,end-start-1,input+start,(int)period,&begin,&n,output);
+            if(rc!=TA_SUCCESS || begin<0 || n<0 || begin+n>end-start) return luaL_error(L,"TA-Lib calculation failed");
+            for(int i=0;i<n;i++){push_value(L,output[i]);lua_rawseti(L,table,start+begin+i+1);}
+        }
+        start=end;
+    }
+    return 1;
+}
+static int execute(lua_State *L) {
+    Context *c=context(L);
+    /* No standard libraries are opened: no io/os/debug/package/load,
+       require, pcall, coroutine, filesystem, network or native modules. */
+    const char *columns[]={"O","H","L","C","V"};
+    for(int k=0;k<5;k++){
+        lua_createtable(L,c->count,0);
+        for(int i=0;i<c->count;i++){push_value(L,c->bars[5*i+k]);lua_rawseti(L,-2,i+1);}
+        lua_setglobal(L,columns[k]);
+    }
+    lua_pushinteger(L,c->count);lua_setglobal(L,"N");
+    const char *names[]={"MA","EMA","WMA","HHV","LLV","SUM"};
+    for(int k=0;k<6;k++){
+        lua_pushinteger(L,k);lua_pushcclosure(L,indicator,1);lua_setglobal(L,names[k]);
+    }
+    lua_pushcfunction(L,plot);lua_setglobal(L,"plot");
+    lua_sethook(L,limit_hook,LUA_MASKCOUNT,HOOK_COUNT);
+    if(luaL_loadbufferx(L,c->source,c->source_size,"indicator","t")!=LUA_OK) return lua_error(L);
+    lua_call(L,0,0);
+    if(c->used==0)return luaL_error(L,"no plot output");
+    return 0;
+}
+int qh_lua_formula(const char *source,size_t source_size,const double *bars,
+                   int count,QHLuaPlot *plots,double *values,int capacity,
+                   char *error,size_t error_size) {
+    if(error&&error_size)error[0]=0;
+    if(!source||source_size==0||source_size>32768||count<0||count>QH_LUA_MAX_BARS||
+       (!bars&&count)||!plots||(!values&&count)||capacity<1||capacity>QH_LUA_MAX_PLOTS)return -1;
+    Context c={.count=count,.capacity=capacity,.bars=bars,.plots=plots,.values=values,.source=source,.source_size=source_size};
+    lua_State *L=lua_newstate(limited_alloc,&c);
+    if(!L)return -1;
+    *(Context**)lua_getextraspace(L)=&c;
+    /* All allocation-heavy setup and script execution are protected. */
+    lua_pushcfunction(L,execute);
+    int rc=lua_pcall(L,0,0,0);
+    if(rc!=LUA_OK&&error&&error_size){
+        const char *m=lua_type(L,-1)==LUA_TSTRING?lua_tostring(L,-1):"Lua execution failed";
+        snprintf(error,error_size,"%s",m?m:"Lua execution failed");
+    }
+    lua_close(L);
+    return rc==LUA_OK?c.used:-1;
+}

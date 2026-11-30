@@ -52,7 +52,10 @@
     "Vendor/CTALib/Sources/CTALib/qihui_talib_bridge.c": "Pinned TA-Lib VAR, extremum-index and fixed coefficient smoothing integration; no UI/interaction changes.",
     "Vendor/CTALib/Sources/CTALib/ta_MAXINDEX.c": "Pinned TA-Lib VAR, extremum-index and fixed coefficient smoothing integration; no UI/interaction changes.",
     "Vendor/CTALib/Sources/CTALib/ta_MININDEX.c": "Pinned TA-Lib VAR, extremum-index and fixed coefficient smoothing integration; no UI/interaction changes.",
-    "Vendor/CTALib/Sources/CTALib/ta_VAR.c": "Pinned TA-Lib VAR, extremum-index and fixed coefficient smoothing integration; no UI/interaction changes."
+    "Vendor/CTALib/Sources/CTALib/ta_VAR.c": "Pinned TA-Lib VAR, extremum-index and fixed coefficient smoothing integration; no UI/interaction changes.",
+    "Vendor/CLuaFormula/README.md": "Standalone official Lua runtime candidate, not yet in app; no changes to UI, Chan or hunting.",
+    "Vendor/CLuaFormula/include/qh_lua_formula.h": "Standalone official Lua runtime candidate, not yet in app; no changes to UI, Chan or hunting.",
+    "Vendor/CLuaFormula/qh_lua_formula.c": "Standalone official Lua runtime candidate, not yet in app; no changes to UI, Chan or hunting."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "f85401069563a97b68e573ff065a191be109e79a",
@@ -239,6 +242,9 @@
     "Vendor/CTALib/Sources/CTALib/qihui_talib_bridge.c": "39c2390bf5aa7e405da5a8468aad246eb076b757",
     "Vendor/CTALib/Sources/CTALib/ta_MAXINDEX.c": "9c264b2902d3b2cb3228eaf3cf351a7c6d3309da",
     "Vendor/CTALib/Sources/CTALib/ta_MININDEX.c": "5b5858bc27883f928e2adbe7f059fd8bd5c6f529",
-    "Vendor/CTALib/Sources/CTALib/ta_VAR.c": "d67e919fba767c282f323997b02c1cc358871e46"
+    "Vendor/CTALib/Sources/CTALib/ta_VAR.c": "d67e919fba767c282f323997b02c1cc358871e46",
+    "Vendor/CLuaFormula/README.md": "2709fcc19042561f56f1accaac83b06dd862c8be",
+    "Vendor/CLuaFormula/include/qh_lua_formula.h": "6f932185b81c9167639fc125bc395917f5fccebd",
+    "Vendor/CLuaFormula/qh_lua_formula.c": "705845b9e07d46f3d30e451ed516a3bcf19115e6"
   }
 }
