@@ -27,6 +27,8 @@ jobs:
           expected = expected.replace("  GRDB:\n", "  CLuaFormula:\n    path: Vendor/CLuaFormula\n  GRDB:\n", 1).replace("      - package: GRDB\n", "      - package: CLuaFormula\n        product: CLuaFormula\n      - package: GRDB\n", 1)
           assert Path("project.yml").read_text() == expected, "unexpected project configuration change"
           PY
+      - name: Verify single formula engine and frozen structural indicators
+        run: python3 scripts/check-rebuild-runtime.py
       - name: Install pilot dependencies
         run: pip install -r server/rebuild/requirements.txt -r server/rebuild/requirements-backtest.txt pytest httpx
       - name: Verify isolated Lua and TA-Lib native runtime
