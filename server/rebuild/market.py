@@ -152,25 +152,26 @@ def collect(config, store, board, catalog, requests, options, option_requests, a
                 saved_tail = None
                 try:
                     serial = await api.get_kline_serial(key[0], duration_seconds=key[1], data_length=1200)
-                    def refresh():
+                    async def refresh():
                         nonlocal saved_tail
-                        if api.is_serial_ready(serial):
-                            bars = convert(serial)
-                            send(store.publish, key, bars)
-                            # Only finalized bars. Do not write the forming candle.
-                            if len(bars)>1 and bars[-1]["time"]!=saved_tail:
-                                try:
-                                    archive.save(key,bars[:-1])
-                                    saved_tail=bars[-1]["time"]
-                                except (sqlite3.Error,OSError):
-                                    # Disk failure must not interrupt live publication.
-                                    pass
-                        else:
+                        if not api.is_serial_ready(serial):
                             send(store.invalidate, key)
-                    refresh()
+                            return
+                        bars = convert(serial)
+                        send(store.publish, key, bars)
+                        if len(bars)>1 and bars[-1]["time"]!=saved_tail:
+                            try:
+                                # SQLite may wait on a writer lock; never run
+                                # that operation on the SDK's event-loop thread.
+                                await asyncio.to_thread(archive.save,key,bars[:-1])
+                                saved_tail=bars[-1]["time"]
+                            except (sqlite3.Error,OSError):
+                                # Live delivery must remain independent of disk.
+                                pass
                     async with api.register_update_notify(serial) as updates:
+                        await refresh()
                         async for _ in updates:
-                            refresh()
+                            await refresh()
                 except Exception as exc:
                     send(store.fail, key, type(exc).__name__)
             for key in wanted:
