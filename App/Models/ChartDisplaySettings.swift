@@ -2,9 +2,9 @@ import Foundation
 import TradingChart
 
 enum ChartIndicatorKind: String, Codable, CaseIterable, Hashable, Identifiable {
-    case sma, emaFast, emaSlow, wma, boll, volume, macd, rsi, kdj, atr, sar, opi, chan, hunt, intraday
+    case sma, emaFast, emaSlow, wma, boll, volume, macd, rsi, kdj, atr, sar, opi, intraday
     var id: String { rawValue }
-    static var available: [Self] { allCases.filter { $0 != .chan && $0 != .hunt } }
+    static var available: [Self] { allCases }
 
     var title: String {
         switch self {
@@ -20,8 +20,6 @@ enum ChartIndicatorKind: String, Codable, CaseIterable, Hashable, Identifiable {
         case .atr: return "ATR"
         case .sar: return "SAR"
         case .opi: return "OPI"
-        case .chan: return "缠论"
-        case .hunt: return "猎杀"
         case .intraday: return "分时"
         }
     }
@@ -66,8 +64,8 @@ struct ChartDisplaySettings: Codable, Equatable {
     init(from decoder: Decoder) throws {
         self.init()
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        enabled = (try c.decodeIfPresent(Set<ChartIndicatorKind>.self, forKey: .enabled) ?? enabled).subtracting([.chan, .hunt])
-        toolbarKinds = try c.decodeIfPresent(Set<ChartIndicatorKind>.self,forKey:.toolbarKinds) ?? toolbarKinds
+        enabled = try c.decodeIfPresent(Set<String>.self, forKey: .enabled).map { Set($0.compactMap(ChartIndicatorKind.init(rawValue:))) } ?? enabled
+        toolbarKinds = try c.decodeIfPresent(Set<String>.self, forKey: .toolbarKinds).map { Set($0.compactMap(ChartIndicatorKind.init(rawValue:))) } ?? toolbarKinds
         toolbarAverages = try c.decodeIfPresent(Set<MovingAverageType>.self,forKey:.toolbarAverages) ?? toolbarAverages
         activeAverages = try c.decodeIfPresent(Set<MovingAverageType>.self,forKey:.activeAverages) ?? activeAverages
         toolbarFormulas = try c.decodeIfPresent(Set<UUID>.self,forKey:.toolbarFormulas) ?? []
@@ -183,8 +181,6 @@ struct ChartDisplaySettings: Codable, Equatable {
         case .atr: return "ATR"
         case .sar: return "SAR"
         case .opi: return "OPI"
-        case .chan: return "缠论"
-        case .hunt: return "猎杀"
         case .intraday: return "分时"
         }
     }
@@ -261,8 +257,6 @@ struct ChartDisplaySettings: Codable, Equatable {
             case .atr: result.append(QihuiATR(period: atrPeriod))
             case .sar: result.append(QihuiSAR(step: sarStep, maximum: sarMaximum))
             case .opi: result.append(QihuiOpenInterest())
-            case .chan: break
-            case .hunt: break
             case .intraday: break // Independent minute-series pane, not a main-period indicator.
             }
         }

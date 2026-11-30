@@ -35,9 +35,9 @@ jobs:
       - name: Build pinned Lua and verify sandbox
         run: bash scripts/test-lua-formula.sh --prepare-ios
 
-      - name: Verify strategy and structure calculations
+      - name: Verify Backtrader strategy contract
         run: |
-          swiftc -O -I Vendor/CTALib/Sources/CTALib/include -L "$RUNNER_TEMP/qihui-talib" -I Vendor/CLuaFormula/include -L "$RUNNER_TEMP/qihui-lua" -lqihuilua -lqihuitalib App/Models/TALibMath.swift App/Models/LuaFormulaRuntime.swift App/Models/FormulaEngine.swift App/Models/FormulaComposition.swift App/Models/ChanStructure.swift App/Models/FuturesBacktest.swift scripts/StrategySelfTest.swift -o /tmp/strategy-test
+          swiftc -O -I Vendor/CTALib/Sources/CTALib/include -L "$RUNNER_TEMP/qihui-talib" -I Vendor/CLuaFormula/include -L "$RUNNER_TEMP/qihui-lua" -lqihuilua -lqihuitalib App/Models/TALibMath.swift App/Models/LuaFormulaRuntime.swift App/Models/FormulaEngine.swift App/Models/FormulaComposition.swift App/Models/FuturesBacktest.swift scripts/StrategySelfTest.swift -o /tmp/strategy-test
           /tmp/strategy-test
           swiftc App/Models/MarketBar.swift App/Models/IntradaySession.swift scripts/IntradaySessionSelfTest.swift -o /tmp/intraday-test
           /tmp/intraday-test

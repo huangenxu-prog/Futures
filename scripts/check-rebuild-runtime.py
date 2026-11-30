@@ -27,8 +27,10 @@ for path in (ROOT / "App").rglob("*.swift"):
         require(re.match(r"\s*luaSource\s*:", source[match.end():]) is not None,
                 f"non-Lua formula constructor: {path.relative_to(ROOT)}")
 
-# These files are frozen, including the third-party chart renderer.
-subprocess.run(["git", "diff", "--exit-code", BASE, "HEAD", "--",
-                "App/Models/ChanStructure.swift", "App/Models/StructureIndicators.swift",
-                "Vendor/TradingChart"], cwd=ROOT, check=True)
-print("SINGLE_LUA_AND_FROZEN_STRUCTURE_OK")
+# Retired structure modules may not re-enter the application.
+for name in ("ChanStructure.swift", "StructureIndicators.swift"):
+    require(not (ROOT / "App/Models" / name).exists(), "retired module: " + name)
+for path in (ROOT / "App").rglob("*.swift"):
+    require(not re.search(r"\b(?:ChanStructure|HuntSignals|HuntConfirmation|MultiPeriodHunt|QihuiChanStructure|QihuiHuntPreview)\b", path.read_text()), "retired structure reference: " + str(path))
+subprocess.run(["git", "diff", "--exit-code", BASE, "HEAD", "--", "Vendor/TradingChart"], cwd=ROOT, check=True)
+print("SINGLE_LUA_AND_RETIRED_STRUCTURES_OK")
