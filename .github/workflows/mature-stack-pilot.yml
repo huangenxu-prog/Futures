@@ -2,7 +2,7 @@ name: Mature stack pilot offline
 on:
   push:
     branches: ["rebuild/mature-stack"]
-    paths: ["server/rebuild/**", "App/**", "Vendor/**", "scripts/check-client-baseline.py", "docs/client-baseline.json", "project.yml", ".github/workflows/mature-stack-pilot.yml"]
+    paths: ["server/rebuild/**", "server/trade_gateway.py", "server/test_trade_*.py", "App/**", "Vendor/**", "scripts/check-client-baseline.py", "docs/client-baseline.json", "project.yml", ".github/workflows/mature-stack-pilot.yml"]
   workflow_dispatch:
 jobs:
   offline:
