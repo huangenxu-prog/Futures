@@ -144,19 +144,24 @@ jobs:
           path = pathlib.Path(sys.argv[1])
           data = plistlib.loads(path.read_bytes())
           data["QIHUI_API_BASE_URL"] = origin
+          # Distinguish every signed installation, even when filenames were reused.
+          data["CFBundleShortVersionString"] = "2.400"
+          data["CFBundleVersion"] = os.environ["GITHUB_RUN_NUMBER"] + "." + os.environ["GITHUB_RUN_ATTEMPT"]
+          data["QIHUI_SOURCE_COMMIT"] = os.environ["GITHUB_SHA"]
           path.write_bytes(plistlib.dumps(data, fmt=plistlib.FMT_BINARY))
           assert plistlib.loads(path.read_bytes())["QIHUI_API_BASE_URL"] == origin
           pathlib.Path(sys.argv[2]).write_text(origin + "\n")
+          print("PACKAGED_IDENTITY", data["CFBundleShortVersionString"], data["CFBundleVersion"], data["QIHUI_SOURCE_COMMIT"])
           PY
           cd "$RUNNER_TEMP/ipa"
-          /usr/bin/zip -r "$RUNNER_TEMP/Futures-unsigned.ipa" Payload
+          /usr/bin/zip -r "$RUNNER_TEMP/Futures-${GITHUB_SHA:0:7}-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}.ipa" Payload
 
       - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
         with:
-          name: Futures-unsigned-ipa
+          name: Futures-unsigned-ipa-${{ github.run_number }}-${{ github.run_attempt }}
           path: |
-            ${{ runner.temp }}/Futures-unsigned.ipa
+            ${{ runner.temp }}/Futures-*.ipa
             ${{ runner.temp }}/source-commit.txt
             ${{ runner.temp }}/gateway-origin.txt
             ${{ runner.temp }}/klinechart-sha256.txt
