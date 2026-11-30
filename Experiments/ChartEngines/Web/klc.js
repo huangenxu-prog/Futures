@@ -11,7 +11,7 @@ try {
  chart.createIndicator("VOL");
  new ResizeObserver(()=>chart.resize()).observe(el);
  await Pilot.run("klc",{
-  set(rows,symbol){current=rows.map(cv);chart.setSymbol({ticker:symbol,pricePrecision:2,volumePrecision:0});chart.resetData();chart.scrollToRealTime();},
+  set(rows,symbol){current=rows.map(cv);chart.setSymbol({ticker:symbol,pricePrecision:2,volumePrecision:0});chart.scrollToRealTime();},
   update(b){if(!live)throw new Error("no live subscription");live(cv(b));},
   latest(){chart.scrollToRealTime();},
   verify(b,n){const a=chart.getDataList(),v=a[n-1];return a.length===n&&v&&v.timestamp===b.time*1000&&Math.abs(v.close-b.close)<1e-6&&v.volume===b.volume&&v.open===b.open&&v.high===b.high&&v.low===b.low;},

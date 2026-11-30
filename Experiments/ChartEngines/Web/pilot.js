@@ -30,6 +30,7 @@ const Pilot = (() => {
     document.getElementById("live").onclick=()=>{if(timer){clearInterval(timer);timer=null;return;}let i=0;timer=setInterval(()=>{const b=update(rows[rows.length-1],i++);adapter.update(b);},150);};
     try {
       await frame();let start=performance.now();await set(0);await frame();const first=performance.now()-start;
+      assert(rows[1182].time-rows[1181].time===7500 && rows[1183].time-rows[1182].time===300,"fixture gap missing");
       const gaps=adapter.gaps(rows);
       assert(gaps.length===2&&gaps.every(x=>Number.isFinite(x)&&x>0),"invalid gap geometry");
       assert(Math.abs(gaps[0]-gaps[1])<=Math.max(1,gaps[0]*.1),"non-uniform session spacing");
