@@ -28,7 +28,7 @@ if [[ ! -f "$release/ready" ]]; then
   python3 -m venv "$release/venv"
   "$release/venv/bin/pip" install -r "$release/server/rebuild/requirements.txt" -r "$release/server/rebuild/requirements-backtest.txt"
   "$release/venv/bin/pip" check
-  "$release/venv/bin/python" -c 'import fastapi, uvicorn, tqsdk, talib, backtrader; assert backtrader.__version__ == "1.9.78.123"'
+  "$release/venv/bin/python" -c 'import fastapi, uvicorn, tqsdk, backtrader; assert backtrader.__version__ == "1.9.78.123"'
   if [[ $service == market ]]; then
     "$release/venv/bin/python" "$release/server/rebuild/ops/accept_backtest.py" --offline-worker "$release/server/rebuild/backtest_worker.py"
   fi

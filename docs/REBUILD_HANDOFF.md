@@ -141,3 +141,6 @@
 
 ## 修复旧绘图残留引用导致的 IPA 构建失败
 - 994d156 离线测试通过，但 IPA 的 Backtrader 契约编译发现 FuturesBacktest 两处仍引用已删除的 FormulaOutput.drawing。现行 Lua 输出均为数值序列，删除两处无意义过滤；信号映射、条件、止损和回测请求均保持原逻辑。未新增算法。
+
+## 删除服务端已无调用的 Python TA-Lib 依赖
+- 第20批删除服务端早期 indicators.py 后，现行行情、交易、Backtrader 和服务端测试均不再引用 talib。删除 rebuild/requirements.txt 中 TA-Lib==0.6.8 及当前通用隔离部署脚本的 import talib。客户端官方 C TA-Lib、Lua 与回测 Backtrader 完全不变。历史固定版本 cutover_market_20261130.py 仍下载旧锁定 requirements blob 并检查对应旧环境，保留其原样以便历史审计和回退，不用于此次新版本部署。
