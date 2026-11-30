@@ -71,29 +71,13 @@ enum FormulaIdentifier {
     }
 }
 
-struct FormulaSegment: Sendable, Equatable {
-    let startIndex: Int
-    let endIndex: Int
-    let startValue: Double
-    let endValue: Double
-}
-
-enum FormulaDrawing: Sendable {
-    case stick(starts: [Double?], width: Double, hollow: Bool)
-    case signal(text: String)
-    case segments([FormulaSegment])
-}
-
 struct FormulaOutput: Sendable {
     let name: String
     let values: [Double?]
     let color: String?
     let width: Double
     let histogram: Bool
-    var drawing: FormulaDrawing? = nil
-    var fontSize: Double? = nil
     var dash: [Double] = []
-    var legendOnly: Bool = false
 }
 
 struct FormulaSignalChoice: Identifiable, Sendable {

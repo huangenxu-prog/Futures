@@ -135,3 +135,6 @@
 
 ## 清理 Swift 旧公式数值封装
 - 逐文件扫描 App 下全部 Swift 源码，TALibMath 的实际调用仅为 FuturesIndicatorMath 的 KDJ MAX/MIN/EMA 及 TA_Initialize（LuaFormulaRuntime 和 ATR/SAR 也使用初始化）。删除无调用的 Swift MA/WMA/SUM/VAR、最高最低索引与 smooth 封装及其独立测试。保留 KDJ 所需的既有 EMA 种子语义、官方源码、Lua 公式引擎和正式运行测试。无用户功能变化，无新增自研代码，无部署。
+
+## 删除旧公式绘图不可达分支
+- 核对全部客户端 Swift 文件，FormulaOutput 唯一运行时构造器为 LuaFormulaRuntime，只返回折线、虚线、点线和柱状图。移除旧 FormulaDrawing/FormulaSegment、legendOnly、fontSize 元数据及不可达渲染分支。保留实际 Lua plot 样式、数值缺失状态、TradingChart 其余原生绘图和 SAR 等信号。未改变运行中的界面与交互。旧公式特殊绘图能力已在迁移 Lua 时停止支持，登记待讨论，不新写实现。
