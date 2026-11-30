@@ -74,7 +74,7 @@ enum FuturesBacktest {
 
     static func mappedSignals(_ program:FormulaProgram,bars:[FormulaBar],long:String,short:String,stop:String, crossA:String="",crossB:String="",reverseCross:Bool=false) throws -> [BacktestSignal] {
         let outputs = try program.evaluate(bars,signalConditions:true)
-        let named = Dictionary(uniqueKeysWithValues:outputs.filter{$0.drawing == nil}.map{($0.name,$0.values)})
+        let named = Dictionary(uniqueKeysWithValues:outputs.map{($0.name,$0.values)})
         let crossing = !crossA.isEmpty && !crossB.isEmpty
         guard crossing ? (crossA != crossB && named[crossA] != nil && named[crossB] != nil) : (!long.isEmpty || !short.isEmpty) else { throw FormulaFailure("请选择有效的交易信号") }
         for name in [long,short,stop] where !name.isEmpty {
@@ -113,7 +113,7 @@ enum FuturesBacktest {
 
     static func formulaSignals(_ program: FormulaProgram, bars: [FormulaBar]) throws -> [BacktestSignal] {
         let outputs = try program.evaluate(bars)
-        let named = Dictionary(uniqueKeysWithValues:outputs.filter { $0.drawing == nil }.map { ($0.name,$0.values) })
+        let named = Dictionary(uniqueKeysWithValues:outputs.map { ($0.name,$0.values) })
         guard named["LONG"] != nil || named["SHORT"] != nil else {
             throw FormulaFailure("回测公式须输出 LONG 或 SHORT；可选 EXIT 与 STOP。均线本身不是交易规则。")
         }

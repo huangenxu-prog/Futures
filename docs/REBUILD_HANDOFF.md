@@ -138,3 +138,6 @@
 
 ## 删除旧公式绘图不可达分支
 - 核对全部客户端 Swift 文件，FormulaOutput 唯一运行时构造器为 LuaFormulaRuntime，只返回折线、虚线、点线和柱状图。移除旧 FormulaDrawing/FormulaSegment、legendOnly、fontSize 元数据及不可达渲染分支。保留实际 Lua plot 样式、数值缺失状态、TradingChart 其余原生绘图和 SAR 等信号。未改变运行中的界面与交互。旧公式特殊绘图能力已在迁移 Lua 时停止支持，登记待讨论，不新写实现。
+
+## 修复旧绘图残留引用导致的 IPA 构建失败
+- 994d156 离线测试通过，但 IPA 的 Backtrader 契约编译发现 FuturesBacktest 两处仍引用已删除的 FormulaOutput.drawing。现行 Lua 输出均为数值序列，删除两处无意义过滤；信号映射、条件、止损和回测请求均保持原逻辑。未新增算法。
