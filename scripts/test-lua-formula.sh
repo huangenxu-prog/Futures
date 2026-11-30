@@ -9,10 +9,12 @@ tar -xzf "$tmp/lua.tgz" -C "$tmp"
 lua="$tmp/lua-5.4.9/src"
 ta="$root/Vendor/CTALib/Sources/CTALib"
 bridge="$root/Vendor/CLuaFormula"
+# Formula runtime never opens standard libraries. Compile only the official
+# Lua VM and auxiliary API; os.execute/system is unavailable on iOS.
 sources=()
-for f in "$lua"/*.c; do
-  case "$(basename "$f")" in lua.c|luac.c|onelua.c) continue;; esac
-  sources+=("$f")
+for unit in lapi lcode lctype ldebug ldo ldump lfunc lgc llex lmem lobject lopcodes lparser lstate lstring ltable ltm lundump lvm lzio lauxlib; do
+  test -f "$lua/$unit.c"
+  sources+=("$lua/$unit.c")
 done
 cc -O2 -I"$lua" -I"$ta/include" -I"$ta/private" -I"$bridge/include" "${sources[@]}" "$ta"/*.c "$bridge/qh_lua_formula.c" "$root/scripts/LuaFormulaSelfTest.c" -lm -o "$tmp/test"
 "$tmp/test"
@@ -20,9 +22,11 @@ cc -O2 -I"$lua" -I"$ta/include" -I"$ta/private" -I"$bridge/include" "${sources[@
 # Materialize the same verified sources for SwiftPM and host Swift tests.
 if [ "${1:-}" = "--prepare-ios" ]; then
   generated="$bridge/lua-source"
+  rm -rf "$generated"
   mkdir -p "$generated"
   for f in "${sources[@]}" "$lua"/*.h; do cp "$f" "$generated/"; done
   dest="${RUNNER_TEMP:?}/qihui-lua"
+  rm -rf "$dest"
   mkdir -p "$dest"
   for f in "$generated"/*.c "$bridge/qh_lua_formula.c"; do
     cc -O2 -I"$generated" -I"$ta/include" -I"$bridge/include" -c "$f" -o "$dest/$(basename "$f" .c).o"
