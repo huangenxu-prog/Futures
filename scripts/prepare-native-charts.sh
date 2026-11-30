@@ -77,6 +77,130 @@ replace_exact("NativeKLineContainerView.swift","    public var optionList: Strin
         }
     }
     public var optionList: String? {''')
+# Formula extension through the original native drawing protocol.
+replace_exact("HTKLineModel.swift",'    var dateString: String = ""','    var qihuiValues = [String: CGFloat]()\n    var dateString: String = ""')
+replace_exact("HTKLineModel.swift",'        model.id = dictionary["id"] as? CGFloat ?? 0','''        model.id = dictionary["id"] as? CGFloat ?? 0
+        model.qihuiValues = dictionary["qihuiValues"] as? [String: CGFloat] ?? [:]''')
+replace_exact("HTKLineConfigManager.swift","    var modelArray = [HTKLineModel]()","""    var qihuiPlots = [QihuiFormulaPlot]()
+    var qihuiHollow = false
+    var qihuiDoji = UIColor.white
+    var modelArray = [HTKLineModel]()""")
+replace_exact("HTKLineConfigManager.swift",'        primary = optionList["primary"] as? Int ?? -1','''        qihuiPlots = (optionList["qihuiPlots"] as? [[String: Any]] ?? []).compactMap(QihuiFormulaPlot.init)
+        qihuiHollow = configList["qihuiHollow"] as? Bool ?? false
+        qihuiDoji = HTColorConvert.uiColor(configList["qihuiDoji"], fallback: increaseColor)
+        primary = optionList["primary"] as? Int ?? -1''')
+replace_exact("HTKLineView.swift","    let mainDraw = HTMainDraw.init()","""    let mainDraw = HTMainDraw.init()
+    let qihuiMainFormula = QihuiFormulaDraw(overlay: true)
+    let qihuiSubFormula = QihuiFormulaDraw(overlay: false)""")
+replace_exact("HTKLineView.swift","        let isEnd = contentOffset.x + 1 + bounds.size.width >= contentSize.width","""        if configManager.qihuiPlots.contains(where: { !$0.overlay }) {
+            childDraw = qihuiSubFormula
+        }
+        let isEnd = contentOffset.x + 1 + bounds.size.width >= contentSize.width""")
+replace_exact("HTKLineView.swift","        self.mainMinMaxRange = mainDraw.minMaxRange(visibleModelArray, configManager)","""        let nativeRange = mainDraw.minMaxRange(visibleModelArray, configManager)
+        self.mainMinMaxRange = qihuiMainFormula.extendedRange(nativeRange, visibleModelArray, configManager)""")
+replace_exact("HTKLineView.swift","            volumeDraw.drawCandle(model, i, volumeMinMaxRange.upperBound","""            qihuiMainFormula.drawCandle(model, i, mainMinMaxRange.upperBound, mainMinMaxRange.lowerBound, mainBaseY, mainHeight, context, configManager)
+            volumeDraw.drawCandle(model, i, volumeMinMaxRange.upperBound""")
+replace_exact("HTKLineView.swift","            volumeDraw.drawLine(model, lastModel, volumeMinMaxRange.upperBound","""            qihuiMainFormula.drawLine(model, lastModel, mainMinMaxRange.upperBound, mainMinMaxRange.lowerBound, mainBaseY, mainHeight, i, lastIndex, context, configManager)
+            volumeDraw.drawLine(model, lastModel, volumeMinMaxRange.upperBound""")
+replace_exact("HTMainDraw.swift","        let color = model.increment ? configManager.increaseColor : configManager.decreaseColor","""        let color = model.close == model.open ? configManager.qihuiDoji : (model.increment ? configManager.increaseColor : configManager.decreaseColor)""")
+replace_exact("HTMainDraw.swift","            drawCandle(high: findValue(true), low: findValue(false), maxValue: maxValue, minValue: minValue, baseY: baseY, height: height, index: index, width: configManager.candleWidth, color: color, verticalAlignBottom: false, context: context, configManager: configManager)\n            drawCandle(high: model.high, low: model.low, maxValue: maxValue, minValue: minValue, baseY: baseY, height: height, index: index, width: configManager.candleLineWidth, color: color, verticalAlignBottom: false, context: context, configManager: configManager)","""            guard maxValue > minValue, height > 0 else { return }
+            let hi = findValue(true), lo = findValue(false)
+            if model.close == model.open || (model.increment && configManager.qihuiHollow) {
+                let y: (CGFloat) -> CGFloat = { baseY + (maxValue - $0) / (maxValue - minValue) * height }
+                let center = (CGFloat(index) + 0.5) * configManager.itemWidth
+                let width = configManager.candleWidth
+                let wick = configManager.candleLineWidth
+                context.saveGState()
+                context.setStrokeColor(color.cgColor)
+                context.setLineWidth(wick)
+                context.move(to: CGPoint(x: center, y: y(model.high)))
+                context.addLine(to: CGPoint(x: center, y: y(hi)))
+                context.move(to: CGPoint(x: center, y: y(lo)))
+                context.addLine(to: CGPoint(x: center, y: y(model.low)))
+                context.strokePath()
+                if hi == lo {
+                    context.move(to: CGPoint(x: center-width/2, y: y(hi)))
+                    context.addLine(to: CGPoint(x: center+width/2, y: y(hi)))
+                    context.strokePath()
+                } else {
+                    context.stroke(CGRect(x: center-width/2, y: y(hi), width: width, height: max(wick,y(lo)-y(hi))))
+                }
+                context.restoreGState()
+            } else {
+                drawCandle(high: hi, low: lo, maxValue: maxValue, minValue: minValue, baseY: baseY, height: height, index: index, width: configManager.candleWidth, color: color, verticalAlignBottom: false, context: context, configManager: configManager)
+                drawCandle(high: model.high, low: model.low, maxValue: maxValue, minValue: minValue, baseY: baseY, height: height, index: index, width: configManager.candleLineWidth, color: color, verticalAlignBottom: false, context: context, configManager: configManager)
+            }""")
+(files/"QihuiFormulaDraw.swift").write_text('''import UIKit
+// Host formula output, using the original native draw protocol.
+struct QihuiFormulaPlot {
+    let key:String
+    let title:String
+    let overlay:Bool
+    let color:UIColor
+    let kind:String
+    let width:CGFloat
+    let dash:[CGFloat]
+    let baseline:CGFloat
+    init?(_ data:[String:Any]) {
+        guard let key=data["key"] as? String, let title=data["title"] as? String,
+              let overlay=data["overlay"] as? Bool else{return nil}
+        self.key=key;self.title=title;self.overlay=overlay
+        color=HTColorConvert.uiColor(data["color"],fallback:.yellow)
+        kind=data["kind"] as? String ?? "line"
+        width=max(0.5,min(8,data["width"] as? CGFloat ?? 1.5))
+        dash=(data["dash"] as? [CGFloat] ?? []).filter{$0.isFinite && $0>0}
+        baseline=data["baseline"] as? CGFloat ?? 0
+    }
+}
+final class QihuiFormulaDraw:NSObject,HTKLineDrawProtocol {
+    let overlay:Bool
+    init(overlay:Bool){self.overlay=overlay}
+    func plots(_ c:HTKLineConfigManager)->[QihuiFormulaPlot]{c.qihuiPlots.filter{$0.overlay==overlay}}
+    func values(_ models:[HTKLineModel],_ c:HTKLineConfigManager)->[CGFloat] {
+        plots(c).flatMap{p in
+            models.compactMap{$0.qihuiValues[p.key]}.filter{$0.isFinite} + (p.kind=="bar" ? [p.baseline]:[])
+        }
+    }
+    func safeRange(_ vals:[CGFloat])->Range<CGFloat> {
+        guard let low=vals.min(),let high=vals.max() else{return 0..<1}
+        if low==high{let pad=max(abs(low)*0.001,0.001);return (low-pad)..<(high+pad)}
+        return low..<high
+    }
+    func extendedRange(_ initial:Range<CGFloat>,_ models:[HTKLineModel],_ c:HTKLineConfigManager)->Range<CGFloat>{
+        safeRange([initial.lowerBound,initial.upperBound].filter{$0.isFinite}+values(models,c))
+    }
+    func minMaxRange(_ models:[HTKLineModel],_ c:HTKLineConfigManager)->Range<CGFloat>{safeRange(values(models,c))}
+    func drawCandle(_ m:HTKLineModel,_ i:Int,_ maxValue:CGFloat,_ minValue:CGFloat,_ baseY:CGFloat,_ height:CGFloat,_ context:CGContext,_ c:HTKLineConfigManager) {
+        guard maxValue>minValue,height>0 else{return}
+        for p in plots(c) where p.kind=="bar" {
+            guard let v=m.qihuiValues[p.key] else{continue}
+            drawCandle(high:max(v,p.baseline),low:min(v,p.baseline),maxValue:maxValue,minValue:minValue,baseY:baseY,height:height,index:i,width:min(c.candleWidth,max(1,p.width)),color:p.color,verticalAlignBottom:false,context:context,configManager:c)
+        }
+    }
+    func drawLine(_ m:HTKLineModel,_ prev:HTKLineModel,_ maxValue:CGFloat,_ minValue:CGFloat,_ baseY:CGFloat,_ height:CGFloat,_ i:Int,_ last:Int,_ context:CGContext,_ c:HTKLineConfigManager) {
+        guard maxValue>minValue,height>0 else{return}
+        for p in plots(c) where p.kind=="line" {
+            guard let v=m.qihuiValues[p.key],let old=prev.qihuiValues[p.key] else{continue}
+            let path=createLinePath(value:v,lastValue:old,maxValue:maxValue,minValue:minValue,baseY:baseY,height:height,index:i,lastIndex:last,isBezier:false,existPath:nil,context:context,configManager:c)
+            context.saveGState();context.addPath(path.cgPath)
+            context.setStrokeColor(p.color.cgColor);context.setLineWidth(p.width)
+            if !p.dash.isEmpty{context.setLineDash(phase:0,lengths:p.dash)}
+            context.strokePath();context.restoreGState()
+        }
+    }
+    func drawText(_ m:HTKLineModel,_ x:CGFloat,_ y:CGFloat,_ context:CGContext,_ c:HTKLineConfigManager) {
+        var offset=x
+        let font=c.createFont(c.headerTextFontSize)
+        for p in plots(c) {
+            let value=m.qihuiValues[p.key].map{c.precision($0,c.price)} ?? "--"
+            offset += drawText(title:p.title+":"+value,point:CGPoint(x:offset,y:y),color:p.color,font:font,context:context,configManager:c)+5
+        }
+    }
+    func drawValue(_ maxValue:CGFloat,_ minValue:CGFloat,_ x:CGFloat,_ y:CGFloat,_ height:CGFloat,_ context:CGContext,_ c:HTKLineConfigManager) {
+        drawValue(maxValue,minValue,x,y,height,0,-1,context,c)
+    }
+}
+''')
 (out/"Package.swift").write_text('''// swift-tools-version: 5.9
 import PackageDescription
 let package = Package(
@@ -105,7 +229,8 @@ public final class QihuiNativeDemoCodec {
     private var drawShouldContinue = true
     public init() {}
     public func encode(rows: [[Double]], dark: Bool, period: Int, main: Int, sub: Int,
-                       digits: Int, colors: [String: Int], scrollToEnd: Bool) -> String? {
+                       digits: Int, colors: [String: Int], scrollToEnd: Bool, hollow: Bool,
+                       formulaPlots: [[String:Any]], formulaValues: [Double:[String:Double]]) -> String? {
         isDarkTheme=dark
         selectedTimeType=period
         selectedMainIndicator=main
@@ -117,10 +242,29 @@ public final class QihuiNativeDemoCodec {
         guard items.count==rows.count, !items.isEmpty else { return nil }
         var options=packOptionList(modelArray:processKLineData(rawData:items))
         options["price"]=digits
+        options["qihuiPlots"]=formulaPlots
+        if var models=options["modelArray"] as? [[String:Any]] {
+            for i in models.indices {
+                let t=models[i]["id"] as? Double ?? 0
+                let values=formulaValues[t] ?? [:]
+                models[i]["qihuiValues"]=values
+                var readout=models[i]["selectedItemList"] as? [[String:Any]] ?? []
+                for p in formulaPlots {
+                    if let k=p["key"] as? String,let value=values[k],let title=p["title"] as? String {
+                        readout.append(["title":title,"detail":fixRound(value:value,precision:digits,showSign:true,showGrouping:false)])
+                    }
+                }
+                models[i]["selectedItemList"]=readout
+            }
+            options["modelArray"]=models
+        }
         options["shouldScrollToEnd"]=scrollToEnd
         options.removeValue(forKey:"drawList")
         if var cfg=options["configList"] as? [String:Any] {
             if let bg=colors["background"] { cfg["backgroundColor"]=bg }
+            cfg["qihuiHollow"]=hollow
+            cfg["qihuiDoji"]=colors["doji"]
+            if formulaPlots.contains(where: {($0["overlay"] as? Bool)==false}) {cfg["mainFlex"]=0.6}
             if let up=colors["up"], let down=colors["down"] {
                 cfg["colorList"]=["increaseColor":up,"decreaseColor":down]
             }

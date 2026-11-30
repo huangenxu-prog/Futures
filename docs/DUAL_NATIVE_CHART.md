@@ -7,3 +7,6 @@ Pinned NativeKLineView 3c7688d and CandleKit 834f561 are the same author samples
 
 ## Follow-up
 Modern Swift compatibility aliases are patched only in the generated NativeKLineView package. Original gesture handlers forward timestamp selection and oldest-edge events; live data and drawing commands are applied in order on the UI thread. Native chart does not trigger CandleKit's formula/indicator calculation. CandleKit drawings are stored by symbol and period. Native formula rendering, doji/hollow style, native drawing persistence, independent full parameter editor and real-device verification remain open.
+
+## Native formula and appearance candidate
+The native renderer's existing HTKLineDrawProtocol now receives timestamp-aligned host formula data, reusing its native coordinate mapping and drawing helpers. Overlay formulas render over price; the native single sub-indicator slot may select one custom sub formula instead of a native sub indicator. Native hollow-up/doji appearance is adapted in the original candle drawing method. CandleKit uses its own formula protocol. No custom gesture or extra pane architecture. Build/device acceptance still pending; CandleKit doji, full independent parameter editing, native drawing persistence remain pending.

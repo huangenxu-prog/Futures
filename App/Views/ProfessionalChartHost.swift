@@ -34,6 +34,7 @@ struct ProfessionalChartHost: View {
     @AppStorage("qihui.native-chart.native.sub") private var nativeSub=3
     @AppStorage("qihui.native-chart.candle.indicators") private var candleIndicatorRaw="ma,macd"
     @AppStorage("qihui.native-chart.candle.volume") private var candleVolume=true
+    @AppStorage("qihui.native-chart.native.custom-sub") private var nativeCustomSub=""
     @State private var nativeTool=0
     @State private var nativeCommand=0
     @State private var candleDrawings:[Drawing]=[]
@@ -44,6 +45,10 @@ struct ProfessionalChartHost: View {
     private var engine:QihuiChartEngine { QihuiChartEngine(rawValue:engineRaw) ?? .initial }
     private var selectedNativeIndicators:Set<String> { Set(candleIndicatorRaw.split(separator:",").map(String.init)) }
     private var selectedFormulas:[FormulaDefinition] { displaySettings.formulas.filter{displaySettings.toolbarFormulas.contains($0.id)} }
+    private var nativeFormulas:[KLineIndicatorData.Indicator] {
+        guard engine == .nativeKLine else{return []}
+        return output.indicators.filter{$0.id.hasPrefix("formula:") && ($0.overlay || $0.id==nativeCustomSub)}
+    }
     private var candleIndicators:[ChartIndicator] {
         guard engine == .candleKit else{return []}
         let built=IndicatorCatalog.full.entries.filter{selectedNativeIndicators.contains($0.identifier)}.map{ChartIndicator(indicator:$0.makeDefault())}
@@ -84,13 +89,10 @@ struct ProfessionalChartHost: View {
             } else {
                 QihuiNativeChartSurface(engine:engine,symbol:symbol,period:period,bars:window,palette:palette,
                     precision:priceDigits,main:nativeMain,sub:nativeSub,nativeTool:nativeTool,nativeCommand:nativeCommand,
-                    candleIndicators:candleIndicators,candleVolume:candleVolume,more:more,
+                    nativeFormulas:nativeFormulas,candleIndicators:candleIndicators,candleVolume:candleVolume,more:more,
                     onCrosshair:{selectedCandleTime=$0},onHistory:{before in _ = await older(before)},
                     candleDrawings:$candleDrawings,candleTool:$candleTool,candleSelected:$candleSelected)
                     .id(engine).frame(maxHeight:.infinity)
-                if engine == .nativeKLine && selectedFormulas.contains(where:{$0.enabled}) {
-                    Text("NativeKLineView 自定义公式绘制尚待适配").font(.caption2).foregroundStyle(.orange)
-                }
             }
             if !output.errors.isEmpty {
                 Text(output.errors.joined(separator:"；")).font(.caption2).foregroundStyle(MarketPalette.muted)
@@ -155,7 +157,8 @@ struct ProfessionalChartHost: View {
         calculationID=UUID();calculation?.cancel();calculation=nil;dirty=false
     }
     @MainActor private func scheduleCalculation(){
-        guard isReplay || engine == .candleKit else {stopCalculation();output=KLineIndicatorData.Result();return}
+        guard isInteractive || isReplay else {stopCalculation();return}
+        if !isReplay && !selectedFormulas.contains(where:{$0.enabled}) {stopCalculation();output=KLineIndicatorData.Result();return}
         dirty=true
         guard calculation==nil else{return}
         dirty=false
@@ -207,8 +210,9 @@ struct ProfessionalChartHost: View {
                             ForEach(nativeMains,id:\.0){ item in Button(item.1){nativeMain=item.0} }
                         } label:{indicatorLabel("主图:"+((nativeMains.first{$0.0==nativeMain})?.1 ?? "无"),active:nativeMain != 0)}
                         Menu {
-                            ForEach(nativeSubs,id:\.0){ item in Button(item.1){nativeSub=item.0} }
-                        } label:{indicatorLabel("副图:"+((nativeSubs.first{$0.0==nativeSub})?.1 ?? "无"),active:nativeSub != 0)}
+                            ForEach(nativeSubs,id:\.0){ item in Button(item.1){nativeSub=item.0;nativeCustomSub=""} }
+                            ForEach(selectedFormulas.filter{!$0.overlay && $0.enabled}) { f in Button(f.name){nativeCustomSub="formula:"+f.id.uuidString} }
+                        } label:{indicatorLabel("副图:"+(nativeFormulas.first{!$0.overlay}?.name ?? ((nativeSubs.first{$0.0==nativeSub})?.1 ?? "无")),active:nativeSub != 0 || !nativeCustomSub.isEmpty)}
                     } else {
                         Button { candleVolume.toggle() } label:{indicatorLabel("VOL",active:candleVolume)}.buttonStyle(.plain)
                         ForEach(IndicatorCatalog.full.entries) { entry in
@@ -223,7 +227,8 @@ struct ProfessionalChartHost: View {
                     ForEach(selectedFormulas) { formula in
                         Button {
                             var updated=displaySettings
-                            if let i=updated.formulas.firstIndex(where:{$0.id==formula.id}) {updated.formulas[i].enabled.toggle();displaySettings=updated}
+                            if let i=updated.formulas.firstIndex(where:{$0.id==formula.id}) {updated.formulas[i].enabled.toggle();displaySettings=updated
+                                if engine == .nativeKLine && !formula.overlay {nativeCustomSub=updated.formulas[i].enabled ? "formula:"+formula.id.uuidString : ""}}
                         } label:{indicatorLabel(formula.name,active:formula.enabled)}.buttonStyle(.plain)
                     }
                 }
