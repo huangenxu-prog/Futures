@@ -126,6 +126,9 @@ jobs:
         run: |
           APP_PATH="$RUNNER_TEMP/Futures.xcarchive/Products/Applications/Futures.app"
           test -d "$APP_PATH"
+          mkdir -p "$APP_PATH/ThirdPartyLicenses"
+          cp .native-chart-deps/native-upstream/LICENSE "$APP_PATH/ThirdPartyLicenses/NativeKLineView-Apache-2.0.txt"
+          cp .native-chart-deps/CandleKit/LICENSE "$APP_PATH/ThirdPartyLicenses/CandleKit-MIT.txt"
           # Verify actual archived resources, not just the source checkout.
           for file in chart.html chart.css chart.js native-tools.js indicators.js klinecharts.js licenses/LICENSE licenses/asset-sha256.txt; do
             test -s "$APP_PATH/ChartAssets/$file"

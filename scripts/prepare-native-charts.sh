@@ -227,14 +227,17 @@ public final class QihuiNativeDemoCodec {
     private var selectedSubIndicator = 3
     private var selectedDrawTool = DrawTypeConstants.none
     private var drawShouldContinue = true
+    private var qihuiParameters=[String:Int]()
     public init() {}
     public func encode(rows: [[Double]], dark: Bool, period: Int, main: Int, sub: Int,
                        digits: Int, colors: [String: Int], scrollToEnd: Bool, hollow: Bool,
-                       formulaPlots: [[String:Any]], formulaValues: [Double:[String:Double]]) -> String? {
+                       formulaPlots: [[String:Any]], formulaValues: [Double:[String:Double]],
+                       parameters: [String:Int], indicatorColors: [Int]) -> String? {
         isDarkTheme=dark
         selectedTimeType=period
         selectedMainIndicator=main
         selectedSubIndicator=sub
+        qihuiParameters=parameters
         let items=rows.compactMap { r -> KLineItem? in
             guard r.count==6, r.allSatisfy({$0.isFinite}) else { return nil }
             return KLineItem(time:r[0],open:r[1],high:r[2],low:r[3],close:r[4],volume:r[5])
@@ -263,6 +266,7 @@ public final class QihuiNativeDemoCodec {
         if var cfg=options["configList"] as? [String:Any] {
             if let bg=colors["background"] { cfg["backgroundColor"]=bg }
             cfg["qihuiHollow"]=hollow
+            if indicatorColors.count==6 {cfg["targetColorList"]=indicatorColors}
             cfg["qihuiDoji"]=colors["doji"]
             if formulaPlots.contains(where: {($0["overlay"] as? Bool)==false}) {cfg["mainFlex"]=0.6}
             if let up=colors["up"], let down=colors["down"] {
@@ -279,5 +283,9 @@ public final class QihuiNativeDemoCodec {
 # The first extracted function is in the class itself; the original extension
 # closing brace closes that class. Remaining author helpers stay file-private.
 helpers=demo[end:]
+# Adapt only default input parameters, not the author math.
+for old,new in [["TargetItem(title: \"5\", selected: isMASelected()","TargetItem(title: String(qihuiParameters[\"ma1\"] ?? 5), selected: isMASelected()"],["TargetItem(title: \"10\", selected: isMASelected()","TargetItem(title: String(qihuiParameters[\"ma2\"] ?? 10), selected: isMASelected()"],["TargetItem(title: \"20\", selected: isMASelected()","TargetItem(title: String(qihuiParameters[\"ma3\"] ?? 20), selected: isMASelected()"],["TargetItem(title: \"5\", selected: true","TargetItem(title: String(qihuiParameters[\"vol1\"] ?? 5), selected: true"],["TargetItem(title: \"10\", selected: true","TargetItem(title: String(qihuiParameters[\"vol2\"] ?? 10), selected: true"],["bollN: 20,","bollN: qihuiParameters[\"bollN\"] ?? 20,"],["bollP: 2,","bollP: qihuiParameters[\"bollP\"] ?? 2,"],["macdS: 12,","macdS: qihuiParameters[\"macdS\"] ?? 12,"],["macdL: 26,","macdL: qihuiParameters[\"macdL\"] ?? 26,"],["macdM: 9,","macdM: qihuiParameters[\"macdM\"] ?? 9,"],["kdjN: 9,","kdjN: qihuiParameters[\"kdjN\"] ?? 9,"],["kdjM1: 3,","kdjM1: qihuiParameters[\"kdjM1\"] ?? 3,"],["kdjM2: 3,","kdjM2: qihuiParameters[\"kdjM2\"] ?? 3,"],["TargetItem(title: \"6\", selected: isRSISelected()","TargetItem(title: String(qihuiParameters[\"rsi1\"] ?? 6), selected: isRSISelected()"],["TargetItem(title: \"12\", selected: isRSISelected()","TargetItem(title: String(qihuiParameters[\"rsi2\"] ?? 12), selected: isRSISelected()"],["TargetItem(title: \"24\", selected: isRSISelected()","TargetItem(title: String(qihuiParameters[\"rsi3\"] ?? 24), selected: isRSISelected()"],["TargetItem(title: \"14\", selected: isWRSelected()","TargetItem(title: String(qihuiParameters[\"wr\"] ?? 14), selected: isWRSelected()"]]:
+    if tail.count(old)!=1: raise RuntimeError("parameter patch mismatch: "+old)
+    tail=tail.replace(old,new,1)
 (files/"QihuiNativeDemoCodec.swift").write_text(head+tail+helpers)
 PY

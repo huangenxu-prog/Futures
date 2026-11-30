@@ -10,3 +10,6 @@ Modern Swift compatibility aliases are patched only in the generated NativeKLine
 
 ## Native formula and appearance candidate
 The native renderer's existing HTKLineDrawProtocol now receives timestamp-aligned host formula data, reusing its native coordinate mapping and drawing helpers. Overlay formulas render over price; the native single sub-indicator slot may select one custom sub formula instead of a native sub indicator. Native hollow-up/doji appearance is adapted in the original candle drawing method. CandleKit uses its own formula protocol. No custom gesture or extra pane architecture. Build/device acceptance still pending; CandleKit doji, full independent parameter editing, native drawing persistence remain pending.
+
+## Parameter and color adaptation
+CandleKit's public initializer is unlabeled (fixed prior CI compile error). Each renderer has its own stored native parameters and six-color indicator palette, accessible from the existing indicator settings button. NativeKLineView uses the author example's indicator computations with configurable defaults; CandleKit uses its native parameter catalog. Upstream Apache-2.0 and MIT license texts are included in the packaged app. Pending: build, native drawings, CandleKit doji, device tests.

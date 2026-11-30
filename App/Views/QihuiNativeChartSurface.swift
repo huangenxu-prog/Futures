@@ -15,6 +15,8 @@ struct QihuiNativeChartSurface: View {
     let nativeTool: Int
     let nativeCommand: Int
     let nativeFormulas:[KLineIndicatorData.Indicator]
+    let nativeParameters:[String:Int]
+    let indicatorColors:[String]
     let candleIndicators: [ChartIndicator]
     let candleVolume: Bool
     let more: Bool
@@ -28,13 +30,13 @@ struct QihuiNativeChartSurface: View {
         switch engine {
         case .nativeKLine:
             QihuiNativeKLineSurface(bars:bars,period:period,palette:palette,precision:precision,
-                                    main:main,sub:sub,tool:nativeTool,command:nativeCommand,formulas:nativeFormulas,more:more,
+                                    main:main,sub:sub,tool:nativeTool,command:nativeCommand,formulas:nativeFormulas,parameters:nativeParameters,indicatorColors:indicatorColors,more:more,
                                     onCrosshair:onCrosshair,onHistory:onHistory)
         case .candleKit:
             CandlestickChart(bars.map { Candle(time:Date(timeIntervalSince1970:Double($0.time)),
                 open:$0.open,high:$0.high,low:$0.low,close:$0.close,volume:Double($0.volume)) })
                 .candleChartStyle(CandleChartStyle(upColor:Self.color(palette.up),downColor:Self.color(palette.down),
-                                                 hollowUpCandles:palette.hollow))
+                                                 hollowUpCandles:palette.hollow,indicatorPalette:indicatorColors.map(Self.color)))
                 .indicators(candleIndicators)
                 .headerVisible(false)
                 .volumeVisible(candleVolume)
@@ -68,6 +70,8 @@ struct QihuiNativeKLineSurface: UIViewRepresentable {
     let tool:Int
     let command:Int
     let formulas:[KLineIndicatorData.Indicator]
+    let parameters:[String:Int]
+    let indicatorColors:[String]
     let more:Bool
     let onCrosshair:(Int64?)->Void
     let onHistory:(Int64) async -> Void
@@ -115,7 +119,7 @@ struct QihuiNativeKLineSurface: UIViewRepresentable {
         view.backgroundColor=UIColor(QihuiNativeChartSurface.color(palette.background))
         if let options=c.codec.encode(rows:rows,dark:palette.dark,period:timeType,main:main,sub:sub,
                                       digits:precision,colors:colors,scrollToEnd:c.previous.isEmpty,hollow:palette.hollow,
-                                      formulaPlots:plots,formulaValues:values),
+                                      formulaPlots:plots,formulaValues:values,parameters:parameters,indicatorColors:indicatorColors.map(packed)),
            options != c.lastOptions {
             let prepend = c.previous.first.map { $0.time > bars[0].time } ?? false
             view.qihuiApply(options,prepend:prepend)

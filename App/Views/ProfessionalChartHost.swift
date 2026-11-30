@@ -35,6 +35,12 @@ struct ProfessionalChartHost: View {
     @AppStorage("qihui.native-chart.candle.indicators") private var candleIndicatorRaw="ma,macd"
     @AppStorage("qihui.native-chart.candle.volume") private var candleVolume=true
     @AppStorage("qihui.native-chart.native.custom-sub") private var nativeCustomSub=""
+    @AppStorage("qihui.native-chart.native.parameters.v1") private var nativeParameterData=Data()
+    @AppStorage("qihui.native-chart.candle.parameters.v1") private var candleParameterData=Data()
+    @AppStorage("qihui.native-chart.native.palette.v1") private var nativePaletteData=Data()
+    @AppStorage("qihui.native-chart.candle.palette.v1") private var candlePaletteData=Data()
+    @State private var showingEngineParameters=false
+    private var indicatorColors:[String] { QihuiNativePreferences.palette(engine == .nativeKLine ? nativePaletteData:candlePaletteData) }
     @State private var nativeTool=0
     @State private var nativeCommand=0
     @State private var candleDrawings:[Drawing]=[]
@@ -51,9 +57,10 @@ struct ProfessionalChartHost: View {
     }
     private var candleIndicators:[ChartIndicator] {
         guard engine == .candleKit else{return []}
-        let built=IndicatorCatalog.full.entries.filter{selectedNativeIndicators.contains($0.identifier)}.map{ChartIndicator(indicator:$0.makeDefault())}
+        let parameters=QihuiNativePreferences.candle(candleParameterData)
+        let built:[ChartIndicator]=IndicatorCatalog.full.entries.filter{selectedNativeIndicators.contains($0.identifier)}.map{ChartIndicator($0.makeIndicator(parameters:parameters[$0.identifier] ?? [:]))}
         let custom=output.indicators.filter{$0.id.hasPrefix("formula:")}.map {
-            ChartIndicator(indicator:QihuiCandleFormula(data:$0,revision:outputRevision),colors:$0.figures.map{QihuiNativeChartSurface.color($0.color)})
+            ChartIndicator(QihuiCandleFormula(data:$0,revision:outputRevision),colors:$0.figures.map{QihuiNativeChartSurface.color($0.color)})
         }
         return built+custom
     }
@@ -89,7 +96,7 @@ struct ProfessionalChartHost: View {
             } else {
                 QihuiNativeChartSurface(engine:engine,symbol:symbol,period:period,bars:window,palette:palette,
                     precision:priceDigits,main:nativeMain,sub:nativeSub,nativeTool:nativeTool,nativeCommand:nativeCommand,
-                    nativeFormulas:nativeFormulas,candleIndicators:candleIndicators,candleVolume:candleVolume,more:more,
+                    nativeFormulas:nativeFormulas,nativeParameters:QihuiNativePreferences.values(nativeParameterData),indicatorColors:indicatorColors,candleIndicators:candleIndicators,candleVolume:candleVolume,more:more,
                     onCrosshair:{selectedCandleTime=$0},onHistory:{before in _ = await older(before)},
                     candleDrawings:$candleDrawings,candleTool:$candleTool,candleSelected:$candleSelected)
                     .id(engine).frame(maxHeight:.infinity)
@@ -120,6 +127,13 @@ struct ProfessionalChartHost: View {
         .onChange(of:engineRaw){_,_ in nativeTool=0;candleTool=nil;selectedCandleTime=nil;scheduleCalculation()}
         .sheet(isPresented:$showingIndicatorSettings){
             IndicatorSettingsView(settings:displaySettings,previewBars:KLineIndicatorData.formulaBars(window)){displaySettings=$0}
+        }
+        .sheet(isPresented:$showingEngineParameters){
+            NavigationStack {
+                QihuiEngineParameterView(engine:engine,nativeData:$nativeParameterData,candleData:$candleParameterData,
+                    paletteData:engine == .nativeKLine ? $nativePaletteData:$candlePaletteData)
+                    .toolbar { ToolbarItem(placement:.confirmationAction){Button("完成"){showingEngineParameters=false}} }
+            }
         }
         .onDisappear {feed.detach(owner:feedOwner);stopCalculation()}
     }
@@ -233,7 +247,10 @@ struct ProfessionalChartHost: View {
                     }
                 }
             }
-            Button {showingIndicatorSettings=true} label:{
+            Menu {
+                Button("原生指标参数"){showingEngineParameters=true}
+                Button("自定义指标管理"){showingIndicatorSettings=true}
+            } label:{
                 Image(systemName:"slider.horizontal.3").font(.system(size:14)).foregroundStyle(MarketPalette.ink).frame(width:34,height:32)
             }.buttonStyle(.plain).accessibilityLabel("指标参数设置")
             Menu {
