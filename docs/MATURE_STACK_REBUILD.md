@@ -94,3 +94,15 @@ https://fastapi.tiangolo.com/tutorial/server-sent-events/
 - 环境变量 QIHUI_TRADE_PILOT_KEY、TQ_AUTH_FILE；默认 local_sim，cloud_sim 需 QIHUI_TRADE_PILOT_ALLOW_CLOUD=1。
 - 真实 SDK 快照完整性、静默行情下的快照时效和断线语义需实测，不能生产部署。
 - 官方 https://doc.shinnytech.com/tqsdk/latest/usage/trade.html
+
+## 阶段8：官方 TqSim 交易执行候选
+- 上一阶段只读交易 CI 46348601623 通过。
+- sim_execution.py 使用 SDK insert_order/cancel_order，显式指定 TqSim；禁止云模拟及实盘账户执行。
+- Pydantic 严格校验；SQLite 唯一键只记录请求意图，不计算资金、不撮合、不重复发送不确定请求。
+- 请求进入 SDK 队列不是成交或撤单成功；真实状态以 SDK wait_update 后的官方对象为准。
+- replay_trade.py 提供独立 TqBacktest 历史回放入口，要求明确隔离确认、历史日期和新账本。
+- 新增离线测试：真实 TqSim 类型检查、模拟 SDK 调用参数、重复/冲突 ID、异常不重放、非活动委托拒撤。
+- 未运行真实历史行情回放，未访问账户、未发送实际或云模拟订单。新服务仍无 HTTP 写路由。
+- 生产网关防重复下单、平今平昨容量与撤单证据保持原样；尚未迁移完整客户端交易协议。
+- 官方 https://doc.shinnytech.com/tqsdk/latest/usage/trade.html
+  https://doc.shinnytech.com/tqsdk/latest/usage/backtest.html
