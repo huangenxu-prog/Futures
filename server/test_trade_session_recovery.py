@@ -361,20 +361,6 @@ class RecoveryTests(unittest.TestCase):
             self.assertFalse(supervisor.tick(1000))
             self.assertEqual(start.call_count, 3)
 
-    def test_scheduled_restart_slots_and_deduplication(self):
-        import os
-        import tempfile
-        from datetime import datetime, timezone
-        self.assertEqual(g.scheduled_restart_slot(datetime(2026, 11, 26, 0, 30, tzinfo=timezone.utc)), "2026-11-26 08:30")
-        self.assertEqual(g.scheduled_restart_slot(datetime(2026, 11, 26, 4, 0, tzinfo=timezone.utc)), "2026-11-26 12:00")
-        self.assertEqual(g.scheduled_restart_slot(datetime(2026, 11, 26, 12, 30, tzinfo=timezone.utc)), "2026-11-26 20:30")
-        self.assertIsNone(g.scheduled_restart_slot(datetime(2026, 11, 26, 12, 31, tzinfo=timezone.utc)))
-        with tempfile.TemporaryDirectory() as directory:
-            path = os.path.join(directory, "restart.sqlite3")
-            self.assertTrue(g.claim_restart_slot(path, "2026-11-26 08:30"))
-            self.assertFalse(g.claim_restart_slot(path, "2026-11-26 08:30"))
-            self.assertTrue(g.claim_restart_slot(path, "2026-11-26 12:00"))
-
     def test_password_verifier(self):
         with patch.object(g.threading.Thread, "start"):
             s = g.Session("test", "password")

@@ -91,3 +91,7 @@
 ## 历史归档 SQL 精简
 - 删除 Python combine_page、双页字典去重与排序；SQLite 以只读 ATTACH、CTE、JOIN、UNION ALL 和 ORDER BY 执行原归档选择规则。保留已有重叠时新库优先、不重叠时较新页优先的规则，保留既有两个数据库与覆盖，不进行生产数据迁移。
 - TqSdk Account.close_profit 是账户级当日平仓盈亏；Trade 文档未提供逐笔期货平仓盈亏。逐笔估算目前是现有业务功能，尚无等价官方字段，暂保留。不增加交易安全功能或更改交易指令。
+
+## 移除已停用的交易定时重启策略
+- 删除硬编码 restart_enabled=False 的固定时刻重启入口、北京时间时刻计算、SQLite 重启槽去重及相应测试。旧 simulation/live_readonly 入口保留现有会话行为；FastAPI 生产入口不受影响，TqSdk 仍负责在线重连。既有重启记录文件不做磁盘删除。
+- 仍保留在 SDK 会话已终止后的显式配置恢复，以及 HTTP 指令身份与 SQLite 意图账本；未发现 TqSdk 为 HTTP 调用者提供跨进程持久化请求重放语义的等价接口。未新增任何交易功能，未部署生产环境。
