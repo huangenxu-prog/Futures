@@ -1,0 +1,83 @@
+name: Original iOS chart demos
+on:
+  push:
+    branches: [demo/native-chart-evaluation]
+    paths: ['.github/workflows/native-chart-demos.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-kline:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - name: Fetch original author source
+        run: |
+          git clone https://github.com/hellohublot/native-kline-view.git "$RUNNER_TEMP/upstream"
+          git -C "$RUNNER_TEMP/upstream" checkout --detach 3c7688d69ab66a33a77027fcfc6e57c4ce13f176
+          git -C "$RUNNER_TEMP/upstream" rev-parse HEAD
+      - name: Install author dependencies
+        run: |
+          cd "$RUNNER_TEMP/upstream/examples/ios"
+          command -v pod || brew install cocoapods
+          pod install
+          xcodebuild -list -workspace NativeKLineExample.xcworkspace
+      - name: Archive original native example
+        run: |
+          cd "$RUNNER_TEMP/upstream/examples/ios"
+          set -o pipefail
+          xcodebuild -workspace NativeKLineExample.xcworkspace -scheme NativeKLineExample -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/demo.xcarchive" CODE_SIGNING_ALLOWED=NO archive | tee "$RUNNER_TEMP/build.log"
+      - name: Package unsigned NativeKLineExample
+        run: |
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$RUNNER_TEMP/demo.xcarchive/Products/Applications/NativeKLineExample.app" "$RUNNER_TEMP/ipa/Payload/"
+          /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$RUNNER_TEMP/ipa/Payload/NativeKLineExample.app/Info.plist"
+          cd "$RUNNER_TEMP/ipa"
+          /usr/bin/zip -qry "$RUNNER_TEMP/NativeKLineExample-3c7688d.ipa" Payload
+          unzip -tq "$RUNNER_TEMP/NativeKLineExample-3c7688d.ipa"
+          printf '%s\n' 'hellohublot/native-kline-view@3c7688d69ab66a33a77027fcfc6e57c4ce13f176' > "$RUNNER_TEMP/source-commit.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NativeKLineExample-original
+          path: |
+            ${{ runner.temp }}/NativeKLineExample-3c7688d.ipa
+            ${{ runner.temp }}/source-commit.txt
+          if-no-files-found: error
+          retention-days: 14
+  candlekit:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - name: Fetch original author source
+        run: |
+          git clone https://github.com/LalanaChami/CandleKit.git "$RUNNER_TEMP/upstream"
+          git -C "$RUNNER_TEMP/upstream" checkout --detach 834f5618578757da9095c6ed11bb91e20476cb4e
+          git -C "$RUNNER_TEMP/upstream" rev-parse HEAD
+      - name: Generate author demo Xcode project
+        run: |
+          brew install xcodegen
+          cd "$RUNNER_TEMP/upstream/Demo"
+          xcodegen generate
+          xcodebuild -list -project CandleKitDemo.xcodeproj
+      - name: Archive original CandleKit demo
+        run: |
+          cd "$RUNNER_TEMP/upstream/Demo"
+          set -o pipefail
+          xcodebuild -project CandleKitDemo.xcodeproj -scheme CandleKitDemo -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/demo.xcarchive" CODE_SIGNING_ALLOWED=NO archive | tee "$RUNNER_TEMP/build.log"
+      - name: Package unsigned CandleKitDemo
+        run: |
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$RUNNER_TEMP/demo.xcarchive/Products/Applications/CandleKitDemo.app" "$RUNNER_TEMP/ipa/Payload/"
+          /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$RUNNER_TEMP/ipa/Payload/CandleKitDemo.app/Info.plist"
+          cd "$RUNNER_TEMP/ipa"
+          /usr/bin/zip -qry "$RUNNER_TEMP/CandleKitDemo-834f561.ipa" Payload
+          unzip -tq "$RUNNER_TEMP/CandleKitDemo-834f561.ipa"
+          printf '%s\n' 'LalanaChami/CandleKit@834f5618578757da9095c6ed11bb91e20476cb4e' > "$RUNNER_TEMP/source-commit.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CandleKitDemo-original
+          path: |
+            ${{ runner.temp }}/CandleKitDemo-834f561.ipa
+            ${{ runner.temp }}/source-commit.txt
+          if-no-files-found: error
+          retention-days: 14
