@@ -27,7 +27,7 @@ jobs:
           assert Path("project.yml").read_text() == expected, "unexpected project configuration change"
           PY
       - name: Install pilot dependencies
-        run: pip install -r server/rebuild/requirements.txt pytest httpx
+        run: pip install -r server/rebuild/requirements.txt -r server/rebuild/requirements-backtest.txt pytest httpx
       - name: Run offline contract tests
         run: |
           cd server/rebuild
