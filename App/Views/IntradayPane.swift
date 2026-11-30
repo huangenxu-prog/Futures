@@ -10,7 +10,6 @@ struct IntradayPane: View {
     @State private var bars: [MarketBar] = []
     @State private var status = "加载中"
     @State private var selected: Int?
-    @State private var streamTimes: Set<Int64> = []
     @State private var historyReady = false
     private var session: [MarketBar] { IntradaySession.latest(bars) }
 
@@ -49,62 +48,27 @@ struct IntradayPane: View {
         .padding(.horizontal,5)
         .background(backgroundStyle.surface)
         .task(id:symbol+(scenePhase == .active && isActive ? "/active" : "/paused")) {
+            bars = []
+            selected = nil
+            historyReady = false
+            status = "加载中"
             guard scenePhase == .active, isActive else { return }
             await load()
         }
     }
 
-    @MainActor private func merge(_ incoming:[MarketBar], live:Bool = false) {
-        let oldDay = bars.last.map { IntradaySession.day($0.time) }
-        let merged = IntradaySession.merge(existing:bars,incoming:incoming,preserve:live ? [] : streamTimes)
-        if merged != bars { bars = merged }
-        if live {
-            streamTimes.formUnion(incoming.map(\.time))
-            streamTimes.formIntersection(Set(bars.map(\.time)))
-        }
-        if oldDay != bars.last.map({IntradaySession.day($0.time)}) {
-            selected = nil
-            historyReady = false
-        }
-        if let selected, !session.indices.contains(selected) { self.selected = nil }
-    }
-
     @MainActor private func load() async {
-        let cached = await MarketDataService.cachedAsync(symbol:symbol,period:60)
-        guard !Task.isCancelled else { return }
-        merge(cached ?? [])
-        // The gateway may send a two-bar handshake. Fetch historical minutes
-        // separately; then merge SSE updates by timestamp, never replace a day.
-        streamTimes.removeAll()
-        historyReady = false
-        let history = Task { @MainActor in
-            do {
-                let recent = try await MarketDataService.fetch(symbol:symbol,period:60,count:500,mergeCached:false)
-                try Task.checkCancellation()
-                merge(recent)
-                if let first = recent.first, let last = recent.last {
-                    if IntradaySession.day(first.time) != IntradaySession.day(last.time) {
-                        historyReady = true
-                    } else {
-                        let older = try await MarketDataService.fetchOlder(symbol:symbol,period:60,before:first.time,count:300,depth:1200)
-                        try Task.checkCancellation()
-                        merge(older)
-                        if let oldest = older.first {
-                            historyReady = IntradaySession.day(oldest.time) != IntradaySession.day(last.time)
-                        }
-                    }
-                }
-            } catch {}
-        }
-        defer { history.cancel() }
         var retryDelay = 3.0
         while !Task.isCancelled {
             do {
                 try await MarketDataService.streamCandles(symbol:symbol,period:60,count:500) { event in
                     guard !Task.isCancelled,event.symbol == symbol else { return }
-                    if let full = event.bars { merge(full,live:true) }
-                    if let bar = event.bar { merge([bar],live:true) }
-                    if let first = bars.first,let last = bars.last,IntradaySession.day(first.time) != IntradaySession.day(last.time) { historyReady = true }
+                    guard let full = event.bars, !full.isEmpty, event.bar == nil else { return }
+                    let oldDay = bars.last.map { IntradaySession.day($0.time) }
+                    bars = full
+                    historyReady = IntradaySession.day(full[0].time) != IntradaySession.day(full[full.count-1].time)
+                    if oldDay != full.last.map({ IntradaySession.day($0.time) }) { selected = nil }
+                    if let selected, !session.indices.contains(selected) { self.selected = nil }
                     retryDelay = 3
                     status = "已连接"
                 }

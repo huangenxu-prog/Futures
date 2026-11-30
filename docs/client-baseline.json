@@ -61,7 +61,9 @@
     "Vendor/CLuaFormula/include/module.modulemap": "Single Lua authored formula runtime and approved editor/strategy syntax change; no chart layout or Chan/hunting change.",
     "App/Models/FormulaComposition.swift": " Direct standard Lua/TA-Lib routing, remove compatibility EMA, no layout changes; C/Swift assertions updated; CI pending.",
     "App/Models/ChanStructure.swift": "Owner-approved complete deletion of retired strategy module.",
-    "App/Models/StructureIndicators.swift": "Owner-approved complete deletion of retired strategy module."
+    "App/Models/StructureIndicators.swift": "Owner-approved complete deletion of retired strategy module.",
+    "App/Views/IntradayPane.swift": "Owner-approved removal of cached/HTTP/SSE merging; intraday reads full SDK minute window only, retains existing layout and clearly labelled sample average.",
+    "App/Models/IntradaySession.swift": "Owner-approved removal of cached/HTTP/SSE merging; intraday reads full SDK minute window only, retains existing layout and clearly labelled sample average."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "f85401069563a97b68e573ff065a191be109e79a",
@@ -80,7 +82,7 @@
     "App/Models/FuturesBacktest.swift": "51cb6f5b4cf1224f7a36e8127cd8a88f9db6c4a9",
     "App/Models/FuturesIndicatorMath.swift": "7be2ea554f19779928efe95b4bd34d51a4c6820b",
     "App/Models/FuturesInstrument.swift": "0143dd4d50fa338813c298e7b8958ccadc5ff74b",
-    "App/Models/IntradaySession.swift": "c4e64c020139510347022d5d0c9a90049dcc815f",
+    "App/Models/IntradaySession.swift": "d97f9adb170da87c62eba70c8cdc02d684876f42",
     "App/Models/KlineCorrectionPolicy.swift": "86b545203162a9dfeca41fbee4840f5a0470149c",
     "App/Models/KlineDiagnostics.swift": "ef868334d05dfeeef210be74a9ee8684cb2f9824",
     "App/Models/KlineStartupMerge.swift": "f9fd21c602114f6848cc5ce6ff94ff44189ebeb1",
@@ -111,7 +113,7 @@
     "App/Views/IndicatorWorkspacePreview.swift": "fe915a8c239311ac17ac701bbeceafa74c4aeb29",
     "App/Views/InstrumentDetailView.swift": "2ccca765a768e0bcf029ab742b6becf5ae19c3a7",
     "App/Views/InstrumentRow.swift": "5f7761009c30e40ed7fc242a74893df4b62f531a",
-    "App/Views/IntradayPane.swift": "c16aaed86f689342fa09fc8bd28922088409fe31",
+    "App/Views/IntradayPane.swift": "b2a3ae7a1718b0a8758faf29d9e859b0f65af897",
     "App/Views/LightMarketView.swift": "a321e2db161898b8cd2ce059a51b4fc9b336970c",
     "App/Views/LiveCandleProbeView.swift": "b4c158eb1e68788a0d6fab691e861aa6c3e8b92e",
     "App/Views/MarketHomeView.swift": "50dd5e82331ac9c862bcfdcc4c219dfbdeafdd96",
