@@ -41,7 +41,7 @@ demo=(src/"examples/ios/Sources/ViewController.swift").read_text()
 start=demo.index("    func processKLineData(rawData:")
 end=demo.index("private struct KLineItem")
 tail=demo[start:end].replace("private extension ViewController", "private extension QihuiNativeDemoCodec")
-tail=tail.replace("func processKLineData(rawData:", "func processKLineData(rawData:")
+tail=tail.replace("    func processKLineData(rawData:", "    private func processKLineData(rawData:").replace("    func packOptionList(modelArray:", "    private func packOptionList(modelArray:")
 head='''import UIKit
 // Adapted from the pinned author example. Native renderer code is untouched.
 public final class QihuiNativeDemoCodec {

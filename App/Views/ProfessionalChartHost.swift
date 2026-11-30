@@ -1,6 +1,7 @@
 import SwiftUI
+import CandleKit
 
-/// Single production renderer. All market coordinates are exchange timestamps.
+/// One authoritative market window, two mutually exclusive native renderers.
 @available(iOS 17.0, *)
 struct ProfessionalChartHost: View {
     var backgroundStyle = MarketBackgroundStyle()
@@ -28,6 +29,27 @@ struct ProfessionalChartHost: View {
 
 
 
+    @AppStorage(QihuiChartEngine.storageKey) private var engineRaw=QihuiChartEngine.initial.rawValue
+    @AppStorage("qihui.native-chart.native.main") private var nativeMain=1
+    @AppStorage("qihui.native-chart.native.sub") private var nativeSub=3
+    @AppStorage("qihui.native-chart.candle.indicators") private var candleIndicatorRaw="ma,macd"
+    @AppStorage("qihui.native-chart.candle.volume") private var candleVolume=true
+    @State private var nativeTool=0
+    @State private var nativeCommand=0
+    @State private var candleDrawings:[Drawing]=[]
+    @State private var candleTool:DrawingTool?
+    @State private var candleSelected:UUID?
+    @State private var outputRevision=0
+    private var engine:QihuiChartEngine { QihuiChartEngine(rawValue:engineRaw) ?? .initial }
+    private var selectedNativeIndicators:Set<String> { Set(candleIndicatorRaw.split(separator:",").map(String.init)) }
+    private var selectedFormulas:[FormulaDefinition] { displaySettings.formulas.filter{displaySettings.toolbarFormulas.contains($0.id)} }
+    private var candleIndicators:[ChartIndicator] {
+        let built=IndicatorCatalog.full.entries.filter{selectedNativeIndicators.contains($0.identifier)}.map{ChartIndicator(indicator:$0.makeDefault())}
+        let custom=output.indicators.filter{$0.id.hasPrefix("formula:")}.map {
+            ChartIndicator(indicator:QihuiCandleFormula(data:$0,revision:outputRevision),colors:$0.figures.map{QihuiNativeChartSurface.color($0.color)})
+        }
+        return built+custom
+    }
     @State private var displaySettings=ChartDisplaySettings.load()
     @State private var window:[MarketBar]=[]
     @State private var exhausted=false
@@ -52,17 +74,25 @@ struct ProfessionalChartHost: View {
     }
     var body:some View {
         VStack(spacing:0) {
-            KLineChartCandidate(symbol:symbol,period:period,bars:window,palette:palette,precision:priceDigits,
-                indicators:output.indicators,nativeIndicators:KLineIndicatorData.native(displaySettings),
-                hasMoreHistory:more,preview:false,onCrosshair:{selectedCandleTime=$0},
-                onHistory:{before in await older(before)})
-                .frame(maxHeight:.infinity)
+            if isReplay {
+                KLineChartCandidate(symbol:symbol,period:period,bars:window,palette:palette,precision:priceDigits,
+                    indicators:output.indicators,nativeIndicators:KLineIndicatorData.native(displaySettings),
+                    hasMoreHistory:more,preview:false,onCrosshair:{selectedCandleTime=$0},
+                    onHistory:{before in await older(before)}).frame(maxHeight:.infinity)
+            } else {
+                QihuiNativeChartSurface(engine:engine,symbol:symbol,period:period,bars:window,palette:palette,
+                    precision:priceDigits,main:nativeMain,sub:nativeSub,nativeTool:nativeTool,nativeCommand:nativeCommand,
+                    candleIndicators:candleIndicators,candleVolume:candleVolume,more:more,
+                    onCrosshair:{selectedCandleTime=$0},onHistory:{before in _ = await older(before)},
+                    candleDrawings:$candleDrawings,candleTool:$candleTool,candleSelected:$candleSelected)
+                    .id(engine).frame(maxHeight:.infinity)
+                if engine == .nativeKLine && selectedFormulas.contains(where:{$0.enabled}) {
+                    Text("NativeKLineView 自定义公式绘制尚待适配").font(.caption2).foregroundStyle(.orange)
+                }
+            }
             if !output.errors.isEmpty {
                 Text(output.errors.joined(separator:"；")).font(.caption2).foregroundStyle(MarketPalette.muted)
                     .lineLimit(2).frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,6)
-            }
-            if displaySettings.toolbarKinds.contains(.intraday),displaySettings.enabled.contains(.intraday),!isReplay {
-                IntradayPane(symbol:symbol,previousSettlement:previousSettlement,isActive:isInteractive).frame(height:120).id(symbol)
             }
             indicatorToolbar.padding(.horizontal,6).background(backgroundStyle.surface)
         }
@@ -77,6 +107,7 @@ struct ProfessionalChartHost: View {
         }
         .onChange(of:displaySettings){_,settings in settings.save();scheduleCalculation()}
         .onChange(of:colorScheme){_,_ in scheduleCalculation()}
+        .onChange(of:engineRaw){_,_ in nativeTool=0;candleTool=nil;selectedCandleTime=nil;scheduleCalculation()}
         .sheet(isPresented:$showingIndicatorSettings){
             IndicatorSettingsView(settings:displaySettings,previewBars:KLineIndicatorData.formulaBars(window)){displaySettings=$0}
         }
@@ -128,7 +159,7 @@ struct ProfessionalChartHost: View {
             }.value
             guard !Task.isCancelled,calculationID==id else{return}
             DevicePerformanceCapture.shared.endTiming("indicator_bridge",started,detail:"bars=\(snapshot.count) indicators=\(computed.indicators.count)")
-            output=computed;calculation=nil
+            output=computed;outputRevision += 1;calculation=nil
             if dirty{scheduleCalculation()}
         }
     }
@@ -137,52 +168,71 @@ struct ProfessionalChartHost: View {
             .foregroundStyle(active ? MarketPalette.accent : MarketPalette.muted)
             .padding(.horizontal,6).frame(height:30).contentShape(Rectangle())
     }
+    private let nativeMains=[(0,"无"),(1,"MA"),(2,"BOLL")]
+    private let nativeSubs=[(0,"无"),(3,"MACD"),(4,"KDJ"),(5,"RSI"),(6,"WR")]
+    private let nativeTools=[(1,"线段"),(2,"水平线"),(3,"垂直线"),(4,"射线"),(5,"平行通道"),(101,"矩形"),(102,"平行四边形")]
+    private func candleToolTitle(_ tool:DrawingTool)->String {
+        switch tool {
+        case .horizontalLine:return "水平线"
+        case .horizontalRay:return "水平射线"
+        case .verticalLine:return "垂直线"
+        case .trendLine:return "趋势线"
+        case .ray:return "射线"
+        case .rectangle:return "矩形"
+        case .fibonacciRetracement:return "黄金分割"
+        case .textNote:return "文字标注"
+        case .parallelChannel:return "平行通道"
+        case .fibonacciExtension:return "斐波那契扩展"
+        case .riskReward:return "风险收益"
+        }
+    }
     private var indicatorToolbar: some View {
-        HStack(spacing: 2) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 3) {
-                    ForEach(MovingAverageType.allCases.filter { displaySettings.toolbarAverages.contains($0) }) { type in
+        HStack(spacing:2) {
+            ScrollView(.horizontal,showsIndicators:false) {
+                HStack(spacing:3) {
+                    if engine == .nativeKLine {
+                        Menu {
+                            ForEach(nativeMains,id:\.0){ item in Button(item.1){nativeMain=item.0} }
+                        } label:{indicatorLabel("主图:"+((nativeMains.first{$0.0==nativeMain})?.1 ?? "无"),active:nativeMain != 0)}
+                        Menu {
+                            ForEach(nativeSubs,id:\.0){ item in Button(item.1){nativeSub=item.0} }
+                        } label:{indicatorLabel("副图:"+((nativeSubs.first{$0.0==nativeSub})?.1 ?? "无"),active:nativeSub != 0)}
+                    } else {
+                        Button { candleVolume.toggle() } label:{indicatorLabel("VOL",active:candleVolume)}.buttonStyle(.plain)
+                        ForEach(IndicatorCatalog.full.entries) { entry in
+                            Button {
+                                var ids=selectedNativeIndicators
+                                if ids.contains(entry.identifier){ids.remove(entry.identifier)}else{ids.insert(entry.identifier)}
+                                candleIndicatorRaw=ids.sorted().joined(separator:",")
+                            } label: {indicatorLabel(entry.makeDefault().shortLabel,active:selectedNativeIndicators.contains(entry.identifier))}
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    ForEach(selectedFormulas) { formula in
                         Button {
                             var updated=displaySettings
-                            updated.toggleAverageGroup(type)
-                            displaySettings=updated
-                        } label: {
-                            indicatorLabel(type.title,active:displaySettings.activeAverages.contains(type))
-                        }.buttonStyle(.plain)
-                        .contextMenu { Button("设置参数",systemImage:"slider.horizontal.3") { showingIndicatorSettings=true } }
-                    }
-                    ForEach((ChartDisplaySettings.mainKinds + ChartDisplaySettings.subKinds).filter { displaySettings.toolbarKinds.contains($0) }) { kind in
-                        Button { displaySettings=displaySettings.toggle(kind) } label: {
-                            indicatorLabel(kind.title,active:displaySettings.enabled.contains(kind))
-                        }.buttonStyle(.plain)
-                        .contextMenu { Button("设置参数",systemImage:"slider.horizontal.3") { showingIndicatorSettings=true } }
-                    }
-                    ForEach(displaySettings.formulas.filter { displaySettings.toolbarFormulas.contains($0.id) }) { formula in
-                        Button {
-                            var updated=displaySettings
-                            if let i=updated.formulas.firstIndex(where:{$0.id==formula.id}) {
-                                updated.formulas[i].enabled.toggle()
-                                displaySettings=updated
-                            }
-                        } label: {
-                            indicatorLabel(formula.name,active:formula.enabled)
-                        }.buttonStyle(.plain)
+                            if let i=updated.formulas.firstIndex(where:{$0.id==formula.id}) {updated.formulas[i].enabled.toggle();displaySettings=updated}
+                        } label:{indicatorLabel(formula.name,active:formula.enabled)}.buttonStyle(.plain)
                     }
                 }
             }
-            Button {
-                showingIndicatorSettings = true
-            } label: {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 14))
-                    .foregroundStyle(MarketPalette.ink)
-                    .frame(width: 34, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("指标参数设置")
+            Button {showingIndicatorSettings=true} label:{
+                Image(systemName:"slider.horizontal.3").font(.system(size:14)).foregroundStyle(MarketPalette.ink).frame(width:34,height:32)
+            }.buttonStyle(.plain).accessibilityLabel("指标参数设置")
+            Menu {
+                if engine == .nativeKLine {
+                    Button("关闭绘图"){nativeTool=0}
+                    ForEach(nativeTools,id:\.0){item in Button(item.1){nativeTool=item.0}}
+                    Button("清空画线",role:.destructive){nativeTool=0;nativeCommand += 1}
+                } else {
+                    Button("关闭绘图"){candleTool=nil}
+                    ForEach(DrawingTool.allCases,id:\.rawValue){tool in Button(candleToolTitle(tool)){candleTool=tool}}
+                    if let selected=candleSelected {
+                        Button("删除选中",role:.destructive){candleDrawings.removeAll{$0.id==selected};candleSelected=nil}
+                    }
+                    Button("清空画线",role:.destructive){candleDrawings=[];candleSelected=nil;candleTool=nil}
+                }
+            } label:{Label("画线",systemImage:"pencil.tip").font(.system(size:12)).foregroundStyle(MarketPalette.ink).frame(height:32)}
         }
     }
-
-
 }
