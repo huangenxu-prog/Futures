@@ -637,18 +637,18 @@ def test_all_main_warm_six_periods_and_capacity():
         assert k not in tracked
         tracked.add(k)
         added.append(k)
-    assert main_warm_batch(board,catalog,tracked,admitted,1024,534)==6
+    assert main_warm_batch(board,catalog,tracked,admitted,register,1024,534)==6
     assert all(p==1800 for _,p in added)
     for _ in range(100):
         main_warm_batch(board,catalog,tracked,admitted,register,1024,534)
     assert admitted == {(s,p) for s in codes for p in MAIN_WARM_PERIODS}
     assert len(tracked)==535
     assert len(added)==528
-    assert main_warm_batch(board,catalog,tracked,admitted,1024,534)==0
+    assert main_warm_batch(board,catalog,tracked,admitted,register,1024,534)==0
     assert len(tracked)<1024
     # Unverified quote must not create a subscription.
     board.rows["CZCE.fake"]={"code":"CZCE.FAKE701"}
-    assert main_warm_batch(board,catalog,tracked,set(),1024,534)==0
+    assert main_warm_batch(board,catalog,tracked,set(),register,1024,534)==0
     assert ("CZCE.FAKE701",1800) not in tracked
 
 
