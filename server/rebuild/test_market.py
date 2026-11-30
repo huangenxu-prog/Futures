@@ -227,3 +227,38 @@ def test_partial_metadata_is_not_catalog():
             return Frame()
     with pytest.raises(RuntimeError,match="incomplete"):
         asyncio.run(discover(SDK()))
+
+def test_dynamic_subscription_never_restarts_or_evicts(tmp_path):
+    import httpx
+    import queue
+    async def run():
+        new=("CZCE.MA705",900)
+        extra=("CZCE.MA709",900)
+        app=create_app(Config((KEY,),ACCESS,Path("unused"),tmp_path/"unused",capacity=2),
+                       start_feed=False)
+        store=app.state.snapshots
+        cat=app.state.catalog
+        cat.replace({"CZCE.MA":{"id":"CZCE.MA","name":"甲醇","exchange":"CZCE"}},
+                    {s:{"code":s,"month":"2705"} for s in (KEY[0],new[0],extra[0])})
+        store.session()
+        store.publish(KEY,tuple(bar(n) for n in range(1,21)))
+        requests=app.state.subscription_requests
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                     base_url="http://test",headers=HEADERS) as client:
+            url="/v1/klines?symbol=CZCE.MA705&period=900&count=5"
+            tasks=[asyncio.create_task(client.get(url)) for _ in range(10)]
+            for _ in range(100):
+                if not requests.empty():
+                    break
+                await asyncio.sleep(.005)
+            assert requests.get_nowait()==new
+            with pytest.raises(queue.Empty):
+                requests.get_nowait()
+            assert KEY in store.rows and store.sessions==1
+            store.publish(new,tuple(bar(n) for n in range(1,21)))
+            assert all(x.status_code==200 for x in await asyncio.gather(*tasks))
+            limited=await client.get("/v1/klines?symbol=CZCE.MA709&period=900")
+            assert limited.status_code==503 and limited.json()["detail"]=="pilot_capacity_reached"
+            assert KEY in store.rows and new in store.rows and store.sessions==1
+            assert requests.empty() and extra not in store.keys
+    asyncio.run(run())

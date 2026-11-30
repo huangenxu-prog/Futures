@@ -8,6 +8,7 @@ import hmac
 import json
 import math
 import os
+import queue
 import re
 import sqlite3
 import threading
@@ -43,6 +44,7 @@ class Config:
     access: str
     auth: Path
     archive: Path
+    capacity: int = 128
 
     @classmethod
     def from_env(cls):
@@ -83,12 +85,17 @@ def convert(serial):
 class Snapshots:
     """Small API adapter: all access takes place on the ASGI event loop."""
     def __init__(self, keys):
-        self.keys = frozenset(keys)
+        self.keys = set(keys)
         self.rows = {}
         self.latest = {}
         self.events = {key: asyncio.Event() for key in keys}
         self.errors = {}
         self.sessions = 0
+
+    def add(self, key):
+        if key not in self.keys:
+            self.keys.add(key)
+            self.events[key] = asyncio.Event()
 
     def publish(self, key, bars):
         previous = self.latest.get(key)
@@ -124,12 +131,13 @@ class Snapshots:
     def session(self):
         self.sessions += 1
 
-def collect(config, store, board, catalog, loop, stop):
+def collect(config, store, board, catalog, requests, loop, stop):
     """Official asynchronous subscription pattern; no synchronous batch loop."""
     from tqsdk import TqApi, TqAuth, TqSim
     def send(fn, *args):
         if not stop.is_set():
             loop.call_soon_threadsafe(fn, *args)
+    wanted = set(config.keys)
     while not stop.is_set():
         api = None
         try:
@@ -150,17 +158,32 @@ def collect(config, store, board, catalog, loop, stop):
                             refresh()
                 except Exception as exc:
                     send(store.fail, key, type(exc).__name__)
-            for key in config.keys:
+            for key in wanted:
                 api.create_task(watch(key))
             for product in board.products:
                 api.create_task(watch_main(api, product, board, send))
             api.create_task(refresh_catalog(api, catalog, send))
-            for symbol in sorted({s for s, _ in config.keys}):
+            exact = {s for s, _ in wanted}
+            for symbol in sorted(exact):
                 api.create_task(watch_exact(api, catalog, symbol, send))
             while not stop.is_set():
+                # Standard queue bridges the ASGI and SDK threads. Only the
+                # SDK thread creates SDK tasks. New keys never reset old ones.
+                while True:
+                    try:
+                        key = requests.get_nowait()
+                    except queue.Empty:
+                        break
+                    if key in wanted:
+                        continue
+                    wanted.add(key)
+                    api.create_task(watch(key))
+                    if key[0] not in exact:
+                        exact.add(key[0])
+                        api.create_task(watch_exact(api, catalog, key[0], send))
                 api.wait_update(deadline=time.time() + 0.5)
         except Exception as exc:
-            for key in config.keys:
+            for key in wanted:
                 send(store.fail, key, type(exc).__name__)
         finally:
             send(store.reset)
@@ -187,7 +210,10 @@ def read_archive(path, key, count, before=None):
             for t,o,h,l,c,v,oi,ci in reversed(rows)]
 
 def create_app(config, *, start_feed=True):
+    if not len(config.keys) <= config.capacity <= 128:
+        raise ValueError('pilot subscription capacity must be within 128')
     store = Snapshots(config.keys)
+    requests = queue.SimpleQueue()
     board = QuoteBoard(tuple(sorted({product_for(s) for s, _ in config.keys})))
     catalog = Catalog()
     @asynccontextmanager
@@ -196,7 +222,7 @@ def create_app(config, *, start_feed=True):
         thread = None
         if start_feed:
             thread = threading.Thread(target=collect,
-                args=(config, store, board, catalog, asyncio.get_running_loop(), stop), daemon=True)
+                args=(config, store, board, catalog, requests, asyncio.get_running_loop(), stop), daemon=True)
             thread.start()
         try:
             yield
@@ -208,6 +234,7 @@ def create_app(config, *, start_feed=True):
     app.state.snapshots = store
     app.state.quote_board = board
     app.state.catalog = catalog
+    app.state.subscription_requests = requests
 
     def authorize(x_qihui_market_access: str = Header(default="")):
         if not hmac.compare_digest(x_qihui_market_access.encode(), config.access.encode()):
@@ -222,16 +249,34 @@ def create_app(config, *, start_feed=True):
         return key
     def payload(symbol, period, bars):
         return {"symbol": symbol, "period": period, "bars": list(bars)}
-    def require_live(key):
+    async def require_live(key):
         if key not in store.keys:
-            raise HTTPException(503, "not_preconfigured")
-        if key not in store.rows:
-            raise HTTPException(503, "kline_not_ready")
+            if key[0] not in catalog.contracts:
+                raise HTTPException(503, "contract_not_verified")
+            if len(store.keys) >= config.capacity:
+                raise HTTPException(503, "pilot_capacity_reached")
+            store.add(key)
+            requests.put(key)
+        # Bounded startup wait; current snapshots are never discarded to
+        # make room for a request. Multiple readers await the same event.
+        deadline = asyncio.get_running_loop().time() + 2.0
+        while key not in store.rows:
+            if key in store.errors:
+                raise HTTPException(503, "kline_subscription_failed")
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                raise HTTPException(503, "kline_not_ready")
+            event = store.events[key]
+            try:
+                await asyncio.wait_for(event.wait(), timeout=remaining)
+            except asyncio.TimeoutError:
+                raise HTTPException(503, "kline_not_ready")
 
     @app.get("/health", dependencies=[Depends(authorize)])
     async def health():
         return {"ok": True, "kline_cache": {"mode": "official-async-pilot",
                 "tracked": len(store.keys), "ready": len(store.rows),
+                "max_live_series": config.capacity,
                 "sdk_sessions": store.sessions, "errors": len(store.errors)},
                 "quote_feed": {"products": len(board.rows), "expected_products": len(board.products)},
                 "catalog": {"products": len(catalog.products), "contracts": len(catalog.contracts),
@@ -302,7 +347,7 @@ def create_app(config, *, start_feed=True):
             if not bars:
                 raise HTTPException(503, "no_data")
         else:
-            require_live(key)
+            await require_live(key)
             bars = store.rows[key][-count:]
         return payload(symbol, period, bars)
 
@@ -321,7 +366,7 @@ def create_app(config, *, start_feed=True):
 
     async def stream_ready(symbol: str, period: int, _=Depends(authorize)):
         key = key_for(symbol, period)
-        require_live(key)
+        await require_live(key)
         return key
 
     @app.get("/v1/stream/klines", response_class=EventSourceResponse)
