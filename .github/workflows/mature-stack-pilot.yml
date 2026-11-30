@@ -1,0 +1,25 @@
+name: Mature stack pilot offline
+on:
+  push:
+    branches: ["rebuild/mature-stack"]
+    paths: ["server/rebuild/**", ".github/workflows/mature-stack-pilot.yml"]
+  workflow_dispatch:
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Verify frozen client tree
+        run: git diff --exit-code 4486d81521b5bc53f6227c9d4be8923615c3b678 HEAD -- App Vendor project.yml
+      - name: Install pilot dependencies
+        run: pip install -r server/rebuild/requirements.txt pytest httpx
+      - name: Run offline contract tests
+        run: |
+          cd server/rebuild
+          python -m compileall -q market.py test_market.py
+          python -m pytest -q

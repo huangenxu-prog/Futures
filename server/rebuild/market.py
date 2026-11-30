@@ -1,0 +1,268 @@
+"""Isolated read-only market-service candidate. No production deployment.
+
+TqSdk owns its event loop in one worker thread. FastAPI owns HTTP/SSE.
+The configured subscription set is independent of HTTP requests.
+"""
+import asyncio
+import hmac
+import json
+import math
+import os
+import re
+import sqlite3
+import threading
+import time
+from contextlib import asynccontextmanager, closing
+from dataclasses import dataclass
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.sse import EventSourceResponse, ServerSentEvent
+
+PERIODS = frozenset((60, 180, 300, 600, 900, 1800, 3600, 7200, 86400, 604800))
+SYMBOL = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+[0-9]{3,4}")
+
+def normalize(symbol):
+    if not SYMBOL.fullmatch(symbol):
+        raise ValueError("invalid symbol")
+    match = re.fullmatch(r"(CZCE\.[A-Za-z]+)[0-9]([0-9]{3})", symbol)
+    return match.group(1) + match.group(2) if match else symbol
+
+@dataclass(frozen=True)
+class Config:
+    keys: tuple
+    access: str
+    auth: Path
+    archive: Path
+
+    @classmethod
+    def from_env(cls):
+        raw = json.loads(os.environ["QIHUI_REBUILD_KEYS"])
+        keys = tuple(dict.fromkeys((normalize(s), int(p)) for s, p in raw))
+        access = os.environ["QIHUI_MARKET_ACCESS_KEY"]
+        if not keys or len(keys) > 128 or any(p not in PERIODS for _, p in keys):
+            raise ValueError("configure 1..128 explicit pilot series")
+        if len(access) < 32 or not access.isascii():
+            raise ValueError("invalid access configuration")
+        return cls(keys, access, Path(os.environ["TQ_AUTH_FILE"]),
+                   Path(os.environ["QIHUI_REBUILD_ARCHIVE"]))
+
+def convert(serial):
+    """Reject interior gaps, duplicate times and incomplete SDK windows."""
+    result = []
+    last_id = None
+    for row in serial.itertuples(index=False):
+        values = (row.datetime, row.id, row.open, row.high, row.low, row.close, row.volume)
+        if not all(math.isfinite(float(v)) for v in values) or row.datetime <= 0:
+            if result:
+                return ()
+            continue
+        ident, ts = int(row.id), int(row.datetime) // 1_000_000_000
+        if ts <= 0 or row.volume < 0 or (last_id is not None and
+                (ident != last_id + 1 or ts <= result[-1]["time"])):
+            return ()
+        bar = dict(time=ts, open=float(row.open), high=float(row.high),
+                   low=float(row.low), close=float(row.close), volume=int(row.volume))
+        for name, source in (("openInterest", "open_oi"), ("closeInterest", "close_oi")):
+            v = getattr(row, source, None)
+            if v is not None and math.isfinite(float(v)) and v >= 0:
+                bar[name] = int(v)
+        last_id = ident
+        result.append(bar)
+    return tuple(result)
+
+class Snapshots:
+    """Small API adapter: all access takes place on the ASGI event loop."""
+    def __init__(self, keys):
+        self.keys = frozenset(keys)
+        self.rows = {}
+        self.latest = {}
+        self.events = {key: asyncio.Event() for key in keys}
+        self.errors = {}
+        self.sessions = 0
+
+    def publish(self, key, bars):
+        previous = self.latest.get(key)
+        if previous and bars and bars[-1]["time"] < previous[-1]["time"]:
+            bars = ()
+        if not bars:
+            self.invalidate(key)
+            return
+        if self.rows.get(key) == bars:
+            return
+        self.rows[key] = bars
+        self.latest[key] = bars
+        self.errors.pop(key, None)
+        self.notify(key)
+
+    def notify(self, key):
+        old = self.events[key]
+        self.events[key] = asyncio.Event()
+        old.set()
+
+    def invalidate(self, key):
+        self.rows.pop(key, None)
+        self.notify(key)
+
+    def fail(self, key, error):
+        self.errors[key] = error
+        self.invalidate(key)
+
+    def reset(self):
+        for key in self.keys:
+            self.invalidate(key)
+
+    def session(self):
+        self.sessions += 1
+
+def collect(config, store, loop, stop):
+    """Official asynchronous subscription pattern; no synchronous batch loop."""
+    from tqsdk import TqApi, TqAuth, TqSim
+    def send(fn, *args):
+        if not stop.is_set():
+            loop.call_soon_threadsafe(fn, *args)
+    while not stop.is_set():
+        api = None
+        try:
+            auth = json.loads(config.auth.read_text(encoding="utf-8"))
+            api = TqApi(account=TqSim(), auth=TqAuth(auth["username"], auth["password"]))
+            send(store.session)
+            async def watch(key):
+                try:
+                    serial = await api.get_kline_serial(key[0], duration_seconds=key[1], data_length=1200)
+                    def refresh():
+                        if api.is_serial_ready(serial):
+                            send(store.publish, key, convert(serial))
+                        else:
+                            send(store.invalidate, key)
+                    refresh()
+                    async with api.register_update_notify(serial) as updates:
+                        async for _ in updates:
+                            refresh()
+                except Exception as exc:
+                    send(store.fail, key, type(exc).__name__)
+            for key in config.keys:
+                api.create_task(watch(key))
+            while not stop.is_set():
+                api.wait_update(deadline=time.time() + 0.5)
+        except Exception as exc:
+            for key in config.keys:
+                send(store.fail, key, type(exc).__name__)
+        finally:
+            send(store.reset)
+            if api is not None:
+                try:
+                    api.close()
+                except Exception:
+                    pass
+        stop.wait(5)
+
+def read_archive(path, key, count, before=None):
+    # Pilot reads an existing SQLite archive; no writes or automatic SDK history fallback.
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)) as conn:
+        sql = "SELECT ts,o,h,l,c,v,open_oi,close_oi FROM candles WHERE symbol=? AND period=?"
+        args = list(key)
+        if before is not None:
+            sql += " AND ts<?"
+            args.append(before)
+        rows = conn.execute(sql + " ORDER BY ts DESC LIMIT ?", args + [count]).fetchall()
+    return [dict(time=t, open=o, high=h, low=l, close=c, volume=v,
+                 openInterest=oi, closeInterest=ci)
+            for t,o,h,l,c,v,oi,ci in reversed(rows)]
+
+def create_app(config, *, start_feed=True):
+    store = Snapshots(config.keys)
+    @asynccontextmanager
+    async def lifespan(app):
+        stop = threading.Event()
+        thread = None
+        if start_feed:
+            thread = threading.Thread(target=collect,
+                args=(config, store, asyncio.get_running_loop(), stop), daemon=True)
+            thread.start()
+        try:
+            yield
+        finally:
+            stop.set()
+            if thread:
+                await asyncio.to_thread(thread.join, 5)
+    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.snapshots = store
+
+    def authorize(x_qihui_market_access: str = Header(default="")):
+        if not hmac.compare_digest(x_qihui_market_access.encode(), config.access.encode()):
+            raise HTTPException(403, "forbidden")
+    def key_for(symbol, period):
+        try:
+            key = normalize(symbol), period
+        except ValueError:
+            raise HTTPException(400, "invalid symbol")
+        if period not in PERIODS:
+            raise HTTPException(400, "invalid period")
+        return key
+    def payload(symbol, period, bars):
+        return {"symbol": symbol, "period": period, "bars": list(bars)}
+    def require_live(key):
+        if key not in store.keys:
+            raise HTTPException(503, "not_preconfigured")
+        if key not in store.rows:
+            raise HTTPException(503, "kline_not_ready")
+
+    @app.get("/health", dependencies=[Depends(authorize)])
+    async def health():
+        return {"ok": True, "kline_cache": {"mode": "official-async-pilot",
+                "tracked": len(store.keys), "ready": len(store.rows),
+                "sdk_sessions": store.sessions, "errors": len(store.errors)}}
+
+    @app.get("/v1/klines", dependencies=[Depends(authorize)])
+    async def klines(symbol: str, period: int, count: int = Query(100, ge=5, le=500),
+                     local: bool = False):
+        key = key_for(symbol, period)
+        if local:
+            try:
+                bars = await asyncio.to_thread(read_archive, config.archive, key, count)
+            except sqlite3.Error:
+                raise HTTPException(503, "archive_unavailable")
+            if not bars:
+                raise HTTPException(503, "no_data")
+        else:
+            require_live(key)
+            bars = store.rows[key][-count:]
+        return payload(symbol, period, bars)
+
+    @app.get("/v1/history", dependencies=[Depends(authorize)])
+    async def history(symbol: str, period: int, before: int = Query(gt=0),
+                      count: int = Query(300, ge=5, le=300), depth: int = Query(1100, ge=500, le=8964)):
+        key = key_for(symbol, period)
+        try:
+            bars = await asyncio.to_thread(read_archive, config.archive, key, count, before)
+        except sqlite3.Error:
+            raise HTTPException(503, "archive_unavailable")
+        # An incomplete archive is not proof of exhausted upstream history.
+        if len(bars) < count:
+            raise HTTPException(503, "archive_page_incomplete")
+        return payload(symbol, period, bars)
+
+    @app.get("/v1/stream/klines", dependencies=[Depends(authorize)])
+    async def stream(request: Request, symbol: str, period: int,
+                     count: int = Query(200, ge=5, le=500)):
+        key = key_for(symbol, period)
+        require_live(key)
+        async def events():
+            last = None
+            while not await request.is_disconnected():
+                event = store.events[key]
+                rows = store.rows.get(key)
+                if not rows:
+                    return
+                current = rows[-count:]
+                if current != last:
+                    yield ServerSentEvent(data={"symbol": symbol, "bars": list(current)})
+                    last = current
+                await event.wait()
+        return EventSourceResponse(events())
+
+    return app
+
+def app_factory():
+    return create_app(Config.from_env())

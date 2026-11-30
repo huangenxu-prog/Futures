@@ -1,0 +1,33 @@
+# 期汇底层重建：独立验收分支（2026-11-30）
+基准 4486d81521b5bc53f6227c9d4be8923615c3b678。App/、Vendor/、project.yml 完全冻结；生产服务及交易网关不动。
+## 阶段1：行情试验服务
+- 官方 TqSdk await get_kline_serial / create_task / register_update_notify；
+  固定配置的试验订阅集合，HTTP 不创建、淘汰、重建 SDK 订阅。
+- FastAPI 原生 SSE + Uvicorn；不继承旧 HTTPServer、SharedKlineHub 或 UnifiedKlineHub。
+- SQLite 历史库只读；区分真实实时窗口与归档数据，禁止归档伪装实时。
+- API 初步保持 /health、/v1/klines、/v1/history、/v1/stream/klines 的参数和成功负载。
+- 当前为候选：没有报价、合约目录、动态主力管理、预热迁移、冷历史补齐或归档写入；
+  固定订阅集合外返回503，归档不足返回503，不得直接替换现网。
+- SSE 试验版发布完整窗口，不承诺吞吐/延迟；真实行情、断线新鲜度和一致性需验收。
+- 依赖版本为试验版本，不改变生产环境；不得同时登录造成已有行情/交易会话断开。
+- 不部署、不启动生产、不使用真实订单。现有历史数据库不修改。
+## 运行
+在独立 venv 安装 requirements.txt，配置 QIHUI_REBUILD_KEYS (JSON [[symbol,period],...])、
+QIHUI_MARKET_ACCESS_KEY、TQ_AUTH_FILE、QIHUI_REBUILD_ARCHIVE。
+在 server/rebuild/ 执行 uvicorn market:app_factory --factory --host 127.0.0.1 --port 18765 --workers 1。
+只有在账号允许并发会话、隔离验收获准后启动真实 SDK。
+## 后续验收
+先 2 个合约 x 5 周期，再扩大；首帧、实时尾部、缺失合约、断网恢复、
+连续切换、跨交易时段、期权与主力切换、历史分页逐根对拍。
+其余行情接口必须完成后才可申请整体切换。
+## 模块选型清单（未完成）
+- 交易：TqKq/TqAccount、TqSim；评估 VeighNa OMS/RiskManager 的账户与状态兼容，禁止实盘验证下单。
+- 指标：TA-Lib / MyTT，先逐根对拍，不能强行统一各平台 EMA/STD 等语义。
+- 回测：TqBacktest 与 TqSim，验证历史权限、撮合、费用、合约规则及既有策略输出。
+- 缠论：CZSC，核对用户定义及历史输出；无完整兼容证明不替换。
+- 公式解释：无已验证的四平台完整替代；列为待用户决定的例外，暂不新增自研。
+- 客户端：TradingChart、UIKit 保留；URLSession、GRDB 评估缓存适配；UI 完全冻结。
+- Redis、VeighNa 整体框架暂不作为强制依赖，只有实际替代现有模块且验证收益后引入。
+## 参考
+https://doc.shinnytech.com/tqsdk/master/advanced/multi_strategy.html
+https://fastapi.tiangolo.com/tutorial/server-sent-events/
