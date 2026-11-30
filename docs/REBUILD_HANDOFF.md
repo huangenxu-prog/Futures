@@ -163,3 +163,7 @@
 
 ## 第三阶段决定 2：逐笔平仓盈亏（A，删除）
 - 用户明确选择 A。删除 close_profit_points、ClosedProfitTracker、会话中的估算及额外乘数订阅、OrderIntentLedger 中旧逐笔估算表创建/读取/写入；不 DROP 现有数据库表，不动 intents 表的逻辑及真实账户/委托/撤单/回测。成交列表去掉“估算平盈”列、合计及说明，保留官方成交记录、手数合计、账户平仓盈亏。离线测试验证官方账户 close_profit 与成交字段不变、旧数据库表不改写、新服务不生成估算字段；wire CI 继续用现行 Swift 模型。旧发布清单仅供历史核对，待本阶段决策与验证结束再锁定新版本。尚未部署。
+
+## 第三阶段决定 3：分时均价（A，保留官方值）
+- 用户明确选择 A。复核现行 market.minute_averages 按分钟选取最后有效的官方 Tick.average；SSE 缺失为 null；IntradayPane 对缺失值不补算，IntradayCanvas 遇 nil 将 active 置 false，下一个有效值重新 move，断开缺失区间。现行源码已符合要求，无需改生产代码或重复开发。待服务器真实行情测试实际覆盖率。
+- 第一项 0dc2bf8 的离线、wire、IPA 均成功；第二项 5fb3d15 的离线 46384372793、wire 46384372783 均成功，IPA 46384372896 当前构建中。
