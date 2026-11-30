@@ -15,11 +15,10 @@ def test_production_transport_without_sdk(tmp_path, monkeypatch):
     monkeypatch.setattr(sdk,"TRADE_MODE","simulation")
     monkeypatch.setattr(sdk,"SESSION",None)
     monkeypatch.setattr(sdk,"MAINTENANCE",threading.Event())
-    monkeypatch.setattr(sdk,"AUTO_RECOVERY_PAUSED",threading.Event())
 
     class Worker:
         mode = "simulation"
-        def __init__(self,username,password):
+        def __init__(self,username,password,keepalive=False):
             self.token = "test"
             self.credentials = (username,password)
             self.inflight = 0
@@ -113,7 +112,32 @@ def test_production_transport_without_sdk(tmp_path, monkeypatch):
         sdk.MAINTENANCE.clear()
         assert c.post(base+"cancel",headers=bearer,json={"id":req["id"]}).status_code==200
         assert c.post(base+"logout",headers=bearer,json={}).status_code==200
-        assert sdk.AUTO_RECOVERY_PAUSED.is_set()
+        assert s.stop.is_set()
         assert c.get(base+"snapshot",headers=bearer).status_code==401
     assert not s.worker.is_alive()
     assert not (tmp_path/"intents.db").exists()
+
+    # Configured startup is a single login, not a recovery loop.
+    import time
+    monkeypatch.setenv("QIHUI_TRADE_AUTO_LOGIN","1")
+    monkeypatch.setenv("QIHUI_TQ_USERNAME","u")
+    monkeypatch.setenv("QIHUI_TQ_PASSWORD","secret")
+    created=[]
+    def factory(*args,**kwargs):
+        worker=Worker(*args,**kwargs)
+        created.append(worker)
+        return worker
+    monkeypatch.setattr(sdk,"Session",factory)
+    with TestClient(mod.create_app(key,auto_login=True),headers={"X-Qihui-Access":key}) as c:
+        assert len(created)==1
+        first=created[0]
+        first.stop.set()
+        first.worker.join(2)
+        assert not first.worker.is_alive()
+        time.sleep(.65)
+        assert len(created)==1
+        assert c.get(base+"health").json()["session_active"] is False
+        assert c.get(base+"snapshot",headers={"Authorization":"Bearer "+first.token}).status_code==401
+        assert c.post(base+"login",json=creds).status_code==200
+        assert len(created)==2
+        assert c.get(base+"health").json()["session_active"] is True

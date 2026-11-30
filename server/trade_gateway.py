@@ -21,7 +21,6 @@ LOCK = threading.Lock()
 MAINTENANCE = threading.Event()
 SESSION = None
 LAST_LOGIN = 0.0
-AUTO_RECOVERY_PAUSED = threading.Event()
 TRADE_MODE = os.environ.get("QIHUI_TRADE_MODE", "simulation")
 ACCESS = os.environ.get("QIHUI_LIVE_READONLY_ACCESS_KEY" if TRADE_MODE == "live_readonly" else "QIHUI_TRADE_ACCESS_KEY", "")
 
@@ -435,7 +434,6 @@ class Handler(BaseHTTPRequestHandler):
                 s.token = secrets.token_urlsafe(32)
                 s.last_access = time.monotonic()
                 token = s.token
-                AUTO_RECOVERY_PAUSED.clear()
             return self.reply(200, {"token": token, "snapshot": data})
         if self.path not in (PREFIX + "snapshot", PREFIX + "logout", PREFIX + "order", PREFIX + "cancel"):
             return self.reply(404)
@@ -446,7 +444,6 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == PREFIX + "logout" and method == "POST":
                 if s.inflight:
                     return self.reply(409)
-                AUTO_RECOVERY_PAUSED.set()
                 s.stop.set()
                 return self.reply(200)
             s.last_access = time.monotonic()
@@ -529,40 +526,17 @@ def startup_credentials():
 
 
 def start_configured_session():
+    """Start the configured SDK session once at service startup, not on failure."""
     global SESSION
     credentials = startup_credentials()
     if credentials is None:
         return False
     with LOCK:
-        if MAINTENANCE.is_set() or AUTO_RECOVERY_PAUSED.is_set() or (SESSION is not None and SESSION.worker.is_alive()):
+        if MAINTENANCE.is_set() or (SESSION is not None and SESSION.worker.is_alive()):
             return False
         SESSION = Session(*credentials, keepalive=True)
     audit("configured_session_started")
     return True
-
-
-class RecoverySupervisor:
-    """Retry terminated configured sessions, never replay queued commands."""
-    def __init__(self, minimum=30, maximum=300):
-        self.minimum = minimum
-        self.maximum = maximum
-        self.delay = minimum
-        self.next_attempt = 0.0
-
-    def tick(self, now):
-        if MAINTENANCE.is_set() or AUTO_RECOVERY_PAUSED.is_set():
-            return False
-        with LOCK:
-            s = SESSION
-            if s is not None and s.worker.is_alive():
-                if s.ready.is_set() and not s.stop.is_set():
-                    self.delay = self.minimum
-                return False
-        if now < self.next_attempt:
-            return False
-        self.next_attempt = now + self.delay
-        self.delay = min(self.maximum, self.delay * 2)
-        return start_configured_session()
 
 
 def main():
@@ -587,14 +561,9 @@ def main():
     signal.signal(signal.SIGINT, request_maintenance)
     with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
         server.timeout = 0.5
-        auto_login_enabled = startup_credentials() is not None
-        recovery = RecoverySupervisor()
-        if auto_login_enabled:
-            recovery.tick(time.monotonic())
+        start_configured_session()
         while not MAINTENANCE.is_set():
             server.handle_request()
-            if auto_login_enabled and not MAINTENANCE.is_set():
-                recovery.tick(time.monotonic())
         audit("maintenance_started")
         # Never force-close an in-flight local command ourselves. External
         # service-manager stop timeouts must be configured separately.
