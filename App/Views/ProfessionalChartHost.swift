@@ -120,10 +120,12 @@ struct ProfessionalChartHost: View {
         let id=UUID(),snapshot=window,settings=displaySettings,p=palette
         calculationID=id
         calculation=Task { @MainActor in
+            let started=DevicePerformanceCapture.shared.beginTiming()
             let computed=await Task.detached(priority:.userInitiated){
                 KLineIndicatorData.calculate(snapshot,settings:settings,colors:["#FFD34E","#4C8DFF","#B57CFF","#F18B31"],up:p.up,down:p.down,neutral:p.doji)
             }.value
             guard !Task.isCancelled,calculationID==id else{return}
+            DevicePerformanceCapture.shared.endTiming("indicator_bridge",started,detail:"bars=\(snapshot.count) indicators=\(computed.indicators.count)")
             output=computed;calculation=nil
             if dirty{scheduleCalculation()}
         }

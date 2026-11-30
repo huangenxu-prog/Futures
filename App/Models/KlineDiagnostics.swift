@@ -2,7 +2,6 @@ import Foundation
 import OSLog
 import UIKit
 import Darwin
-import TradingChart
 
 /// Sampled diagnostics only. No market or account data is uploaded from iOS.
 @MainActor
@@ -93,14 +92,10 @@ final class DevicePerformanceCapture: NSObject {
         // Do not request a higher refresh rate than the app normally uses.
         link.add(to: .main, forMode: .common)
         displayLink = link
-        TradingChartModel.indicatorTimingObserver = { [weak self] elapsed, bars, count in
-            self?.record(String(format: "indicator_compute_ms=%.3f bars=%d indicators=%d", elapsed, bars, count))
-        }
     }
     func stop() {
         displayLink?.invalidate()
         displayLink = nil
-        TradingChartModel.indicatorTimingObserver = nil
         swipeTokens.removeAll()
         swipeTouchedSinceFrame = false
         previousFrame = nil

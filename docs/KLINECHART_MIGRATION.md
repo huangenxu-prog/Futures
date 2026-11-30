@@ -13,3 +13,5 @@ The candidate's getBars forward request delegates to the existing Swift history 
 
 ## Stage 5: single engine
 Owner explicitly approved dropping all old chart settings, formulas and drawings without migration. The new chart host uses actual MarketBar windows and existing market service, with official indicators plus independent Lua and TA-Lib display data. The formula editor preview also uses the same engine. No old renderer fallback. New storage keys ignore prior preferences; no old storage read or migration. Old chart package and dedicated comparison/probe removed. Existing pager, trade, watchlist, server and native numeric engines remain. This is a source cutover, not a claim of verified device behavior. Build, replay, indicator correctness, and true market/gesture checks remain required.
+
+The app's first launch on the clean single-engine version removes explicitly named previous chart settings and old chart drawing keys from UserDefaults (not account or trading settings). Old server records and prior Git history are not rewritten. The old indicator timing hook has been removed; bridge computation timing remains independently sampled.
