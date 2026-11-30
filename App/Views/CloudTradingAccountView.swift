@@ -1625,9 +1625,8 @@ struct TradingCenterView: View {
         if !pending {
             return AnyView(originalOrderHistory(orders, width: width))
         }
-        let layout = RecordLayout(width: width, weights: [88, 30, 38, 52, 27, 32, 65])
-        let headings = pending ? ["合约", "状态", "开平", "委托价", "手数", "操作", "时间"] :
-            ["合约", "状态", "开平", "委托价", "手数", "已成交", "剩余量"]
+        let layout = RecordLayout(width: width, weights: [112, 38, 46, 57, 30, 44])
+        let headings = ["合约", "状态", "开平", "委托价", "手数", "操作"]
         return AnyView(VStack(spacing: 0) {
             recordBand(height: recordHeaderHeight) { recordGrid(layout, headings, header: true) }
             ForEach(orders) { o in
@@ -1683,7 +1682,7 @@ struct TradingCenterView: View {
     private func compactOrderRow(_ o: CloudSnapshot.Order, layout: RecordLayout, pending: Bool) -> some View {
         let common = [tradeContractName(o.symbol), o.stateText, recordAction(o.direction, o.offset),
                       tradePrice(o.price, option: false), String(o.quantity)]
-        let values = common + (pending ? ["撤单", recordTime(o.time_ns)] : [String(max(0, o.quantity - o.remaining)), String(max(0, o.remaining))])
+        let values = common + (pending ? ["撤单"] : [String(max(0, o.quantity - o.remaining)), String(max(0, o.remaining))])
         return HStack(spacing: layout.gap) {
             ForEach(values.indices, id: \.self) { i in
                 if pending && i == 5 {
