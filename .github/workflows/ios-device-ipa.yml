@@ -129,6 +129,12 @@ jobs:
         run: |
           APP_PATH="$RUNNER_TEMP/Futures.xcarchive/Products/Applications/Futures.app"
           test -d "$APP_PATH"
+          # Verify actual archived resources, not just the source checkout.
+          for file in chart.html chart.css chart.js native-tools.js indicators.js klinecharts.js licenses/LICENSE licenses/asset-sha256.txt; do
+            test -s "$APP_PATH/ChartAssets/$file"
+            cmp "ChartAssets/$file" "$APP_PATH/ChartAssets/$file"
+          done
+          shasum -a 256 "$APP_PATH/ChartAssets/klinecharts.js" | awk '{print $1}' > "$RUNNER_TEMP/klinechart-sha256.txt"
           /usr/libexec/PlistBuddy -c 'Print :QIHUI_API_BASE_URL' "$APP_PATH/Info.plist" > "$RUNNER_TEMP/gateway-origin.txt"
           printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/source-commit.txt"
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
@@ -144,5 +150,6 @@ jobs:
             ${{ runner.temp }}/Futures-unsigned.ipa
             ${{ runner.temp }}/source-commit.txt
             ${{ runner.temp }}/gateway-origin.txt
+            ${{ runner.temp }}/klinechart-sha256.txt
           if-no-files-found: error
           retention-days: 7

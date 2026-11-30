@@ -5,7 +5,7 @@
 ## 已验证的候选基线
 - 服务端源码：69eabc16552f4c00377691785a91bbc03a785c54，离线 CI 46400778672、wire CI 46400778719 均成功。
 - server/rebuild/ops/release-candidate.json 固定该次服务端树的文件哈希；不是现网清单。原 production-release.json 及历史定点切换脚本保持不变。
-- 已成功归档的早期单引擎客户端 13748cb（IPA 46399379723）不是当前完整交付版本。必须核对新 IPA 对应提交、指标测试及真实引擎回放。当前最新 IPA 和回放未确认成功。
+- 已成功归档的早期单引擎客户端 13748cb（IPA 46399379723）不是当前完整交付版本。必须核对新 IPA 对应提交、指标测试及真实引擎回放。69eabc1 的 IPA 46400778628 已成功，70bbda4 的实际 KLineChart 回放 46399722873 已成功：500 根、37 帧、18 次尾部更新、2 个外部指标、官方注册表 27 种指标/16 种画线，实际创建各一种成功。更新的打包工作流仍待验证。
 - 依赖：TqSdk 3.10.6、FastAPI 0.135.1、Uvicorn 范围 >=0.34,<1、Backtrader 1.9.78.123、KLineChart 10.1.1、Lua 5.4.9、TA-Lib 0.6.4。Python 间接依赖未全部锁定，不能声称完全可复现。
 
 ## 运行入口
@@ -18,10 +18,10 @@
 1. 先核对最新 CI、IPA 和实际模拟器回放。不得把源码通过等同于真机通过。
 2. 生产主机只读运行 production_preflight.py，核查实际运行源码、unit override、端口、SDK 会话和数据库身份。不得复用历史定点 promote 脚本，除非实际基线严格相符。
 3. 独立主机使用 deploy.sh market / sim 分别暂存；检查 market.env.example / sim.env.example，独立凭据和归档，禁止覆盖现网 unit。独立端口 18765/18766，仅回环监听；HTTPS 需另外配置，用户尚未提供地址及证书。
-4. 独立 HTTPS 网关可用后，手动触发 iOS Device IPA，填写 acceptance_gateway（只允许 HTTPS origin）；默认仍为项目内地址。下载前核对 artifact 的 source-commit.txt 和 gateway-origin.txt。没有独立网关时，不把正式地址的 IPA 当隔离验收。
+4. 独立 HTTPS 网关可用后，手动触发 iOS Device IPA，填写 acceptance_gateway（只允许 HTTPS origin）；默认仍为项目内地址。下载前核对 artifact 的 source-commit.txt 和 gateway-origin.txt。没有独立网关时，不把正式地址的 IPA 当隔离验收。注意 acceptance_gateway 仅覆盖行情/回测请求；交易地址仍由 App 的独立已保存设置决定，市场访问密钥仍使用现有 Keychain 项。因此隔离测试前必须配置专用行情密钥和明确独立的模拟交易地址/凭据，不能沿用生产密钥或会话；未确认交易隔离时仅验收图表，不登录或下单。新增归档资源逐文件比对及 KLineChart SHA256 证据。
 5. 行情 accept_market.py --symbols <已验证合约> --periods 300 900 1800 3600 7200；accept_backtest.py --port 18765 检查认证及合成回测。另验证真实行情权限、历史分页、分时覆盖、主力与期权、重连及容量。100次回环延迟阈值不代表手机延迟。
 6. 真机：不同合约/周期、连续上下滑20次、真实时间、最新K线、历史前翻、缩放、十字光标、红空心绿实心白十字星、官方指标及画线、Lua 双 EMA 和 TA-Lib 输出，重启后新偏好是否保存。先使用模拟账户；不触发真实委托。
 7. 独立服务失败可用 rollback.sh；实际生产回滚必须根据只读证据生成专用方案，保留原 unit override、源码、依赖及数据库。不自动重放订单。
 
 ## 尚未满足的交付条件
-最新 IPA、真实 KLineChart 回放、实际 HTTPS 验收地址、SDK 账号权限、生产版本基线、真实行情/模拟交易/性能/真机均需核验。本轮没有执行服务器命令。旧文档中的 TradingChart、旧账本、GRDB 等历史描述不得作为当前运行架构依据。
+更新后的打包工作流、实际 HTTPS 验收地址、SDK 账号权限、生产版本基线、真实行情/模拟交易/性能/真机均需核验。本轮没有执行服务器命令。旧文档中的 TradingChart、旧账本、GRDB 等历史描述不得作为当前运行架构依据。
