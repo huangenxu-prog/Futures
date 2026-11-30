@@ -442,3 +442,19 @@ def test_fresh_install_can_page_independent_wal_without_source_copy(tmp_path):
     archive.save(KEY, [bar(n) for n in range(100, 108)])
     assert [b["time"] for b in archive.read(KEY, 5, 106)] == list(range(101,106))
     assert not source.exists()
+
+def test_first_exact_quote_request_waits_for_original_symbol(tmp_path):
+    import httpx
+    async def run():
+        new = "DCE.m2705"
+        app = create_app(Config((KEY,), ACCESS, Path("unused"), tmp_path/"db"), start_feed=False)
+        app.state.catalog.replace({}, {new: {}})
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                     base_url="http://fixture", headers=HEADERS) as client:
+            pending = asyncio.create_task(client.get("/v1/quote", params={"symbol": new}))
+            async with asyncio.timeout(1):
+                while app.state.quote_requests.empty():
+                    await asyncio.sleep(.001)
+            app.state.catalog.quote(new, dict(code=new, time="10:00:00", last=2000))
+            assert (await pending).json()["last"] == 2000
+    asyncio.run(run())

@@ -65,6 +65,7 @@ class Catalog:
         self.products = {}
         self.contracts = {}
         self.quotes = {}
+        self.quote_events = {}
         self.error = None
 
     def replace(self, products, contracts):
@@ -84,8 +85,25 @@ class Catalog:
             if not old or row["time"] >= old["time"]:
                 self.quotes[symbol] = row
 
+        if symbol in self.quotes:
+            event = self.quote_events.pop(symbol, None)
+            if event is not None:
+                event.set()
+
+    async def await_quote(self, symbol, timeout=2):
+        if symbol not in self.quotes:
+            event = self.quote_events.setdefault(symbol, asyncio.Event())
+            try:
+                await asyncio.wait_for(event.wait(), timeout)
+            except asyncio.TimeoutError:
+                pass
+        return self.quotes.get(symbol)
+
     def reset_quotes(self):
         self.quotes.clear()
+        for event in self.quote_events.values():
+            event.set()
+        self.quote_events.clear()
 
 async def discover(api):
     codes = sorted(set(await api.query_quotes(ins_class="FUTURE",

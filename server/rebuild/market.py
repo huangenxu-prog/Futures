@@ -401,8 +401,8 @@ def create_app(config, *, start_feed=True):
                 raise HTTPException(503, "quote_capacity_reached")
             quote_symbols.add(canonical)
             quote_requests.put(canonical)
-        row = catalog.quotes.get(canonical)
-        if not row:
+        row = await catalog.await_quote(canonical)
+        if not row or canonical not in catalog.contracts:
             raise HTTPException(503, "contract_quote_unavailable")
         # Preserve requested identity: iOS checks exact equality.
         # Pilot is display-only; do not route trade tickets through it.
