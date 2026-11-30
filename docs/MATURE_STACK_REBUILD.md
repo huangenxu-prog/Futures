@@ -68,3 +68,14 @@ https://fastapi.tiangolo.com/tutorial/server-sent-events/
 - 试验阶段每会话最多两个期权链、每链最多512个合约；失败链保留容量直到真实会话重建，尚无生产级退订/轮转方案。
 - 期权K线、动态期权范围、全量品种、长期容量及真实 SDK 联调仍未完成。不开放交易。
 - 上一阶段动态订阅离线 CI 已通过（46347919645）。
+
+## 阶段6：独立 SQLite 持久化与官方历史导入
+- 原生产 SQLite 始终只读；新增独立试验库，SQLite WAL、主键去重、事务 UPSERT。
+- 实时 SDK 窗口只持久化已结束的K线，形成中的最后一根不写入；新K线出现时保存。
+- 读取只合并存在交集的窗口，不将两个不相连的窗口伪装连续历史。
+- 独立 import_history.py 调用官方 get_kline_data_series，按明确时间段导入；不从实时请求启动下载，不自动购买专业版。
+- 官方历史下载仅限专业版，实际账号权限未验证；现阶段冷历史自动补载未完成，缓存不足仍返回503。
+- 启动新增环境变量 QIHUI_REBUILD_PILOT_ARCHIVE，必须与生产库不同。
+- 真实行情持续写入性能、旧库实际索引、SDK 历史字段与权限、断线恢复均待实机验证。
+- 期权上一轮 CI 46348095027 已通过。
+- 官方文档 https://doc.shinnytech.com/tqsdk/latest/reference/tqsdk.api.html

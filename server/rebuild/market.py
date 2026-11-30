@@ -22,6 +22,7 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 from quotes import QuoteBoard, product_for, watch_main
 from catalog import Catalog, refresh_catalog, watch_exact
 from options import OptionBook, collect_chain, option_underlying
+from history import Archive, combine_page
 
 PERIODS = frozenset((60, 180, 300, 600, 900, 1800, 3600, 7200, 86400, 604800))
 SYMBOL = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+[0-9]{3,4}")
@@ -46,6 +47,7 @@ class Config:
     auth: Path
     archive: Path
     capacity: int = 128
+    pilot_archive: Path | None = None
 
     @classmethod
     def from_env(cls):
@@ -57,7 +59,8 @@ class Config:
         if len(access) < 32 or not access.isascii():
             raise ValueError("invalid access configuration")
         return cls(keys, access, Path(os.environ["TQ_AUTH_FILE"]),
-                   Path(os.environ["QIHUI_REBUILD_ARCHIVE"]))
+                   Path(os.environ["QIHUI_REBUILD_ARCHIVE"]),
+                   pilot_archive=Path(os.environ["QIHUI_REBUILD_PILOT_ARCHIVE"]))
 
 def convert(serial):
     """Reject interior gaps, duplicate times and incomplete SDK windows."""
@@ -132,7 +135,7 @@ class Snapshots:
     def session(self):
         self.sessions += 1
 
-def collect(config, store, board, catalog, requests, options, option_requests, loop, stop):
+def collect(config, store, board, catalog, requests, options, option_requests, archive, loop, stop):
     """Official asynchronous subscription pattern; no synchronous batch loop."""
     from tqsdk import TqApi, TqAuth, TqSim
     def send(fn, *args):
@@ -146,11 +149,22 @@ def collect(config, store, board, catalog, requests, options, option_requests, l
             api = TqApi(account=TqSim(), auth=TqAuth(auth["username"], auth["password"]))
             send(store.session)
             async def watch(key):
+                saved_tail = None
                 try:
                     serial = await api.get_kline_serial(key[0], duration_seconds=key[1], data_length=1200)
                     def refresh():
+                        nonlocal saved_tail
                         if api.is_serial_ready(serial):
-                            send(store.publish, key, convert(serial))
+                            bars = convert(serial)
+                            send(store.publish, key, bars)
+                            # Only finalized bars. Do not write the forming candle.
+                            if len(bars)>1 and bars[-1]["time"]!=saved_tail:
+                                try:
+                                    archive.save(key,bars[:-1])
+                                    saved_tail=bars[-1]["time"]
+                                except (sqlite3.Error,OSError):
+                                    # Disk failure must not interrupt live publication.
+                                    pass
                         else:
                             send(store.invalidate, key)
                     refresh()
@@ -204,22 +218,14 @@ def collect(config, store, board, catalog, requests, options, option_requests, l
                     pass
         stop.wait(5)
 
-def read_archive(path, key, count, before=None):
-    # Pilot reads an existing SQLite archive; no writes or automatic SDK history fallback.
-    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)) as conn:
-        sql = "SELECT ts,o,h,l,c,v,open_oi,close_oi FROM candles WHERE symbol=? AND period=?"
-        args = list(key)
-        if before is not None:
-            sql += " AND ts<?"
-            args.append(before)
-        rows = conn.execute(sql + " ORDER BY ts DESC LIMIT ?", args + [count]).fetchall()
-    return [dict(time=t, open=o, high=h, low=l, close=c, volume=v,
-                 openInterest=oi, closeInterest=ci)
-            for t,o,h,l,c,v,oi,ci in reversed(rows)]
+def read_archive(path,key,count,before=None):
+    # Compatibility helper for existing offline tests.
+    return Archive(path).read(key,count,before)
 
 def create_app(config, *, start_feed=True):
     if not len(config.keys) <= config.capacity <= 128:
         raise ValueError('pilot subscription capacity must be within 128')
+    archive = Archive(config.archive,config.pilot_archive)
     store = Snapshots(config.keys)
     requests = queue.SimpleQueue()
     board = QuoteBoard(tuple(sorted({product_for(s) for s, _ in config.keys})))
@@ -231,8 +237,11 @@ def create_app(config, *, start_feed=True):
         stop = threading.Event()
         thread = None
         if start_feed:
+            if config.pilot_archive is None:
+                raise ValueError('separate pilot archive required')
+            await asyncio.to_thread(archive.initialize)
             thread = threading.Thread(target=collect,
-                args=(config, store, board, catalog, requests, options, option_requests, asyncio.get_running_loop(), stop), daemon=True)
+                args=(config, store, board, catalog, requests, options, option_requests, archive, asyncio.get_running_loop(), stop), daemon=True)
             thread.start()
         try:
             yield
@@ -397,7 +406,7 @@ def create_app(config, *, start_feed=True):
         key = key_for(symbol, period)
         if local:
             try:
-                bars = await asyncio.to_thread(read_archive, config.archive, key, count)
+                bars = await asyncio.to_thread(archive.read, key, count)
             except sqlite3.Error:
                 raise HTTPException(503, "archive_unavailable")
             if not bars:
@@ -412,7 +421,10 @@ def create_app(config, *, start_feed=True):
                       count: int = Query(300, ge=5, le=300), depth: int = Query(1100, ge=500, le=8964)):
         key = key_for(symbol, period)
         try:
-            bars = await asyncio.to_thread(read_archive, config.archive, key, count, before)
+            bars = await asyncio.to_thread(archive.read, key, count, before)
+            # Use live and archive windows only when overlapping; never invent
+            # continuity between disconnected ranges.
+            bars = combine_page(bars,store.rows.get(key,()),before,count)
         except sqlite3.Error:
             raise HTTPException(503, "archive_unavailable")
         # An incomplete archive is not proof of exhausted upstream history.
