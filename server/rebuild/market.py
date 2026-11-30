@@ -98,7 +98,7 @@ class Snapshots:
     def __init__(self, keys):
         self.keys = set(keys)
         self.rows = {}
-        self.latest = {}
+        self.last_time = {}
         self.events = {key: asyncio.Event() for key in keys}
         self.errors = {}
         self.sessions = 0
@@ -109,8 +109,8 @@ class Snapshots:
             self.events[key] = asyncio.Event()
 
     def publish(self, key, bars):
-        previous = self.latest.get(key)
-        if previous and bars and bars[-1]["time"] < previous[-1]["time"]:
+        previous = self.last_time.get(key)
+        if previous is not None and bars and bars[-1]["time"] < previous:
             bars = ()
         if not bars:
             self.invalidate(key)
@@ -118,7 +118,7 @@ class Snapshots:
         if self.rows.get(key) == bars:
             return
         self.rows[key] = bars
-        self.latest[key] = bars
+        self.last_time[key] = bars[-1]["time"]
         self.errors.pop(key, None)
         self.notify(key)
 
@@ -480,27 +480,16 @@ def create_app(config, *, start_feed=True):
     async def klines(symbol: str, period: int, count: int = Query(100, ge=5, le=500),
                      local: bool = False, ready_only: bool = False):
         key = key_for(symbol, period)
-        # Preview and stream must use the same authoritative window whenever
-        # ready. Never substitute a completed-only archive for a ready snapshot.
+        # Legacy query flags remain read-only aliases for diagnostics.
+        # The current SDK serial is the only market snapshot source.
         if local or ready_only:
             rows = store.rows.get(key)
-            if rows:
-                return dict(payload(symbol, period, rows[-count:]), source="live")
-            if ready_only:
+            if not rows:
                 raise HTTPException(503, "kline_not_ready")
-            try:
-                bars = await asyncio.to_thread(archive.read, key, count)
-            except sqlite3.Error:
-                raise HTTPException(503, "archive_unavailable")
-            # The SDK may have become ready during the archive read.
-            rows = store.rows.get(key)
-            if rows:
-                return dict(payload(symbol, period, rows[-count:]), source="live")
-            if not bars:
-                raise HTTPException(503, "no_data")
-            return dict(payload(symbol, period, bars), source="archive")
-        await require_live(key)
-        return dict(payload(symbol, period, store.rows[key][-count:]), source="live")
+        else:
+            await require_live(key)
+            rows = store.rows[key]
+        return dict(payload(symbol, period, rows[-count:]), source="live")
 
     @app.get("/v1/history", dependencies=[Depends(authorize)])
     async def history(symbol: str, period: int, before: int = Query(gt=0),

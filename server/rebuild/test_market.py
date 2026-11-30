@@ -48,6 +48,9 @@ def test_snapshot_isolation():
         store.publish(KEY, (bar(100),))
         store.reset()
         assert not store.rows
+        # Only the last timestamp, not another copy of the old window, survives.
+        assert store.last_time == {KEY: 100}
+        assert not hasattr(store, "latest")
     asyncio.run(run())
 
 def test_api_and_archive(tmp_path):
@@ -62,9 +65,7 @@ def test_api_and_archive(tmp_path):
         url = "/v1/klines?symbol=CZCE.MA2701&period=900&count=5"
         assert client.get(url,headers=HEADERS).status_code == 503
         local = client.get(url+"&local=1",headers=HEADERS)
-        assert local.status_code == 200
-        assert [x["time"] for x in local.json()["bars"]] == list(range(16,21))
-        assert local.json()["source"] == "archive"
+        assert local.status_code == 503
         assert client.get(url+"&local=1&ready_only=1",headers=HEADERS).status_code == 503
         assert app.state.subscription_requests.empty()
         history = "/v1/history?symbol=CZCE.MA701&period=900&before=16&count=5"
@@ -83,7 +84,8 @@ def test_api_and_archive(tmp_path):
         assert client.get(url+"&local=1&ready_only=1",headers=HEADERS).json() == live
         client.portal.call(store.invalidate, KEY)
         assert client.get(url+"&local=1&ready_only=1",headers=HEADERS).status_code == 503
-        assert client.get(url+"&local=1",headers=HEADERS).json()["source"] == "archive"
+        assert client.get(url+"&local=1",headers=HEADERS).status_code == 503
+        assert client.get(history,headers=HEADERS).status_code == 200
         client.portal.call(store.publish, KEY, tuple(bar(n) for n in range(2,22)))
         status = client.get("/health",headers=HEADERS).json()["kline_cache"]
         assert status["ready"] == 1 and status["sdk_sessions"] == 0
