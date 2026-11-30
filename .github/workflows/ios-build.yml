@@ -94,8 +94,6 @@ jobs:
         run: |
           swiftc App/Models/KlineStartupMerge.swift scripts/KlineStartupMergeSelfTest.swift -o /tmp/kline-startup-merge-test
           /tmp/kline-startup-merge-test
-      - name: Verify GRDB market snapshot persistence
-        run: bash scripts/test-market-cache.sh
       - name: Generate app icon asset
         run: swift scripts/generate-app-icon.swift
 

@@ -74,35 +74,6 @@ enum MarketDataService {
         }
     }
     private static let httpSession = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
-    private static let cacheWriter = DispatchQueue(label: "qihui.kline.cache-writer", qos: .utility)
-    // Versioned disposable cache: legacy per-contract JSON files are not
-    // imported or rendered. The current SDK snapshot remains authoritative.
-    private static let snapshotStore: MarketSnapshotStore? = {
-        guard let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
-        return try? MarketSnapshotStore(path: directory.appendingPathComponent("qihui_market_snapshots_v2.sqlite").path)
-    }()
-
-    static func cache(_ bars: [MarketBar], symbol: String, period: Int) {
-        guard !bars.isEmpty else { return }
-        save(bars, symbol: symbol, period: period)
-    }
-
-    static func cached(symbol: String, period: Int) -> [MarketBar]? {
-        try? snapshotStore?.read(symbol: symbol, period: period)
-    }
-
-    static func cachedAsync(symbol: String, period: Int) async -> [MarketBar]? {
-        await Task.detached(priority: .utility) {
-            cached(symbol: symbol, period: period)
-        }.value
-    }
-
-    private static func save(_ bars: [MarketBar], symbol: String, period: Int) {
-        cacheWriter.async {
-            try? snapshotStore?.save(bars, symbol: symbol, period: period)
-        }
-    }
-
     // Configure via QIHUI_API_BASE_URL in Info.plist at build time.
     // Must be an authenticated HTTPS gateway reachable from the device.
     static var configuredHost: String { (try? baseURL().host) ?? "--" }
@@ -419,6 +390,17 @@ enum MarketDataService {
         symbol: String, period: Int, count: Int = 200,
         onEvent: @MainActor @escaping (CandlePush) -> Void
     ) async throws {
+        #if DEBUG
+        // The offline pager UI suite consumes the same full-window shape as production.
+        if ProcessInfo.processInfo.arguments.contains("-detail-pager-ui-test") {
+            let bars = DetailPagerFixture.candles(period: period, count: count)
+            await onEvent(CandlePush(symbol: symbol, bars: bars, bar: nil, diag: nil))
+            while !Task.isCancelled {
+                try await Task.sleep(for: .seconds(3600))
+            }
+            return
+        }
+        #endif
         let url = try baseURL().appendingPathComponent("v1/stream/klines")
             .appending(queryItems: [
                 URLQueryItem(name: "symbol", value: symbol),
