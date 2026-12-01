@@ -1113,7 +1113,7 @@ struct TradingCenterView: View {
                     .overlay(RoundedRectangle(cornerRadius: 4).stroke(MarketPalette.divider))
             }
             HStack(spacing: 8) {
-                Text("最大可开：多—手，空—手")
+                Text("最大可开：多" + openingCapacityText(buy: true) + "手，空" + openingCapacityText(buy: false) + "手").monospacedDigit()
                 Spacer(minLength: 0)
                 Text("预占保证金：" + openingFundingText).monospacedDigit()
             }.font(.system(size: 11)).foregroundStyle(MarketPalette.muted)
@@ -1126,12 +1126,26 @@ struct TradingCenterView: View {
             openingLimitNotice
         }
     }
-    private func estimatedMargin(buy: Bool) -> Double? {
+    private func estimatedMargin(buy: Bool, quantity: Int? = nil) -> Double? {
         guard session.signedIn, scenePhase == .active, let symbol = selected?.symbol,
               let value = previewFunding, value.symbol == symbol else { return nil }
         return TradeQuotePolicy.openingMargin(perLot: buy ? value.buy_per_lot : value.sell_per_lot,
-            quantity: selectedQuantity, serverAgeMS: buy ? value.buy_age_ms : value.sell_age_ms,
+            quantity: quantity ?? selectedQuantity, serverAgeMS: buy ? value.buy_age_ms : value.sell_age_ms,
             requestStarted: previewFundingStarted, now: ProcessInfo.processInfo.systemUptime)
+    }
+    // Simulation-only nominal capacity. No position offset, fee, or
+    // broker-specific remaining daily quota is inferred. Never gates orders.
+    private func openingCapacityText(buy: Bool) -> String {
+        guard !session.isLive, session.snapshotUsable, let c = selected else { return "—" }
+        let perLot = c.isOption && buy
+            ? (fundingIsFresh ? TradeQuotePolicy.premium(price: effectivePrice(buy: true), multiplier: c.multiplier, quantity: 1) : nil)
+            : estimatedMargin(buy: buy, quantity: 1)
+        let fee = c.isOption ? nil : detailedQuote?.referenceCommission
+        guard let capacity = TradeQuotePolicy.referenceOpeningCapacity(
+            available: session.snapshot?.account.available, perLot: perLot,
+            perLotFee: fee, maximum: openingMaximum, minimum: openingMinimum,
+            dailyLimit: dailyOpeningLimit) else { return "—" }
+        return "≈" + String(capacity)
     }
     private var openingFundingText: String {
         guard let c = selected, selectedQuantity > 0 else { return "--" }

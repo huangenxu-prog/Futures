@@ -1,6 +1,12 @@
 import Foundation
 @main struct TradeQuotePolicySelfTest {
     static func main() {
+        precondition(TradeQuotePolicy.referenceOpeningCapacity(available: 10000, perLot: 2000, perLotFee: 10, maximum: nil, minimum: nil, dailyLimit: nil) == 4)
+        precondition(TradeQuotePolicy.referenceOpeningCapacity(available: 10000, perLot: 100, perLotFee: nil, maximum: 30, minimum: 1, dailyLimit: 20) == 20)
+        precondition(TradeQuotePolicy.referenceOpeningCapacity(available: 100, perLot: 100, perLotFee: nil, maximum: nil, minimum: 2, dailyLimit: nil) == 0)
+        precondition(TradeQuotePolicy.referenceOpeningCapacity(available: 10000, perLot: nil, perLotFee: nil, maximum: nil, minimum: nil, dailyLimit: nil) == nil)
+        precondition(TradeQuotePolicy.referenceOpeningCapacity(available: -1, perLot: 10, perLotFee: nil, maximum: nil, minimum: nil, dailyLimit: nil) == 0)
+
         let a = TradeQuotePolicy.stamp("2026-11-27 15:00:00.000000001")!
         let b = TradeQuotePolicy.stamp("2026-11-27 15:00:00.000000002")!
         let c = TradeQuotePolicy.stamp("2026-11-27 15:00:01")!

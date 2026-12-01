@@ -70,6 +70,22 @@ enum TradeQuotePolicy {
         let total = perLot * Double(quantity)
         return total.isFinite && total > 0 ? total : nil
     }
+    // Indicative nominal single-order capacity, not an exchange-authoritative
+    // max. Missing fees, hedge discounts and remaining daily quota are unknown.
+    static func referenceOpeningCapacity(available: Double?, perLot: Double?,
+                                         perLotFee: Double?, maximum: Int?,
+                                         minimum: Int?, dailyLimit: Int?) -> Int? {
+        guard let available, available.isFinite, let perLot, perLot.isFinite,
+              perLot > 0 else { return nil }
+        let fee = perLotFee.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil } ?? 0
+        let cost = perLot + fee
+        guard cost.isFinite, cost > 0 else { return nil }
+        var lots = min(Double(Int32.max), floor(max(0, available) / cost))
+        if let maximum, maximum > 0 { lots = min(lots, Double(maximum)) }
+        if let dailyLimit, dailyLimit > 0 { lots = min(lots, Double(dailyLimit)) }
+        if let minimum, minimum > 0, lots < Double(minimum) { return 0 }
+        return Int(lots)
+    }
     static func totalCloseCapacity(held: Int, frozen: Int) -> Int? {
         guard held >= 0, frozen >= 0 else { return nil }
         return max(0, held - frozen)
