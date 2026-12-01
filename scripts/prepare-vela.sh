@@ -10,8 +10,8 @@ fetch_package() {
   tar -xzf "$tmp/$tarball" --strip-components=1 -C "$dest"
 }
 # Build the exact reviewed Vela version from its locked upstream source.
-# A tiny Qihui-only source patch adds independent body visibility in both
-# official paint backends; no alternate renderer, no minified-bundle guessing.
+# Reviewed Qihui-only source patches: independent candle fill and adaptive
+# compact price-axis gutter; no alternate renderer or minified-bundle guessing.
 VELA_COMMIT=7ba0aaff958d25386c2f6fb5ebdcd6c247c43f66
 mkdir -p "$tmp/vela"
 git -C "$tmp/vela" init -q
@@ -19,6 +19,7 @@ git -C "$tmp/vela" fetch --depth=1 https://github.com/LuxAlgo/Vela.git "$VELA_CO
 git -C "$tmp/vela" checkout --detach -q FETCH_HEAD
 test "$(git -C "$tmp/vela" rev-parse HEAD)" = "$VELA_COMMIT"
 python3 scripts/patch-vela-directional-candles.py "$tmp/vela"
+python3 scripts/patch-vela-adaptive-axis.py "$tmp/vela"
 git -C "$tmp/vela" diff --check
 (
   cd "$tmp/vela"
@@ -33,7 +34,7 @@ cp "$tmp/vela/dist/vela.global.min.js" "$dest/"
 cp "$tmp/addon/dist/vela-pinets.global.min.js" "$dest/"
 cp "$tmp/vela/LICENSE" "$dest/licenses/Vela.txt"
 cp "$tmp/vela/NOTICE" "$dest/licenses/Vela-NOTICE.txt"
-printf '%s\n' "Vela source commit $VELA_COMMIT (v0.10.20)" 'Modified by Qihui: directional candle body visibility in Canvas2D/WebGL2; unchanged chart geometry and market data.' 'Source and license: https://github.com/LuxAlgo/Vela' 'Patch: scripts/patch-vela-directional-candles.py' > "$dest/licenses/Vela-Qihui-modifications.txt"
+printf '%s\n' "Vela source commit $VELA_COMMIT (v0.10.20)" 'Modified by Qihui: directional candle body visibility in Canvas2D/WebGL2 and measured compact price-axis gutter; unchanged market data.' 'Source and license: https://github.com/LuxAlgo/Vela' 'Patches: scripts/patch-vela-directional-candles.py, scripts/patch-vela-adaptive-axis.py' > "$dest/licenses/Vela-Qihui-modifications.txt"
 cp "$tmp/addon/LICENSE" "$dest/licenses/Vela-PineTS-AGPL.txt"
 cp "$tmp/vela/package.json" "$dest/licenses/Vela-package.json"
 cp "$tmp/addon/package.json" "$dest/licenses/Vela-PineTS-package.json"

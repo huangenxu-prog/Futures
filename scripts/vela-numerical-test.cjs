@@ -102,6 +102,33 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
     }
     console.log('REAL_VELA_DIRECTIONAL_CANDLES_OK');
     console.log('REAL_VELA_FIRST_FRAME_OK',firstFrame.range);
+    const axisProbe=await page.evaluate(async bars=>{
+      const delay=ms=>new Promise(r=>setTimeout(r,ms));
+      const width=()=>parseFloat(getComputedStyle(document.getElementById('chart')).getPropertyValue('--vela-scale-gutter'));
+      const until=async(pred,label)=>{
+        const deadline=Date.now()+8000;
+        while(!pred()){if(Date.now()>deadline)throw new Error(label+' width='+width());await delay(40)}
+      };
+      const p={...current,studies:[],compactDetail:true,drawingToolbar:false};
+      const shifted=(base)=>bars.map(b=>({...b,open:b.open+base,high:b.high+base,low:b.low+base,close:b.close+base}));
+      const small={...p,symbol:'CZCE.MA701',tick:1,bars:shifted(3100).map(b=>({...b,open:Math.round(b.open),high:Math.ceil(b.high),low:Math.floor(b.low),close:Math.round(b.close)}))};
+      await window.qihuiUpdate({...small,symbol:'CZCE.MA702'});
+      await until(()=>width()>=36&&width()<64,'Integer price axis did not contract');
+      const narrow=width(),owner=chart;
+      await window.qihuiUpdate({...current,bars:current.bars.map((b,i,a)=>i===a.length-1?{...b,volume:b.volume+1}:b)});
+      await delay(200);
+      if(width()!==narrow||chart!==owner)throw new Error('Axis/owner jumped on volume-only tick');
+      await window.qihuiUpdate({...p,symbol:'SHFE.au2702',tick:.01,bars:shifted(123456789)});
+      await until(()=>width()>narrow,'Long fractional prices did not expand the gutter');
+      const wide=width();
+      await window.qihuiUpdate({...small,symbol:'CZCE.MA703'});
+      await until(()=>width()===narrow,'Axis did not contract on next market');
+      const restored=width();
+      return {narrow,wide,restored,errors:window.nativeEvents.filter(e=>e.type==='error')};
+    },bars);
+    assert.ok(axisProbe.narrow<64&&axisProbe.wide>axisProbe.narrow&&axisProbe.restored===axisProbe.narrow);
+    assert.deepEqual(axisProbe.errors,[],'Adaptive axis bridge errors');
+    console.log('REAL_VELA_ADAPTIVE_AXIS_OK',axisProbe);
     const brtSource=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf8');
     const streaming=await page.evaluate(async({bars,brtSource})=>{
       const delay=ms=>new Promise(r=>setTimeout(r,ms));
