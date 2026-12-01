@@ -26,11 +26,14 @@ struct PineRuntimeRequest: Encodable, Equatable, Sendable {
 }
 
 /// A single background worker for all user-authored scripts. No app/market/trading
-/// objects are injected into the JavaScript context. Each job has a fresh VM.
+/// objects are injected into the JavaScript context. A script change or execution error discards its VM.
 final class PineFormulaRuntime: @unchecked Sendable {
     static let shared = PineFormulaRuntime()
     private let queue = DispatchQueue(label:"qihui.pine.worker",qos:.utility)
     private let assetDirectory:URL?
+    // Confined to queue. A JSContext retains the upstream compiled indicator
+    // and the latest market snapshot for same-script calls to updateTail.
+    private var session: (source: String, context: JSContext)?
     init(assetDirectory:URL? = nil) {
         self.assetDirectory=assetDirectory
     }
@@ -58,7 +61,8 @@ final class PineFormulaRuntime: @unchecked Sendable {
             throw PineRuntimeFailure(message:"Pine 公式或历史数据超限")
         }
         let input=try JSONEncoder().encode(request)
-        guard let js=JSContext(virtualMachine:JSVirtualMachine()) else {
+        let reuse = session?.source == request.source
+        guard let js = reuse ? session?.context : JSContext(virtualMachine: JSVirtualMachine()) else {
             throw PineRuntimeFailure(message:"Pine JavaScriptCore 初始化失败")
         }
         // Accessed only on this worker; no JSValue is sent across threads.
@@ -78,8 +82,12 @@ final class PineFormulaRuntime: @unchecked Sendable {
             js.setObject(nil,forKeyedSubscript:"qihuiNativeFail" as NSString)
             js.setObject(nil,forKeyedSubscript:"qihuiRequestJSON" as NSString)
         }
-        try load("offline-runtime.js")
-        try load("pinets.js")
+        var succeeded = false
+        defer { if !succeeded { session = nil } }
+        if !reuse {
+            try load("offline-runtime.js")
+            try load("pinets.js")
+        }
         let done:@convention(block) (String)->Void = { result in
             if completion == nil { completion = .success(result) }
         }
@@ -104,6 +112,9 @@ final class PineFormulaRuntime: @unchecked Sendable {
         guard let completion else { throw PineRuntimeFailure(message:"Pine 执行超时") }
         let result=try completion.get()
         guard result.utf8.count<=16*1024*1024 else { throw PineRuntimeFailure(message:"Pine 绘图数据超限") }
-        return try JSONDecoder().decode(PinePlotFrame.self,from:Data(result.utf8))
+        let frame = try JSONDecoder().decode(PinePlotFrame.self, from: Data(result.utf8))
+        session = (request.source, js)
+        succeeded = true
+        return frame
     }
 }

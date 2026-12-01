@@ -44,6 +44,12 @@ if (typeof globalThis.AbortController === 'undefined') {
   };
 }
 if(typeof globalThis.console==='undefined')globalThis.console={log(){},warn(){},error(){},debug(){},info(){}};
+// Each worker owns a single chart session. Keep the verified Indicator instance
+// across history corrections so PineTS can reuse its compiled program.
+let pineSession;
+let compiledIndicator;
+let compiledKey;
+const barFields = ['openTime','closeTime','open','high','low','close','volume'];
 globalThis.qihuiRunPine = async function(request) {
   if(!request || typeof request.source!=='string' || request.source.length>65536 ||
      !/^\s*(?:(?:\/\/[^\r\n]*)(?:\r?\n|\r)\s*)*\/\/@version\s*=\s*[56]\b/.test(request.source)) throw new Error('Versioned Pine v5/v6 source required');
@@ -58,18 +64,55 @@ globalThis.qihuiRunPine = async function(request) {
   }
   if(typeof request.symbol!=='string'||!request.symbol||typeof request.timeframe!=='string'||!request.timeframe)
     throw new Error('Symbol and timeframe required');
-  // Array-backed local provider: supply only verified metadata, without enabling remote requests.
-  const input=bars.slice();
-  if(request.symbolInfo!==undefined){
-    const m=request.symbolInfo;
-    if(!m||!Number.isFinite(m.mintick)||m.mintick<=0||typeof m.timezone!=='string'||!m.timezone)
-      throw new Error('Invalid symbol metadata');
-    Object.defineProperty(input,'getSymbolInfo',{value:async()=>({...m,tickerid:request.symbol})});
+  const metadata = request.symbolInfo;
+  if (metadata && (!Number.isFinite(metadata.mintick) || metadata.mintick <= 0 ||
+      typeof metadata.timezone !== 'string' || !metadata.timezone)) throw new Error('Invalid symbol metadata');
+  const inputKey = JSON.stringify([request.source, request.inputs || {}]);
+  const sessionKey = JSON.stringify([inputKey,request.symbol,request.timeframe,metadata]);
+  try {
+    if (compiledKey !== inputKey) {
+      const indicator = new PineTSLib.Indicator(request.source);
+      for (const [key, value] of Object.entries(request.inputs || {})) indicator.input[key] = value;
+      compiledIndicator = indicator;
+      compiledKey = inputKey;
+    }
+    const previous = pineSession;
+    if (previous && previous.key === sessionKey && previous.bars.length > 1 &&
+        bars.length >= previous.bars.length &&
+        bars[previous.bars.length-1].openTime === previous.bars.at(-1).openTime &&
+        previous.bars.every((bar, i) => i === previous.bars.length-1 ||
+          barFields.every(k => bar[k] === bars[i][k]))) {
+      // updateTail rolls back script state and drawing objects, but 0.14.0
+      // appends ordinary plot samples when it re-executes the old last bar.
+      const from = previous.bars.at(-1).openTime;
+      for (const [id,plot] of Object.entries(previous.ctx.plots)) {
+        if (id.startsWith('__') && id.endsWith('__')) continue;
+        while (plot.data.length && plot.data.at(-1).time >= from) plot.data.pop();
+      }
+      previous.bars = bars;
+      previous.engine.setExecutionTimeout(5000);
+      if (!await previous.engine.updateTail(previous.ctx)) throw new Error('PineTS rejected the tail update');
+      return previous.ctx.plots;
+    }
+    const session = {key:sessionKey,bars};
+    const provider = {
+      async getMarketData(symbol,timeframe,limit,start,end) {
+        if (symbol !== request.symbol || timeframe !== request.timeframe)
+          throw new Error('该合约或周期缺少真实行情');
+        return session.bars.filter(b => (start == null || b.openTime >= start) &&
+          (end == null || b.openTime <= end));
+      }
+    };
+    if (metadata) provider.getSymbolInfo = async () => ({...metadata,tickerid:request.symbol});
+    const engine = new PineTSLib.PineTS(provider,request.symbol,request.timeframe,bars.length);
+    engine.setExecutionTimeout(5000);
+    engine.setMaxLoops(500000);
+    const ctx = await engine.run(compiledIndicator,undefined,undefined,{sourceMode:'nativePine'});
+    if (!ctx || !ctx.plots) throw new Error('Missing plots');
+    pineSession = Object.assign(session,{engine,ctx});
+    return ctx.plots;
+  } catch (error) {
+    pineSession = undefined;
+    throw error;
   }
-  const pine=new PineTSLib.PineTS(input,request.symbol,request.timeframe);
-  pine.setExecutionTimeout(5000);
-  pine.setMaxLoops(500000);
-  const ctx=await pine.run(request.source,undefined,undefined,{sourceMode:'nativePine'});
-  if(!ctx||!ctx.plots)throw new Error('Missing plots');
-  return ctx.plots;
 };

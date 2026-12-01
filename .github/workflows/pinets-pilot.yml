@@ -21,6 +21,8 @@ jobs:
           echo "0566f4af419ec9cbed3f7dbcd8957d051c85948ea388cd6c528fa9af6e517259  $RUNNER_TEMP/pinets.js" | shasum -a 256 -c -
       - name: Browser-bundle contract in Node
         run: node Experiments/PineTS/probe-node.cjs "$RUNNER_TEMP/pinets.js"
+      - name: Compare live tail, history corrections and input changes against cold execution
+        run: node Experiments/PineTS/live-test.cjs "$RUNNER_TEMP/pinets.js"
       - name: Apple JavaScriptCore contract
         if: always()
         run: |

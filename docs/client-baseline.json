@@ -186,7 +186,7 @@
     "App/Views/IndicatorSettingsView.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
     "App/Views/TradingChartHost.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.; Owner-approved compact native TradingChart current-price badge; preserve measured width probe and live-edge action.",
     "App/Models/PinePlotFrame.swift": "Owner-approved PineTS replacement: shared native drawing data contract only; no activation or unrelated chart changes.",
-    "App/Models/PineFormulaRuntime.swift": "Owner-approved PineTS replacement; background worker and bounded latest-only scheduling, not yet activated in chart hosts.",
+    "App/Models/PineFormulaRuntime.swift": "Owner-approved PineTS replacement; background worker and bounded latest-only scheduling, not yet activated in chart hosts. Retain script-scoped JSCore execution state on the serial worker for verified tail updates.",
     "App/Models/PineIndicatorScheduler.swift": "Owner-approved PineTS replacement; background worker and bounded latest-only scheduling, not yet activated in chart hosts.",
     "App/Models/PineTradingChartAdapter.swift": " Owner-approved PineTS generic native drawing primitives and adapter; no layout, gesture or trade changes; not yet activated. Fix empty shape text, non-pane display sets and overlapping fill culling; verify independently. Normalize upstream marker location constants; check each target time and price."
   },
@@ -385,7 +385,7 @@
     "Vendor/TradingChart/Sources/TradingChartIndicators/TradingChartIndicators.docc/TradingChartIndicators.md": "941bdbe5850d363bdc1587bc9db8c7681e52b205",
     "Vendor/TradingChart/Sources/TradingChartIndicators/Volume.swift": "e18e8701d67d678c13ada90cdbb50ca17b6e0b66",
     "App/Models/PinePlotFrame.swift": "b03753b632bb29404345e6c566553c82904c6133",
-    "App/Models/PineFormulaRuntime.swift": "7de1ff1c046afc326bb4a899fc9f94de9495f8e9",
+    "App/Models/PineFormulaRuntime.swift": "f11056e36c57f40c0b76b57b7d649dd9e98cd2bf",
     "App/Models/PineIndicatorScheduler.swift": "10384f68a1e990d089efd7bab4de8d5a7cb03298",
     "App/Models/PineTradingChartAdapter.swift": "d9fc0dd01f362ba2e1592f4202feabdb7c9fbd95"
   }
