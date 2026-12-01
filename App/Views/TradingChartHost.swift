@@ -191,6 +191,14 @@ struct TradingChartHost: View {
     }
 
     var body: some View {
+        chartLifecycle
+            .onReceive(pine.$rendered.dropFirst(), perform: applyPineFrames)
+            .onChange(of: colorScheme) { _, scheme in refreshIndicatorAppearance(scheme) }
+            .onChange(of: displaySettings) { _, current in applyIndicatorSettings(current) }
+            .sheet(isPresented: $showingIndicatorSettings) { indicatorSettingsSheet }
+    }
+
+    private var chartContent: some View {
         VStack(spacing: 0) {
             TradingChartView(model: model)
                 .frame(maxHeight: .infinity)
@@ -241,6 +249,10 @@ struct TradingChartHost: View {
         .tradingChartPriceFormatter(chartPriceFormatter)
         .tradingChartStrings(chartStrings)
         .background(backgroundStyle.surface)
+    }
+
+    private var chartLifecycle: some View {
+        chartContent
         .onAppear {
             model.indicatorUpdateInterval = isReplay ? 0 : 5
             model.onVerticalSwipe = isReplay ? nil : onVerticalSwipe
@@ -275,26 +287,6 @@ struct TradingChartHost: View {
             if phase != .active { model.cancelDeferredIndicatorUpdate();pine.invalidate() }
             else if isInteractive && !isReplay { attachChartFeed();updatePine() }
         }
-        .onReceive(pine.$rendered.dropFirst()) { frames in
-            model.indicators=model.indicators.filter { !($0 is PinePrecomputedTradingIndicator) } + frames.map(\.indicator)
-        }
-        .onChange(of: colorScheme) { _, scheme in
-            model.indicators = displaySettings.indicators(darkAppearance: scheme == .dark) + pine.rendered.map(\.indicator)
-        }
-        .onChange(of: displaySettings) { _, current in
-            model.indicators = current.indicators(darkAppearance: colorScheme == .dark)
-            updatePine()
-            current.save()
-        }
-        .sheet(isPresented: $showingIndicatorSettings) {
-            IndicatorSettingsView(settings: displaySettings, engine:.tradingChart,
-                previewBars: Array((model.series.candles ?? []).suffix(20_000)).map {
-                    FormulaBar(open:$0.open,high:$0.high,low:$0.low,close:$0.close,
-                               volume:$0.volume,openInterest:$0.openInterest,closeInterest:$0.closeInterest)
-                },pineMarket:pineMarket) { updated in
-                displaySettings = updated
-            }
-        }
         .onDisappear {
             pine.invalidate()
             model.cancelDeferredIndicatorUpdate()
@@ -305,6 +297,36 @@ struct TradingChartHost: View {
             historyTask = nil
             model.activeDrawingTool = nil
         }
+    }
+
+    private func applyPineFrames(_ frames: [PineChartIndicators.Rendered]) {
+        let built: [any ChartIndicator] = model.indicators.filter { !($0 is PinePrecomputedTradingIndicator) }
+        let custom: [any ChartIndicator] = frames.map { $0.indicator as any ChartIndicator }
+        model.indicators = built + custom
+    }
+
+    private func refreshIndicatorAppearance(_ scheme: ColorScheme) {
+        let built = displaySettings.indicators(darkAppearance: scheme == .dark)
+        let custom: [any ChartIndicator] = pine.rendered.map { $0.indicator as any ChartIndicator }
+        model.indicators = built + custom
+    }
+
+    private func applyIndicatorSettings(_ current: ChartDisplaySettings) {
+        model.indicators = current.indicators(darkAppearance: colorScheme == .dark)
+        updatePine()
+        current.save()
+    }
+
+    private var indicatorSettingsSheet: some View {
+        let candles = Array((model.series.candles ?? []).suffix(20_000))
+        let preview: [FormulaBar] = candles.map { candle in
+            FormulaBar(open:candle.open,high:candle.high,low:candle.low,close:candle.close,
+                       volume:candle.volume,openInterest:candle.openInterest,closeInterest:candle.closeInterest)
+        }
+        return IndicatorSettingsView(settings:displaySettings,engine:.tradingChart,
+            previewBars:preview,pineMarket:pineMarket,onSave:{ updated in
+                displaySettings=updated
+            })
     }
 
     private var formulaStatus: String? {
