@@ -12,7 +12,7 @@ source = path.read_text()
 edits = json.loads(r'''[
   [
     "import { PriceAxisTickSource } from './chrome/priceAxisTicks';",
-    "import { PriceAxisTickSource } from './chrome/priceAxisTicks';\nimport { countdownText, formatCountdown } from './chrome/countdown';\nimport { clockCorrection } from '../../core/util/wall-clock';"
+    "import { PriceAxisTickSource } from './chrome/priceAxisTicks';\nimport { countdownText, formatCountdown } from './chrome/countdown';"
   ],
   [
     "    private rightAxisW = RIGHT_AXIS_W; // total right-gutter width (master column + merged-scale columns)",
