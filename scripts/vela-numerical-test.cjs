@@ -173,24 +173,71 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
     const brtSource=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf8');
     // A quote outage may leave the first chart without mintick. Recovery of
     // exact-symbol metadata must recreate the engine's symbol context once.
-    const metaProbe=await page.evaluate(async bars=>{
-      const p={...current,symbol:'SHFE.au2702',timeframe:'15',bars,studies:[],tick:null,multiplier:null};
-      await window.qihuiUpdate(p);
-      const old=chart;
-      await window.qihuiUpdate({...p,tick:.02,multiplier:1000});
-      const recovered=chart;
-      if(recovered===old)throw new Error('Late tick metadata did not refresh chart symbol context');
-      const info=await provider.getSymbolInfo(p.symbol);
-      if(info.mintick!==.02)throw new Error('Wrong late mintick');
-      await window.qihuiUpdate(p);
-      if(chart!==recovered||current.tick!==.02||current.multiplier!==1000)
-        throw new Error('Temporary missing metadata discarded verified exact-symbol values');
-      await window.qihuiUpdate({...p,tick:.02,multiplier:1000});
-      if(chart!==recovered)throw new Error('Repeated valid metadata rebuilt chart');
-      return true;
-    },bars);
-    assert.equal(metaProbe,true);
-    console.log('REAL_VELA_LATE_METADATA_OK');
+    const metaProbe=await page.evaluate(async({bars,brtSource})=>{
+      // Observe the real worker output before it is forwarded to Vela's renderer.
+      // No changes to the indicator source, inputs, bars, or production engine.
+      const original=VelaPinets.PineWorkerEngine.prototype.execute;
+      if(typeof original!=='function')throw new Error('Worker execute port unavailable');
+      let observed=[];
+      VelaPinets.PineWorkerEngine.prototype.execute=function(req,handlers){
+        return original.call(this,req,{...handlers,onModel(model){
+          const series=model.series.filter(s=>/Band Center|Upper Band|Lower Band/.test(s.title||''));
+          observed.push({
+            tick:req.market.symbolInfo?.mintick??null,
+            center:series.filter(s=>s.title==='Band Center').flatMap(s=>s.points||[]).filter(p=>Number.isFinite(p.value)).length,
+            bands:series.filter(s=>/Upper Band|Lower Band/.test(s.title||'')).flatMap(s=>s.points||[]).filter(p=>Number.isFinite(p.value)).length,
+            gradients:model.fills.flatMap(f=>f.gradient||[]).filter(g=>g&&Number.isFinite(g.topValue)&&Number.isFinite(g.bottomValue)&&g.topValue!==g.bottomValue).length,
+            labels:(model.labels||[]).filter(l=>Number.isFinite(l.y)).length,
+            tables:(model.tables||[]).length
+          });
+          handlers.onModel(model);
+        }});
+      };
+      const p={...current,symbol:'SHFE.au2702',timeframe:'15',bars,
+        studies:[{id:'brt-meta-proof',title:'BRT',source:brtSource,placement:'overlay'}],
+        tick:null,multiplier:null};
+      const wait=async()=>{
+        const until=Date.now()+20000;
+        while(!observed.some(x=>x.tables>0&&x.center>0)){
+          if(Date.now()>until)throw new Error('BRT worker output missing: '+JSON.stringify(observed.slice(-3)));
+          await new Promise(r=>setTimeout(r,50));
+        }
+        return observed.filter(x=>x.tables>0&&x.center>0).at(-1);
+      };
+      try{
+        await window.qihuiUpdate(p);
+        const old=chart,missing=await wait();
+        observed=[];
+        await window.qihuiUpdate({...p,tick:.02,multiplier:1000});
+        const recovered=chart,restored=await wait();
+        if(recovered===old)throw new Error('Late metadata did not refresh chart context');
+        const info=await provider.getSymbolInfo(p.symbol);
+        if(info.mintick!==.02)throw new Error('Wrong late mintick');
+        await window.qihuiUpdate(p);
+        if(chart!==recovered||current.tick!==.02||current.multiplier!==1000)
+          throw new Error('Temporary missing metadata discarded verified exact-symbol values');
+        await window.qihuiUpdate({...p,tick:.02,multiplier:1000});
+        if(chart!==recovered)throw new Error('Repeated valid metadata rebuilt chart');
+        // Independently initialized good context is the control.
+        await window.qihuiUpdate({...p,symbol:'GFEX.si2701',tick:5,multiplier:5,studies:[]});
+        observed=[];
+        await window.qihuiUpdate({...p,tick:.02,multiplier:1000});
+        const control=await wait();
+        return {missing,restored,control};
+      }finally{VelaPinets.PineWorkerEngine.prototype.execute=original}
+    },{bars,brtSource});
+    console.log('REAL_VELA_BRT_METADATA_COMPARISON',JSON.stringify(metaProbe));
+    assert.equal(metaProbe.restored.tick,.02,'Actual worker did not receive verified mintick');
+    assert.ok(metaProbe.restored.bands>0&&metaProbe.restored.gradients>0&&metaProbe.restored.labels>0,
+      'BRT band/gradient/signal recovery failed');
+    assert.deepEqual(metaProbe.restored,metaProbe.control,'Late recovery differs from clean initialization');
+    // A missing metadata run that still yields all elements is NOT a reproduced
+    // defect. Fail the causal proof rather than claiming a successful diagnosis.
+    assert.ok(metaProbe.missing.bands<metaProbe.control.bands &&
+      metaProbe.missing.gradients<metaProbe.control.gradients &&
+      metaProbe.missing.labels<metaProbe.control.labels,
+      'Missing mintick did not reproduce the reported BRT failure; investigate further');
+    console.log('REAL_VELA_BRT_METADATA_CAUSAL_PROOF_OK');
     const streaming=await page.evaluate(async({bars,brtSource})=>{
       const delay=ms=>new Promise(r=>setTimeout(r,ms));
       const until=async(pred,label)=>{
