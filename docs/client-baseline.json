@@ -9,10 +9,10 @@
     "App/Models/MarketDataService.swift": "Owner-approved market speed work: reuse URLSession transport, preserve authoritative SSE snapshots, independent cancellation, no redirection, record first-frame and transport timing. Pending device validation.",
     "App/Models/ChartDisplaySettings.swift": "explicit formula dialect/parameter persistence and unified compilation path, minimal authorized editor picker/parameters Direct standard Lua/TA-Lib routing, remove compatibility EMA, no layout changes; C/Swift assertions updated; CI pending. Owner-approved removal of Chan/Hunt cases; decode remaining saved indicator raw values without resetting unrelated preferences. Owner-approved single KLineChart engine, no old preference migration.",
     "App/Models/FormulaIndicator.swift": "Owner-approved deletion of retired chart component.",
-    "App/Models/FuturesBacktest.swift": "Single Lua authored formula runtime and approved editor/strategy syntax change; no chart layout or Chan/hunting change. Remove legacy parser/evaluator and route all signals to Lua; new runtime tests; no UI or structure strategy changes. Remove obsolete drawing filter; Lua output is always numeric.",
+    "App/Models/FuturesBacktest.swift": "Owner-approved migration of strategy formula signal calculation to PineTS; preserve Backtrader service, trading risk parameters and existing layout.",
     "App/Views/FormulaComposerView.swift": "explicit formula dialect/parameter persistence and unified compilation path, minimal authorized editor picker/parameters Direct standard Lua/TA-Lib routing, remove compatibility EMA, no layout changes; C/Swift assertions updated; CI pending.",
     "App/Views/FormulaEditorView.swift": "PineTS indicator editor, offline worker or dual native chart rendering under rebuild/pinets-pilot.",
-    "App/Views/StrategyBacktestView.swift": "Single Lua authored formula runtime and approved editor/strategy syntax change; no chart layout or Chan/hunting change.",
+    "App/Views/StrategyBacktestView.swift": "Owner-approved migration of strategy formula signal calculation to PineTS; preserve Backtrader service, trading risk parameters and existing layout.",
     "App/Views/ProfessionalChartHost.swift": "Owner-approved restore two-state indicator toolbar tint; no chart geometry or gateway changes.",
     "App/Views/InstrumentDetailView.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
     "App/Models/KlineDiagnostics.swift": " Owner-approved opt-in v2 performance timing only, no business behavior change. Build-only syntax fix: extract bundle version and build strings before interpolation. Remove old engine diagnostic observer; chart-only reset.",
@@ -193,7 +193,8 @@
     "App/Models/PineChartIndicators.swift": "PineTS indicator editor, offline worker or dual native chart rendering under rebuild/pinets-pilot.",
     "App/Models/PineChartSnapshot.swift": "PineTS indicator editor, offline worker or dual native chart rendering under rebuild/pinets-pilot.",
     "App/Models/NativeFuturesIndicatorMath.swift": "Owner-approved removal of built-in TA-Lib calls after 371 aligned-series parity comparisons; preserve output semantics.",
-    "App/Models/MovingAverageConfiguration.swift": "Owner-approved PineTS transition: fixed native moving averages, preserve prior numerical semantics and chart styles."
+    "App/Models/MovingAverageConfiguration.swift": "Owner-approved PineTS transition: fixed native moving averages, preserve prior numerical semantics and chart styles.",
+    "App/Models/PineBacktestSignals.swift": "Owner-approved migration of strategy formula signal calculation to PineTS; preserve Backtrader service, trading risk parameters and existing layout."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "f85401069563a97b68e573ff065a191be109e79a",
@@ -205,7 +206,7 @@
     "App/Models/DirectChartFeed.swift": "5642077405fdb83b4236c71b7ddebd401904ce91",
     "App/Models/FormulaComposition.swift": "f5d40b8d9181bd6f9c28c04c0f37be446a2c7e27",
     "App/Models/FormulaEngine.swift": "ecb9db0de59e044b0b38761cbfbb28a5fa4058f6",
-    "App/Models/FuturesBacktest.swift": "d7211ecb9e7fd9253c038729a92182f6545cb01d",
+    "App/Models/FuturesBacktest.swift": "426b0e09648965d1711cb569c11bb0f688c3e636",
     "App/Models/FuturesIndicatorMath.swift": "c6f17c95f5cc5a497f2d98af19a0485544a7e46d",
     "App/Models/FuturesInstrument.swift": "0143dd4d50fa338813c298e7b8958ccadc5ff74b",
     "App/Models/IntradaySession.swift": "4fa8d72c73b257f8971ebc30d5953ceee6d818fe",
@@ -241,7 +242,7 @@
     "App/Views/ProfessionalChartHost.swift": "35665aa03e54adca7132b87916fd879d9b13d2b0",
     "App/Views/QihuiPageStack.swift": "4fd4abbc988ada18c0b102d3bdde653afce751fa",
     "App/Views/QihuiSettingsView.swift": "66340cfc810fa93e16cd21be4bc61deca96fbaa2",
-    "App/Views/StrategyBacktestView.swift": "3377fe715c484ccc87f58a9b064c8b91edbdc270",
+    "App/Views/StrategyBacktestView.swift": "bc498555d5dab001ece2a058e05f5c8a88ee859f",
     "App/Views/StrategyCenterView.swift": "6eccdbdc8554b343fa06dcee9e73ea376a6ac8fc",
     "App/Views/TermStructureView.swift": "48649b4f973445ec0c009f90dbfdb5f2bf8d5ee9",
     "App/Views/TradingCenterView.swift": "9c78fcb031c4a47cbd70b6fce47201fce225e263",
@@ -396,6 +397,7 @@
     "App/Models/PineCandleKitAdapter.swift": "7f5d2f40d534db2122b969d19a54f03f2f2e0828",
     "App/Models/PineChartIndicators.swift": "ca04df74af15a4abaf5798c258f8bbfb474d5889",
     "App/Models/PineChartSnapshot.swift": "c0f18a72fb4e0c4576fee036662dd894cf8524f5",
-    "App/Models/NativeFuturesIndicatorMath.swift": "6a0a4bd41c7c0f82cf9a9cbae406d5ab5765e003"
+    "App/Models/NativeFuturesIndicatorMath.swift": "6a0a4bd41c7c0f82cf9a9cbae406d5ab5765e003",
+    "App/Models/PineBacktestSignals.swift": "68de39885da7718bf0bf127145bdfee72b73fb68"
   }
 }

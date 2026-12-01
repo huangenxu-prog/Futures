@@ -74,7 +74,11 @@ enum FuturesBacktest {
 
     static func mappedSignals(_ program:FormulaProgram,bars:[FormulaBar],long:String,short:String,stop:String, crossA:String="",crossB:String="",reverseCross:Bool=false) throws -> [BacktestSignal] {
         let outputs = try program.evaluate(bars,signalConditions:true)
-        let named = Dictionary(uniqueKeysWithValues:outputs.map{($0.name,$0.values)})
+        return try mappedSignals(outputs:outputs,count:bars.count,long:long,short:short,stop:stop,crossA:crossA,crossB:crossB,reverseCross:reverseCross)
+    }
+
+    static func mappedSignals(outputs:[FormulaOutput],count:Int,long:String,short:String,stop:String,crossA:String="",crossB:String="",reverseCross:Bool=false) throws -> [BacktestSignal] {
+        let named = try validatedSeries(outputs,count:count)
         let crossing = !crossA.isEmpty && !crossB.isEmpty
         guard crossing ? (crossA != crossB && named[crossA] != nil && named[crossB] != nil) : (!long.isEmpty || !short.isEmpty) else { throw FormulaFailure("请选择有效的交易信号") }
         for name in [long,short,stop] where !name.isEmpty {
@@ -88,7 +92,7 @@ enum FuturesBacktest {
         func known(_ key: String, _ i: Int) -> Bool {
             named[key]?[i]?.isFinite == true
         }
-        return try bars.indices.map { i in
+        return try (0..<count).map { i in
             if i % 256 == 0 { try Task.checkCancellation() }
             let l = crossing ? cross(reverseCross ? crossB:crossA,reverseCross ? crossA:crossB,i) : yes(long,i)
             let sh = crossing ? cross(reverseCross ? crossA:crossB,reverseCross ? crossB:crossA,i) : yes(short,i)
@@ -113,12 +117,16 @@ enum FuturesBacktest {
 
     static func formulaSignals(_ program: FormulaProgram, bars: [FormulaBar]) throws -> [BacktestSignal] {
         let outputs = try program.evaluate(bars)
-        let named = Dictionary(uniqueKeysWithValues:outputs.map { ($0.name,$0.values) })
+        return try formulaSignals(outputs:outputs,count:bars.count)
+    }
+
+    static func formulaSignals(outputs:[FormulaOutput],count:Int) throws -> [BacktestSignal] {
+        let named = try validatedSeries(outputs,count:count)
         guard named["LONG"] != nil || named["SHORT"] != nil else {
             throw FormulaFailure("回测公式须输出 LONG 或 SHORT；可选 EXIT 与 STOP。均线本身不是交易规则。")
         }
         func yes(_ name:String,_ i:Int) -> Bool { (named[name]?[i] ?? 0) > 0 }
-        return try bars.indices.map { i in
+        return try (0..<count).map { i in
             if i % 256 == 0 { try Task.checkCancellation() }
             let unavailable = ["LONG","SHORT","EXIT"].first {
                 named[$0] != nil && named[$0]?[i]?.isFinite != true
@@ -127,6 +135,13 @@ enum FuturesBacktest {
             return BacktestSignal(long:yes("LONG",i),short:yes("SHORT",i),exit:yes("EXIT",i),
                                   stopPrice:stop,unavailableInput:unavailable)
         }
+    }
+
+    private static func validatedSeries(_ outputs:[FormulaOutput],count:Int) throws -> [String:[Double?]] {
+        guard count>=0,outputs.allSatisfy({$0.values.count==count}),Set(outputs.map(\.name)).count==outputs.count else {
+            throw FormulaFailure("回测输出名称重复或数列长度不一致")
+        }
+        return Dictionary(uniqueKeysWithValues:outputs.map{($0.name,$0.values)})
     }
 
     // Only the signal adapter remains. All execution and accounting run in

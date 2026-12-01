@@ -45,7 +45,7 @@ struct StrategyBacktestView: View {
             return a == b ? $0.name.localizedCompare($1.name) == .orderedAscending : a < b
         }
     }
-    @State private var source = "local fast = EMA(C,20)\nlocal slow = EMA(C,50)\nplot(\"LONG\",CROSS(fast,slow),\"green\",1)\nplot(\"SHORT\",CROSS(slow,fast),\"red\",1)"
+    @State private var source = "//@version=6\nindicator(\"EMA20/50 cross\")\nfast = ta.ema(close,20)\nslow = ta.ema(close,50)\nplot(ta.crossover(fast,slow) ? 1 : 0, \"LONG\")\nplot(ta.crossunder(fast,slow) ? 1 : 0, \"SHORT\")"
     @State private var initial = 50_000.0
     @State private var lots = 1
     @State private var longSignal = ""
@@ -60,21 +60,47 @@ struct StrategyBacktestView: View {
     private func selectedDefinition(for id:String) -> FormulaDefinition? {
         formulas.first { $0.id.uuidString == id }
     }
-    private func compileSelected() throws -> FormulaProgram {
+    @State private var availableSignals:[FormulaSignalChoice]=[]
+    @State private var signalDiscoveryError:String?
+    private func selectedPine() throws -> FormulaDefinition {
         if mapped {
-            guard let definition = selectedDefinition(for:strategyID) else { throw FormulaFailure("指标已不存在") }
-            return try definition.program()
+            guard let definition=selectedDefinition(for:strategyID),definition.pine==true else {
+                throw FormulaFailure("请选择 Pine 指标")
+            }
+            return definition
         }
-        return try FormulaProgram(luaSource:source)
+        var definition=FormulaDefinition()
+        definition.source=source;definition.pine=true
+        return definition
     }
     private func sourceIdentity(for id:String) -> String {
-        guard let definition=selectedDefinition(for:id),
-              definition.effectivePlatform != .native || !definition.parameterText.isEmpty else { return source }
-        return definition.compilationIdentity
+        selectedDefinition(for:id)?.compilationIdentity ?? source
     }
-    private var program: FormulaProgram? { try? compileSelected() }
-    private var signalChoices: [FormulaSignalChoice] { program?.signalChoices ?? [] }
-    private var seriesChoices: [FormulaSignalChoice] { program?.seriesChoices ?? [] }
+    private var signalChoices:[FormulaSignalChoice] {availableSignals}
+    private var seriesChoices:[FormulaSignalChoice] {availableSignals}
+    private var discoveryKey:String {
+        [strategyID,symbol,String(period),sourceIdentity(for:strategyID),String(describing:chosen?.priceTick)].joined(separator:"|")
+    }
+    @MainActor private func discoverSignals() async {
+        availableSignals=[];signalDiscoveryError=nil
+        guard mapped,let chosen,let tick=chosen.priceTick,let multiplier=chosen.volumeMultiple else{return}
+        let key=discoveryKey
+        do {
+            let formula=try selectedPine()
+            let history=try await MarketDataService.backtestHistory(symbol:symbol,period:period,count:601)
+            let closed=Array(history.dropLast())
+            let market=PineChartSnapshot(symbol:symbol,period:period,tick:tick,multiplier:multiplier,bars:closed)
+            let request=try market.request(for:formula)
+            let frame=try await PineFormulaRuntime().evaluate(request)
+            let outputs=try PineBacktestSignals.outputs(frame:frame,timestamps:request.bars.map(\.openTime))
+            guard !Task.isCancelled,key==discoveryKey else{return}
+            availableSignals=outputs.map{.init(id:$0.name,label:$0.name)}
+            if availableSignals.isEmpty{signalDiscoveryError="没有可映射的数值输出"}
+        }catch{
+            guard !Task.isCancelled,key==discoveryKey else{return}
+            signalDiscoveryError=error.localizedDescription
+        }
+    }
     @State private var risk = 1000.0
     @State private var target = 2.0
     @State private var protectProfit = true
@@ -110,10 +136,11 @@ struct StrategyBacktestView: View {
                 }
             }
             .task(id: productID) { await loadContracts(productID) }
+            .task(id: discoveryKey) { await discoverSignals() }
             .onAppear { restoreParameters(for: strategyID) }
             .onChange(of: strategyID) { old, value in
                 persistParameters(for: old)
-                if value == "default" { source = "local fast = EMA(C,20)\nlocal slow = EMA(C,50)\nplot(\"LONG\",CROSS(fast,slow),\"green\",1)\nplot(\"SHORT\",CROSS(slow,fast),\"red\",1)" }
+                if value == "default" { source = "//@version=6\nindicator(\"EMA20/50 cross\")\nfast = ta.ema(close,20)\nslow = ta.ema(close,50)\nplot(ta.crossover(fast,slow) ? 1 : 0, \"LONG\")\nplot(ta.crossunder(fast,slow) ? 1 : 0, \"SHORT\")" }
                 else if let formula = formulas.first(where: { $0.id.uuidString == value }) { source = formula.source }
                 restoreParameters(for: value)
                 result = nil; error = nil
@@ -141,7 +168,7 @@ struct StrategyBacktestView: View {
                 Section("回测条件") {
                     Picker("策略", selection: $strategyID) {
                         Text("EMA20/50 交叉").tag("default")
-                        ForEach(formulas) { formula in Text(formula.name).tag(formula.id.uuidString) }
+                        ForEach(formulas.filter{$0.pine==true}) { formula in Text(formula.name).tag(formula.id.uuidString) }
                         Text("自定义策略").tag("custom")
                     }
                     Picker("品种", selection: $productID) {
@@ -171,7 +198,7 @@ struct StrategyBacktestView: View {
                         TextEditor(text: $source).font(.system(size:12,design:.monospaced))
                             .focused($focusedField,equals:"source").frame(minHeight:110)
                             .autocorrectionDisabled().textInputAutocapitalization(.never)
-                        Text("Lua plot 输出 LONG / SHORT 入场、EXIT 平仓、STOP 结构止损。").font(.caption)
+                        Text("Pine v5/v6：plot 数值输出 LONG / SHORT 入场、EXIT 平仓、STOP 结构止损；信号须明确输出 0 或 1。").font(.caption)
                     }.disabled(running)
                 }
                 if mapped { mappingSection }
@@ -253,6 +280,7 @@ struct StrategyBacktestView: View {
 
     private var mappingSection: some View {
         Section("交易信号") {
+            if let signalDiscoveryError { Text(signalDiscoveryError).font(.caption).foregroundStyle(.red) }
             Picker("信号类型",selection:$crossMode) {
                 Text("指标信号").tag(false)
                 Text("输出线交叉").tag(true)
@@ -294,7 +322,7 @@ struct StrategyBacktestView: View {
         longSignal=unchanged ? (p.longSignal ?? "") : "";shortSignal=unchanged ? (p.shortSignal ?? "") : "";stopSeries=unchanged ? (p.stopSeries ?? "") : ""
         crossA=unchanged ? (p.crossA ?? "") : "";crossB=unchanged ? (p.crossB ?? "") : "";crossMode=unchanged ? (p.crossMode ?? false) : false
         if id == "custom" {
-            source = p.customSource ?? "local fast = EMA(C,20)\nlocal slow = EMA(C,50)\nplot(\"LONG\",CROSS(fast,slow),\"green\",1)\nplot(\"SHORT\",CROSS(slow,fast),\"red\",1)"
+            source = p.customSource ?? "//@version=6\nindicator(\"EMA20/50 cross\")\nfast = ta.ema(close,20)\nslow = ta.ema(close,50)\nplot(ta.crossover(fast,slow) ? 1 : 0, \"LONG\")\nplot(ta.crossunder(fast,slow) ? 1 : 0, \"SHORT\")"
         }
     }
 
@@ -302,7 +330,7 @@ struct StrategyBacktestView: View {
         guard risk.isFinite, risk > 0, target.isFinite, (0...100).contains(target) else { return }
         var all = (try? JSONDecoder().decode([String: StrategyParameters].self, from: savedParameters)) ?? [:]
         all[id] = StrategyParameters(risk: risk, target: target, protectProfit: protectProfit,
-                                     customSource: id == "custom" ? ((try? FormulaProgram(luaSource:source)) != nil ? source : all[id]?.customSource) : nil,
+                                     customSource: id == "custom" ? source : nil,
             longSignal:longSignal,shortSignal:shortSignal,stopSeries:stopSeries,crossA:crossA,crossB:crossB,crossMode:crossMode,reverse:reverse,reverseCross:reverseCross,capital:initial,contracts:lots,history:historyCount,sourceSnapshot:sourceIdentity(for:id))
         if let data = try? JSONEncoder().encode(all) { savedParameters = data }
     }
@@ -348,15 +376,14 @@ struct StrategyBacktestView: View {
         parameters.reverseOnSignal = reverse
         let p = parameters
         let requested = historyCount
-        let compiled: FormulaProgram
-        do { compiled = try compileSelected() }
-        catch { self.error = error.localizedDescription; return }
-        let warmup = compiled.suggestedWarmup
-        guard warmup <= FormulaProgram.maximumBars - 50 else {
-            error = "公式预热需求超过当前计算容量，无法可靠回测"; return
-        }
-        guard p.valid, requested >= 50, requested <= FormulaProgram.maximumBars - warmup else {
-            error = "回测参数无效，样本须为50～\(FormulaProgram.maximumBars - warmup)根（另留指标预热数据）"; return
+        let useDefault = strategyID == "default"
+        let definition: FormulaDefinition?
+        do { definition = useDefault ? nil : try selectedPine() }
+        catch { self.error=error.localizedDescription;return }
+        let warmup=PineBacktestSignals.warmup
+        let maximumBars=useDefault ? 20_000 : PineBacktestSignals.maximumBars
+        guard p.valid,requested>=50,requested<=maximumBars-warmup else {
+            error="回测参数无效，样本须为50～\(maximumBars-warmup)根（另留指标预热数据）";return
         }
         persistParameters(for: strategyID)
         let executionPeriod = period, executionSymbol = symbol
@@ -379,11 +406,22 @@ struct StrategyBacktestView: View {
                 let startIndex = max(warmup, closed.count-requested)
                 let testCount = closed.count-startIndex
                 guard testCount >= 50 else { throw FormulaFailure("有效回测样本不足50根") }
-                let bars = closed.map { FormulaBar(open:$0.open,high:$0.high,low:$0.low,close:$0.close,
-                    volume:Double($0.volume),openInterest:$0.openInterest,closeInterest:$0.closeInterest) }
                 phase = "计算信号与模拟成交"
                 let calculation = Task.detached(priority:.utility) {
-                    let signals = try useMapping ? FuturesBacktest.mappedSignals(compiled,bars:bars,long:useCross ? "":long,short:useCross ? "":short,stop:stop,crossA:useCross ? a:"",crossB:useCross ? b:"",reverseCross:direction) : FuturesBacktest.formulaSignals(compiled,bars:bars)
+                    let signals:[BacktestSignal]
+                    if let definition {
+                        let market=PineChartSnapshot(symbol:executionSymbol,period:executionPeriod,tick:t,multiplier:m,bars:closed)
+                        let request=try market.request(for:definition)
+                        let frame=try await PineFormulaRuntime().evaluate(request)
+                        let outputs=try PineBacktestSignals.outputs(frame:frame,timestamps:request.bars.map(\.openTime))
+                        if useMapping {
+                            signals=try FuturesBacktest.mappedSignals(outputs:outputs,count:closed.count,long:useCross ? "":long,short:useCross ? "":short,stop:stop,crossA:useCross ? a:"",crossB:useCross ? b:"",reverseCross:direction)
+                        }else{
+                            signals=try FuturesBacktest.formulaSignals(outputs:outputs,count:closed.count)
+                        }
+                    }else{
+                        signals=try PineBacktestSignals.defaultSignals(closed.map(\.close))
+                    }
                     let replay = closed.map { FuturesBacktest.ReplayBar(time:$0.time,open:$0.open,high:$0.high,low:$0.low,close:$0.close,volume:Double($0.volume)) }
                     return try FuturesBacktest.request(bars:replay,signals:signals,p:p,startIndex:startIndex)
                 }
