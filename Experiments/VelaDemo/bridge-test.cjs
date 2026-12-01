@@ -150,5 +150,8 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(chart.document.drawings.length,0);chart.emit('drawing:created');
  assert.equal(messages.filter(x=>x.type==='drawings').length,saveCount);
  assert.equal(messages.filter(x=>x.type==='error').length,0);
+ ctx.window.qihuiAccept({...q,bars:[bar(oldest,5010)]},'probe-ack');await wait();
+ assert.equal(messages.filter(x=>x.type==='applied').at(-1).id,'probe-ack');
+ assert.equal(messages.filter(x=>x.type==='applied').at(-1).ok,true);
  console.log('Native snapshot provider: tail, append, studies, history overlap, coalescing and stale contract passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

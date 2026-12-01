@@ -227,6 +227,8 @@ async function build(p){
   chart.on('indicator:error',({error})=>post('error',{message:String(error?.message||error)}));
   chart.data.registerProvider('TQ',provider);
   await chart.ready();
+  // Verify actual chart data was accepted, not merely that ready() resolved.
+  if(typeof chart.getVisibleRange==='function'&&!chart.getVisibleRange())throw new Error('Vela 未收到有效K线');
   settings(p);syncStudies(p.studies);
   // Restore the official document before listening for user edits. Every
   // closure is bound to its chart and symbol, never the mutable global symbol.
@@ -279,11 +281,20 @@ async function apply(p){
     settings(p);syncStudies(p.studies);
   }
 }
-// Native WKWebView awaits this promise before submitting the next snapshot.
-// Do not keep another queue or acknowledge an update before chart.ready().
+// One application at a time; native waits for the tagged completion message.
 window.qihuiUpdate=async p=>{
   try{await apply(p);return true}
-  catch(e){post('error',{message:'Vela：'+String(e?.message||e)});throw e}
+  catch(e){
+    if(chart){chart.destroy();chart=null}
+    current=null;subscribers.clear();studies.clear();
+    post('error',{message:'Vela：'+String(e?.message||e)});throw e
+  }
+};
+// Plain WebKit evaluateJavaScript returns immediately; completion is an
+// explicit identity-tagged message, independent of Promise result bridging.
+window.qihuiAccept=(p,id)=>{
+  window.qihuiUpdate(p).then(()=>post('applied',{id,ok:true}),e=>post('applied',{id,ok:false,message:String(e?.message||e)}));
+  return true;
 };
 
 let start=null;
