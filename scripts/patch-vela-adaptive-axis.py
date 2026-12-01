@@ -133,5 +133,5 @@ for rel, changes in chrome_edits.items():
         if source.count(old) != expected:
             raise SystemExit("Unexpected Vela axis alignment anchor: " + rel + ": " + old[:100])
         source = source.replace(old, new)
-    path.write_text(source)
+    path.write_text(source.rstrip('\n') + '\n')
 print("VELA_ADAPTIVE_RIGHT_ALIGNED_PRICE_AXIS_SOURCE_PATCH_OK")
