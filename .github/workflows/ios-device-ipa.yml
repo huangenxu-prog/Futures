@@ -56,6 +56,11 @@ jobs:
           swiftc -O -I Vendor/CTALib/Sources/CTALib/include -L "$RUNNER_TEMP/qihui-talib" -I Vendor/CLuaFormula/include -L "$RUNNER_TEMP/qihui-lua" -lqihuilua -lqihuitalib App/Models/TALibMath.swift App/Models/LuaFormulaRuntime.swift App/Models/FormulaEngine.swift App/Models/FormulaComposition.swift App/Models/MovingAverageConfiguration.swift scripts/FormulaEngineSelfTest.swift -o /tmp/formula-engine
           /tmp/formula-engine
 
+      - name: Compare native moving averages against previous Lua numerical outputs
+        run: |
+          swiftc -O -I Vendor/CTALib/Sources/CTALib/include -L "$RUNNER_TEMP/qihui-talib" -I Vendor/CLuaFormula/include -L "$RUNNER_TEMP/qihui-lua" -lqihuilua -lqihuitalib App/Models/TALibMath.swift App/Models/LuaFormulaRuntime.swift App/Models/FormulaEngine.swift App/Models/FormulaComposition.swift App/Models/MovingAverageConfiguration.swift Experiments/PineTS/native-average-parity.swift -o "$RUNNER_TEMP/native-average-parity"
+          "$RUNNER_TEMP/native-average-parity"
+
       - name: Verify futures indicator calculations
         run: |
           swiftc -O App/Models/FuturesIndicatorMath.swift App/Models/NativeFuturesIndicatorMath.swift scripts/FuturesIndicatorSelfTest.swift -o /tmp/futures-indicators

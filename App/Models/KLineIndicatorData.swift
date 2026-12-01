@@ -62,11 +62,9 @@ enum KLineIndicatorData {
         }
         func average(_ a:AdditionalMovingAverage,key:String) {
             do {
-                let source="plot('A',"+(try a.expression())+",'auto',1)"
-                let program=try FormulaProgram(luaSource:source)
-                guard let o=try program.evaluate(data).first else{return}
+                let values=try a.nativeValues(data.map{Optional($0.close)})
                 let s=settings.averageStyle(key:key,type:a.type,period:a.type == .dma ? 20:a.period)
-                add("average:"+key,a.label,true,[line(a.label,o.values,s.color?.css ?? "#aaaaaa",s.width,s.dash)])
+                add("average:"+key,a.label,true,[line(a.label,values,s.color?.css ?? "#aaaaaa",s.width,s.dash)])
             }catch{r.errors.append(a.label+"："+error.localizedDescription)}
         }
         for k in ChartIndicatorKind.available where settings.enabled.contains(k) && settings.toolbarKinds.contains(k) {

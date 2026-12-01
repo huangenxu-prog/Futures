@@ -24,10 +24,9 @@ extension ChartDisplaySettings {
         case .sma,.ema,.wma:
             return Self.movingAverage(type:average.type,period:average.period,style:tradingAverageStyle(key:average.id.uuidString,type:average.type,period:average.period))
         default:
-            guard let expression = try? average.expression(),
-                  let program = try? FormulaProgram(luaSource:"plot('A',"+expression+",'auto',1)") else { return nil }
+            guard average.isValid else { return nil }
             let style = tradingAverageStyle(key:average.id.uuidString,type:average.type,period:average.type == .dma ? 20 : average.period)
-            return QihuiExtendedMovingAverage(average:average,program:program,style:style)
+            return QihuiExtendedMovingAverage(average:average,style:style)
         }
     }
 
