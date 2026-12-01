@@ -135,7 +135,7 @@ struct MainChartPane: View {
                 .frame(width: plot.width, height: plot.height, alignment: .top)
                 .clipped()
             let outputs = overlayOutputs(model.renderInput).map { $0.output }
-            if outputs.contains(where: { !$0.sticks.isEmpty || !$0.signals.isEmpty || !$0.segmentSeries.isEmpty }) {
+            if outputs.contains(where: { !$0.sticks.isEmpty || !$0.signals.isEmpty || !$0.segmentSeries.isEmpty || !$0.gradientStrips.isEmpty || !$0.paintedCandles.isEmpty || !$0.badges.isEmpty }) {
                 IndicatorSignalLayer(outputs: outputs, visible: model.visibleTimeRange,
                                      domain: model.mainYTarget, candleWidth: layout.bodyWidth)
                     .frame(width: plot.width,height: plot.height)

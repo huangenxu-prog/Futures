@@ -20,6 +20,37 @@ struct IndicatorSignalLayer: View {
                 CGFloat(time.timeIntervalSince(visible.lowerBound)/span)*size.width
             }
             for output in outputs {
+                let left = output.gradientStrips.partitionPoint { $0.end >= visible.lowerBound }
+                let right = output.gradientStrips.partitionPoint { $0.start > visible.upperBound }
+                for strip in output.gradientStrips[left..<max(left,right)] {
+                    let x1=x(strip.start),x2=x(strip.end)
+                    let u1=mapping.y(of:strip.upperStart),u2=mapping.y(of:strip.upperEnd)
+                    let l1=mapping.y(of:strip.lowerStart),l2=mapping.y(of:strip.lowerEnd)
+                    let top=mapping.y(of:strip.gradientTop),bottom=mapping.y(of:strip.gradientBottom)
+                    guard [x1,x2,u1,u2,l1,l2,top,bottom].allSatisfy(\.isFinite),x2>x1 else{continue}
+                    var path=Path()
+                    path.move(to:CGPoint(x:x1,y:u1));path.addLine(to:CGPoint(x:x2,y:u2))
+                    path.addLine(to:CGPoint(x:x2,y:l2));path.addLine(to:CGPoint(x:x1,y:l1));path.closeSubpath()
+                    if abs(top-bottom)<0.1 || strip.topColor==strip.bottomColor {
+                        context.fill(path,with:.color(Color(strip.topColor)))
+                    } else {
+                        context.fill(path,with:.linearGradient(Gradient(colors:[Color(strip.topColor),Color(strip.bottomColor)]),startPoint:CGPoint(x:x1,y:top),endPoint:CGPoint(x:x1,y:bottom)))
+                    }
+                }
+                let candleFrom=output.paintedCandles.partitionPoint{$0.time>=visible.lowerBound}
+                let candleTo=output.paintedCandles.partitionPoint{$0.time>visible.upperBound}
+                for candle in output.paintedCandles[candleFrom..<max(candleFrom,candleTo)] {
+                    let px=x(candle.time),hi=mapping.y(of:candle.high),lo=mapping.y(of:candle.low)
+                    let op=mapping.y(of:candle.open),cl=mapping.y(of:candle.close)
+                    guard [px,hi,lo,op,cl].allSatisfy(\.isFinite) else{continue}
+                    let w=max(1,candleWidth)
+                    var wick=Path()
+                    wick.move(to:CGPoint(x:px,y:hi));wick.addLine(to:CGPoint(x:px,y:lo))
+                    context.stroke(wick,with:.color(Color(candle.wick)),lineWidth:1)
+                    let body=Path(CGRect(x:px-w/2,y:min(op,cl),width:w,height:max(1,abs(op-cl))))
+                    if !candle.hollow { context.fill(body,with:.color(Color(candle.body))) }
+                    context.stroke(body,with:.color(Color(candle.border)),lineWidth:1)
+                }
                 for series in output.segmentSeries {
                     let color = series.style.color.map(Color.init) ?? theme.line
                     for segment in series.visible(in:visible) {
@@ -49,6 +80,29 @@ struct IndicatorSignalLayer: View {
                     } else {
                         context.fill(Path(rect),with:.color(color))
                     }
+                }
+                let badgeFrom=output.badges.partitionPoint{$0.time>=visible.lowerBound}
+                let badgeTo=output.badges.partitionPoint{$0.time>visible.upperBound}
+                for badge in output.badges[badgeFrom..<max(badgeFrom,badgeTo)] {
+                    let px=x(badge.time),py=mapping.y(of:badge.value)
+                    guard px.isFinite,py.isFinite else{continue}
+                    let text=context.resolve(Text(badge.text).font(.system(size:CGFloat(badge.fontSize),weight:.semibold)).foregroundColor(Color(badge.foreground)))
+                    let measured=text.measure(in:CGSize(width:160,height:64))
+                    var cy=py
+                    if let bg=badge.background {
+                        let h=measured.height+6,w=measured.width+10
+                        if badge.pointer=="up"{cy=py+h/2+4}
+                        if badge.pointer=="down"{cy=py-h/2-4}
+                        let rect=CGRect(x:px-w/2,y:cy-h/2,width:w,height:h)
+                        context.fill(Path(roundedRect:rect,cornerRadius:3),with:.color(Color(bg)))
+                        if badge.pointer=="up" || badge.pointer=="down" {
+                            var pointer=Path();pointer.move(to:CGPoint(x:px,y:py))
+                            let edge=badge.pointer=="up" ? rect.minY:rect.maxY
+                            pointer.addLine(to:CGPoint(x:px-4,y:edge));pointer.addLine(to:CGPoint(x:px+4,y:edge));pointer.closeSubpath()
+                            context.fill(pointer,with:.color(Color(bg)))
+                        }
+                    }
+                    context.draw(text,at:CGPoint(x:px,y:cy))
                 }
                 let first = output.signals.partitionPoint { $0.time >= visible.lowerBound }
                 let end = output.signals.partitionPoint { $0.time > visible.upperBound }

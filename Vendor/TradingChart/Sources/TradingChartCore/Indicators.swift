@@ -302,6 +302,41 @@ public struct IndicatorSegmentSeries: Hashable, Sendable {
     }
 }
 
+/// Native price-coordinate drawing primitives for script-produced visual output.
+public struct IndicatorGradientStrip: Hashable, Sendable {
+    public let start,end:Date
+    public let upperStart,upperEnd,lowerStart,lowerEnd:Double
+    public let gradientTop,gradientBottom:Double
+    public let topColor,bottomColor:ChartColor
+    public init(start:Date,end:Date,upperStart:Double,upperEnd:Double,lowerStart:Double,lowerEnd:Double,gradientTop:Double,gradientBottom:Double,topColor:ChartColor,bottomColor:ChartColor) {
+        self.start=start;self.end=end;self.upperStart=upperStart;self.upperEnd=upperEnd
+        self.lowerStart=lowerStart;self.lowerEnd=lowerEnd;self.gradientTop=gradientTop;self.gradientBottom=gradientBottom
+        self.topColor=topColor;self.bottomColor=bottomColor
+    }
+}
+public struct IndicatorPaintedCandle: Hashable, Sendable {
+    public let time:Date
+    public let open,high,low,close:Double
+    public let body,wick,border:ChartColor
+    public let hollow:Bool
+    public init(time:Date,open:Double,high:Double,low:Double,close:Double,body:ChartColor,wick:ChartColor,border:ChartColor,hollow:Bool=false) {
+        self.time=time;self.open=open;self.high=high;self.low=low;self.close=close
+        self.body=body;self.wick=wick;self.border=border;self.hollow=hollow
+    }
+}
+public struct IndicatorBadge: Hashable, Sendable {
+    public let time:Date
+    public let value:Double
+    public let text:String
+    public let foreground:ChartColor
+    public let background:ChartColor?
+    public let fontSize:Double
+    public let pointer:String
+    public init(time:Date,value:Double,text:String,foreground:ChartColor,background:ChartColor?=nil,fontSize:Double=11,pointer:String="none") {
+        self.time=time;self.value=value;self.text=text;self.foreground=foreground;self.background=background;self.fontSize=fontSize;self.pointer=pointer
+    }
+}
+
 /// Everything an indicator wants drawn.
 public struct IndicatorOutput: Sendable, Equatable {
     /// Lines.
@@ -321,6 +356,9 @@ public struct IndicatorOutput: Sendable, Equatable {
     public var statusText: String?
     /// Numeric legend series, never drawn or included in the price domain.
     public var legendValues: [IndicatorLine]
+    public var gradientStrips:[IndicatorGradientStrip]
+    public var paintedCandles:[IndicatorPaintedCandle]
+    public var badges:[IndicatorBadge]
 
     /// Creates an output.
     public init(
@@ -333,7 +371,10 @@ public struct IndicatorOutput: Sendable, Equatable {
         signals: [IndicatorSignal] = [],
         segmentSeries: [IndicatorSegmentSeries] = [],
         statusText: String? = nil,
-        legendValues: [IndicatorLine] = []
+        legendValues: [IndicatorLine] = [],
+        gradientStrips:[IndicatorGradientStrip] = [],
+        paintedCandles:[IndicatorPaintedCandle] = [],
+        badges:[IndicatorBadge] = []
     ) {
         self.lines = lines
         self.bands = bands
@@ -345,6 +386,7 @@ public struct IndicatorOutput: Sendable, Equatable {
         self.segmentSeries = segmentSeries
         self.statusText = statusText
         self.legendValues = legendValues
+        self.gradientStrips=gradientStrips;self.paintedCandles=paintedCandles;self.badges=badges
     }
 
     /// An output with nothing to draw.
@@ -358,6 +400,7 @@ public struct IndicatorOutput: Sendable, Equatable {
             && histograms.allSatisfy { $0.bars.isEmpty }
             && sticks.isEmpty && signals.isEmpty
             && segmentSeries.allSatisfy { $0.segments.isEmpty }
+            && gradientStrips.isEmpty && paintedCandles.isEmpty && badges.isEmpty
     }
 
     /// The lowest and highest plotted value whose time falls in `range` (bounds inclusive), for autoscaling.
@@ -410,6 +453,11 @@ public struct IndicatorOutput: Sendable, Equatable {
             for segment in series.visible(in:range) {
                 if let (a,b) = segment.clipped(to:range) { include(a.value); include(b.value) }
             }
+        }
+        for candle in paintedCandles where range.contains(candle.time) {include(candle.high);include(candle.low)}
+        for badge in badges where range.contains(badge.time) {include(badge.value)}
+        for strip in gradientStrips where strip.end>=range.lowerBound && strip.start<=range.upperBound {
+            include(strip.upperStart);include(strip.upperEnd);include(strip.lowerStart);include(strip.lowerEnd)
         }
         return low <= high ? low...high : nil
     }

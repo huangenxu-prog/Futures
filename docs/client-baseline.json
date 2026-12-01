@@ -136,9 +136,9 @@
     "Vendor/TradingChart/Sources/TradingChart/View/DrawingViews.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
     "Vendor/TradingChart/Sources/TradingChart/View/HistoryLoadingBadge.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
     "Vendor/TradingChart/Sources/TradingChart/View/IndicatorBar.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
-    "Vendor/TradingChart/Sources/TradingChart/View/IndicatorPane.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
-    "Vendor/TradingChart/Sources/TradingChart/View/IndicatorSignalLayer.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
-    "Vendor/TradingChart/Sources/TradingChart/View/MainChartPane.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
+    "Vendor/TradingChart/Sources/TradingChart/View/IndicatorPane.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation. Owner-approved PineTS generic native drawing primitives and adapter; no layout, gesture or trade changes; not yet activated.",
+    "Vendor/TradingChart/Sources/TradingChart/View/IndicatorSignalLayer.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation. Owner-approved PineTS generic native drawing primitives and adapter; no layout, gesture or trade changes; not yet activated.",
+    "Vendor/TradingChart/Sources/TradingChart/View/MainChartPane.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation. Owner-approved PineTS generic native drawing primitives and adapter; no layout, gesture or trade changes; not yet activated.",
     "Vendor/TradingChart/Sources/TradingChart/View/PaneAxes.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
     "Vendor/TradingChart/Sources/TradingChart/View/PaneOverlays.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
     "Vendor/TradingChart/Sources/TradingChart/View/PriceBadgeOverlay.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.; Owner-approved compact native TradingChart current-price badge; preserve measured width probe and live-edge action.",
@@ -162,7 +162,7 @@
     "Vendor/TradingChart/Sources/TradingChartCore/Drawing/DrawingTool.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
     "Vendor/TradingChart/Sources/TradingChartCore/Drawing/DrawingToolRegistry.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
     "Vendor/TradingChart/Sources/TradingChartCore/Drawing/ExtendedDrawingTool.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
-    "Vendor/TradingChart/Sources/TradingChartCore/Indicators.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
+    "Vendor/TradingChart/Sources/TradingChartCore/Indicators.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation. Owner-approved PineTS generic native drawing primitives and adapter; no layout, gesture or trade changes; not yet activated.",
     "Vendor/TradingChart/Sources/TradingChartCore/Search.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
     "Vendor/TradingChart/Sources/TradingChartCore/SeriesStyle.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
     "Vendor/TradingChart/Sources/TradingChartCore/TradingChartCore.docc/TradingChartCore.md": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
@@ -187,7 +187,8 @@
     "App/Views/TradingChartHost.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.; Owner-approved compact native TradingChart current-price badge; preserve measured width probe and live-edge action.",
     "App/Models/PinePlotFrame.swift": "Owner-approved PineTS replacement: shared native drawing data contract only; no activation or unrelated chart changes.",
     "App/Models/PineFormulaRuntime.swift": "Owner-approved PineTS replacement; background worker and bounded latest-only scheduling, not yet activated in chart hosts.",
-    "App/Models/PineIndicatorScheduler.swift": "Owner-approved PineTS replacement; background worker and bounded latest-only scheduling, not yet activated in chart hosts."
+    "App/Models/PineIndicatorScheduler.swift": "Owner-approved PineTS replacement; background worker and bounded latest-only scheduling, not yet activated in chart hosts.",
+    "App/Models/PineTradingChartAdapter.swift": " Owner-approved PineTS generic native drawing primitives and adapter; no layout, gesture or trade changes; not yet activated."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "f85401069563a97b68e573ff065a191be109e79a",
@@ -343,9 +344,9 @@
     "Vendor/TradingChart/Sources/TradingChart/View/DrawingViews.swift": "608df5acdc96c1fc717c12aefe95f5c95c56e26a",
     "Vendor/TradingChart/Sources/TradingChart/View/HistoryLoadingBadge.swift": "3071c2468cf2e3078c2a510f7b6324cf208aec8b",
     "Vendor/TradingChart/Sources/TradingChart/View/IndicatorBar.swift": "7d7e2bce300a13f3ba7148fa92702d2061955cf1",
-    "Vendor/TradingChart/Sources/TradingChart/View/IndicatorPane.swift": "7916d011cbcbccc2806a1a3a699b518b50360e56",
-    "Vendor/TradingChart/Sources/TradingChart/View/IndicatorSignalLayer.swift": "d42a6fa953ef596f2570bc4da669d72c8bc0b285",
-    "Vendor/TradingChart/Sources/TradingChart/View/MainChartPane.swift": "935f999fee2350b953cdf31722f1017114c14192",
+    "Vendor/TradingChart/Sources/TradingChart/View/IndicatorPane.swift": "682394895840f0f8134ab6a934d2c9130d135ba6",
+    "Vendor/TradingChart/Sources/TradingChart/View/IndicatorSignalLayer.swift": "505bd3d85357f1e423f312ae06f98d42835ea3be",
+    "Vendor/TradingChart/Sources/TradingChart/View/MainChartPane.swift": "497dc82c17072ad896e163320ecb772590bb548a",
     "Vendor/TradingChart/Sources/TradingChart/View/PaneAxes.swift": "19add0b50b429a5c811a139b495de76e1fe1587a",
     "Vendor/TradingChart/Sources/TradingChart/View/PaneOverlays.swift": "5147aad8c615c984d6d82b6596f1d350b52ebdf1",
     "Vendor/TradingChart/Sources/TradingChart/View/PriceBadgeOverlay.swift": "b15801d33b141a1ddef71df45c65943fa8a76656",
@@ -369,7 +370,7 @@
     "Vendor/TradingChart/Sources/TradingChartCore/Drawing/DrawingTool.swift": "98039b899e3eeebf7f3ed4034c78ce9feeca1bd8",
     "Vendor/TradingChart/Sources/TradingChartCore/Drawing/DrawingToolRegistry.swift": "fe077894b9088a63a13bfd7fb741851a4ff76fa9",
     "Vendor/TradingChart/Sources/TradingChartCore/Drawing/ExtendedDrawingTool.swift": "25d260aa4c5d4cca760995179c318ba3e10bff4c",
-    "Vendor/TradingChart/Sources/TradingChartCore/Indicators.swift": "39f2b5cbe723181f1ce0d323719791471b836021",
+    "Vendor/TradingChart/Sources/TradingChartCore/Indicators.swift": "f4bd1f26c49298611cce1d86ea37830e7ab1f192",
     "Vendor/TradingChart/Sources/TradingChartCore/Search.swift": "67c2423e8a23dae2e92534a23d843d1e50caa1b6",
     "Vendor/TradingChart/Sources/TradingChartCore/SeriesStyle.swift": "48ebafd0937b27a92d2715e079cb5f8a8135c820",
     "Vendor/TradingChart/Sources/TradingChartCore/TradingChartCore.docc/TradingChartCore.md": "e191b6c01a37d8845982d7569b2a64878f2d7e91",
@@ -385,6 +386,7 @@
     "Vendor/TradingChart/Sources/TradingChartIndicators/Volume.swift": "e18e8701d67d678c13ada90cdbb50ca17b6e0b66",
     "App/Models/PinePlotFrame.swift": "b03753b632bb29404345e6c566553c82904c6133",
     "App/Models/PineFormulaRuntime.swift": "7de1ff1c046afc326bb4a899fc9f94de9495f8e9",
-    "App/Models/PineIndicatorScheduler.swift": "10384f68a1e990d089efd7bab4de8d5a7cb03298"
+    "App/Models/PineIndicatorScheduler.swift": "10384f68a1e990d089efd7bab4de8d5a7cb03298",
+    "App/Models/PineTradingChartAdapter.swift": "66c8024f9785064b449881a3c41586436e185301"
   }
 }
