@@ -22,6 +22,7 @@ struct FormulaEditorView: View {
     @State private var command = ""
     @State private var commandID = 0
     @State private var showFind = false
+    @State private var showSource = false
     @State private var copiedSource = false
     @State private var query = ""
     @State private var showPreview = false
@@ -53,6 +54,14 @@ struct FormulaEditorView: View {
                     }
 
                 }.font(.subheadline).padding(12).background(Color.primary.opacity(0.055),in:RoundedRectangle(cornerRadius:10))
+                parameterSection
+                if draft.pine == true {
+                    Button { showSource.toggle() } label: {
+                        HStack { Text("编辑公式源码"); Spacer(); Image(systemName:showSource ? "chevron.up" : "chevron.down") }
+                            .padding(12).background(Color.primary.opacity(0.055),in:RoundedRectangle(cornerRadius:10))
+                    }.buttonStyle(.plain)
+                }
+                if draft.pine != true || showSource {
                 HStack {
                     Text("公式编辑").font(.subheadline.weight(.semibold)).foregroundStyle(MarketPalette.accent)
                     Spacer()
@@ -121,20 +130,6 @@ struct FormulaEditorView: View {
                         }.font(.caption).foregroundStyle(MarketPalette.muted).frame(maxWidth:.infinity,alignment:.leading)
                     }.frame(maxHeight:150)
                 }
-                if let metadata {
-                    ForEach(metadata.inputs) { input in
-                        if input.type == "bool" {
-                            Toggle(input.name,isOn:Binding(get:{parameterBinding(input).wrappedValue.lowercased()=="true"},set:{parameterBinding(input).wrappedValue=$0 ? "true":"false"}))
-                        } else {
-                            HStack {
-                                Text(input.name)
-                                Spacer()
-                                TextField(input.type, text: parameterBinding(input))
-                                    .multilineTextAlignment(.trailing)
-                                    .autocorrectionDisabled()
-                            }
-                        }
-                    }
                 }
                 Button { dismissInput(); if showPreview { showPreview=false } else { validate(preview:true) } } label: {
                     HStack { Text("效果预览"); Spacer(); Image(systemName:showPreview ? "chevron.up" : "chevron.down") }.padding(12).background(Color.primary.opacity(0.055),in:RoundedRectangle(cornerRadius:10))
@@ -163,8 +158,11 @@ struct FormulaEditorView: View {
                         dismissInput()
                         validate(save:true)
                     }
-                    .disabled(checking || draft.source.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                    .disabled(checking || draft.source.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !parametersValid)
                 }
+            }
+            .task {
+                if draft.pine == true && !draft.source.isEmpty { await loadParameters() }
             }
             .onChange(of:draft.compilationIdentity) { _,_ in result = nil; errorRange = nil; showPreview = false }
             .onChange(of:draft.source) { _,_ in metadata=nil;draft.parameters=nil;copiedSource=false }
@@ -183,21 +181,34 @@ struct FormulaEditorView: View {
 
     private func colorToken(_ hex:String) -> String { "#"+hex }
 
-    private func parameterBinding(_ input: PinePlotFrame.Metadata.Input) -> Binding<String> {
-        func existing() -> [String:Any] {
-            guard let raw=draft.parameters, let data=raw.data(using:.utf8) else { return [:] }
-            return (try? JSONSerialization.jsonObject(with:data) as? [String:Any]) ?? [:]
+    private var storedInputs: [String:Any] {
+        guard let raw=draft.parameters, let data=raw.data(using:.utf8) else { return [:] }
+        return (try? JSONSerialization.jsonObject(with:data) as? [String:Any]) ?? [:]
+    }
+
+    private func valueText(_ value:PinePlotValue?) -> String {
+        if let bool=value?.bool { return bool ? "true":"false" }
+        if let number=value?.number {
+            if let integer=Int(exactly:number) { return String(integer) }
+            return String(number)
         }
-        return Binding(get:{
-            if let value=existing()[input.id] { return String(describing:value) }
-            if let value=input.defval?.bool { return value ? "true" : "false" }
-            if let value=input.defval?.number { return String(value) }
-            return input.defval?.text ?? ""
+        return value?.text ?? ""
+    }
+
+    private func parameterBinding(_ input:PinePlotFrame.Metadata.Input) -> Binding<String> {
+        Binding(get:{
+            if let value=storedInputs[input.id] {
+                if input.type == "bool", let bool=value as? Bool { return bool ? "true":"false" }
+                return String(describing:value)
+            }
+            return valueText(input.defval)
         },set:{ text in
-            var inputs=existing()
+            var inputs=storedInputs
             switch input.type {
             case "int","time": inputs[input.id]=Int(text) as Any? ?? text
-            case "float","price": inputs[input.id]=Double(text) as Any? ?? text
+            case "float","price":
+                if let number=Double(text),number.isFinite { inputs[input.id]=number }
+                else { inputs[input.id]=text }
             case "bool": inputs[input.id]=Bool(text.lowercased()) as Any? ?? text
             default: inputs[input.id]=text
             }
@@ -206,6 +217,109 @@ struct FormulaEditorView: View {
             }
         })
     }
+
+    private var parametersValid:Bool {
+        guard let metadata else { return true }
+        return metadata.inputs.allSatisfy { input in
+            guard storedInputs[input.id] != nil else { return true }
+            let text=parameterBinding(input).wrappedValue
+            switch input.type {
+            case "int","time": return Int(text) != nil
+            case "float","price": return Double(text)?.isFinite == true
+            case "bool": return Bool(text.lowercased()) != nil
+            default:return true
+            }
+        }
+    }
+
+    private func inputColor(_ value:String) -> Color? {
+        let hex=value.hasPrefix("#") ? String(value.dropFirst()):value
+        guard (hex.count==6 || hex.count==8),let n=UInt32(hex,radix:16) else{return nil}
+        let rgb=hex.count==8 ? n >> 8:n
+        let alpha=hex.count==8 ? Double(n & 255)/255:1
+        return Color(red:Double((rgb >> 16)&255)/255,green:Double((rgb >> 8)&255)/255,blue:Double(rgb&255)/255,opacity:alpha)
+    }
+
+    private func colorBinding(_ input:PinePlotFrame.Metadata.Input) -> Binding<Color> {
+        let binding=parameterBinding(input)
+        return Binding(get:{inputColor(binding.wrappedValue) ?? .gray},set:{color in
+            var r:CGFloat=0,g:CGFloat=0,b:CGFloat=0,a:CGFloat=0
+            guard UIColor(color).getRed(&r,green:&g,blue:&b,alpha:&a) else{return}
+            func byte(_ x:CGFloat)->Int { Int((min(1,max(0,x))*255).rounded()) }
+            let rgb=String(format:"#%02X%02X%02X",byte(r),byte(g),byte(b))
+            binding.wrappedValue=byte(a)==255 ? rgb:rgb+String(format:"%02X",byte(a))
+        })
+    }
+
+    @ViewBuilder private func parameterRow(_ input:PinePlotFrame.Metadata.Input)->some View {
+        let binding=parameterBinding(input)
+        if input.type=="bool" {
+            Toggle(input.name,isOn:Binding(get:{binding.wrappedValue.lowercased()=="true"},set:{binding.wrappedValue=$0 ? "true":"false"}))
+        } else if input.type=="color", inputColor(binding.wrappedValue) != nil {
+            ColorPicker(input.name,selection:colorBinding(input),supportsOpacity:true)
+        } else if let options=input.options, !options.isEmpty, options.allSatisfy({!valueText($0).isEmpty}) {
+            Picker(input.name,selection:binding) {
+                if !options.contains(where:{valueText($0)==binding.wrappedValue}) {
+                    Text(binding.wrappedValue).tag(binding.wrappedValue)
+                }
+                ForEach(Array(options.enumerated()),id:\.offset) { item in
+                    Text(valueText(item.element)).tag(valueText(item.element))
+                }
+            }.pickerStyle(.menu)
+        } else {
+            HStack {
+                Text(input.name)
+                Spacer()
+                TextField(input.type,text:binding)
+                    .multilineTextAlignment(.trailing)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(["int","float","price","time"].contains(input.type) ? .numbersAndPunctuation:.default)
+            }
+        }
+    }
+
+    @ViewBuilder private var parameterSection:some View {
+        if checking && metadata == nil {
+            HStack { ProgressView();Text("正在读取指标参数…").font(.caption) }
+        } else if let metadata {
+            VStack(alignment:.leading,spacing:10) {
+                HStack {
+                    Text("指标参数").font(.subheadline.weight(.semibold)).foregroundStyle(MarketPalette.accent)
+                    Spacer()
+                    Button("恢复默认") { draft.parameters=nil }.font(.caption).disabled(draft.parameters==nil)
+                }
+                if metadata.inputs.isEmpty { Text("此公式没有可调参数").font(.caption).foregroundStyle(MarketPalette.muted) }
+                ForEach(metadata.inputs) { input in
+                    parameterRow(input)
+                }
+                if !parametersValid { Text("请输入有效的数字参数").font(.caption).foregroundStyle(.red) }
+            }.font(.subheadline).padding(12).background(Color.primary.opacity(0.055),in:RoundedRectangle(cornerRadius:10))
+        } else if draft.pine == true {
+            Button("重新读取指标参数") { validate() }.font(.subheadline)
+            if let result { Text(result).font(.caption).foregroundStyle(.red) }
+        }
+    }
+
+    @MainActor private func loadParameters() async {
+        guard !checking,let market,!market.bars.isEmpty else {
+            if metadata==nil { result="暂无有效K线，无法读取指标参数" }
+            return
+        }
+        let formula=draft
+        checking=true
+        defer { checking=false }
+        do {
+            let frame=try await PineFormulaRuntime.shared.evaluate(market.request(for:formula))
+            guard !Task.isCancelled,draft.compilationIdentity==formula.compilationIdentity else{return}
+            guard let info=frame.metadata else{throw PineRuntimeFailure(message:"无法读取指标声明")}
+            metadata=info
+        } catch is CancellationError {
+        } catch {
+            if draft.compilationIdentity==formula.compilationIdentity {result=error.localizedDescription}
+        }
+    }
+
     private func runCommand(_ value:String) { command=value;commandID += 1 }
     private func findNext() {
         guard !query.isEmpty else { return }
@@ -238,6 +352,7 @@ struct FormulaEditorView: View {
 
     private func validate(save:Bool=false,preview:Bool=false) {
         guard !checking else { return }
+        guard parametersValid else { result="请输入有效的数字参数";passed=false;return }
         guard let market, !market.bars.isEmpty else {
             passed=false; result="请从有真实K线的合约页进入，检查或预览此指标。"; return
         }

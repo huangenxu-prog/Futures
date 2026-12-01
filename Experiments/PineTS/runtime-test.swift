@@ -21,6 +21,32 @@ import Foundation
         let first=try await runtime.evaluate(request("//@version=6\nindicator(\"Test\")\nplot(close,\"Close\")\nplot(syminfo.mintick,\"Tick\")"))
         try require(first.entry("Close")?.points.count==1200,"Missing close data")
         try require(first.entry("Tick")?.points.last?.value.number==0.01,"Incorrect symbol metadata")
+        let parameterSource="""
+        //@version=6
+        indicator("Parameter test")
+        n=input.int(10,"周期")
+        k=input.float(1.5,"倍数")
+        enabled=input.bool(true,"显示")
+        plot(enabled ? n*k : 0,"Parameter output")
+        """
+        var parameterRequest=request(parameterSource)
+        let defaults=try await runtime.evaluate(parameterRequest)
+        let inputs=defaults.metadata?.inputs ?? []
+        try require(inputs.count==3,"Missing Pine input metadata")
+        try require(inputs.map(\.name)==["周期","倍数","显示"],"Wrong Pine input names")
+        try require(defaults.entry("Parameter output")?.points.last?.value.number==15,"Wrong default inputs")
+        let overrides:[String:Any]=[inputs[0].id:20,inputs[1].id:2.5,inputs[2].id:true]
+        parameterRequest.inputJSON=String(decoding:try JSONSerialization.data(withJSONObject:overrides),as:UTF8.self)
+        let changed=try await runtime.evaluate(parameterRequest)
+        try require(changed.entry("Parameter output")?.points.last?.value.number==50,"Input overrides did not apply")
+        let off:[String:Any]=[inputs[0].id:20,inputs[1].id:2.5,inputs[2].id:false]
+        parameterRequest.inputJSON=String(decoding:try JSONSerialization.data(withJSONObject:off),as:UTF8.self)
+        let disabled=try await runtime.evaluate(parameterRequest)
+        try require(disabled.entry("Parameter output")?.points.last?.value.number==0,"Boolean override did not apply")
+        parameterRequest.inputJSON=nil
+        let restored=try await runtime.evaluate(parameterRequest)
+        try require(restored.entry("Parameter output")?.points.last?.value.number==15,"Reset to defaults failed")
+        print("PINE_INPUT_PARAMETER_ROUNDTRIP_OK")
         let fixture=try String(contentsOfFile:args[2],encoding:.utf8)
         let start=Date()
         let output=try await runtime.evaluate(request(fixture))

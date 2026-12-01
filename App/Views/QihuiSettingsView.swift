@@ -18,7 +18,7 @@ struct QihuiSettingsView: View {
     @State private var marketConfigured = false
     @State private var marketKey = ""
     @State private var marketKeyError = false
-    private enum SettingsRoute:Hashable { case strategy,indicators }
+    private enum SettingsRoute:Hashable { case strategy }
     @State private var route:SettingsRoute?
     private func groupHeader(_ group: SettingsGroup, _ title: String, icon: String) -> some View {
         Section {
@@ -81,15 +81,6 @@ struct QihuiSettingsView: View {
                 if expandedGroup == .quote { QuoteAppearanceFields() }
                 groupHeader(.candle, "K线样式", icon: "chart.bar.xaxis")
                 if expandedGroup == .candle { CandleAppearanceFields() }
-                Section {
-                    Button { route = .indicators } label: {
-                        HStack(spacing:12) {
-                            Image(systemName:"chart.xyaxis.line").frame(width:24).foregroundStyle(MarketPalette.accent)
-                            Text("指标管理").foregroundStyle(MarketPalette.ink)
-                            Spacer(); Image(systemName:"chevron.right").foregroundStyle(MarketPalette.muted)
-                        }.frame(minHeight:35).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                }
                 groupHeader(.chart, "图表与策略", icon: "chart.xyaxis.line")
                 if expandedGroup == .chart {
                 Section {
@@ -141,9 +132,6 @@ struct QihuiSettingsView: View {
                 switch destination {
                 case .strategy:
                     StrategyCenterView(instruments:instruments,favoriteIDs:favoriteIDs,mainCodes:mainCodes)
-                        .environment(\.qihuiInPageStack,true)
-                case .indicators:
-                    IndicatorSettingsView(settings:ChartDisplaySettings.load(),onExit:{route=nil}) { $0.save() }
                         .environment(\.qihuiInPageStack,true)
                 }
             }
