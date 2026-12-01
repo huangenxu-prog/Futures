@@ -19,17 +19,31 @@ jobs:
         working-directory: Experiments/VelaDemo
         run: |
           set -euo pipefail
-          npm install --ignore-scripts --no-audit --no-fund --save-exact @luxalgo/vela@0.10.20 @luxalgo/vela-pinets@0.3.5 pinets@0.14.0
+          # Published browser globals already include their runtime and worker.
+          # Do not install the ESM package peer graph for a script-tag demo.
+          tmp="$(mktemp -d)"
+          fetch_package() {
+            local package="$1" dest="$2" tarball
+            mkdir -p "$dest"
+            tarball="$(npm pack "$package" --ignore-scripts --silent --pack-destination "$tmp")"
+            tar -xzf "$tmp/$tarball" --strip-components=1 -C "$dest"
+          }
+          fetch_package '@luxalgo/vela@0.10.20' "$tmp/vela"
+          fetch_package '@luxalgo/vela-pinets@0.3.5' "$tmp/addon"
           mkdir -p Web/licenses
-          cp node_modules/@luxalgo/vela/dist/vela.global.min.js Web/
-          cp node_modules/@luxalgo/vela-pinets/dist/vela-pinets.global.min.js Web/
-          cp node_modules/@luxalgo/vela/LICENSE Web/licenses/Vela.txt
-          cp node_modules/@luxalgo/vela/NOTICE Web/licenses/Vela-NOTICE.txt
-          cp node_modules/@luxalgo/vela-pinets/LICENSE Web/licenses/Vela-PineTS.txt
-          cp node_modules/pinets/LICENSE Web/licenses/PineTS.txt
+          cp "$tmp/vela/dist/vela.global.min.js" Web/
+          cp "$tmp/addon/dist/vela-pinets.global.min.js" Web/
+          cp "$tmp/vela/LICENSE" Web/licenses/Vela.txt
+          cp "$tmp/vela/NOTICE" Web/licenses/Vela-NOTICE.txt
+          cp "$tmp/addon/LICENSE" Web/licenses/Vela-PineTS-AGPL.txt
+          cp "$tmp/vela/package.json" Web/licenses/Vela-package.json
+          cp "$tmp/addon/package.json" Web/licenses/Vela-PineTS-package.json
+          printf '%s\n' 'PineTS is embedded in the official Vela-PineTS browser bundle; AGPL-3.0.' 'Corresponding upstream source: https://github.com/LuxAlgo/Vela-pinets and https://github.com/LuxAlgo/PineTS' > Web/licenses/PineTS-source.txt
           node -e 'const fs=require("fs");fs.writeFileSync("Web/fixture.js","window.BRT_SOURCE="+JSON.stringify(fs.readFileSync("../PineTS/fixtures/uptrick-brt.pine","utf8"))+";")'
           cp ../PineTS/fixtures/uptrick-brt.pine Web/licenses/uptrick-brt.pine
-          npm ls @luxalgo/vela @luxalgo/vela-pinets pinets
+          node --check Web/vela.global.min.js
+          node --check Web/vela-pinets.global.min.js
+          shasum -a 256 Web/*.js
       - name: Build standalone device app
         working-directory: Experiments/VelaDemo
         run: |
