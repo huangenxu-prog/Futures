@@ -156,7 +156,7 @@
     "App/Models/MovingAverageConfiguration.swift": "Owner-approved old runtime removal; retain Pine-only contracts and numerical parity.",
     "App/Models/PineBacktestSignals.swift": "Owner-approved migration of strategy formula signal calculation to PineTS; preserve Backtrader service, trading risk parameters and existing layout.",
     "App/Models/VelaStudy.swift": "Owner-approved single Vela chart migration; preserve existing transport and settings.",
-    "App/Views/VelaChartHost.swift": "Owner-approved single Vela chart migration; preserve existing transport and settings."
+    "App/Views/VelaChartHost.swift": "Owner-approved single Vela chart migration; preserve existing transport and settings.; fix Xcode async evaluateJavaScript overload in history completion, no behavior change."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "f85401069563a97b68e573ff065a191be109e79a",
@@ -322,6 +322,6 @@
     "App/Models/NativeFuturesIndicatorMath.swift": "6a0a4bd41c7c0f82cf9a9cbae406d5ab5765e003",
     "App/Models/PineBacktestSignals.swift": "68de39885da7718bf0bf127145bdfee72b73fb68",
     "App/Models/VelaStudy.swift": "dd28f9cf30ed1183e0900ea1df1b41aa8fcd4cf4",
-    "App/Views/VelaChartHost.swift": "f67379a677292fa0ba05c0e604d942de8688a322"
+    "App/Views/VelaChartHost.swift": "a804d5126a9396e32008625151475a57a622d667"
   }
 }

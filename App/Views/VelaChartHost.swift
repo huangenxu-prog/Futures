@@ -236,8 +236,8 @@ struct VelaSurface:UIViewRepresentable {
                     do {
                         let bars=try await parent.onHistory(before.int64Value/1000,count)
                         guard !closed,let data=try? JSONEncoder().encode(bars) else{return}
-                        web?.evaluateJavaScript("window.qihuiHistory(\(id),"+String(decoding:data,as:UTF8.self)+",false)")
-                    }catch{web?.evaluateJavaScript("window.qihuiHistory(\(id),[],true)")}
+                        web?.evaluateJavaScript("window.qihuiHistory(\(id),"+String(decoding:data,as:UTF8.self)+",false)",completionHandler:nil)
+                    }catch{web?.evaluateJavaScript("window.qihuiHistory(\(id),[],true)",completionHandler:nil)}
                 }
             default:break
             }
