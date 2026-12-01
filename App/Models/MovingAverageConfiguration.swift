@@ -64,16 +64,6 @@ struct AdditionalMovingAverage: Codable, Equatable, Identifiable, Sendable {
         default: return "\(type.title)\(period)"
         }
     }
-    /// The native MA/EMA/WMA retain their original initialization convention.
-    /// New choices reuse the tested formula engine and the close price.
-    func expression() throws -> String {
-        guard isValid else { throw FormulaFailure("均线参数无效") }
-        switch type {
-        case .dma: return "DMA(C,\(alphaLiteral))"
-        case .smoothSMA: return "SMA(C,\(period),\(smoothingWeight))"
-        default: return "\(type.title)(C,\(period))"
-        }
-    }
 }
 
 

@@ -1,6 +1,0 @@
-module CTALib {
-    header "ta_common.h"
-    header "ta_func.h"
-    header "qihui_talib_bridge.h"
-    export *
-}

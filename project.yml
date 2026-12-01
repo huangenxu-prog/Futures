@@ -9,10 +9,6 @@ packages:
     path: Vendor/TradingChart
   CandleKit:
     path: .native-chart-deps/CandleKit
-  CTALib:
-    path: Vendor/CTALib
-  CLuaFormula:
-    path: Vendor/CLuaFormula
 settings:
   base:
     SWIFT_VERSION: "5.9"
@@ -30,10 +26,6 @@ targets:
         product: TradingChart
       - package: CandleKit
         product: CandleKit
-      - package: CTALib
-        product: CTALib
-      - package: CLuaFormula
-        product: CLuaFormula
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.huangenxu.futures

@@ -18,7 +18,7 @@ limitations under the License.
 
 
 
-TA-Lib 0.6.4 (https://github.com/TA-Lib/ta-lib), original C source subset
+Native SAR recurrence adapted from TA-Lib 0.6.4 (https://github.com/TA-Lib/ta-lib); BSD notice retained. No TA-Lib C library is linked.
 Copyright (c) 1999-2024, Mario Fortier
 
 Redistribution and use in source and binary forms, with or without

@@ -27,6 +27,14 @@ jobs:
       - name: Verify frozen client source baseline
         run: python3 scripts/check-client-baseline.py
 
+      - name: Verify only PineTS is linked for user formulas
+        run: |
+          test ! -e Vendor/CTALib
+          test ! -e Vendor/CLuaFormula
+          if git grep -nE 'import (CTALib|CLuaFormula)|FormulaProgram|LuaFormulaRuntime|TALibMath|FormulaComposerView|FormulaComposition' -- App project.yml; then
+            echo "Legacy execution reference remains"; exit 1
+          fi
+
       - name: Select Xcode
         run: |
           sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
@@ -35,31 +43,15 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Build and verify upstream TA-Lib numerical core
-        run: bash scripts/build-talib-host.sh
-
-      - name: Build pinned Lua and verify sandbox
-        run: bash scripts/test-lua-formula.sh --prepare-ios
-
       - name: Verify Backtrader strategy contract
         run: |
-          swiftc -O -I Vendor/CTALib/Sources/CTALib/include -L "$RUNNER_TEMP/qihui-talib" -I Vendor/CLuaFormula/include -L "$RUNNER_TEMP/qihui-lua" -lqihuilua -lqihuitalib App/Models/TALibMath.swift App/Models/LuaFormulaRuntime.swift App/Models/FormulaEngine.swift App/Models/FormulaComposition.swift App/Models/FuturesBacktest.swift scripts/StrategySelfTest.swift -o /tmp/strategy-test
+          swiftc -O App/Models/FormulaEngine.swift App/Models/FuturesBacktest.swift scripts/StrategySelfTest.swift -o /tmp/strategy-test
           /tmp/strategy-test
           swiftc App/Models/MarketBar.swift App/Models/IntradaySession.swift scripts/IntradaySessionSelfTest.swift -o /tmp/intraday-test
           /tmp/intraday-test
           swiftc App/Models/PaperTrading.swift scripts/PaperTradingSelfTest.swift -o /tmp/paper-trading-test
           /tmp/paper-trading-test
 
-
-      - name: Verify sandboxed formula engine
-        run: |
-          swiftc -O -I Vendor/CTALib/Sources/CTALib/include -L "$RUNNER_TEMP/qihui-talib" -I Vendor/CLuaFormula/include -L "$RUNNER_TEMP/qihui-lua" -lqihuilua -lqihuitalib App/Models/TALibMath.swift App/Models/LuaFormulaRuntime.swift App/Models/FormulaEngine.swift App/Models/FormulaComposition.swift App/Models/MovingAverageConfiguration.swift scripts/FormulaEngineSelfTest.swift -o /tmp/formula-engine
-          /tmp/formula-engine
-
-      - name: Compare native moving averages against previous Lua numerical outputs
-        run: |
-          swiftc -O -I Vendor/CTALib/Sources/CTALib/include -L "$RUNNER_TEMP/qihui-talib" -I Vendor/CLuaFormula/include -L "$RUNNER_TEMP/qihui-lua" -lqihuilua -lqihuitalib App/Models/TALibMath.swift App/Models/LuaFormulaRuntime.swift App/Models/FormulaEngine.swift App/Models/FormulaComposition.swift App/Models/MovingAverageConfiguration.swift Experiments/PineTS/native-average-parity.swift -o "$RUNNER_TEMP/native-average-parity"
-          "$RUNNER_TEMP/native-average-parity"
 
       - name: Verify futures indicator calculations
         run: |
@@ -92,9 +84,9 @@ jobs:
         run: |
           swiftc App/Models/MarketBar.swift App/Models/KlineStartupMerge.swift scripts/KlineStartupMergeSelfTest.swift -o /tmp/kline-startup-merge-test
           /tmp/kline-startup-merge-test
-      - name: Verify independent KLineChart formula and TA-Lib output
+      - name: Verify native built-in output and Pine-only preference migration
         run: |
-          swiftc -O -I Vendor/CTALib/Sources/CTALib/include -L "$RUNNER_TEMP/qihui-talib" -I Vendor/CLuaFormula/include -L "$RUNNER_TEMP/qihui-lua" -lqihuilua -lqihuitalib App/Models/TALibMath.swift App/Models/LuaFormulaRuntime.swift App/Models/FormulaEngine.swift App/Models/FormulaComposition.swift App/Models/MovingAverageConfiguration.swift App/Models/FuturesIndicatorMath.swift App/Models/NativeFuturesIndicatorMath.swift App/Models/MarketBar.swift App/Models/ChartDisplaySettings.swift App/Models/KLineIndicatorData.swift scripts/KLineIndicatorDataSelfTest.swift -o "$RUNNER_TEMP/klc-indicator-test"
+          swiftc -O App/Models/FormulaEngine.swift App/Models/MovingAverageConfiguration.swift App/Models/FuturesIndicatorMath.swift App/Models/NativeFuturesIndicatorMath.swift App/Models/MarketBar.swift App/Models/ChartDisplaySettings.swift App/Models/KLineIndicatorData.swift scripts/KLineIndicatorDataSelfTest.swift -o "$RUNNER_TEMP/klc-indicator-test"
           "$RUNNER_TEMP/klc-indicator-test"
       - name: Verify bounded live window
         run: |
@@ -133,8 +125,8 @@ jobs:
         run: |
           APP_PATH="$RUNNER_TEMP/Futures.xcarchive/Products/Applications/Futures.app"
           test -d "$APP_PATH"
+          if /usr/bin/otool -L "$APP_PATH/Futures" | grep -iE 'lib(lua|ta_lib)|CTALib|CLuaFormula'; then exit 1; fi
           mkdir -p "$APP_PATH/ThirdPartyLicenses"
-          cp Vendor/CTALib/LICENSE "$APP_PATH/ThirdPartyLicenses/TA-Lib-BSD.txt"
           cp Vendor/TradingChart/LICENSE "$APP_PATH/ThirdPartyLicenses/TradingChart-MIT.txt"
           cp .native-chart-deps/CandleKit/LICENSE "$APP_PATH/ThirdPartyLicenses/CandleKit-MIT.txt"
           for file in pinets.js offline-runtime.js LICENSE UPSTREAM.txt; do

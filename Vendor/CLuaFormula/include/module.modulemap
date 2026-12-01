@@ -1,4 +1,0 @@
-module CLuaFormula {
-    header "qh_lua_formula.h"
-    export *
-}

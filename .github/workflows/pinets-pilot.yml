@@ -12,6 +12,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -67,13 +69,27 @@ jobs:
         run: |
           cd Vendor/TradingChart
           xcodebuild -scheme TradingChart -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/pine-chart-build" CODE_SIGNING_ALLOWED=NO build
-      - name: Compare native built-in candidate with vendored TA-Lib
+      - name: Prepare historical numerical reference outside App
         run: |
-          bash scripts/build-talib-host.sh
-          swiftc -O -I Vendor/CTALib/Sources/CTALib/include -L "$RUNNER_TEMP/qihui-talib" -lqihuitalib App/Models/TALibMath.swift App/Models/FuturesIndicatorMath.swift App/Models/NativeFuturesIndicatorMath.swift Experiments/PineTS/LegacyFuturesIndicatorReference.swift Experiments/PineTS/native-indicator-parity.swift -o "$RUNNER_TEMP/native-indicator-parity"
+          set -euo pipefail
+          ref="$RUNNER_TEMP/legacy-reference"
+          mkdir -p "$ref"
+          git archive 0d42e29fae9a27547f267005dd9393e00edc9de7 Vendor/CTALib Vendor/CLuaFormula scripts/build-talib-host.sh scripts/test-lua-formula.sh scripts/TALibMathSelfTest.swift scripts/LuaFormulaSelfTest.c App/Models/TALibMath.swift App/Models/LuaFormulaRuntime.swift App/Models/FormulaEngine.swift | tar -x -C "$ref"
+          bash "$ref/scripts/build-talib-host.sh"
+          bash "$ref/scripts/test-lua-formula.sh" --prepare-ios
+          { echo 'import Foundation'; sed -n '/^struct FormulaProgram:/,$p' "$ref/App/Models/FormulaEngine.swift"; } > "$ref/LegacyProgram.swift"
+      - name: Compare production native indicators with historical reference
+        run: |
+          ref="$RUNNER_TEMP/legacy-reference"
+          swiftc -O -I "$ref/Vendor/CTALib/Sources/CTALib/include" -L "$RUNNER_TEMP/qihui-talib" -lqihuitalib "$ref/App/Models/TALibMath.swift" App/Models/FuturesIndicatorMath.swift App/Models/NativeFuturesIndicatorMath.swift Experiments/PineTS/LegacyFuturesIndicatorReference.swift Experiments/PineTS/native-indicator-parity.swift -o "$RUNNER_TEMP/native-indicator-parity"
           "$RUNNER_TEMP/native-indicator-parity"
-      - name: Test Pine backtest signal bridge and native default strategy
+      - name: Compare production native averages with historical reference
         run: |
-          bash scripts/test-lua-formula.sh --prepare-ios
-          swiftc -O -I Vendor/CTALib/Sources/CTALib/include -L "$RUNNER_TEMP/qihui-talib" -I Vendor/CLuaFormula/include -L "$RUNNER_TEMP/qihui-lua" -lqihuilua -lqihuitalib App/Models/TALibMath.swift App/Models/LuaFormulaRuntime.swift App/Models/FormulaEngine.swift App/Models/FormulaComposition.swift App/Models/MovingAverageConfiguration.swift App/Models/FuturesBacktest.swift App/Models/PineBacktestSignals.swift App/Models/PinePlotFrame.swift App/Models/PineFormulaRuntime.swift Experiments/PineTS/pine-backtest-test.swift -framework JavaScriptCore -o "$RUNNER_TEMP/pine-backtest-test"
+          ref="$RUNNER_TEMP/legacy-reference"
+          swiftc -O -I "$ref/Vendor/CTALib/Sources/CTALib/include" -L "$RUNNER_TEMP/qihui-talib" -I "$ref/Vendor/CLuaFormula/include" -L "$RUNNER_TEMP/qihui-lua" -lqihuilua -lqihuitalib "$ref/App/Models/TALibMath.swift" "$ref/App/Models/LuaFormulaRuntime.swift" "$ref/LegacyProgram.swift" App/Models/FormulaEngine.swift App/Models/MovingAverageConfiguration.swift Experiments/PineTS/native-average-parity.swift -o "$RUNNER_TEMP/native-average-parity"
+          "$RUNNER_TEMP/native-average-parity"
+      - name: Test Pine backtest signal bridge and historical default strategy parity
+        run: |
+          ref="$RUNNER_TEMP/legacy-reference"
+          swiftc -O -I "$ref/Vendor/CTALib/Sources/CTALib/include" -L "$RUNNER_TEMP/qihui-talib" -I "$ref/Vendor/CLuaFormula/include" -L "$RUNNER_TEMP/qihui-lua" -lqihuilua -lqihuitalib "$ref/App/Models/TALibMath.swift" "$ref/App/Models/LuaFormulaRuntime.swift" "$ref/LegacyProgram.swift" App/Models/FormulaEngine.swift App/Models/MovingAverageConfiguration.swift App/Models/FuturesBacktest.swift App/Models/PineBacktestSignals.swift App/Models/PinePlotFrame.swift App/Models/PineFormulaRuntime.swift Experiments/PineTS/pine-backtest-test.swift -framework JavaScriptCore -o "$RUNNER_TEMP/pine-backtest-test"
           "$RUNNER_TEMP/pine-backtest-test" "$RUNNER_TEMP/PineRuntime"

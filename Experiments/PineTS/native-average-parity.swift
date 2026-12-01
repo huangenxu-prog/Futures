@@ -23,7 +23,13 @@ import Foundation
                     var average=AdditionalMovingAverage(type:type,period:n)
                     average.weight=min(3,n);average.alpha=0.123456789012345
                     let result=try average.nativeValues(input)
-                    let source="plot('A',"+(try average.expression())+",'auto',1)"
+                    let expression:String
+                    switch type {
+                    case .dma: expression="DMA(C,"+String(format:"%.12f",locale:Locale(identifier:"en_US_POSIX"),average.dynamicAlpha)+")"
+                    case .smoothSMA: expression="SMA(C,\(n),\(average.smoothingWeight))"
+                    default: expression="\(type.title)(C,\(n))"
+                    }
+                    let source="plot('A',"+expression+",'auto',1)"
                     let expected=try FormulaProgram(luaSource:source).evaluate(bars)[0].values
                     guard result.count==expected.count else{throw FormulaFailure("Average size mismatch")}
                     for i in result.indices {

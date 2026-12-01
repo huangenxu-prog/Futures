@@ -246,7 +246,7 @@ struct FormulaEditorView: View {
                     if let warning=output.statusText {result=warning}
                 }
                 if save {
-                    draft.composition=nil;draft.platform=nil;draft.pine=true
+                    draft.pine=true
                     onSave(draft)
                     if let onExit {onExit()} else {dismiss()}
                 }

@@ -11,28 +11,29 @@ struct StrategySelfTest {
         let request = try FuturesBacktest.request(bars:replay,signals:[.init(long:true),.init(),.init(),.init()],p:p,startIndex:0)
         let encoded = try JSONEncoder().encode(request)
         precondition(!encoded.isEmpty)
-        let signals = try FuturesBacktest.formulaSignals("local a,b={},{} for i=1,N do a[i]=C[i]>O[i] and 1 or 0 b[i]=C[i]<O[i] and 1 or 0 end plot('LONG',a,'auto',1) plot('EXIT',b,'auto',1)",bars:bars)
+        func output(_ name:String,_ values:[Double?])->FormulaOutput {
+            .init(name:name,values:values,color:nil,width:1,histogram:false)
+        }
+        let signals = try FuturesBacktest.formulaSignals(outputs:[output("LONG",[0,1,1,0]),output("EXIT",[0,0,0,0])],count:bars.count)
         precondition(!signals[0].long && signals[1].long)
-        let missing = try FuturesBacktest.formulaSignals("plot('LONG',MA(C,3),'auto',1)",bars:bars)
+        let missing = try FuturesBacktest.formulaSignals(outputs:[output("LONG",[nil,nil,1,1])],count:bars.count)
         precondition(missing[0].unavailableInput == "LONG")
         precondition(missing[2].unavailableInput == nil)
         do {
             _ = try FuturesBacktest.request(bars:replay,signals:missing,p:p,startIndex:0)
             preconditionFailure("missing signal silently interpreted as false")
         } catch is FormulaFailure {}
-        let missingMapped = try FuturesBacktest.mappedSignals("plot('A',MA(C,3),'auto',1) plot('B',C,'auto',1)",bars:bars,long:"",short:"",stop:"",crossA:"A",crossB:"B")
+        let missingMapped = try FuturesBacktest.mappedSignals(outputs:[output("A",[nil,nil,1,2]),output("B",[1,2,3,4])],count:bars.count,long:"",short:"",stop:"",crossA:"A",crossB:"B")
         precondition(missingMapped[1].unavailableInput != nil && missingMapped[3].unavailableInput == nil)
-        let zeros = try FuturesBacktest.formulaSignals("plot('LONG',SERIES(0),'auto',1)",bars:bars)
+        let zeros = try FuturesBacktest.formulaSignals(outputs:[output("LONG",[0,0,0,0])],count:bars.count)
         precondition(zeros.allSatisfy { $0.unavailableInput == nil && !$0.long && !$0.short })
-        let missingStop = try FuturesBacktest.formulaSignals("plot('LONG',SERIES(1),'auto',1) plot('STOP',{},'auto',1)",bars:bars)
+        let missingStop = try FuturesBacktest.formulaSignals(outputs:[output("LONG",[1,1,1,1]),output("STOP",[nil,nil,nil,nil])],count:bars.count)
         precondition(missingStop[0].stopPrice?.isNaN == true)
         do {
             _ = try FuturesBacktest.request(bars:replay,signals:missingStop,p:p,startIndex:0)
             preconditionFailure("missing structural stop silently replaced")
         } catch is FormulaFailure {}
-        let line = try FormulaProgram(luaSource:"plot('A',EMA(C,2),'auto',1)")
-        _ = line
-        do { _ = try FuturesBacktest.formulaSignals("plot('A',EMA(C,2),'auto',1)",bars:bars); preconditionFailure("accepted no signals") }
+        do { _ = try FuturesBacktest.formulaSignals(outputs:[output("A",[nil,1,2,3])],count:bars.count); preconditionFailure("accepted no signals") }
         catch is FormulaFailure {}
         let warmed = try FuturesBacktest.request(bars:replay,signals:[.init(long:true),.init(),.init(),.init()],p:p,startIndex:1)
         precondition(!warmed.signals[0].long && warmed.startIndex == 1)

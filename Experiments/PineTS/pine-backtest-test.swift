@@ -23,7 +23,8 @@ import Foundation
             precondition(signals[i].short == (bars[i].close<bars[i-1].close))
             precondition(abs(signals[i].stopPrice!-(bars[i].close-2))<1e-9)
         }
-        let legacy=try FuturesBacktest.formulaSignals("local f=EMA(C,20) local s=EMA(C,50) plot('LONG',CROSS(f,s),'auto',1) plot('SHORT',CROSS(s,f),'auto',1)",bars:bars.map{.init(open:$0.open,high:$0.high,low:$0.low,close:$0.close,volume:$0.volume)})
+        let oldOutputs=try FormulaProgram(luaSource:"local f=EMA(C,20) local s=EMA(C,50) plot('LONG',CROSS(f,s),'auto',1) plot('SHORT',CROSS(s,f),'auto',1)").evaluate(bars.map{.init(open:$0.open,high:$0.high,low:$0.low,close:$0.close,volume:$0.volume)})
+        let legacy=try FuturesBacktest.formulaSignals(outputs:oldOutputs,count:bars.count)
         let native=try PineBacktestSignals.defaultSignals(bars.map(\.close))
         for i in bars.indices {
             precondition(legacy[i].long==native[i].long && legacy[i].short==native[i].short)

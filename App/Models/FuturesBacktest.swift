@@ -68,15 +68,6 @@ struct BacktestResult: Decodable, Sendable {
 }
 
 enum FuturesBacktest {
-    static func mappedSignals(_ source:String,bars:[FormulaBar],long:String,short:String,stop:String, crossA:String="",crossB:String="",reverseCross:Bool=false) throws -> [BacktestSignal] {
-        try mappedSignals(FormulaProgram(luaSource:source),bars:bars,long:long,short:short,stop:stop,crossA:crossA,crossB:crossB,reverseCross:reverseCross)
-    }
-
-    static func mappedSignals(_ program:FormulaProgram,bars:[FormulaBar],long:String,short:String,stop:String, crossA:String="",crossB:String="",reverseCross:Bool=false) throws -> [BacktestSignal] {
-        let outputs = try program.evaluate(bars,signalConditions:true)
-        return try mappedSignals(outputs:outputs,count:bars.count,long:long,short:short,stop:stop,crossA:crossA,crossB:crossB,reverseCross:reverseCross)
-    }
-
     static func mappedSignals(outputs:[FormulaOutput],count:Int,long:String,short:String,stop:String,crossA:String="",crossB:String="",reverseCross:Bool=false) throws -> [BacktestSignal] {
         let named = try validatedSeries(outputs,count:count)
         let crossing = !crossA.isEmpty && !crossB.isEmpty
@@ -109,15 +100,6 @@ enum FuturesBacktest {
             return BacktestSignal(long:l,short:sh,stopPrice:stop.isEmpty ? nil : (price ?? Double.nan),
                                   unavailableInput:unavailable)
         }
-    }
-
-    static func formulaSignals(_ source: String, bars: [FormulaBar]) throws -> [BacktestSignal] {
-        try formulaSignals(FormulaProgram(luaSource:source),bars:bars)
-    }
-
-    static func formulaSignals(_ program: FormulaProgram, bars: [FormulaBar]) throws -> [BacktestSignal] {
-        let outputs = try program.evaluate(bars)
-        return try formulaSignals(outputs:outputs,count:bars.count)
     }
 
     static func formulaSignals(outputs:[FormulaOutput],count:Int) throws -> [BacktestSignal] {
