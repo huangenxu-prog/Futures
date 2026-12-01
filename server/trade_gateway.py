@@ -13,6 +13,7 @@ import os
 import secrets
 import threading
 import time
+from datetime import datetime, timezone, timedelta
 
 PREFIX = "/v1/trade/"
 IDLE = 1200
@@ -303,6 +304,8 @@ class FundingPreview:
             return
         pack,symbol,direction,_ = self.pending
         self.pending = None
+        if amount is not None and self.directions(symbol) == ("SELL",):
+            self.last_option_probe = None
         reason = "positive_margin"
         if amount is None:
             obj = self.response_object(api,pack)
