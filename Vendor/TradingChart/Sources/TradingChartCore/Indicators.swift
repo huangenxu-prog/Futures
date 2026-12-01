@@ -356,6 +356,8 @@ public struct IndicatorOutput: Sendable, Equatable {
     public var statusText: String?
     /// Numeric legend series, never drawn or included in the price domain.
     public var legendValues: [IndicatorLine]
+    /// Non-pane Pine outputs: available for readouts but never scaled or drawn.
+    public var dataWindowValues: [IndicatorLine]
     public var gradientStrips:[IndicatorGradientStrip]
     public var paintedCandles:[IndicatorPaintedCandle]
     public var badges:[IndicatorBadge]
@@ -372,6 +374,7 @@ public struct IndicatorOutput: Sendable, Equatable {
         segmentSeries: [IndicatorSegmentSeries] = [],
         statusText: String? = nil,
         legendValues: [IndicatorLine] = [],
+        dataWindowValues: [IndicatorLine] = [],
         gradientStrips:[IndicatorGradientStrip] = [],
         paintedCandles:[IndicatorPaintedCandle] = [],
         badges:[IndicatorBadge] = []
@@ -386,6 +389,7 @@ public struct IndicatorOutput: Sendable, Equatable {
         self.segmentSeries = segmentSeries
         self.statusText = statusText
         self.legendValues = legendValues
+        self.dataWindowValues = dataWindowValues
         self.gradientStrips=gradientStrips;self.paintedCandles=paintedCandles;self.badges=badges
     }
 
@@ -468,7 +472,7 @@ public struct IndicatorOutput: Sendable, Equatable {
     /// Band edges are not reported. Lines come first, then histograms, in output order.
     public func values(at time: Date) -> [(name: String, value: Double, color: ChartColor?)] {
         var result: [(name: String, value: Double, color: ChartColor?)] = []
-        for line in lines + legendValues {
+        for line in lines + legendValues + dataWindowValues {
             let index = line.values.partitionPoint { $0.time >= time }
             if index < line.values.count, line.values[index].time == time {
                 result.append((line.name, line.values[index].value, line.style.color))

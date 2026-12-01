@@ -4,7 +4,7 @@ import Foundation
         let args=CommandLine.arguments
         let runtime=PineFormulaRuntime(assetDirectory:URL(fileURLWithPath:args[1]))
         let bars=(0..<1200).map{i -> PineRuntimeBar in
-            let c=(100+0.025*Double(i)+8*sin(Double(i)*0.23)+2*sin(Double(i)*0.61))*100
+            let c=(3200+0.025*Double(i)+8*sin(Double(i)*0.23)+2*sin(Double(i)*0.61))*100
             let close=c.rounded()/100,open=((close+0.4*cos(Double(i)))*100).rounded()/100
             let t:Int64=1700000000000+Int64(i)*1800000
             return .init(open:open,high:close+1,low:close-1,close:close,volume:100+Double(i),openTime:t,closeTime:t+1800000)
@@ -36,6 +36,16 @@ import Foundation
         require(renderedTargets == expectedTargets, "Target marker time or price mismatch")
         require(!output.segmentSeries.isEmpty,"Missing native dynamic line segments")
         require(!output.isEmpty,"Empty native output")
+        // Device report IMG_3925: BRT data-window-only score/state polluted
+        // CandleKit autoscaling at a market price around 3200.
+        let nonPane=["Bayesian Trend Score","Structural Strength","Trend State","Targets Hit"]
+        require(nonPane.allSatisfy { name in output.dataWindowValues.contains{$0.name==name} },"Missing data-window classification")
+        require(!output.legendValues.contains{nonPane.contains($0.name)},"Non-pane values leaked into native plot scale")
+        let visible=axis[bars[1100].openTime]!...axis[bars.last!.openTime]!
+        let drawable=output.valueRange(in:visible)
+        require((drawable?.lowerBound ?? 0)>2800 && (drawable?.upperBound ?? 0)<3600,"Visible price range contains non-price values")
+        let pricePlots=output.legendValues.flatMap{$0.values}.filter{visible.contains($0.time)}.map(\.value)
+        require(!pricePlots.isEmpty && pricePlots.allSatisfy{(2800...3600).contains($0)},"CandleKit price series contains non-price values")
         if !failures.isEmpty {throw PineRuntimeFailure(message:failures.joined(separator:"; "))}
         print("Native TradingChart geometry: candles=\(output.paintedCandles.count) gradients=\(output.gradientStrips.count) badges=\(output.badges.count) segments=\(output.segmentSeries.count) status=\(output.statusText ?? "none")")
     }

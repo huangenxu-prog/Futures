@@ -57,7 +57,7 @@ enum PineTradingChartAdapter {
             }
             if display=="none" || display=="display_none" {continue}
             if let display, display != "all" && !display.contains("pane") {
-                out.legendValues.append(.init(id:entry.id,name:entry.title,values:points(entry),style:.init(color:color(entry.options["color"]?.text))))
+                out.dataWindowValues.append(.init(id:entry.id,name:entry.title,values:points(entry),style:.init(color:color(entry.options["color"]?.text))))
                 continue
             }
             let style=entry.style

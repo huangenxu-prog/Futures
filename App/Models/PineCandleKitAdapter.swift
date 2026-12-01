@@ -11,7 +11,7 @@ struct PineCandleKitAdapter: CandleKit.Indicator {
     var parameters:[CandleKit.IndicatorParameter]
     let shortLabel:String
     let pane:CandleKit.IndicatorPane
-    private let series:[(String,[Date:Double])]
+    private let series:[(String,[Date:Double],Bool)]
     let output:TradingChart.IndicatorOutput
 
     init(_ rendered:PineChartIndicators.Rendered, revision:Int) {
@@ -24,17 +24,20 @@ struct PineCandleKitAdapter: CandleKit.Indicator {
         let drawing=rendered.indicator.output
         output=drawing
         var values=drawing.legendValues.map { line in
-            (line.name, Dictionary(line.values.map{($0.time,$0.value)},uniquingKeysWith:{_,v in v}))
+            (line.name, Dictionary(line.values.map{($0.time,$0.value)},uniquingKeysWith:{_,v in v}),false)
         }
         for h in drawing.histograms {
-            values.append((h.name, Dictionary(h.bars.map{($0.time,$0.value)},uniquingKeysWith:{_,v in v})))
+            values.append((h.name, Dictionary(h.bars.map{($0.time,$0.value)},uniquingKeysWith:{_,v in v}),false))
+        }
+        for line in drawing.dataWindowValues {
+            values.append((line.name,Dictionary(line.values.map{($0.time,$0.value)},uniquingKeysWith:{_,v in v}),true))
         }
         series=values
     }
 
     func compute(_ candles:[CandleKit.Candle])->CandleKit.IndicatorResult {
         let plots=series.enumerated().map { i,entry in
-            CandleKit.IndicatorPlot(key:String(i),name:entry.0,values:candles.map{entry.1[$0.time]})
+            CandleKit.IndicatorPlot(key:String(i),name:entry.0,values:candles.map{entry.1[$0.time]},style:entry.2 ? .hidden : .line())
         }
         return CandleKit.IndicatorResult(plots:plots,levels:output.levels.map{.init(value:$0.value)})
     }
