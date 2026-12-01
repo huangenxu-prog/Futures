@@ -115,6 +115,11 @@ struct BuiltInIndicatorEditor:View {
             Stepper("快线：\(draft.macdFast)",value:$draft.macdFast,in:2...500)
             Stepper("慢线：\(draft.macdSlow)",value:$draft.macdSlow,in:2...500)
             Stepper("信号：\(draft.macdSignal)",value:$draft.macdSignal,in:2...500)
+            Divider()
+            ForEach(MACDColorRole.allCases, id: \.rawValue) { role in
+                ColorPicker(role.title, selection: macdBinding(role), supportsOpacity: false)
+            }
+            Button("恢复默认颜色") { draft.macdColors = [:] }.foregroundStyle(MarketPalette.accent)
         case .rsi: Stepper("周期：\(draft.rsi)",value:$draft.rsi,in:2...500)
         case .kdj:
             Stepper("RSV：\(draft.kdjPeriod)",value:$draft.kdjPeriod,in:2...500)
@@ -124,6 +129,15 @@ struct BuiltInIndicatorEditor:View {
         case .volume: Stepper("成交量均线：\(draft.volumeMA)",value:$draft.volumeMA,in:2...500)
         default: Text("无需额外参数").font(.caption).foregroundStyle(.secondary)
         }
+    }
+
+    private func macdBinding(_ role: MACDColorRole) -> Binding<Color> {
+        Binding(get: {
+            let c = draft.macdColor(role)
+            return Color(red:c.red,green:c.green,blue:c.blue)
+        }, set: {
+            if let n = CandleAppearance.rgb($0) { draft.macdColors[role.rawValue] = String(format:"%06X",n) }
+        })
     }
 
     private var previewSettings:ChartDisplaySettings {

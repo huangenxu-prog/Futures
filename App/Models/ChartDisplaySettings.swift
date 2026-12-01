@@ -23,6 +23,34 @@ enum ChartIndicatorKind: String, Codable, CaseIterable, Hashable, Identifiable {
     }
 }
 
+enum MACDColorRole: String, CaseIterable {
+    case diff, dea, positive, negative
+    var title: String {
+        switch self {
+        case .diff: return "DIFF 线"
+        case .dea: return "DEA 线"
+        case .positive: return "正柱颜色"
+        case .negative: return "负柱颜色"
+        }
+    }
+    var defaultHex: String {
+        switch self {
+        case .diff: return "FFFFFF"
+        case .dea: return "FDD835"
+        case .positive: return "F23645"
+        case .negative: return "4CAF50"
+        }
+    }
+    var defaultPine: String {
+        switch self {
+        case .diff: return "color.white"
+        case .dea: return "color.yellow"
+        case .positive: return "color.red"
+        case .negative: return "color.green"
+        }
+    }
+}
+
 struct ChartDisplaySettings: Codable, Equatable {
     // Toolbar availability and chart drawing are independent.
     var enabled: Set<ChartIndicatorKind> = [.macd]
@@ -45,6 +73,7 @@ struct ChartDisplaySettings: Codable, Equatable {
     var macdFast = 12
     var macdSlow = 26
     var macdSignal = 9
+    var macdColors: [String: String] = [:]
     var rsi = 14
     var kdjPeriod = 9
     var kdjK = 3
@@ -82,6 +111,7 @@ struct ChartDisplaySettings: Codable, Equatable {
         macdFast = try c.decodeIfPresent(Int.self, forKey: .macdFast) ?? macdFast
         macdSlow = try c.decodeIfPresent(Int.self, forKey: .macdSlow) ?? macdSlow
         macdSignal = try c.decodeIfPresent(Int.self, forKey: .macdSignal) ?? macdSignal
+        macdColors = try c.decodeIfPresent([String:String].self, forKey: .macdColors) ?? [:]
         rsi = try c.decodeIfPresent(Int.self, forKey: .rsi) ?? rsi
         kdjPeriod = try c.decodeIfPresent(Int.self, forKey: .kdjPeriod) ?? kdjPeriod
         kdjK = try c.decodeIfPresent(Int.self, forKey: .kdjK) ?? kdjK
@@ -89,6 +119,13 @@ struct ChartDisplaySettings: Codable, Equatable {
         atrPeriod = try c.decodeIfPresent(Int.self, forKey: .atrPeriod) ?? atrPeriod
         sarStep = try c.decodeIfPresent(Double.self, forKey: .sarStep) ?? sarStep
         sarMaximum = try c.decodeIfPresent(Double.self, forKey: .sarMaximum) ?? sarMaximum
+    }
+
+    func macdColor(_ role: MACDColorRole) -> FormulaLineColor {
+        macdColors[role.rawValue].flatMap(FormulaLineColor.init(hex:)) ?? FormulaLineColor(hex: role.defaultHex)!
+    }
+    func macdPineColor(_ role: MACDColorRole) -> String {
+        macdColors[role.rawValue].flatMap(FormulaLineColor.init(hex:))?.pineLiteral ?? role.defaultPine
     }
 
     static func load() -> Self {

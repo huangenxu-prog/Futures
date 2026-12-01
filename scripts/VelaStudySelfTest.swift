@@ -21,6 +21,16 @@ struct VelaStudySelfTest {
         let oldData=Data(#"{"enabled":["macd","intraday"],"toolbarKinds":["opi","macd","intraday"],"macdFast":10}"#.utf8)
         let upgraded=try JSONDecoder().decode(ChartDisplaySettings.self,from:oldData)
         precondition(upgraded.enabled==[.macd] && upgraded.toolbarKinds==[.opi,.macd] && upgraded.macdFast==10)
+        precondition(upgraded.macdColors.isEmpty && upgraded.macdPineColor(.diff)=="color.white")
+        var colors=upgraded
+        colors.macdColors=["diff":"12AB34","dea":"ABCDEF","positive":"BBAA11","negative":"1122CC"]
+        let colorRoundTrip=try JSONDecoder().decode(ChartDisplaySettings.self,from:JSONEncoder().encode(colors))
+        precondition(colorRoundTrip.macdColors==colors.macdColors)
+        let macd=colorRoundTrip.velaStudies.first{$0.id=="macd"}!.source
+        precondition(macd.contains("color=#12AB34FF") && macd.contains("color=#ABCDEFFF"))
+        precondition(macd.contains("h>=0?#BBAA11FF:#1122CCFF") && macd.contains("ta.macd(close,10,26,9)"))
+        colors.macdColors["diff"]="invalid"
+        precondition(colors.macdPineColor(.diff)=="color.white")
         precondition(ChartIndicatorKind(rawValue:"intraday")==nil)
         precondition(!ChartDisplaySettings.subKinds.map(\.rawValue).contains("intraday"))
         let cleanedData=try JSONEncoder().encode(upgraded)

@@ -45,7 +45,7 @@ extension ChartDisplaySettings {
         for k in enabled.intersection(toolbarKinds).sorted(by:{$0.rawValue<$1.rawValue}) {
             switch k {
             case .boll: add(k.rawValue,"BOLL","b=ta.sma(close,\(bollPeriod))\nd=ta.stdev(close,\(bollPeriod))*\(bollMultiplier)\nplot(b,color=color.yellow)\nplot(b+d,color=color.white)\nplot(b-d,color=color.aqua)",overlay:true)
-            case .macd: add(k.rawValue,"MACD","[d,e,h]=ta.macd(close,\(macdFast),\(macdSlow),\(macdSignal))\nplot(d,\"DIFF\",color=color.white)\nplot(e,\"DEA\",color=color.yellow)\nplot(2*h,\"MACD柱\",color=h>=0?color.red:color.green,style=plot.style_histogram)",overlay:false)
+            case .macd: add(k.rawValue,"MACD","[d,e,h]=ta.macd(close,\(macdFast),\(macdSlow),\(macdSignal))\nplot(d,\"DIFF\",color=\(macdPineColor(.diff)))\nplot(e,\"DEA\",color=\(macdPineColor(.dea)))\nplot(2*h,\"MACD柱\",color=h>=0?\(macdPineColor(.positive)):\(macdPineColor(.negative)),style=plot.style_histogram)",overlay:false)
             case .rsi:add(k.rawValue,"RSI","plot(ta.rsi(close,\(rsi)),color=color.yellow)",overlay:false)
             case .atr:add(k.rawValue,"ATR","plot(ta.atr(\(atrPeriod)),color=color.yellow)",overlay:false)
             case .sar:add(k.rawValue,"SAR","plot(ta.sar(\(sarStep),\(sarStep),\(sarMaximum)),style=plot.style_circles,color=color.yellow)",overlay:true)
