@@ -42,6 +42,7 @@ struct FormulaDefinition: Codable, Equatable, Identifiable, Sendable {
     var composition: FormulaComposition? = nil
     var platform: FormulaPlatform? = nil
     var parameters: String? = nil
+    var pine: Bool? = nil
     var effectivePlatform: FormulaPlatform { platform ?? .native }
     var parameterText: String { parameters ?? "" }
     func program() throws -> FormulaProgram {

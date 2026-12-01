@@ -107,3 +107,5 @@ replace_candle("ChartFrame.swift","        let allowed = contentHeight * metrics
         let allowed = (contentHeight - reclaimed) * metrics.maximumIndicatorPaneShare""")
 replace_candle("ChartFrame.swift","            let height = max(0, entry.height * scale)","            let height = max(0, entry.height * scale + extraPerPane)")
 PY
+
+git -C "$dest/CandleKit" apply "$PWD/scripts/candlekit-pine-drawing.patch"

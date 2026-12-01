@@ -63,6 +63,14 @@ struct TradingChartHost: View {
         return chart
     }()
 
+    @StateObject private var pine = PineChartIndicators()
+    private var pineMarket: PineChartSnapshot {
+        .init(symbol:symbol,period:period,tick:priceTick,multiplier:contractMultiplier,bars:authoritativeWindow)
+    }
+    private func updatePine() {
+        guard isInteractive || isReplay else {return}
+        pine.update(pineMarket,settings:displaySettings,axis:sessionAxis.actualToVirtual)
+    }
     @State private var displaySettings = ChartDisplaySettings.load()
     @State private var sessionAxis = TradingSessionAxis()
     @State private var drawingsRestored = false
@@ -252,7 +260,9 @@ struct TradingChartHost: View {
                 if displaySettings != latest { displaySettings = latest }
                 configureChart()
                 attachChartFeed()
+                updatePine()
             } else {
+                pine.invalidate()
                 if !isReplay { feed.detach(owner: feedOwner) }
                 model.cancelDeferredIndicatorUpdate()
                 historyTask?.cancel()
@@ -262,14 +272,18 @@ struct TradingChartHost: View {
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { model.cancelDeferredIndicatorUpdate() }
-            else if isInteractive && !isReplay { attachChartFeed() }
+            if phase != .active { model.cancelDeferredIndicatorUpdate();pine.invalidate() }
+            else if isInteractive && !isReplay { attachChartFeed();updatePine() }
+        }
+        .onReceive(pine.$rendered.dropFirst()) { frames in
+            model.indicators=model.indicators.filter { !($0 is PinePrecomputedTradingIndicator) } + frames.map(\.indicator)
         }
         .onChange(of: colorScheme) { _, scheme in
-            model.indicators = displaySettings.indicators(darkAppearance: scheme == .dark)
+            model.indicators = displaySettings.indicators(darkAppearance: scheme == .dark) + pine.rendered.map(\.indicator)
         }
         .onChange(of: displaySettings) { _, current in
             model.indicators = current.indicators(darkAppearance: colorScheme == .dark)
+            updatePine()
             current.save()
         }
         .sheet(isPresented: $showingIndicatorSettings) {
@@ -277,11 +291,12 @@ struct TradingChartHost: View {
                 previewBars: Array((model.series.candles ?? []).suffix(20_000)).map {
                     FormulaBar(open:$0.open,high:$0.high,low:$0.low,close:$0.close,
                                volume:$0.volume,openInterest:$0.openInterest,closeInterest:$0.closeInterest)
-                }) { updated in
+                },pineMarket:pineMarket) { updated in
                 displaySettings = updated
             }
         }
         .onDisappear {
+            pine.invalidate()
             model.cancelDeferredIndicatorUpdate()
             feed.detach(owner: feedOwner)
             model.onEvent = nil
@@ -298,6 +313,7 @@ struct TradingChartHost: View {
                   let status = model.output(for: indicator.id)?.statusText else { return nil }
             return indicator.displayName + "：" + status
         }
+        if let error=pine.error {return ([error]+messages).joined(separator:"；")}
         return messages.isEmpty ? nil : messages.joined(separator: "；")
     }
 
@@ -434,6 +450,7 @@ struct TradingChartHost: View {
         guard next != previous else{return}
         authoritativeWindow=next
         synchronizeBars(previous:previous,incoming:next)
+        updatePine()
     }
 
     /// Real SSE deltas replace or append a single candle, using the upstream
@@ -604,6 +621,7 @@ struct TradingChartHost: View {
                     sessionAxis.register(older.map(\.time), period: period)
                     model.prependHistory(ChartSeries(candles: older.map(chartCandle),
                                                      interval: interval))
+                    updatePine()
                     historyDepth = min(depthLimit, historyDepth + 300)
                     if ChartHistoryBudget.remaining(period:period,loaded:authoritativeWindow.count) == 0 { model.hasMoreHistory = false }
                     return

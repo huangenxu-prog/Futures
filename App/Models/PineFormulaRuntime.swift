@@ -15,13 +15,14 @@ struct PineRuntimeBar: Encodable, Equatable, Sendable {
 struct PineSymbolInfo: Encodable, Equatable, Sendable {
     let mintick:Double
     let minmove,pricescale:Int
-    let pointvalue,mincontract:Double
+    let pointvalue,mincontract:Double?
     let timezone,type,currency,prefix,ticker,description:String
 }
 
 struct PineRuntimeRequest: Encodable, Equatable, Sendable {
     let source,symbol,timeframe:String
     let bars:[PineRuntimeBar]
+    var inputJSON: String? = nil
     let symbolInfo:PineSymbolInfo
 }
 
@@ -101,7 +102,7 @@ final class PineFormulaRuntime: @unchecked Sendable {
         js.evaluateScript("""
         qihuiRunPine(JSON.parse(qihuiRequestJSON)).then(plots => {
           const entries=Object.entries(plots).map(([id,payload])=>({id,payload}));
-          qihuiNativeDone(JSON.stringify({entries}));
+          qihuiNativeDone(JSON.stringify({entries, metadata:qihuiPineMetadata()}));
         }).catch(e => qihuiNativeFail(String(e)));
         """)
         // The upstream cooperative execution budget is the CPU limit. This

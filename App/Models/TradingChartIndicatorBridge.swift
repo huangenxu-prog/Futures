@@ -57,7 +57,7 @@ extension ChartDisplaySettings {
         for average in additionalAverages where average.enabled && toolbarAverages.contains(average.type) && activeAverages.contains(average.type) {
             if let indicator = movingAverage(average) { result.append(indicator) }
         }
-        for formula in formulas where formula.enabled && toolbarFormulas.contains(formula.id) {
+        for formula in formulas where formula.pine != true && formula.enabled && toolbarFormulas.contains(formula.id) {
             if let program = try? formula.program() {
                 result.append(QihuiFormulaIndicator(definition:formula,program:program))
             }

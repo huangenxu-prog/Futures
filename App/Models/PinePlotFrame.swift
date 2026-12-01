@@ -57,6 +57,17 @@ struct PinePlotFrame: Decodable, Equatable, Sendable {
             return false
         }
     }
+    struct Metadata: Decodable, Equatable, Sendable {
+        struct Input: Decodable, Equatable, Identifiable, Sendable {
+            let id, name, type: String
+            let defval: PinePlotValue?
+            let options: [PinePlotValue]?
+        }
+        let title: String
+        let overlay: Bool
+        let inputs: [Input]
+    }
+    var metadata: Metadata? = nil
     let entries: [Entry]
     func entry(_ title:String) -> Entry? { entries.first { !$0.isObjectCollection && $0.title == title } }
 }

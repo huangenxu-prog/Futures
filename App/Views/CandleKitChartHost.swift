@@ -41,6 +41,8 @@ struct CandleKitChartHost: View {
     @State private var candleTool:DrawingTool?
     @State private var candleSelected:UUID?
     @State private var outputRevision=0
+    @State private var pineRevision=0
+    @State private var pineNative:[ChartIndicator]=[]
     private var visibleIndicators:Set<String>{Set(candleToolbarRaw.split(separator:",").map(String.init))}
     private var selectedNativeIndicators:Set<String> { Set(candleIndicatorRaw.split(separator:",").map(String.init)) }
     private var selectedFormulas:[FormulaDefinition] { displaySettings.formulas.filter{displaySettings.toolbarFormulas.contains($0.id)} }
@@ -50,7 +52,11 @@ struct CandleKitChartHost: View {
         let custom=output.indicators.filter{$0.id.hasPrefix("formula:")}.map {
             ChartIndicator(QihuiCandleFormula(data:$0,revision:outputRevision),colors:$0.figures.map{QihuiNativeChartSurface.color($0.color)})
         }
-        return built+custom
+        return built+custom+pineNative
+    }
+    @StateObject private var pine = PineChartIndicators()
+    private var pineMarket: PineChartSnapshot {
+        .init(symbol:symbol,period:period,tick:priceTick,multiplier:contractMultiplier,bars:window)
     }
     @State private var displaySettings=ChartDisplaySettings.load()
     @State private var window:[MarketBar]=[]
@@ -81,13 +87,17 @@ struct CandleKitChartHost: View {
                     onCrosshair:{selectedCandleTime=$0},onHistory:{before in _ = await older(before)},
                     candleDrawings:$candleDrawings,candleTool:$candleTool,candleSelected:$candleSelected)
                     .id(symbol+":"+String(period)).frame(maxHeight:.infinity)
-            if !output.errors.isEmpty {
-                Text(output.errors.joined(separator:"；")).font(.caption2).foregroundStyle(MarketPalette.muted)
+            if !output.errors.isEmpty || pine.error != nil {
+                Text((output.errors+[pine.error].compactMap{$0}).joined(separator:"；")).font(.caption2).foregroundStyle(MarketPalette.muted)
                     .lineLimit(2).frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,6)
             }
             indicatorToolbar.padding(.horizontal,6).background(backgroundStyle.surface)
         }
         .background(backgroundStyle.surface)
+        .onReceive(pine.$rendered.dropFirst()) { rendered in
+            pineRevision += 1
+            pineNative=rendered.map { PineCandleKitAdapter($0,revision:pineRevision).native }
+        }
         .onAppear {
             if let data=UserDefaults.standard.data(forKey:candleDrawingKey),let saved=try? JSONDecoder().decode([Drawing].self,from:data){candleDrawings=saved}
             if isInteractive || isReplay {attach()} else if window.isEmpty {accept(bars)}
@@ -105,7 +115,7 @@ struct CandleKitChartHost: View {
         .onChange(of:displaySettings){_,settings in settings.save();scheduleCalculation()}
         .onChange(of:colorScheme){_,_ in scheduleCalculation()}
         .sheet(isPresented:$showingIndicatorSettings){
-            IndicatorSettingsView(settings:displaySettings,engine:.candleKit,previewBars:KLineIndicatorData.formulaBars(window)){displaySettings=$0}
+            IndicatorSettingsView(settings:displaySettings,engine:.candleKit,previewBars:KLineIndicatorData.formulaBars(window),pineMarket:pineMarket){displaySettings=$0}
         }
         .onDisappear {feed.detach(owner:feedOwner);stopCalculation()}
     }
@@ -140,11 +150,16 @@ struct CandleKitChartHost: View {
         }catch{if !Task.isCancelled{exhausted=true};return .init(bars:[],more:false)}
     }
     @MainActor private func stopCalculation(){
+        pine.invalidate()
         calculationID=UUID();calculation?.cancel();calculation=nil;dirty=false
     }
     @MainActor private func scheduleCalculation(){
         guard isInteractive || isReplay else {stopCalculation();return}
-        if !isReplay && !selectedFormulas.contains(where:{$0.enabled}) {stopCalculation();output=KLineIndicatorData.Result();return}
+        pine.update(pineMarket,settings:displaySettings)
+        if !isReplay && !selectedFormulas.contains(where:{$0.enabled && $0.pine != true}) {
+            calculationID=UUID();calculation?.cancel();calculation=nil;dirty=false
+            output=KLineIndicatorData.Result();return
+        }
         dirty=true
         guard calculation==nil else{return}
         dirty=false

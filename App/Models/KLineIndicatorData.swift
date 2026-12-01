@@ -93,7 +93,7 @@ enum KLineIndicatorData {
         for a in settings.additionalAverages where a.enabled && settings.toolbarAverages.contains(a.type) && settings.activeAverages.contains(a.type) {
             average(a,key:a.id.uuidString)
         }
-        for f in settings.formulas where f.enabled && settings.toolbarFormulas.contains(f.id) {
+        for f in settings.formulas where f.pine != true && f.enabled && settings.toolbarFormulas.contains(f.id) {
             do {
                 let outputs=try f.program().evaluate(data)
                 let figures=outputs.enumerated().map{i,o -> Figure in

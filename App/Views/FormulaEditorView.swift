@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import TradingChart
 
 struct FormulaEditorView: View {
     @Environment(\.dismiss) private var dismiss
@@ -7,7 +8,10 @@ struct FormulaEditorView: View {
     @FocusState private var focusedField: String?
     @State var draft: FormulaDefinition
     let onSave: (FormulaDefinition) -> Void
-    var previewBars: [FormulaBar] = []
+    var market: PineChartSnapshot? = nil
+    @State private var previewModel: TradingChartModel?
+    @State private var metadata: PinePlotFrame.Metadata?
+    @State private var checking = false
     var onExit: (() -> Void)? = nil
     @State private var result: String?
     @State private var passed = false
@@ -49,7 +53,7 @@ struct FormulaEditorView: View {
                 HStack {
                     Text("公式编辑").font(.subheadline.weight(.semibold)).foregroundStyle(MarketPalette.accent)
                     Spacer()
-                    Text("Lua").font(.caption).foregroundStyle(MarketPalette.muted)
+                    Text("Pine v5 / v6").font(.caption).foregroundStyle(MarketPalette.muted)
                 }
                 VStack(spacing:0) {
                 HStack(spacing:14) {
@@ -65,7 +69,7 @@ struct FormulaEditorView: View {
                 ZStack(alignment:.topLeading) {
                     NativeFormulaTextView(text:$draft.source,errorRange:errorRange,jump:jump,selection:$selection,insertion:insertion,command:command,commandID:commandID,contentHeight:$editorHeight)
                     if draft.source.isEmpty {
-                        Text("在此输入或粘贴 Lua 公式").font(.system(size:13)).foregroundStyle(.secondary)
+                        Text("在此粘贴 TradingView 指标源码").font(.system(size:13)).foregroundStyle(.secondary)
                             .padding(.top,8).padding(.leading,38).allowsHitTesting(false)
                     }
                 }.frame(maxWidth:.infinity).frame(height:max(320,editorHeight)).clipped()
@@ -78,7 +82,7 @@ struct FormulaEditorView: View {
                 }.padding(10)
                 }.background(Color.primary.opacity(0.055),in:RoundedRectangle(cornerRadius:10))
                     .overlay(RoundedRectangle(cornerRadius:10).stroke(Color.primary.opacity(0.12),lineWidth:1))
-                Button("检查公式") { dismissInput(); check() }.font(.subheadline.weight(.semibold)).foregroundStyle(MarketPalette.accent)
+                Button("检查公式") { dismissInput(); validate() }.font(.subheadline.weight(.semibold)).foregroundStyle(MarketPalette.accent)
                 if showColors {
                     HStack(spacing:12) {
                         ForEach(["FF4545","20C6C8","D77DFF","FFFF00","4C8DFF","FFFFFF","FF00FF"],id:\.self) { hex in
@@ -97,21 +101,28 @@ struct FormulaEditorView: View {
                 if showHelp {
                     ScrollView {
                         VStack(alignment:.leading,spacing:8) {
-                    Text("Lua 5.4：用 local 定义变量，plot(名称,数列,颜色,线宽) 输出指标。")
-                    Text("行情数组 O H L C V，N 为根数；从 1 开始索引，false 表示缺值。")
-                    Text("函数：MA EMA WMA HHV LLV SUM CROSS。EMA 使用 TA-Lib 标准预热。")
-                    Text("示例：plot(\"LINE1\", EMA(EMA(C,20),50), \"yellow\", 3)")
-                    Text("可使用 Lua 循环和条件语句。系统、文件、网络、动态代码加载不可用。")
-                    Text("其他平台公式须先翻译为 Lua，不再自动兼容。")
+                    Text("以 //@version=5 或 //@version=6 开头，用 indicator 声明名称和绘制位置。")
+                    Text("例如 plot(ta.ema(close, 20), title=\"EMA\", color=color.yellow, linewidth=2)")
+                    Text("input 定义的参数在检查通过后可以调整。")
                         }.font(.caption).foregroundStyle(MarketPalette.muted).frame(maxWidth:.infinity,alignment:.leading)
                     }.frame(maxHeight:150)
                 }
-                Button { dismissInput(); if showPreview { showPreview=false } else if check() { previewSource=draft.compilationIdentity; showPreview=true } } label: {
+                if let metadata {
+                    ForEach(metadata.inputs) { input in
+                        HStack {
+                            Text(input.name)
+                            Spacer()
+                            TextField(input.type, text: parameterBinding(input))
+                                .multilineTextAlignment(.trailing)
+                                .autocorrectionDisabled()
+                        }
+                    }
+                }
+                Button { dismissInput(); if showPreview { showPreview=false } else { validate(preview:true) } } label: {
                     HStack { Text("效果预览"); Spacer(); Image(systemName:showPreview ? "chevron.up" : "chevron.down") }.padding(12).background(Color.primary.opacity(0.055),in:RoundedRectangle(cornerRadius:10))
-                }.buttonStyle(.plain)
-                if showPreview,previewSource == draft.compilationIdentity {
-                    if previewBars.isEmpty { Text("暂无真实K线快照，请从K线页进入预览。").font(.caption).foregroundStyle(.secondary) }
-                    else { IndicatorWorkspacePreview(bars:previewBars,settings:previewSettings).frame(height:draft.overlay ? 145 : 230) }
+                }
+                if showPreview, let previewModel {
+                    TradingChartView(model:previewModel).frame(height:draft.overlay ? 150 : 250)
                 }
             }
             .frame(width:max(0,viewport.size.width-32),alignment:.leading)
@@ -134,29 +145,41 @@ struct FormulaEditorView: View {
                 ToolbarItem(placement:.confirmationAction) {
                     Button("保存") {
                         dismissInput()
-                        guard check() else { return }
-                        draft.name = draft.name.trimmingCharacters(in:.whitespacesAndNewlines)
-                        // Raw edits must never leave stale visual composition metadata.
-                        if let composition = draft.composition,
-                           (try? composition.source()) != draft.source {
-                            draft.composition = nil
-                        }
-                        draft.composition=nil; draft.platform=nil; draft.parameters=nil
-                        onSave(draft); if let onExit { onExit() } else { dismiss() }
+                        validate(save:true)
                     }
-                    .disabled(draft.source.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                    .disabled(checking || draft.source.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                 }
             }
             .onChange(of:draft.compilationIdentity) { _,_ in result = nil; errorRange = nil; showPreview = false }
-            .onChange(of:draft.name) { _,_ in result = nil }
+            .onChange(of:draft.source) { _,_ in metadata=nil;draft.parameters=nil }
         }
     }
 
-    private var previewSettings: ChartDisplaySettings {
-        var settings=ChartDisplaySettings(); settings.enabled=[]; settings.activeAverages=[]; settings.toolbarKinds=[]
-        var formula=draft; formula.enabled=true; formula.composition=nil; settings.formulas=[formula]; settings.toolbarFormulas=[formula.id]; return settings
+    private func colorToken(_ hex:String) -> String { "#"+hex }
+
+    private func parameterBinding(_ input: PinePlotFrame.Metadata.Input) -> Binding<String> {
+        func existing() -> [String:Any] {
+            guard let raw=draft.parameters, let data=raw.data(using:.utf8) else { return [:] }
+            return (try? JSONSerialization.jsonObject(with:data) as? [String:Any]) ?? [:]
+        }
+        return Binding(get:{
+            if let value=existing()[input.id] { return String(describing:value) }
+            if let value=input.defval?.bool { return value ? "true" : "false" }
+            if let value=input.defval?.number { return String(value) }
+            return input.defval?.text ?? ""
+        },set:{ text in
+            var inputs=existing()
+            switch input.type {
+            case "int","time": inputs[input.id]=Int(text) as Any? ?? text
+            case "float","price": inputs[input.id]=Double(text) as Any? ?? text
+            case "bool": inputs[input.id]=Bool(text.lowercased()) as Any? ?? text
+            default: inputs[input.id]=text
+            }
+            if let data=try? JSONSerialization.data(withJSONObject:inputs,options:.sortedKeys) {
+                draft.parameters=String(decoding:data,as:UTF8.self)
+            }
+        })
     }
-    private func colorToken(_ hex:String) -> String { "\""+hex+"\"" }
     private func runCommand(_ value:String) { command=value;commandID += 1 }
     private func findNext() {
         guard !query.isEmpty else { return }
@@ -187,26 +210,52 @@ struct FormulaEditorView: View {
         IndicatorKeyboard.dismiss()
     }
 
-    @discardableResult private func check() -> Bool {
-        do {
-            let name = draft.name.trimmingCharacters(in:.whitespacesAndNewlines)
-            guard !name.isEmpty, name.count <= 24 else { throw FormulaFailure("指标名称长度需为1～24字") }
-            guard !draft.source.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { throw FormulaFailure("请输入公式") }
-            _ = try FormulaProgram(luaSource:draft.source)
-            errorRange = nil; passed = true; result = "公式检查通过。"
-            return true
-        } catch {
-            passed = false; result = error.localizedDescription
-            errorRange = (error as? FormulaFailure)?.range
-            if let range = errorRange {
-                let prefix = (draft.source as NSString).substring(to:min(range.location,(draft.source as NSString).length))
-                let lines = prefix.components(separatedBy:.newlines)
-                result = "第\(lines.count)行，第\((lines.last ?? "").count+1)列：\(error.localizedDescription)"
-                jump += 1
+    private func validate(save:Bool=false,preview:Bool=false) {
+        guard !checking else { return }
+        guard let market, !market.bars.isEmpty else {
+            passed=false; result="请从有真实K线的合约页进入，检查或预览此指标。"; return
+        }
+        let formula=draft
+        checking=true
+        Task { @MainActor in
+            defer { checking=false }
+            do {
+                let request=try market.request(for:formula)
+                let frame=try await PineFormulaRuntime.shared.evaluate(request)
+                guard draft.compilationIdentity==formula.compilationIdentity else { return }
+                guard let info=frame.metadata else { throw PineRuntimeFailure(message:"无法读取指标声明") }
+                metadata=info
+                draft.overlay=info.overlay
+                if draft.name=="自定义指标" || draft.name.isEmpty { draft.name=info.title }
+                passed=true; result="检查通过 · "+info.title
+                if preview {
+                    let axis=Dictionary(uniqueKeysWithValues:request.bars.enumerated().map { ($0.element.openTime,Date(timeIntervalSince1970:Double($0.offset * market.period))) })
+                    let output=await Task.detached {
+                        PineTradingChartAdapter.output(frame:frame,bars:request.bars,axis:axis)
+                    }.value
+                    guard draft.compilationIdentity==formula.compilationIdentity else { return }
+                    let chart=TradingChartModel(style:.candles,configuration:TradingChartConfiguration())
+                    let interval=ChartInterval(seconds:Double(market.period))
+                    let candles=request.bars.compactMap { bar -> Candle? in
+                        guard let time=axis[bar.openTime] else { return nil }
+                        return Candle(time:time,open:bar.open,high:bar.high,low:bar.low,close:bar.close,volume:bar.volume)
+                    }
+                    chart.setSeries(ChartSeries(candles:candles,interval:interval))
+                    chart.indicators=[PinePrecomputedTradingIndicator(id:formula.id.uuidString,displayName:draft.name,placement:info.overlay ? .overlay:.pane,output:output)]
+                    previewModel=chart;showPreview=true
+                    if let warning=output.statusText {result=warning}
+                }
+                if save {
+                    draft.composition=nil;draft.platform=nil;draft.pine=true
+                    onSave(draft)
+                    if let onExit {onExit()} else {dismiss()}
+                }
+            } catch {
+                if draft.compilationIdentity==formula.compilationIdentity {passed=false;result=error.localizedDescription}
             }
-            return false
         }
     }
+
 }
 
 private struct NativeFormulaTextView: UIViewRepresentable {

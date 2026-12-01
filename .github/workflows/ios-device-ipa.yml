@@ -8,7 +8,7 @@ on:
         required: false
         type: string
   push:
-    branches: [rebuild/native-chart-dual]
+    branches: [rebuild/pinets-pilot]
     paths:
       - '.github/workflows/ios-device-ipa.yml'
       - 'App/**'
@@ -103,6 +103,8 @@ jobs:
 
       - name: Prepare pinned native chart components
         run: bash scripts/prepare-native-charts.sh
+      - name: Prepare verified offline PineTS assets
+        run: bash scripts/prepare-pinets.sh
       - name: Generate Xcode project
         run: xcodegen generate
 
@@ -129,6 +131,10 @@ jobs:
           mkdir -p "$APP_PATH/ThirdPartyLicenses"
           cp Vendor/TradingChart/LICENSE "$APP_PATH/ThirdPartyLicenses/TradingChart-MIT.txt"
           cp .native-chart-deps/CandleKit/LICENSE "$APP_PATH/ThirdPartyLicenses/CandleKit-MIT.txt"
+          for file in pinets.js offline-runtime.js LICENSE UPSTREAM.txt; do
+            cmp "ChartAssets/PineRuntime/$file" "$APP_PATH/ChartAssets/PineRuntime/$file"
+          done
+          test -z "$(find "$APP_PATH" -iname '*.pine' -print -quit)"
           # Verify actual archived resources, not just the source checkout.
           for file in chart.html chart.css chart.js native-tools.js indicators.js klinecharts.js licenses/LICENSE licenses/asset-sha256.txt; do
             test -s "$APP_PATH/ChartAssets/$file"

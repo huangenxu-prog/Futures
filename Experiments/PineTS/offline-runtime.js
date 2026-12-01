@@ -67,6 +67,7 @@ globalThis.qihuiRunPine = async function(request) {
   const metadata = request.symbolInfo;
   if (metadata && (!Number.isFinite(metadata.mintick) || metadata.mintick <= 0 ||
       typeof metadata.timezone !== 'string' || !metadata.timezone)) throw new Error('Invalid symbol metadata');
+  if (request.inputJSON) request.inputs = JSON.parse(request.inputJSON);
   const inputKey = JSON.stringify([request.source, request.inputs || {}]);
   const sessionKey = JSON.stringify([inputKey,request.symbol,request.timeframe,metadata]);
   try {
@@ -77,7 +78,7 @@ globalThis.qihuiRunPine = async function(request) {
       compiledKey = inputKey;
     }
     const previous = pineSession;
-    if (previous && previous.key === sessionKey && previous.bars.length > 1 &&
+    if (previous && previous.key === sessionKey && previous.bars.length > 1 && previous.updates < 32 &&
         bars.length >= previous.bars.length &&
         bars[previous.bars.length-1].openTime === previous.bars.at(-1).openTime &&
         previous.bars.every((bar, i) => i === previous.bars.length-1 ||
@@ -89,12 +90,13 @@ globalThis.qihuiRunPine = async function(request) {
         if (id.startsWith('__') && id.endsWith('__')) continue;
         while (plot.data.length && plot.data.at(-1).time >= from) plot.data.pop();
       }
+      previous.updates++;
       previous.bars = bars;
       previous.engine.setExecutionTimeout(5000);
       if (!await previous.engine.updateTail(previous.ctx)) throw new Error('PineTS rejected the tail update');
       return previous.ctx.plots;
     }
-    const session = {key:sessionKey,bars};
+    const session = {key:sessionKey,bars,updates:0};
     const provider = {
       async getMarketData(symbol,timeframe,limit,start,end) {
         if (symbol !== request.symbol || timeframe !== request.timeframe)
@@ -115,4 +117,10 @@ globalThis.qihuiRunPine = async function(request) {
     pineSession = undefined;
     throw error;
   }
+};
+
+globalThis.qihuiPineMetadata = function() {
+  const declaration = pineSession.ctx.indicator;
+  return {title:declaration.title, overlay:declaration.overlay === true,
+          inputs:compiledIndicator.getInputsMeta()};
 };

@@ -12,6 +12,7 @@ struct IndicatorSettingsView: View {
     @State private var main=true
     @State private var route:Route?
     private var backgroundStyle=MarketBackgroundStyle()
+    let pineMarket: PineChartSnapshot?
     let previewBars:[FormulaBar]
     let onSave:(ChartDisplaySettings)->Void
     var onExit:(()->Void)?=nil
@@ -22,10 +23,11 @@ struct IndicatorSettingsView: View {
         case formula(UUID)
         case newFormula
     }
-    init(settings:ChartDisplaySettings,engine:QihuiChartEngine = .resolve(UserDefaults.standard.string(forKey:QihuiChartEngine.storageKey) ?? ""),previewBars:[FormulaBar]=[],onExit:(()->Void)?=nil,onSave:@escaping(ChartDisplaySettings)->Void) {
+    init(settings:ChartDisplaySettings,engine:QihuiChartEngine = .resolve(UserDefaults.standard.string(forKey:QihuiChartEngine.storageKey) ?? ""),previewBars:[FormulaBar]=[],pineMarket:PineChartSnapshot?=nil,onExit:(()->Void)?=nil,onSave:@escaping(ChartDisplaySettings)->Void) {
         self.engine=engine
         _draft=State(initialValue:settings)
         self.previewBars=previewBars
+        self.pineMarket=pineMarket
         self.onExit=onExit
         self.onSave=onSave
     }
@@ -110,7 +112,7 @@ struct IndicatorSettingsView: View {
             else if draft.formulas.count<12 { draft.formulas.append(updated);draft.toolbarFormulas.insert(updated.id) }
             commit(draft)
             route=nil
-        },previewBars:previewBars,onExit:{route=nil}).environment(\.qihuiInPageStack,true)
+        },market:pineMarket,onExit:{route=nil}).environment(\.qihuiInPageStack,true)
     }
     private func row(_ name:String,detail:String,visible:Binding<Bool>,action:@escaping()->Void)->some View {
         HStack(spacing:10) {
