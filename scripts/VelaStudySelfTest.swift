@@ -35,6 +35,7 @@ struct VelaStudySelfTest {
         precondition(!studies.contains{$0.id==legacy.id.uuidString})
         precondition(studies.contains{$0.id=="macd" && $0.placement=="pane"})
         precondition(studies.contains{$0.id=="sar" && $0.placement=="overlay"})
+        precondition(studies.contains{$0.id=="opi" && $0.placement=="pane" && $0.nativeType=="qihui.opi" && $0.source.isEmpty})
         var averages=migrated
         averages.enabled=[];averages.toolbarKinds=[]
         averages.activeAverages=[.ema];averages.toolbarAverages=[.ema]

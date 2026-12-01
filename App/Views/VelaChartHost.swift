@@ -53,8 +53,8 @@ struct VelaChartHost: View {
                     }
                 }).frame(maxHeight:.infinity)
             if let error {Text(error).font(.caption2).foregroundStyle(MarketPalette.muted).lineLimit(2)}
-            if settings.enabled.contains(.opi) || settings.enabled.contains(.intraday) {
-                Text("OPI／分时专用序列正在迁移").font(.caption2).foregroundStyle(MarketPalette.muted)
+            if settings.enabled.contains(.intraday) {
+                Text("分时专用序列正在迁移").font(.caption2).foregroundStyle(MarketPalette.muted)
             }
             toolbar.padding(.horizontal,6)
         }.background(backgroundStyle.surface)
@@ -129,7 +129,11 @@ struct VelaBar:Codable,Equatable {
     let time:Int64
     let open,high,low,close:Double
     let volume:Int64
-    init(_ b:MarketBar){time=b.time*1000;open=b.open;high=b.high;low=b.low;close=b.close;volume=b.volume}
+    let closeInterest:Double?
+    init(_ b:MarketBar){
+        time=b.time*1000;open=b.open;high=b.high;low=b.low;close=b.close;volume=b.volume
+        closeInterest=b.closeInterest.flatMap{$0.isFinite && $0>=0 ? $0:nil}
+    }
 }
 struct VelaPayload:Codable,Equatable {
     let symbol,timeframe:String

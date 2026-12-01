@@ -7,6 +7,7 @@ struct VelaStudy: Codable, Equatable {
     var source:String
     var placement:String
     var inputJSON:String? = nil
+    var nativeType:String? = nil
 }
 extension ChartDisplaySettings {
     var velaStudies:[VelaStudy] {
@@ -48,7 +49,9 @@ extension ChartDisplaySettings {
             case .emaFast:add(k.rawValue,k.title,"plot(ta.ema(close,\(emaFast)))",overlay:true)
             case .emaSlow:add(k.rawValue,k.title,"plot(ta.ema(close,\(emaSlow)))",overlay:true)
             case .wma:add(k.rawValue,k.title,"plot(ta.wma(close,\(wma)))",overlay:true)
-            case .opi,.intraday:break
+            case .opi:
+                output.append(.init(id:k.rawValue,title:"OPI",source:"",placement:"pane",nativeType:"qihui.opi"))
+            case .intraday:break
             }
         }
         for f in formulas where f.pine==true && f.enabled && toolbarFormulas.contains(f.id) {

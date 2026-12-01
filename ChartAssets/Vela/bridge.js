@@ -4,6 +4,32 @@
 const post=(type,extra={})=>window.webkit.messageHandlers.qihuiVela.postMessage({type,...extra});
 let current=null,chart=null,subscribers=new Set(),studies=new Map(),sequence=0,history=new Map(),pending=null,working=false;
 let generation=0,olderFlight=null;
+let openInterestByTime=new Map();
+const oiRefresh=new Set();
+function updateInterest(rows){
+  openInterestByTime=new Map(rows.map(b=>[b.time,Number.isFinite(b.closeInterest)&&b.closeInterest>=0?b.closeInterest:null]));
+}
+// OPI is an unmodified market field, not a numerical approximation or a
+// second renderer. Use Vela's documented native indicator registration;
+// the core owns the pane, legend, axis, updates and all painting.
+Vela.registerNativeIndicator({
+  type:'qihui.opi',title:'OPI',shortTitle:'OPI',paneHint:'new',overlay:false,
+  inputsSchema:()=>[],defaultInputs:()=>({}),create:()=>{
+    let ctx=null;
+    const compute=()=>{
+      if(!ctx)return;
+      ctx.emit({series:[{
+        id:Vela.stableSeriesId({instanceId:ctx.id,kind:'line',title:'OPI',ordinal:0}),
+        title:'OPI',paneId:'',kind:'line',
+        points:ctx.bars().map(b=>({time:b.time,value:openInterestByTime.get(b.time)??null})),
+        style:{color:'#F18B31',width:1.5,lineStyle:'solid'}
+      }]});
+    };
+    return {start:c=>{ctx=c;oiRefresh.add(compute);compute()},onBars:compute,
+      onViewport(){},setInputs:compute,suspend:()=>oiRefresh.delete(compute),
+      resume:()=>{oiRefresh.add(compute);compute()},stop:()=>{oiRefresh.delete(compute);ctx=null}};
+  }
+});
 const tf=x=>({D:'1D',W:'1W','1d':'1D','1w':'1W'}[x]||String(x));
 const equal=(a,b)=>a&&b&&a.time===b.time&&a.open===b.open&&a.high===b.high&&a.low===b.low&&a.close===b.close&&a.volume===b.volume;
 function belongs(ticker,timeframe){return current && ticker===current.symbol && tf(timeframe)===tf(current.timeframe)}
@@ -41,6 +67,7 @@ async function extendOlder(epoch,before,count){
       const merged=new Map(rows.map(b=>[b.time,b]));
       for(const b of current.bars)merged.set(b.time,b);
       current={...current,bars:[...merged.values()].sort((a,b)=>a.time-b.time)};
+      updateInterest(current.bars);
     }
     return rows;
   })().finally(()=>{if(olderFlight===flight)olderFlight=null});
@@ -100,8 +127,10 @@ function syncStudies(list){
   for(const s of list){
     if(studies.has(s.id))continue;
     try{
-      const handle=chart.addIndicator(s.source,{id:s.id,title:s.title,overlay:s.placement!=='pane',
-        ...(s.placement==='pane'?{pane:'new'}:{}),...(s.inputJSON?{inputs:JSON.parse(s.inputJSON)}:{})});
+      const handle=s.nativeType
+        ?chart.addNativeIndicator(s.nativeType)
+        :chart.addIndicator(s.source,{id:s.id,title:s.title,overlay:s.placement!=='pane',
+          ...(s.placement==='pane'?{pane:'new'}:{}),...(s.inputJSON?{inputs:JSON.parse(s.inputJSON)}:{})});
       studies.set(s.id,{key:JSON.stringify(s),handle});
       handle.on('error',({error})=>post('error',{message:s.title+'：'+String(error?.message||error)}));
     }catch(e){post('error',{message:s.title+'：'+String(e)})}
@@ -152,6 +181,7 @@ async function apply(p){
     subscribers.clear();studies.clear();
   }
   current=p;
+  updateInterest(p.bars);
   if(!p.bars.length)return;
   if(!chart||changed){await build(p);return}
   const existing=new Map(old.bars.map(b=>[b.time,b]));
@@ -165,6 +195,9 @@ async function apply(p){
       for(const callback of subscribers)callback(b);
     }
   }
+  // A correction may affect only open interest; OHLCV deduplication in
+  // Vela must not prevent this field from repainting.
+  for(const refresh of oiRefresh)refresh();
   if(old.dark!==p.dark||old.hollow!==p.hollow||old.up!==p.up||old.down!==p.down||old.background!==p.background||JSON.stringify(old.studies)!==JSON.stringify(p.studies)){
     settings(p);syncStudies(p.studies);
   }

@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-let builds=0,received=[],messages=[],chart;
+let builds=0,received=[],messages=[],chart,nativeSpecs=new Map();
 class FakeChart {
   constructor(_,options){builds++;this.options=options;this.handles=[];this.data={registerProvider:(_,p)=>{this.provider=p}};this.renderer={set:(k,v)=>{if(k==='scalePriceOnly')this.scale=v},applyConfig:c=>{this.config=c}};this.events={};this.document={version:1,drawings:[]};this.drawings={getTool:()=>null,toJSON:()=>this.document,fromJSON:d=>{this.document=d}};chart=this}
   registerEngine(){}
@@ -15,12 +15,20 @@ class FakeChart {
     const h={id:opts.id,title:opts.title,language:'pine',on(){},remove:()=>{this.handles=this.handles.filter(x=>x!==h)}};
     this.handles.push(h);return h;
   }
+  addNativeIndicator(type){
+    const spec=nativeSpecs.get(type);assert.ok(spec);
+    const instance=spec.create();const id=type;
+    const h={id,title:spec.title,on(){},instance,remove:()=>{instance.stop();this.handles=this.handles.filter(x=>x!==h)}};
+    this.handles.push(h);
+    instance.start({id,bars:()=>this.rows,emit:out=>{h.output=out}});
+    return h;
+  }
   indicators(){return this.handles}
   setTheme(){}
-  destroy(){this.unsubscribe?.()}
+  destroy(){this.unsubscribe?.();for(const h of [...this.handles])h.remove()}
 }
 const ctx=vm.createContext({window:{webkit:{messageHandlers:{qihuiVela:{postMessage:m=>messages.push(m)}}},addEventListener(){}},
-  document:{body:{style:{}},getElementById:()=>({addEventListener(){}})},Vela:{Vela:FakeChart},VelaPinets:{PineWorkerEngine:class{}},setTimeout,clearTimeout,performance});
+  document:{body:{style:{}},getElementById:()=>({addEventListener(){}})},Vela:{Vela:FakeChart,registerNativeIndicator:s=>nativeSpecs.set(s.type,s),stableSeriesId:o=>o.instanceId+'.'+o.title},VelaPinets:{PineWorkerEngine:class{}},setTimeout,clearTimeout,performance});
 vm.runInContext(fs.readFileSync('ChartAssets/Vela/bridge.js','utf8'),ctx);
 const bar=(time,close)=>({time,open:3200,high:Math.max(3200,close),low:Math.min(3200,close),close,volume:100});
 const wait=()=>new Promise(r=>setImmediate(r));
@@ -42,6 +50,18 @@ const wait=()=>new Promise(r=>setImmediate(r));
  p={...p,studies:[{id:'brt',title:'BRT',source:'//@version=6\nindicator("BRT")\nplot(close)',placement:'attached'}]};
  ctx.window.qihuiUpdate(p);await wait();assert.equal(chart.handles.length,1);assert.equal(chart.scale,true);assert.equal(builds,1);
  p={...p,studies:[]};ctx.window.qihuiUpdate(p);await wait();assert.equal(chart.handles.length,0);assert.equal(chart.scale,false);
+ // OPI uses exact closeInterest; missing and negative values stay null,
+ // and an interest-only correction refreshes without a chart rebuild.
+ const oi={id:'opi',title:'OPI',source:'',placement:'pane',nativeType:'qihui.opi'};
+ p={...p,bars:[{...p.bars[0],closeInterest:120},{...p.bars[1],closeInterest:-1},p.bars[2]],studies:[oi]};
+ ctx.window.qihuiUpdate(p);await wait();
+ let native=chart.handles[0];
+ assert.equal(native.output.series[0].points[0].value,120);
+ assert.equal(native.output.series[0].points[1].value,null);
+ p={...p,bars:[{...p.bars[0],closeInterest:135},p.bars[1],p.bars[2]]};
+ ctx.window.qihuiUpdate(p);await wait();
+ assert.equal(native.output.series[0].points[0].value,135);assert.equal(builds,1);
+ p={...p,studies:[]};ctx.window.qihuiUpdate(p);await wait();assert.equal(chart.handles.length,0);
  // Partial overlap: the original provider returned only the cached half.
  const oldest=p.bars[0].time,earlier=oldest-900000;
  const overlapping=chart.provider.getBars(p.symbol,p.timeframe,{from:earlier,to:oldest,limit:2});
