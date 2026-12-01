@@ -113,7 +113,7 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
       const shifted=(base)=>bars.map(b=>({...b,open:b.open+base,high:b.high+base,low:b.low+base,close:b.close+base}));
       const small={...p,symbol:'CZCE.MA701',tick:1,bars:shifted(3100).map(b=>({...b,open:Math.round(b.open),high:Math.ceil(b.high),low:Math.floor(b.low),close:Math.round(b.close)}))};
       await window.qihuiUpdate({...small,symbol:'CZCE.MA702'});
-      await until(()=>width()>=36&&width()<64,'Integer price axis did not contract');
+      await until(()=>width()>=36&&width()<=44,'Four-digit integer price axis still has excess gutter');
       const narrow=width(),owner=chart;
       // Capture actual canvas text geometry, not just configuration. The
       // close label and master-axis tick labels share the same right edge.
@@ -135,6 +135,19 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
         throw new Error('Last-price chip was not right aligned '+JSON.stringify(ops.slice(-12)));
       if(!ops.some(o=>o.text!==lastText&&o.align==='right'&&Math.abs(o.x-o.right)<1))
         throw new Error('Price ticks were not right aligned '+JSON.stringify(ops.slice(-12)));
+      // Reproduce the user's compact MACD/CHOP-sized sub-pane scales:
+      // short ordinary tick labels must not reserve hidden crosshair decimals.
+      const compactStudies=[
+        {id:'compact-osc',title:'Compact oscillator',source:'//@version=6\nindicator("Compact oscillator",overlay=false)\nplot(40*math.sin(bar_index/9),"Osc")',placement:'pane'},
+        {id:'compact-chop',title:'Compact CHOP',source:'//@version=6\nindicator("Compact CHOP",overlay=false)\nplot(50+30*math.sin(bar_index/11),"CHOP")\nhline(0)\nhline(100)',placement:'pane'}
+      ];
+      await window.qihuiUpdate({...current,studies:compactStudies});
+      await until(()=>chart.inspect().indicators.filter(i=>compactStudies.some(s=>s.id===i.id)).length===2,'Compact panes missing');
+      await delay(500);
+      const compactWidth=width();
+      if(compactWidth>44)throw new Error('Compact sub-panes reserve excess gutter '+compactWidth);
+      await window.qihuiUpdate({...current,studies:[]});
+      await until(()=>width()===narrow,'Compact pane removal changed the gutter');
       // A separate study pane uses the same measured gutter; its long signed
       // values must be included rather than clipped by the main price width.
       const sub={id:'wide-axis-study',title:'Wide axis probe',source:'//@version=6\nindicator("Wide axis probe",overlay=false)\nplot(close*100000-900000000,"Probe")',placement:'pane'};
@@ -152,9 +165,9 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
       await window.qihuiUpdate({...small,symbol:'CZCE.MA703'});
       await until(()=>width()===narrow,'Axis did not contract on next market');
       const restored=width();
-      return {narrow,wide,studyWide,restored,errors:window.nativeEvents.filter(e=>e.type==='error')};
+      return {narrow,wide,studyWide,compactWidth,restored,errors:window.nativeEvents.filter(e=>e.type==='error')};
     },bars);
-    assert.ok(axisProbe.narrow<64&&axisProbe.wide>axisProbe.narrow&&axisProbe.studyWide>axisProbe.narrow&&axisProbe.restored===axisProbe.narrow);
+    assert.ok(axisProbe.narrow<=44&&axisProbe.compactWidth<=44&&axisProbe.wide>axisProbe.narrow&&axisProbe.studyWide>axisProbe.narrow&&axisProbe.restored===axisProbe.narrow);
     assert.deepEqual(axisProbe.errors,[],'Adaptive axis bridge errors');
     console.log('REAL_VELA_ADAPTIVE_AXIS_OK',axisProbe);
     const brtSource=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf8');
