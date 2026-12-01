@@ -115,6 +115,14 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
       await window.qihuiUpdate({...small,symbol:'CZCE.MA702'});
       await until(()=>width()>=36&&width()<64,'Integer price axis did not contract');
       const narrow=width(),owner=chart;
+      // A separate study pane uses the same measured gutter; its long signed
+      // values must be included rather than clipped by the main price width.
+      const sub={id:'wide-axis-study',title:'Wide axis probe',source:'//@version=6\nindicator("Wide axis probe",overlay=false)\nplot(close*100000-900000000,"Probe")',placement:'pane'};
+      await window.qihuiUpdate({...current,studies:[sub]});
+      await until(()=>width()>narrow,'Long sub-pane axis did not expand the shared gutter');
+      const studyWide=width();
+      await window.qihuiUpdate({...current,studies:[]});
+      await until(()=>width()===narrow,'Shared gutter did not contract after removing study');
       await window.qihuiUpdate({...current,bars:current.bars.map((b,i,a)=>i===a.length-1?{...b,volume:b.volume+1}:b)});
       await delay(200);
       if(width()!==narrow||chart!==owner)throw new Error('Axis/owner jumped on volume-only tick');
@@ -124,9 +132,9 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
       await window.qihuiUpdate({...small,symbol:'CZCE.MA703'});
       await until(()=>width()===narrow,'Axis did not contract on next market');
       const restored=width();
-      return {narrow,wide,restored,errors:window.nativeEvents.filter(e=>e.type==='error')};
+      return {narrow,wide,studyWide,restored,errors:window.nativeEvents.filter(e=>e.type==='error')};
     },bars);
-    assert.ok(axisProbe.narrow<64&&axisProbe.wide>axisProbe.narrow&&axisProbe.restored===axisProbe.narrow);
+    assert.ok(axisProbe.narrow<64&&axisProbe.wide>axisProbe.narrow&&axisProbe.studyWide>axisProbe.narrow&&axisProbe.restored===axisProbe.narrow);
     assert.deepEqual(axisProbe.errors,[],'Adaptive axis bridge errors');
     console.log('REAL_VELA_ADAPTIVE_AXIS_OK',axisProbe);
     const brtSource=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf8');

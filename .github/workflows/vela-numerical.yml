@@ -10,6 +10,8 @@ on:
       - 'scripts/VelaStudySelfTest.swift'
       - 'scripts/vela-numerical-test.cjs'
       - 'scripts/prepare-vela.sh'
+      - 'scripts/patch-vela-adaptive-axis.py'
+      - 'scripts/patch-vela-directional-candles.py'
       - 'ChartAssets/Vela/**'
       - '.github/workflows/vela-numerical.yml'
   workflow_dispatch:
