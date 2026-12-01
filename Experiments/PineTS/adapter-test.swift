@@ -24,6 +24,16 @@ import Foundation
         require(output.badges.contains{$0.text=="𝓤𝓹" && $0.background != nil},"Missing up badge")
         require(output.badges.contains{$0.text=="𝓓𝓸𝔀𝓷" && $0.background != nil},"Missing down badge")
         require(output.badges.contains{$0.text=="×"},"Missing target markers")
+        let expectedTargets = (1...5).flatMap { target in
+            (frame.entry("TP" + String(target))?.points ?? []).compactMap { point -> String? in
+                guard let price = point.value.number, let time = axis[point.timestampMS] else { return nil }
+                return "\(time.timeIntervalSince1970)@\(price)"
+            }
+        }.sorted()
+        let renderedTargets = output.badges.filter { $0.text == "×" }.map {
+            "\($0.time.timeIntervalSince1970)@\($0.value)"
+        }.sorted()
+        require(renderedTargets == expectedTargets, "Target marker time or price mismatch")
         require(!output.segmentSeries.isEmpty,"Missing native dynamic line segments")
         require(!output.isEmpty,"Empty native output")
         if !failures.isEmpty {throw PineRuntimeFailure(message:failures.joined(separator:"; "))}

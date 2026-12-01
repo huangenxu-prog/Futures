@@ -97,7 +97,7 @@ enum PineTradingChartAdapter {
             } else if style=="shape" || style=="char" || style=="style_circles" || style=="style_cross" {
                 for q in entry.points {
                     guard let (bar,time)=target(q,entry),let col=color(q.color) else{continue}
-                    let location=q.location ?? entry.options["location"]?.text
+                    let location=(q.location ?? entry.options["location"]?.text)?.lowercased()
                     let value:Double
                     if location=="absolute" || style.hasPrefix("style_"){guard let n=q.value.number else{continue};value=n}
                     else if q.isSignal {

@@ -188,7 +188,7 @@
     "App/Models/PinePlotFrame.swift": "Owner-approved PineTS replacement: shared native drawing data contract only; no activation or unrelated chart changes.",
     "App/Models/PineFormulaRuntime.swift": "Owner-approved PineTS replacement; background worker and bounded latest-only scheduling, not yet activated in chart hosts.",
     "App/Models/PineIndicatorScheduler.swift": "Owner-approved PineTS replacement; background worker and bounded latest-only scheduling, not yet activated in chart hosts.",
-    "App/Models/PineTradingChartAdapter.swift": " Owner-approved PineTS generic native drawing primitives and adapter; no layout, gesture or trade changes; not yet activated. Fix empty shape text, non-pane display sets and overlapping fill culling; verify independently."
+    "App/Models/PineTradingChartAdapter.swift": " Owner-approved PineTS generic native drawing primitives and adapter; no layout, gesture or trade changes; not yet activated. Fix empty shape text, non-pane display sets and overlapping fill culling; verify independently. Normalize upstream marker location constants; check each target time and price."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "f85401069563a97b68e573ff065a191be109e79a",
@@ -387,6 +387,6 @@
     "App/Models/PinePlotFrame.swift": "b03753b632bb29404345e6c566553c82904c6133",
     "App/Models/PineFormulaRuntime.swift": "7de1ff1c046afc326bb4a899fc9f94de9495f8e9",
     "App/Models/PineIndicatorScheduler.swift": "10384f68a1e990d089efd7bab4de8d5a7cb03298",
-    "App/Models/PineTradingChartAdapter.swift": "1f7f842bc83a928032562684fd3a3cab99f6798b"
+    "App/Models/PineTradingChartAdapter.swift": "d9fc0dd01f362ba2e1592f4202feabdb7c9fbd95"
   }
 }
