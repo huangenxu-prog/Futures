@@ -47,4 +47,4 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-Vela and Vela-PineTS: upstream license and notice files in ChartAssets/Vela/licenses.
+Vela and Vela-PineTS: upstream license and notice files in ChartAssets/Vela/licenses. Vela v0.10.20 includes Qihui’s minimal directional candle-body visibility source patch; see Vela-Qihui-modifications.txt.

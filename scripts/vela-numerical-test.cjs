@@ -84,6 +84,23 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
     assert.equal(inspector.price,'782.68');assert.equal(inspector.stamp,'11/15 06:13');
     assert.ok(inspector.width>=80&&inspector.width<=110&&inspector.height>=110&&inspector.height<=125);
     assert.ok(inspector.right>inspector.left);assert.equal(inspector.pointer,'none');
+    const directional=await page.evaluate(async()=>{
+      const owner=chart,before=chart.getVisibleRange(),p=current;
+      const configs=[];
+      for(const hollow of [false,true])for(const downHollow of [false,true]){
+        await window.qihuiUpdate({...p,hollow,downHollow});
+        const c=chart.renderer.getConfig().candles;
+        configs.push({hollow,downHollow,c,unchanged:owner===chart&&JSON.stringify(before)===JSON.stringify(chart.getVisibleRange())});
+      }
+      await window.qihuiUpdate(p);
+      return configs;
+    });
+    for(const {hollow,downHollow,c,unchanged} of directional){
+      assert.equal(c.bodyUpVisible,!hollow);assert.equal(c.bodyDownVisible,!downHollow);
+      assert.equal(c.bodyVisible,!(hollow&&downHollow));assert.equal(c.borderVisible,hollow||downHollow);
+      assert.ok(unchanged,'Changing candle fill must not replace the chart or viewport');
+    }
+    console.log('REAL_VELA_DIRECTIONAL_CANDLES_OK');
     console.log('REAL_VELA_FIRST_FRAME_OK',firstFrame.range);
     const brtSource=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf8');
     const streaming=await page.evaluate(async({bars,brtSource})=>{

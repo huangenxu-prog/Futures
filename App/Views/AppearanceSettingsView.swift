@@ -88,6 +88,11 @@ struct AppearanceSettingsView: View {
 /// trading colors, quotes, history, or real-time chart data.
 enum CandleAppearance {
     static let hollowKey = "qihui.klc.rising-hollow.v1"
+    static let downHollowKey = "qihui.klc.falling-hollow.v1"
+    // -1 inherits the legacy shared preference until the user edits either side.
+    static func resolvedDownHollow(_ stored: Int, rising: Bool) -> Bool {
+        stored == -1 ? rising : stored == 1
+    }
     static let upKey = "qihui.klc.candle-up-rgb.v1"
     static let downKey = "qihui.klc.candle-down-rgb.v1"
     static let dojiKey = "qihui.klc.candle-doji-rgb.v1"
@@ -130,34 +135,57 @@ struct CandleAppearanceView: View {
 
 struct CandleAppearanceFields: View {
     @AppStorage(CandleAppearance.hollowKey) private var hollow = true
+    @AppStorage(CandleAppearance.downHollowKey) private var downHollowValue = -1
+    private var downHollow: Bool { CandleAppearance.resolvedDownHollow(downHollowValue, rising: hollow) }
+    private var risingBinding: Binding<Bool> {
+        Binding(get: { hollow }, set: { value in
+            if downHollowValue == -1 { downHollowValue = hollow ? 1 : 0 }
+            hollow = value
+        })
+    }
+    private var fallingBinding: Binding<Bool> {
+        Binding(get: { downHollow }, set: { downHollowValue = $0 ? 1 : 0 })
+    }
     @AppStorage(CandleAppearance.upKey) private var up = CandleAppearance.automatic
     @AppStorage(CandleAppearance.downKey) private var down = CandleAppearance.automatic
     @AppStorage(CandleAppearance.dojiKey) private var doji = CandleAppearance.automatic
     var body: some View {
         Group {
                 Section("K线样式") {
-                    Picker("K线实体", selection: $hollow) {
-                        Text("空心").tag(true)
-                        Text("实心").tag(false)
+                    HStack {
+                        Text("上涨K线")
+                        Spacer()
+                        Picker("上涨K线", selection: risingBinding) {
+                            Text("空心").tag(true)
+                            Text("实心").tag(false)
+                        }.pickerStyle(.segmented).labelsHidden().frame(width: 160)
                     }
-                    .pickerStyle(.segmented)
+                    HStack {
+                        Text("下跌K线")
+                        Spacer()
+                        Picker("下跌K线", selection: fallingBinding) {
+                            Text("空心").tag(true)
+                            Text("实心").tag(false)
+                        }.pickerStyle(.segmented).labelsHidden().frame(width: 160)
+                    }
                     ColorPicker("上涨颜色", selection: colorBinding($up, fallback: MarketPalette.up), supportsOpacity: false)
                     ColorPicker("下跌颜色", selection: colorBinding($down, fallback: MarketPalette.down), supportsOpacity: false)
                 }
                 Section {
                     HStack(spacing: 22) {
                         sample("上涨", color: CandleAppearance.color(up, fallback: MarketPalette.up), outlined: hollow)
-                        sample("下跌", color: CandleAppearance.color(down, fallback: MarketPalette.down), outlined: hollow)
+                        sample("下跌", color: CandleAppearance.color(down, fallback: MarketPalette.down), outlined: downHollow)
                     }
                     .frame(maxWidth: .infinity)
                     Button("恢复默认") {
                         hollow = true
+                        downHollowValue = 0
                         up = CandleAppearance.automatic
                         down = CandleAppearance.automatic
                         doji = CandleAppearance.automatic
                     }
                 } footer: {
-                    Text("使用Vela原生样式：涨跌颜色独立设置，空心／实心同时应用于涨跌K线。自动保存。")
+                    Text("上涨、下跌的颜色和空心／实心分别设置，自动保存。")
                 }
 
         }

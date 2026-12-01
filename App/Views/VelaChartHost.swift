@@ -25,6 +25,7 @@ struct VelaChartHost: View {
     @AppStorage(CandleAppearance.upKey) private var candleUp=CandleAppearance.automatic
     @AppStorage(CandleAppearance.downKey) private var candleDown=CandleAppearance.automatic
     @AppStorage(CandleAppearance.hollowKey) private var hollow=true
+    @AppStorage(CandleAppearance.downHollowKey) private var downHollowValue = -1
     @AppStorage(VelaAttributionPreference.personalKey) private var personalChart=false
     @State private var owner=UUID()
     @State private var window:[MarketBar]=[]
@@ -50,7 +51,7 @@ struct VelaChartHost: View {
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:hollow,
             up:VelaColor.css(CandleAppearance.color(candleUp,fallback:MarketPalette.up),dark:dark),
             down:VelaColor.css(CandleAppearance.color(candleDown,fallback:MarketPalette.down),dark:dark),
-            background:VelaColor.css(backgroundStyle.surface,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),secondaryHistory:!isReplay && isInteractive && scene == .active,viewportProbe:viewportProbe,hostAttribution:true,drawingCommand:drawingCommand,compactDetail:!isReplay)
+            background:VelaColor.css(backgroundStyle.surface,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),secondaryHistory:!isReplay && isInteractive && scene == .active,viewportProbe:viewportProbe,hostAttribution:true,drawingCommand:drawingCommand,compactDetail:!isReplay,downHollow:CandleAppearance.resolvedDownHollow(downHollowValue,rising:hollow))
     }
     var body:some View {
         VStack(spacing:0) {
@@ -214,6 +215,7 @@ struct VelaPayload:Codable,Equatable {
     var hostAttribution:Bool = false
     var drawingCommand:VelaDrawingCommand? = nil
     var compactDetail:Bool = false
+    var downHollow:Bool? = nil
 }
 
 struct VelaSurface:UIViewRepresentable {
@@ -435,6 +437,7 @@ struct VelaIndicatorPreview: View {
     @AppStorage(CandleAppearance.upKey) private var up=CandleAppearance.automatic
     @AppStorage(CandleAppearance.downKey) private var down=CandleAppearance.automatic
     @AppStorage(CandleAppearance.hollowKey) private var hollow=true
+    @AppStorage(CandleAppearance.downHollowKey) private var downHollowValue = -1
     @AppStorage(VelaAttributionPreference.personalKey) private var personalChart=false
     @State private var error:String?
     private var backgroundStyle=MarketBackgroundStyle()
@@ -453,7 +456,7 @@ struct VelaIndicatorPreview: View {
             studies:studies,tick:market.tick,multiplier:market.multiplier,dark:dark,hollow:hollow,
             up:VelaColor.css(CandleAppearance.color(up,fallback:MarketPalette.up),dark:dark),
             down:VelaColor.css(CandleAppearance.color(down,fallback:MarketPalette.down),dark:dark),
-            background:VelaColor.css(backgroundStyle.surface,dark:dark),drawingToolbar:false,hostAttribution:true)
+            background:VelaColor.css(backgroundStyle.surface,dark:dark),drawingToolbar:false,hostAttribution:true,downHollow:CandleAppearance.resolvedDownHollow(downHollowValue,rising:hollow))
     }
     var body:some View {
         VStack(spacing:4) {

@@ -47,6 +47,14 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(applied,true);
  assert.equal(builds,1);assert.equal(chart.rows.length,2);assert.equal(chart.options.drawings.toolbar,true);
  assert.equal(chart.config.candles.bodyVisible,true);
+ assert.equal(chart.config.candles.bodyUpVisible,true);
+ assert.equal(chart.config.candles.bodyDownVisible,true);
+ for(const hollow of [false,true]) for(const downHollow of [false,true]){
+   const c=vm.runInContext(`candleCosmetics({hollow:${hollow},downHollow:${downHollow},up:"#ff0000",down:"#00ff00"})`,ctx);
+   assert.equal(c.bodyVisible,!(hollow&&downHollow));
+   assert.equal(c.bodyUpVisible,!hollow);assert.equal(c.bodyDownVisible,!downHollow);
+   assert.equal(c.borderVisible,hollow||downHollow);assert.equal(c.wickUpColor,p.up);assert.equal(c.wickDownColor,p.down);
+ }
  assert.equal(chart.config.layout.background,p.background);
  assert.equal(chart.config.priceScale.borderColor,p.background);
  assert.equal(chart.config.grid.vertLines.color,chart.config.grid.horzLines.color);
@@ -84,6 +92,11 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(builds,1);
  p={...p,hollow:false};ctx.window.qihuiUpdate(p);await wait();
  assert.equal(chart.config.candles.bodyVisible,true);assert.equal(builds,1);
+ p={...p,hollow:true,downHollow:false};await ctx.window.qihuiUpdate(p);
+ assert.equal(chart.config.candles.bodyUpVisible,false);assert.equal(chart.config.candles.bodyDownVisible,true);assert.equal(builds,1);
+ p={...p,hollow:false,downHollow:true};await ctx.window.qihuiUpdate(p);
+ assert.equal(chart.config.candles.bodyUpVisible,true);assert.equal(chart.config.candles.bodyDownVisible,false);assert.equal(builds,1);
+ p={...p,downHollow:false};await ctx.window.qihuiUpdate(p);assert.equal(chart.config.candles.borderVisible,false);
  p={...p,bars:[p.bars[0],bar(p.bars[1].time,3210)]};
  ctx.window.qihuiUpdate(p);await wait();assert.equal(received.length,1);assert.equal(received[0].close,3210);
  p={...p,bars:[...p.bars,bar(1700001800000,3208)]};

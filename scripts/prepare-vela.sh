@@ -9,7 +9,23 @@ fetch_package() {
   tarball="$(npm pack "$package" --ignore-scripts --silent --pack-destination "$tmp")"
   tar -xzf "$tmp/$tarball" --strip-components=1 -C "$dest"
 }
-fetch_package '@luxalgo/vela@0.10.20' "$tmp/vela"
+# Build the exact reviewed Vela version from its locked upstream source.
+# A tiny Qihui-only source patch adds independent body visibility in both
+# official paint backends; no alternate renderer, no minified-bundle guessing.
+VELA_COMMIT=7ba0aaff958d25386c2f6fb5ebdcd6c247c43f66
+mkdir -p "$tmp/vela"
+git -C "$tmp/vela" init -q
+git -C "$tmp/vela" fetch --depth=1 https://github.com/LuxAlgo/Vela.git "$VELA_COMMIT"
+git -C "$tmp/vela" checkout --detach -q FETCH_HEAD
+test "$(git -C "$tmp/vela" rev-parse HEAD)" = "$VELA_COMMIT"
+python3 scripts/patch-vela-directional-candles.py "$tmp/vela"
+git -C "$tmp/vela" diff --check
+(
+  cd "$tmp/vela"
+  npm ci --ignore-scripts --no-audit --no-fund
+  npm run test -- test/native-barcolor-candles.test.ts
+  npm run build
+)
 fetch_package '@luxalgo/vela-pinets@0.3.5' "$tmp/addon"
 dest=ChartAssets/Vela
 mkdir -p "$dest/licenses"
@@ -17,6 +33,7 @@ cp "$tmp/vela/dist/vela.global.min.js" "$dest/"
 cp "$tmp/addon/dist/vela-pinets.global.min.js" "$dest/"
 cp "$tmp/vela/LICENSE" "$dest/licenses/Vela.txt"
 cp "$tmp/vela/NOTICE" "$dest/licenses/Vela-NOTICE.txt"
+printf '%s\n' "Vela source commit $VELA_COMMIT (v0.10.20)" 'Modified by Qihui: directional candle body visibility in Canvas2D/WebGL2; unchanged chart geometry and market data.' 'Source and license: https://github.com/LuxAlgo/Vela' 'Patch: scripts/patch-vela-directional-candles.py' > "$dest/licenses/Vela-Qihui-modifications.txt"
 cp "$tmp/addon/LICENSE" "$dest/licenses/Vela-PineTS-AGPL.txt"
 cp "$tmp/vela/package.json" "$dest/licenses/Vela-package.json"
 cp "$tmp/addon/package.json" "$dest/licenses/Vela-PineTS-package.json"

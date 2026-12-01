@@ -237,12 +237,17 @@ function renderDetailOHLC(event){
   panel.style.setProperty('--ohlc-muted',current.dark?'#aab3c1':'#596575');
   panel.hidden=false;
 }
+function candleCosmetics(p){
+  const upHollow=!!p.hollow,downHollow=p.downHollow??upHollow;
+  return {bodyVisible:!(upHollow&&downHollow),bodyUpVisible:!upHollow,bodyDownVisible:!downHollow,
+    borderVisible:upHollow||downHollow,borderUpColor:p.up,borderDownColor:p.down,wickUpColor:p.up,wickDownColor:p.down};
+}
 function settings(p){
   chart.setTheme(detailTheme(p));
   chart.renderer.set({upColor:p.up,downColor:p.down,timezone:'Asia/Shanghai',animLiveBar:0});
-  // Vela 0.10.20 supports one body visibility flag for both directions.
-  // Preserve opaque up/down colors for legend and last-price labels.
-  const cosmetics={candles:{bodyVisible:!p.hollow,borderVisible:!!p.hollow,borderUpColor:p.up,borderDownColor:p.down}};
+  // Directional body visibility is the pinned Vela source patch; retain opaque
+  // direction colors for the real candle wicks, borders and last-price label.
+  const cosmetics={candles:candleCosmetics(p)};
   if(p.compactDetail){
     const theme=detailTheme(p);
     Object.assign(cosmetics,{
@@ -371,7 +376,7 @@ async function apply(p){
   // A correction may affect only open interest; OHLCV deduplication in
   // Vela must not prevent this field from repainting.
   for(const refresh of oiRefresh)refresh();
-  if(old.dark!==p.dark||old.hollow!==p.hollow||old.up!==p.up||old.down!==p.down||old.background!==p.background||old.compactDetail!==p.compactDetail)settings(p);
+  if(old.dark!==p.dark||old.hollow!==p.hollow||old.downHollow!==p.downHollow||old.up!==p.up||old.down!==p.down||old.background!==p.background||old.compactDetail!==p.compactDetail)settings(p);
   if(studyListKey(old.studies)!==studyListKey(p.studies))syncStudies(p.studies);
 }
 // One application at a time; native waits for the tagged completion message.
