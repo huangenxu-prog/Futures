@@ -10,7 +10,7 @@
     "App/Models/ChartDisplaySettings.swift": "Owner-approved Pine-only formula runtime and legacy custom indicator migration; retain preferences backup and other chart settings.",
     "App/Models/FormulaIndicator.swift": "Owner-approved deletion of retired chart component.",
     "App/Models/FuturesBacktest.swift": "Owner-approved old runtime removal; retain Pine-only contracts and numerical parity.",
-    "App/Views/FormulaEditorView.swift": "Owner-approved display placement selector and K-line attached overlay scaling, no unrelated UI changes.; owner approved Vela native indicator previews and drawing toolbar; no other chart UI or server changes.",
+    "App/Views/FormulaEditorView.swift": "Owner-approved display placement selector and K-line attached overlay scaling, no unrelated UI changes.; owner approved Vela native indicator previews and drawing toolbar; no other chart UI or server changes.; resolve SwiftUI preview typecheck and persist official Vela drawings per contract.",
     "App/Views/StrategyBacktestView.swift": "Owner-approved migration of strategy formula signal calculation to PineTS; preserve Backtrader service, trading risk parameters and existing layout.",
     "App/Views/ProfessionalChartHost.swift": "Owner-approved single Vela chart migration; preserve existing transport and settings.",
     "App/Views/InstrumentDetailView.swift": "Regression isolation: restore stable quote display policy; opt-in stream comparison only; inactive Pine no work, retain single in-flight slot, deduplicate identical frames and avoid unnecessary state writes.",
@@ -35,7 +35,7 @@
     "App/Models/DirectChartFeed.swift": " Owner-approved single KLineChart engine, no old preference migration.",
     "App/QihuiappApp.swift": " Owner-approved single KLineChart engine, no old preference migration. Remove old engine diagnostic observer; chart-only reset.",
     "App/Views/AppearanceSettingsView.swift": " Owner-approved single KLineChart engine, no old preference migration.; owner approved unified Vela indicator settings, remove period-order entry and use native candle settings only.",
-    "App/Views/BuiltInIndicatorEditor.swift": " Owner-approved single KLineChart engine, no old preference migration.; owner approved Vela native indicator previews and drawing toolbar; no other chart UI or server changes.; owner approved physical retirement of all legacy chart renderers, preserve only Vela and shared preferences.",
+    "App/Views/BuiltInIndicatorEditor.swift": " Owner-approved single KLineChart engine, no old preference migration.; owner approved Vela native indicator previews and drawing toolbar; no other chart UI or server changes.; owner approved physical retirement of all legacy chart renderers, preserve only Vela and shared preferences.; resolve SwiftUI preview typecheck and persist official Vela drawings per contract.",
     "App/Views/ChartPreviewView.swift": "Owner-approved deletion of retired chart component.",
     "App/Views/ChartReplayView.swift": " Owner-approved single KLineChart engine, no old preference migration.",
     "App/Views/ChartTouchSurface.swift": "Owner-approved deletion of retired chart component.",
@@ -50,7 +50,7 @@
     "App/Models/MovingAverageConfiguration.swift": "Owner-approved old runtime removal; retain Pine-only contracts and numerical parity.",
     "App/Models/PineBacktestSignals.swift": "Owner-approved migration of strategy formula signal calculation to PineTS; preserve Backtrader service, trading risk parameters and existing layout.",
     "App/Models/VelaStudy.swift": "Owner-approved single Vela chart migration; preserve existing transport and settings.; owner approved physical retirement of all legacy chart renderers, preserve only Vela and shared preferences.",
-    "App/Views/VelaChartHost.swift": "Owner-approved single Vela chart migration; preserve existing transport and settings.; fix Xcode async evaluateJavaScript overload in history completion, no behavior change.; owner approved Vela native indicator previews and drawing toolbar; no other chart UI or server changes.; owner approved physical retirement of all legacy chart renderers, preserve only Vela and shared preferences.",
+    "App/Views/VelaChartHost.swift": "Owner-approved single Vela chart migration; preserve existing transport and settings.; fix Xcode async evaluateJavaScript overload in history completion, no behavior change.; owner approved Vela native indicator previews and drawing toolbar; no other chart UI or server changes.; owner approved physical retirement of all legacy chart renderers, preserve only Vela and shared preferences.; resolve SwiftUI preview typecheck and persist official Vela drawings per contract.",
     "App/Models/IndicatorAppearance.swift": "; owner approved physical retirement of all legacy chart renderers, preserve only Vela and shared preferences."
   },
   "files": {
@@ -79,12 +79,12 @@
     "App/QihuiappApp.swift": "7de67886522a1479f030a7f8f9f99db050efbeca",
     "App/Resources/ThirdPartyNotices.txt": "c7ded380e1442c82b2be07410aee0f2ad0e9eb80",
     "App/Views/AppearanceSettingsView.swift": "5062863b81ad70c9dde152ad1c3f08a192685d4c",
-    "App/Views/BuiltInIndicatorEditor.swift": "503c55a044c23173e8ce44edbe7f16b44c26bfd3",
+    "App/Views/BuiltInIndicatorEditor.swift": "409cc86f99cca497b31dc3667c2715c553a3a97f",
     "App/Views/ChartReplayView.swift": "2fcf2a8cbad08f0b36b2232798b2a243fac1d7a1",
     "App/Views/CloudTradingAccountView.swift": "e06199eda1e6d3b3243999a9132794da7fddbf28",
     "App/Views/ContractListView.swift": "7e0728854620dd93358a6d2e9c2b513c5b4adae9",
     "App/Views/FavoriteNameTouch.swift": "473f23a763c9517c9bb527abcc902e7cc7c6fc15",
-    "App/Views/FormulaEditorView.swift": "2dd80805be6c460e1d7d895b0f660141265f2254",
+    "App/Views/FormulaEditorView.swift": "0a6f2921e93222a4fbc95694cca26da5359c6697",
     "App/Views/IndicatorKeyboard.swift": "f18e8a72997c91f9cdc4d5dacca5ca7fd2b7d95f",
     "App/Views/IndicatorSettingsView.swift": "6198dd8966b3db817e97469fbb08aac6e154c846",
     "App/Views/InstrumentDetailView.swift": "10f9a0337ae9e80366b7bcfc6fa4b7fb9ea80464",
@@ -111,7 +111,7 @@
     "App/Models/NativeFuturesIndicatorMath.swift": "6a0a4bd41c7c0f82cf9a9cbae406d5ab5765e003",
     "App/Models/PineBacktestSignals.swift": "68de39885da7718bf0bf127145bdfee72b73fb68",
     "App/Models/VelaStudy.swift": "e4eb030d702d0721d4bea0c4e52dfed0b98aaf90",
-    "App/Views/VelaChartHost.swift": "dff17c1238ef90d484879685da3c1bfa1f944632",
+    "App/Views/VelaChartHost.swift": "313eb993330d6ba3cf710a3c5aab34018569d34d",
     "App/Models/IndicatorAppearance.swift": "ed8af684198a56155faff60f91499d0de751d508"
   }
 }

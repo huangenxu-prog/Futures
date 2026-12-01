@@ -1,10 +1,11 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 let builds=0,received=[],messages=[],chart;
 class FakeChart {
-  constructor(_,options){builds++;this.options=options;this.handles=[];this.data={registerProvider:(_,p)=>{this.provider=p}};this.renderer={set:(k,v)=>{if(k==='scalePriceOnly')this.scale=v},applyConfig:c=>{this.config=c}};this.drawings={getTool:()=>null};chart=this}
+  constructor(_,options){builds++;this.options=options;this.handles=[];this.data={registerProvider:(_,p)=>{this.provider=p}};this.renderer={set:(k,v)=>{if(k==='scalePriceOnly')this.scale=v},applyConfig:c=>{this.config=c}};this.events={};this.document={version:1,drawings:[]};this.drawings={getTool:()=>null,toJSON:()=>this.document,fromJSON:d=>{this.document=d}};chart=this}
   registerEngine(){}
   onCrosshairMove(){}
-  on(){}
+  on(event,fn){this.events[event]=fn}
+  emit(event){this.events[event]?.()}
   async ready(){
     const ticker=this.options.symbol.slice(3);
     this.rows=await this.provider.getBars(ticker,this.options.timeframe,{limit:1200});
@@ -61,13 +62,29 @@ const wait=()=>new Promise(r=>setImmediate(r));
  const stale=chart.provider.getBars(p.symbol,p.timeframe,{to:earlier-1800000,limit:1});
  const rejected=assert.rejects(stale,/已失效/);
  await wait();requests=messages.filter(m=>m.type==='history');
- const q={...p,symbol:'SHFE.ag2702',bars:[],drawingToolbar:false};
+ const q={...p,symbol:'SHFE.ag2702',bars:[],drawingToolbar:false,drawingPersistence:false};
  ctx.window.qihuiUpdate(q);await wait();
  ctx.window.qihuiUpdate({...q,bars:[bar(oldest,5000)]});await wait();
  assert.equal(builds,2);assert.equal(chart.rows[0].close,5000);assert.equal(chart.options.drawings.toolbar,false);
  ctx.window.qihuiHistory(requests[2].id,[bar(earlier-1800000,3197)],false);
  await rejected;
  assert.equal((await chart.provider.getBars(q.symbol,q.timeframe,{limit:100})).length,1);
+ // Official drawings are saved on create/edit/delete/undo and restored per symbol.
+ const document={version:1,drawings:[{id:'line1',type:'trendline'}]};
+ const live={...p,drawingPersistence:true,drawingDocument:JSON.stringify(document)};
+ ctx.window.qihuiUpdate(live);await wait();
+ assert.equal(chart.document.drawings[0].id,'line1');
+ const previousChart=chart;
+ chart.document={version:1,drawings:[{id:'line2'}]};chart.emit('drawing:edited');
+ const saved=messages.filter(x=>x.type==='drawings').at(-1);
+ assert.equal(saved.symbol,p.symbol);assert.equal(JSON.parse(saved.document).drawings[0].id,'line2');
+ ctx.window.qihuiUpdate({...live,timeframe:'30',drawingDocument:saved.document});await wait();
+ assert.equal(chart.document.drawings[0].id,'line2');
+ const saveCount=messages.filter(x=>x.type==='drawings').length;
+ previousChart.emit('drawing:history');assert.equal(messages.filter(x=>x.type==='drawings').length,saveCount);
+ ctx.window.qihuiUpdate({...q,bars:[bar(oldest,5000)]});await wait();
+ assert.equal(chart.document.drawings.length,0);chart.emit('drawing:created');
+ assert.equal(messages.filter(x=>x.type==='drawings').length,saveCount);
  assert.equal(messages.filter(x=>x.type==='error').length,0);
  console.log('Native snapshot provider: tail, append, studies, history overlap, coalescing and stale contract passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

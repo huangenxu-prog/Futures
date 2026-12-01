@@ -36,16 +36,21 @@ struct BuiltInIndicatorEditor:View {
                     VStack(spacing:12){parameters}.padding(12).background(backgroundStyle.surface,in:RoundedRectangle(cornerRadius:12))
                 }
                 if !draft.isValid { Text("参数无效或重复，保留上一次有效设置。").font(.caption).foregroundStyle(.red) }
-                if let market, !market.bars.isEmpty, kind != .intraday, kind != .opi, draft.isValid {
-                    Text("效果预览").font(.subheadline.weight(.semibold)).foregroundStyle(MarketPalette.muted)
-                    VelaIndicatorPreview(market:market,studies:previewSettings.velaStudies).frame(height:type != nil || kind == .boll || kind == .sar ? 170:250)
-                }
+                previewSection
             }.padding(16)
         }.background(backgroundStyle.raised.ignoresSafeArea())
         .navigationTitle(type?.title ?? kind?.title ?? "指标参数").navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
         .toolbar { ToolbarItemGroup(placement:.keyboard){Spacer();Button("完成"){IndicatorKeyboard.dismiss()}} }
         .onChange(of:draft) { _,updated in if updated.isValid {updated.save();onSave(updated)} }
+    }
+    @ViewBuilder private var previewSection:some View {
+        if let market, !market.bars.isEmpty, kind != .intraday, kind != .opi, draft.isValid {
+            let studies:[VelaStudy]=previewSettings.velaStudies
+            let height:CGFloat=(type != nil || kind == .boll || kind == .sar) ? 170 : 250
+            Text("效果预览").font(.subheadline.weight(.semibold)).foregroundStyle(MarketPalette.muted)
+            VelaIndicatorPreview(market:market,studies:studies).frame(height:height)
+        }
     }
     private func add(_ type:MovingAverageType) {
         if type == .dma {

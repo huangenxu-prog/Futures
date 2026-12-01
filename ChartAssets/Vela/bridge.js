@@ -119,13 +119,28 @@ async function build(p){
   chart=new Vela.Vela('#chart',{symbol:'TQ:'+p.symbol,timeframe:p.timeframe,bars:p.bars.length,live:true,
     theme:p.dark?'dark':'light',upColor:p.up,downColor:p.down,animations:{intro:false,liveBar:false},
     ...(initial.length?{visibleRange:{from:initial[0].time,to:initial.at(-1).time}}:{}),
-    drawings:{toolbar:p.drawingToolbar!==false}});
+    drawings:{toolbar:p.drawingToolbar!==false,clearOnSymbolChange:true}});
   chart.registerEngine('pine',new VelaPinets.PineWorkerEngine());
   chart.onCrosshairMove(e=>post('crosshair',{time:e.time??null}));
   chart.on('indicator:error',({error})=>post('error',{message:String(error?.message||error)}));
   chart.data.registerProvider('TQ',provider);
   await chart.ready();
   settings(p);syncStudies(p.studies);
+  // Restore the official document before listening for user edits. Every
+  // closure is bound to its chart and symbol, never the mutable global symbol.
+  if(p.drawingPersistence){
+    const owner=chart,symbol=p.symbol;
+    if(p.drawingDocument){
+      try{owner.drawings.fromJSON(JSON.parse(p.drawingDocument))}
+      catch(e){post('error',{message:'画线恢复失败：'+String(e?.message||e)})}
+    }
+    const save=()=>{
+      if(chart!==owner||current?.symbol!==symbol)return;
+      try{post('drawings',{symbol,document:JSON.stringify(owner.drawings.toJSON())})}
+      catch(e){post('error',{message:'画线保存失败：'+String(e?.message||e)})}
+    };
+    for(const event of ['drawing:created','drawing:edited','drawing:removed','drawing:history'])owner.on(event,save);
+  }
 }
 async function apply(p){
   const old=current;

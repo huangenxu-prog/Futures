@@ -39,7 +39,7 @@ struct VelaChartHost: View {
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:hollow,
             up:VelaColor.css(CandleAppearance.color(candleUp,fallback:MarketPalette.up),dark:dark),
             down:VelaColor.css(CandleAppearance.color(candleDown,fallback:MarketPalette.down),dark:dark),
-            background:VelaColor.css(backgroundStyle.surface,dark:dark))
+            background:VelaColor.css(backgroundStyle.surface,dark:dark),drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol))
     }
     var body:some View {
         VStack(spacing:0) {
@@ -139,6 +139,8 @@ struct VelaPayload:Codable,Equatable {
     let dark,hollow:Bool
     let up,down,background:String
     var drawingToolbar:Bool = true
+    var drawingPersistence:Bool = false
+    var drawingDocument:String? = nil
 }
 
 struct VelaSurface:UIViewRepresentable {
@@ -213,6 +215,11 @@ struct VelaSurface:UIViewRepresentable {
             case "crosshair":parent.onCrosshair((event["time"] as? NSNumber).map{$0.int64Value/1000})
             case "error":parent.onError(event["message"] as? String)
             case "swipe":if parent.interactive,let n=event["direction"] as? Int {parent.onSwipe(n)}
+            case "drawings":
+                guard parent.interactive,parent.payload.drawingPersistence,
+                      let symbol=event["symbol"] as? String,symbol==parent.payload.symbol,
+                      let document=event["document"] as? String else{return}
+                VelaDrawingStore.save(document,symbol:symbol)
             case "history":
                 guard let id=event["id"] as? Int,let before=event["before"] as? NSNumber else{return}
                 let count=max(5,min(300,event["count"] as? Int ?? 300))
@@ -242,6 +249,7 @@ struct VelaIndicatorPreview: View {
     @AppStorage(CandleAppearance.hollowKey) private var hollow=true
     @State private var error:String?
     private var backgroundStyle=MarketBackgroundStyle()
+    init(market:PineChartSnapshot,studies:[VelaStudy]){self.market=market;self.studies=studies}
     private var timeframe:String {
         switch market.period {
         case 86400:return "1D"
@@ -276,5 +284,21 @@ enum VelaColor {
         var r:CGFloat=0,g:CGFloat=0,b:CGFloat=0,a:CGFloat=0
         guard resolved.getRed(&r,green:&g,blue:&b,alpha:&a) else{return "#ffffff"}
         return String(format:"#%02x%02x%02x",Int((r*255).rounded()),Int((g*255).rounded()),Int((b*255).rounded()))
+    }
+}
+
+
+/// Store Vela's own versioned JSON, by exchange-qualified contract (not period).
+/// The preview and replay surfaces never write to the user's drawing document.
+private enum VelaDrawingStore {
+    static let prefix="qihui.vela.drawings.v1."
+    static func load(_ symbol:String)->String? {
+        UserDefaults.standard.string(forKey:prefix+symbol)
+    }
+    static func save(_ document:String,symbol:String) {
+        guard !symbol.isEmpty,document.utf8.count<=1_048_576,
+              let data=document.data(using:.utf8),
+              (try? JSONSerialization.jsonObject(with:data)) is [String:Any] else{return}
+        UserDefaults.standard.set(document,forKey:prefix+symbol)
     }
 }

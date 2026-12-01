@@ -123,10 +123,7 @@ struct FormulaEditorView: View {
                 Button { dismissInput(); if showPreview { showPreview=false } else { validate(preview:true) } } label: {
                     HStack { Text("效果预览"); Spacer(); Image(systemName:showPreview ? "chevron.up" : "chevron.down") }.padding(12).background(Color.primary.opacity(0.055),in:RoundedRectangle(cornerRadius:10))
                 }
-                if showPreview, let market {
-                    VelaIndicatorPreview(market:market,studies:[.init(id:draft.id.uuidString,title:draft.name,source:draft.source,placement:draft.resolvedPlacement.rawValue,inputJSON:draft.parameters)])
-                        .frame(height:draft.resolvedPlacement.isOverlay ? 150 : 250)
-                }
+                formulaPreview
             }
             .frame(width:max(0,viewport.size.width-32),alignment:.leading)
             .padding(16)
@@ -156,6 +153,15 @@ struct FormulaEditorView: View {
             .onChange(of:draft.compilationIdentity) { _,_ in result = nil; errorRange = nil; showPreview = false }
             .onChange(of:draft.source) { _,_ in metadata=nil;draft.parameters=nil }
             .onChange(of:draft.displayPlacement) { _,_ in showPreview=false }
+        }
+    }
+
+    @ViewBuilder private var formulaPreview:some View {
+        if showPreview, let market {
+            let study=VelaStudy(id:draft.id.uuidString,title:draft.name,source:draft.source,
+                placement:draft.resolvedPlacement.rawValue,inputJSON:draft.parameters)
+            let height:CGFloat=draft.resolvedPlacement.isOverlay ? 150 : 250
+            VelaIndicatorPreview(market:market,studies:[study]).frame(height:height)
         }
     }
 
