@@ -1,0 +1,54 @@
+import Foundation
+
+@main struct NativeIndicatorParity {
+    static func compare(_ a:[Double?],_ b:[Double?],_ tag:String) throws {
+        guard a.count==b.count else{throw NSError(domain:tag,code:1)}
+        for i in a.indices{
+            switch(a[i],b[i]){
+            case(nil,nil):continue
+            case(let x?,let y?) where abs(x-y)<=max(1e-9,abs(y)*1e-11):continue
+            default:throw NSError(domain:"\(tag) index=\(i) candidate=\(String(describing:a[i])) reference=\(String(describing:b[i]))",code:2)
+            }
+        }
+    }
+    static func main() throws {
+        typealias B=FuturesIndicatorMath.OHLC
+        var state:UInt64=20261201
+        func next()->Double {
+            state=state &* 6364136223846793005 &+ 1
+            return Double(state>>33)/Double(UInt64(1)<<31)
+        }
+        var price=5000.0
+        let random=(0..<9000).map{_ -> B in
+            price+=(next()-0.5)*80
+            return B(high:price+next()*30,low:price-next()*30,close:price)
+        }
+        let flat=Array(repeating:B(high:10,low:10,close:10),count:600)
+        let trend=(0..<600).map{i -> B in
+            let c=100+Double(i%100)*(i/100%2==0 ? 1:-1)
+            return B(high:c+2,low:c-2,close:c)
+        }
+        var comparisons=0
+        for bars in [[],Array(random.prefix(1)),Array(random.prefix(2)),Array(random.prefix(33)),random,flat,trend] {
+            for n in [1,2,9,14,50,500,20_000]{
+                var samples=bars.map{Optional($0.close)}
+                for i in samples.indices where i%97==0{samples[i]=nil}
+                for i in samples.indices where i%193==0{samples[i]=Double.nan}
+                for (a,b) in [(NativeFuturesIndicatorMath.Function.ema,TALibMath.Function.ema),(.maximum,.maximum),(.minimum,.minimum)]{
+                    try compare(NativeFuturesIndicatorMath.calculate(samples,period:n,function:a),TALibMath.calculate(samples,period:n,function:b),"kernel \(a) n=\(n)")
+                    comparisons+=1
+                }
+                try compare(NativeFuturesIndicatorMath.atr(bars,period:n),FuturesIndicatorMath.atr(bars,period:n),"ATR \(n)")
+                let a=NativeFuturesIndicatorMath.kdj(bars,period:n,kPeriod:3,dPeriod:3)
+                let b=FuturesIndicatorMath.kdj(bars,period:n,kPeriod:3,dPeriod:3)
+                try compare(a.k,b.k,"KDJ K \(n)");try compare(a.d,b.d,"KDJ D \(n)");try compare(a.j,b.j,"KDJ J \(n)")
+                comparisons+=4
+            }
+            for (step,maxAF) in [(0.02,0.2),(0.01,0.1),(0.05,0.05),(0.2,0.8)]{
+                try compare(NativeFuturesIndicatorMath.sar(bars,step:step,maximum:maxAF),FuturesIndicatorMath.sar(bars,step:step,maximum:maxAF),"SAR \(step)/\(maxAF)")
+                comparisons+=1
+            }
+        }
+        print("Native built-in indicator parity: \(comparisons) aligned-series comparisons passed")
+    }
+}

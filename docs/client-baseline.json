@@ -191,7 +191,8 @@
     "App/Models/PineTradingChartAdapter.swift": " Owner-approved PineTS generic native drawing primitives and adapter; no layout, gesture or trade changes; not yet activated. Fix empty shape text, non-pane display sets and overlapping fill culling; verify independently. Normalize upstream marker location constants; check each target time and price.",
     "App/Models/PineCandleKitAdapter.swift": "PineTS indicator editor, offline worker or dual native chart rendering under rebuild/pinets-pilot.",
     "App/Models/PineChartIndicators.swift": "PineTS indicator editor, offline worker or dual native chart rendering under rebuild/pinets-pilot.",
-    "App/Models/PineChartSnapshot.swift": "PineTS indicator editor, offline worker or dual native chart rendering under rebuild/pinets-pilot."
+    "App/Models/PineChartSnapshot.swift": "PineTS indicator editor, offline worker or dual native chart rendering under rebuild/pinets-pilot.",
+    "App/Models/NativeFuturesIndicatorMath.swift": "Owner approved TA-Lib replacement, differential-tested candidate, not connected to production callers yet."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "f85401069563a97b68e573ff065a191be109e79a",
@@ -393,6 +394,7 @@
     "App/Models/PineTradingChartAdapter.swift": "d9fc0dd01f362ba2e1592f4202feabdb7c9fbd95",
     "App/Models/PineCandleKitAdapter.swift": "7f5d2f40d534db2122b969d19a54f03f2f2e0828",
     "App/Models/PineChartIndicators.swift": "ca04df74af15a4abaf5798c258f8bbfb474d5889",
-    "App/Models/PineChartSnapshot.swift": "c0f18a72fb4e0c4576fee036662dd894cf8524f5"
+    "App/Models/PineChartSnapshot.swift": "c0f18a72fb4e0c4576fee036662dd894cf8524f5",
+    "App/Models/NativeFuturesIndicatorMath.swift": "22d850a85fc3855d982ec137afa34c6622a48ca7"
   }
 }

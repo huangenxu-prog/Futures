@@ -2,7 +2,7 @@ name: PineTS replacement contract
 on:
   push:
     branches: [rebuild/pinets-pilot]
-    paths: ['Experiments/PineTS/**', '.github/workflows/pinets-pilot.yml', 'App/Models/Pine*.swift', 'scripts/prepare-pinets.sh', 'Vendor/TradingChart/**']
+    paths: ['Experiments/PineTS/**', '.github/workflows/pinets-pilot.yml', 'App/Models/Pine*.swift', 'App/Models/NativeFuturesIndicatorMath.swift', 'scripts/prepare-pinets.sh', 'Vendor/TradingChart/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -67,3 +67,8 @@ jobs:
         run: |
           cd Vendor/TradingChart
           xcodebuild -scheme TradingChart -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/pine-chart-build" CODE_SIGNING_ALLOWED=NO build
+      - name: Compare native built-in candidate with vendored TA-Lib
+        run: |
+          bash scripts/build-talib-host.sh
+          swiftc -O -I Vendor/CTALib/Sources/CTALib/include -L "$RUNNER_TEMP/qihui-talib" -lqihuitalib App/Models/TALibMath.swift App/Models/FuturesIndicatorMath.swift App/Models/NativeFuturesIndicatorMath.swift Experiments/PineTS/native-indicator-parity.swift -o "$RUNNER_TEMP/native-indicator-parity"
+          "$RUNNER_TEMP/native-indicator-parity"
