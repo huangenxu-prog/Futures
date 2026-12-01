@@ -83,6 +83,9 @@ const provider={
 function settings(p){
   chart.setTheme(p.dark?'dark':'light');
   chart.renderer.set({upColor:p.up,downColor:p.down,timezone:'Asia/Shanghai',animLiveBar:0});
+  // Vela 0.10.20 supports one body visibility flag for both directions.
+  // Preserve opaque up/down colors for legend and last-price labels.
+  chart.renderer.applyConfig({candles:{bodyVisible:!p.hollow,borderVisible:!!p.hollow,borderUpColor:p.up,borderDownColor:p.down}});
   // Official Vela has a price-pane-wide option; never silently promise
   // per-study scale independence when both attached and ordinary overlays exist.
   chart.renderer.set('scalePriceOnly',p.studies.some(s=>s.placement==='attached'));
@@ -147,7 +150,7 @@ async function apply(p){
       for(const callback of subscribers)callback(b);
     }
   }
-  if(old.dark!==p.dark||old.up!==p.up||old.down!==p.down||old.background!==p.background||JSON.stringify(old.studies)!==JSON.stringify(p.studies)){
+  if(old.dark!==p.dark||old.hollow!==p.hollow||old.up!==p.up||old.down!==p.down||old.background!==p.background||JSON.stringify(old.studies)!==JSON.stringify(p.studies)){
     settings(p);syncStudies(p.studies);
   }
 }

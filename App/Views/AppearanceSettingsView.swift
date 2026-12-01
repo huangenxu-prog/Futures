@@ -136,20 +136,18 @@ struct CandleAppearanceFields: View {
     var body: some View {
         Group {
                 Section("K线样式") {
-                    Picker("上涨实体", selection: $hollow) {
+                    Picker("K线实体", selection: $hollow) {
                         Text("空心").tag(true)
                         Text("实心").tag(false)
                     }
                     .pickerStyle(.segmented)
                     ColorPicker("上涨颜色", selection: colorBinding($up, fallback: MarketPalette.up), supportsOpacity: false)
                     ColorPicker("下跌颜色", selection: colorBinding($down, fallback: MarketPalette.down), supportsOpacity: false)
-                    ColorPicker("十字星颜色", selection: colorBinding($doji, fallback: CandleAppearance.defaultDoji), supportsOpacity: false)
                 }
                 Section {
                     HStack(spacing: 22) {
                         sample("上涨", color: CandleAppearance.color(up, fallback: MarketPalette.up), outlined: hollow)
-                        sample("下跌", color: CandleAppearance.color(down, fallback: MarketPalette.down), outlined: false)
-                        sample("十字星", color: CandleAppearance.color(doji, fallback: CandleAppearance.defaultDoji), outlined: false, isDoji: true)
+                        sample("下跌", color: CandleAppearance.color(down, fallback: MarketPalette.down), outlined: hollow)
                     }
                     .frame(maxWidth: .infinity)
                     Button("恢复默认") {
@@ -159,7 +157,7 @@ struct CandleAppearanceFields: View {
                         doji = CandleAppearance.automatic
                     }
                 } footer: {
-                    Text("只改变K线外观，自动保存。可随时切回原版实心样式。")
+                    Text("使用Vela原生样式：涨跌颜色独立设置，空心／实心同时应用于涨跌K线。自动保存。")
                 }
 
         }

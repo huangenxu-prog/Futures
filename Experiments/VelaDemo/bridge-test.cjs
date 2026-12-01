@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 let builds=0,received=[],messages=[],chart;
 class FakeChart {
-  constructor(_,options){builds++;this.options=options;this.handles=[];this.data={registerProvider:(_,p)=>{this.provider=p}};this.renderer={set:(k,v)=>{if(k==='scalePriceOnly')this.scale=v}};this.drawings={getTool:()=>null};chart=this}
+  constructor(_,options){builds++;this.options=options;this.handles=[];this.data={registerProvider:(_,p)=>{this.provider=p}};this.renderer={set:(k,v)=>{if(k==='scalePriceOnly')this.scale=v},applyConfig:c=>{this.config=c}};this.drawings={getTool:()=>null};chart=this}
   registerEngine(){}
   onCrosshairMove(){}
   on(){}
@@ -27,6 +27,13 @@ const wait=()=>new Promise(r=>setImmediate(r));
  let p={symbol:'CZCE.MA701',timeframe:'15',bars:[bar(1700000000000,3200),bar(1700000900000,3201)],studies:[],tick:1,dark:true,up:'#ff0000',down:'#00ff00',background:'#111111'};
  ctx.window.qihuiUpdate(p);await wait();
  assert.equal(builds,1);assert.equal(chart.rows.length,2);
+ assert.equal(chart.config.candles.bodyVisible,true);
+ p={...p,hollow:true};ctx.window.qihuiUpdate(p);await wait();
+ assert.equal(chart.config.candles.bodyVisible,false);assert.equal(chart.config.candles.borderVisible,true);
+ assert.equal(chart.config.candles.borderUpColor,p.up);assert.equal(chart.config.candles.borderDownColor,p.down);
+ assert.equal(builds,1);
+ p={...p,hollow:false};ctx.window.qihuiUpdate(p);await wait();
+ assert.equal(chart.config.candles.bodyVisible,true);assert.equal(builds,1);
  p={...p,bars:[p.bars[0],bar(p.bars[1].time,3210)]};
  ctx.window.qihuiUpdate(p);await wait();assert.equal(received.length,1);assert.equal(received[0].close,3210);
  p={...p,bars:[...p.bars,bar(1700001800000,3208)]};

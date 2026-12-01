@@ -17,11 +17,8 @@ struct QihuiSettingsView: View {
     @State private var marketConfigured = false
     @State private var marketKey = ""
     @State private var marketKeyError = false
-    private enum SettingsRoute:Hashable { case strategy,indicators,period }
+    private enum SettingsRoute:Hashable { case strategy,indicators }
     @State private var route:SettingsRoute?
-    @AppStorage("qihui.chart.period-order.v1") private var storedPeriodOrder = ""
-    @AppStorage("qihui.chart.period-hidden.v1") private var hiddenPeriods = "3分,10分,120分"
-    private var periods: [String] { QihuiPeriods.visible(storedPeriodOrder, hidden: hiddenPeriods) }
     private func groupHeader(_ group: SettingsGroup, _ title: String, icon: String) -> some View {
         Section {
             Button {
@@ -98,7 +95,6 @@ struct QihuiSettingsView: View {
                     Button { route = .strategy } label: {
                         HStack { Text("策略回测"); Spacer(); Image(systemName: "chevron.right") }
                     }
-                    Button("周期排序") { route = .period }
                 }
                 }
                 groupHeader(.trade, "交易连接", icon: "wallet.bifold")
@@ -145,11 +141,6 @@ struct QihuiSettingsView: View {
                 case .indicators:
                     IndicatorSettingsView(settings:ChartDisplaySettings.load(),onExit:{route=nil}) { $0.save() }
                         .environment(\.qihuiInPageStack,true)
-                case .period:
-                    PeriodOrderView(order:periods,label:{QihuiPeriods.labels[$0] ?? $0}) { updated in
-                        storedPeriodOrder=updated.joined(separator:",")
-                        hiddenPeriods=QihuiPeriods.all.filter{!updated.contains($0)}.joined(separator:",")
-                    }.environment(\.qihuiInPageStack,true)
                 }
             }
         }.tint(MarketPalette.accent)
