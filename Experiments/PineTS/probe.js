@@ -7,11 +7,18 @@ globalThis.qihuiPineProbe = async function(trendSource, macdSource) {
     const t = 1700000000000+i*1800000;
     return {open:c+0.4*Math.cos(i), high:c+1, low:c-1, close:c, volume:100+i, openTime:t, closeTime:t+1799999};
   });
+  const ctrl = new AbortController();
+  let count=0;
+  ctrl.signal.addEventListener('abort',()=>count++,{once:true});
+  ctrl.abort();ctrl.abort();
+  assert(ctrl.signal.aborted && count===1,'AbortController contract');
+  let rejected=false;
+  try { await qihuiRunPine({source:'() => 1',bars,symbol:'QIHUI:TEST',timeframe:'30'}); } catch(e) {rejected=true;}
+  assert(rejected,'Unversioned script accepted');
   const run = async source => {
     const start = Date.now();
-    const ctx = await new PineTSLib.PineTS(bars).run(source);
-    assert(ctx && ctx.plots, 'Missing plots');
-    return {plots:ctx.plots, ms:Date.now()-start};
+    const plots=await qihuiRunPine({source,bars,symbol:'QIHUI:TEST',timeframe:'30'});
+    return {plots, ms:Date.now()-start};
   };
   function series(plots,title) {
     const p = Object.values(plots).find(p=>p.title===title);

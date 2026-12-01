@@ -19,12 +19,13 @@ let fail: @convention(block) (String) -> Void = { error in
 js.setObject(done, forKeyedSubscript: "qihuiDone" as NSString)
 js.setObject(fail, forKeyedSubscript: "qihuiFail" as NSString)
 func load(_ url: URL) throws -> String { try String(contentsOf:url,encoding:.utf8) }
-js.evaluateScript(try load(URL(fileURLWithPath:args[1])))
+js.evaluateScript(try load(root.appendingPathComponent("offline-runtime.js")))
+if !finished { js.evaluateScript(try load(URL(fileURLWithPath:args[1]))) }
 if !finished { js.evaluateScript(try load(root.appendingPathComponent("probe.js"))) }
 if !finished {
     js.setObject(try load(root.appendingPathComponent("fixtures/trend-stop.pine")), forKeyedSubscript:"trendSource" as NSString)
     js.setObject(try load(root.appendingPathComponent("fixtures/macd.pine")), forKeyedSubscript:"macdSource" as NSString)
-    js.evaluateScript("qihuiPineProbe(trendSource,macdSource).then(r=>qihuiDone(JSON.stringify(r))).catch(e=>qihuiFail(String(e.stack||e)))")
+    js.evaluateScript("qihuiPineProbe(trendSource,macdSource).then(r=>qihuiDone(JSON.stringify(r))).catch(e=>qihuiFail(String(e) + '\\n' + String(e.stack||'')))")
 }
 let deadline = Date().addingTimeInterval(30)
 while !finished && Date() < deadline { RunLoop.current.run(until:Date().addingTimeInterval(0.01)) }
