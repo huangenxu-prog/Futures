@@ -2,7 +2,7 @@
 // The only market-data source is the native authoritative candle stream.
 // No gateway credentials, arbitrary URLs or trade commands cross this bridge.
 const post=(type,extra={})=>window.webkit.messageHandlers.qihuiVela.postMessage({type,...extra});
-let current=null,chart=null,subscribers=new Set(),studies=new Map(),sequence=0,history=new Map(),pending=null,working=false;
+let current=null,chart=null,subscribers=new Set(),studies=new Map(),sequence=0,history=new Map();
 let generation=0,olderFlight=null;
 let openInterestByTime=new Map();
 const oiRefresh=new Set();
@@ -276,15 +276,11 @@ async function apply(p){
     settings(p);syncStudies(p.studies);
   }
 }
-window.qihuiUpdate=p=>{
-  pending=p;
-  if(working)return;
-  working=true;
-  (async()=>{
-    try{while(pending){const next=pending;pending=null;await apply(next)}}
-    catch(e){post('error',{message:'Vela：'+String(e?.message||e)})}
-    finally{working=false}
-  })();
+// Native WKWebView awaits this promise before submitting the next snapshot.
+// Do not keep another queue or acknowledge an update before chart.ready().
+window.qihuiUpdate=async p=>{
+  try{await apply(p);return true}
+  catch(e){post('error',{message:'Vela：'+String(e?.message||e)});throw e}
 };
 
 let start=null;

@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-let builds=0,received=[],messages=[],chart,nativeSpecs=new Map();
+let builds=0,received=[],messages=[],chart,nativeSpecs=new Map(),readyGate=null;
 class FakeChart {
   constructor(_,options){builds++;this.options=options;this.handles=[];this.data={registerProvider:(_,p)=>{this.provider=p}};this.renderer={set:(k,v)=>{if(k==='scalePriceOnly')this.scale=v},applyConfig:c=>{this.config=c}};this.events={};this.document={version:1,drawings:[]};this.drawings={getTool:()=>null,toJSON:()=>this.document,fromJSON:d=>{this.document=d}};chart=this}
   registerEngine(){}
@@ -7,6 +7,7 @@ class FakeChart {
   on(event,fn){this.events[event]=fn}
   emit(event){this.events[event]?.()}
   async ready(){
+    if(readyGate)await readyGate;
     const ticker=this.options.symbol.slice(3);
     this.rows=await this.provider.getBars(ticker,this.options.timeframe,{limit:1200});
     this.unsubscribe=this.provider.subscribe(ticker,this.options.timeframe,b=>received.push(b));
@@ -34,7 +35,15 @@ const bar=(time,close)=>({time,open:3200,high:Math.max(3200,close),low:Math.min(
 const wait=()=>new Promise(r=>setImmediate(r));
 (async()=>{
  let p={symbol:'CZCE.MA701',timeframe:'15',secondaryHistory:true,bars:[bar(1700000000000,3200),bar(1700000900000,3201)],studies:[],tick:1,dark:true,up:'#ff0000',down:'#00ff00',background:'#111111'};
- ctx.window.qihuiUpdate(p);await wait();
+ // Acknowledgement must wait for actual chart initialization.
+ let release;
+ readyGate=new Promise(resolve=>{release=resolve});
+ let applied=false;
+ const application=ctx.window.qihuiUpdate(p).then(result=>{applied=result});
+ await wait();
+ assert.equal(builds,1);assert.equal(applied,false);
+ release();await application;readyGate=null;
+ assert.equal(applied,true);
  assert.equal(builds,1);assert.equal(chart.rows.length,2);assert.equal(chart.options.drawings.toolbar,true);
  assert.equal(chart.config.candles.bodyVisible,true);
  p={...p,hollow:true};ctx.window.qihuiUpdate(p);await wait();

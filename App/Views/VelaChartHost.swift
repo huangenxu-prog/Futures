@@ -184,6 +184,7 @@ struct VelaSurface:UIViewRepresentable {
         weak var web:WKWebView?
         var ready=false,busy=false,closed=false
         var sent:VelaPayload?
+        private var applicationID=UUID()
         private var secondaryTasks:[Int:Task<Void,Never>]=[:]
         private var secondaryStreams:[Int:Task<Void,Never>]=[:]
         func cancelSecondary(){
@@ -197,15 +198,26 @@ struct VelaSurface:UIViewRepresentable {
             guard ready,!busy,!closed,let web else{return}
             if sent != parent.payload {
                 let snapshot=parent.payload
-                guard let data=try? JSONEncoder().encode(snapshot) else{return}
+                guard let data=try? JSONEncoder().encode(snapshot),
+                      let argument=try? JSONSerialization.jsonObject(with:data) else{return}
                 if let sent, sent.symbol != snapshot.symbol || sent.timeframe != snapshot.timeframe || !snapshot.secondaryHistory {cancelSecondary()}
                 sent=snapshot;busy=true
+                let id=UUID();applicationID=id
                 let started=ProcessInfo.processInfo.systemUptime
-                web.evaluateJavaScript("window.qihuiUpdate("+String(decoding:data,as:UTF8.self)+")"){[weak self] _,failure in
-                    guard let self,!closed else{return}
+                // Swift is the sole coalescing boundary. Await the JavaScript
+                // promise rather than measuring the time to enqueue a snapshot.
+                web.callAsyncJavaScript("return await window.qihuiUpdate(payload)",arguments:["payload":argument],in:nil,in:.page){[weak self] result in
+                    guard let self,!closed,applicationID==id else{return}
                     busy=false
-                    if let failure{parent.onError(failure.localizedDescription);sent=nil;return}
-                    if let last=snapshot.bars.last {parent.onApplied(last.time/1000,(ProcessInfo.processInfo.systemUptime-started)*1000)}
+                    switch result {
+                    case .failure(let error):
+                        parent.onError(error.localizedDescription);sent=nil;return
+                    case .success:
+                        if parent.payload.symbol==snapshot.symbol,parent.payload.timeframe==snapshot.timeframe,
+                           let last=snapshot.bars.last {
+                            parent.onApplied(last.time/1000,(ProcessInfo.processInfo.systemUptime-started)*1000)
+                        }
+                    }
                     flush()
                 }
                 return
@@ -219,7 +231,7 @@ struct VelaSurface:UIViewRepresentable {
         func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!){ready=true;flush()}
         func webView(_ webView:WKWebView,didFail navigation:WKNavigation!,withError error:Error){parent.onError(error.localizedDescription)}
         func webView(_ webView:WKWebView,didFailProvisionalNavigation navigation:WKNavigation!,withError error:Error){parent.onError(error.localizedDescription)}
-        func webViewWebContentProcessDidTerminate(_ webView:WKWebView){cancelSecondary();ready=false;busy=false;sent=nil;webView.reload()}
+        func webViewWebContentProcessDidTerminate(_ webView:WKWebView){cancelSecondary();applicationID=UUID();ready=false;busy=false;sent=nil;webView.reload()}
         func webView(_ webView:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping(WKNavigationActionPolicy)->Void){
             if action.request.url?.isFileURL==true {decisionHandler(.allow);return}
             decisionHandler(.cancel)
