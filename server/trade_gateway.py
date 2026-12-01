@@ -215,6 +215,8 @@ class FundingPreview:
     TTL = 20.0
     TIMEOUT = 5.0
     INTEREST = 15.0
+    UNDERLYING_TTL = 120.0
+    RETRY = 2.0
 
     def __init__(self):
         self.lock = threading.Lock()
@@ -223,8 +225,9 @@ class FundingPreview:
         self.results = {}
         self.pending = None
         self.enabled = False
-        self.option_quotes = {}
-        self.option_requested = set()
+        self.quotes = {}
+        self.requested = set()
+        self.underlying_margin = {}
 
     def configure(self, api, account):
         try:
@@ -238,6 +241,25 @@ class FundingPreview:
     def directions(symbol):
         return ("SELL",) if re.search(r"[0-9](?:[CP]|-[CP]-)[0-9]", symbol) else ("BUY", "SELL")
 
+    @staticmethod
+    def option_parts(symbol):
+        # Only reviewed commodity-futures rules. No index-option extrapolation.
+        m = re.fullmatch(r"(DCE\.[A-Za-z]+[0-9]{3,4})-([CP])-([0-9]+(?:\.[0-9]+)?)",symbol)
+        return (m.group(1),m.group(2),float(m.group(3))) if m else None
+
+    @staticmethod
+    def option_margin(option_settle, underlying_settle, strike, multiplier, future_margin, side):
+        vals = (option_settle,underlying_settle,strike,multiplier,future_margin)
+        if any(isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) or v<=0 for v in vals):
+            return None
+        if side not in ("C","P"):
+            return None
+        # DCE Options Trading Rules: preceding settlement, single-leg gross
+        # margin. Underlying margin is the simulation account's preview amount.
+        otm=max(0.,strike-underlying_settle if side=="C" else underlying_settle-strike)*multiplier
+        amount=option_settle*multiplier+max(future_margin-.5*otm,.5*future_margin)
+        return round(amount,2) if math.isfinite(amount) and amount>0 else None
+
     def request(self, symbol):
         with self.lock:
             now = time.monotonic()
@@ -245,7 +267,8 @@ class FundingPreview:
                 self.symbol = symbol
                 self.results = {}
             self.requested_at = now
-            reply = {"symbol":symbol,"source":"otg_pre_margin","enabled":self.enabled}
+            source = "commodity_margin_estimate" if self.directions(symbol)==("SELL",) else "otg_pre_margin"
+            reply = {"symbol":symbol,"source":source,"enabled":self.enabled}
             for direction in ("BUY","SELL"):
                 amount, stamp = self.results.get(direction,(None,0.0))
                 fresh = self.enabled and amount is not None and 0 <= now-stamp < self.TTL
@@ -254,133 +277,144 @@ class FundingPreview:
                 reply[key+"_age_ms"] = int((now-stamp)*1000) if fresh else None
             return reply
 
-    def watch_option(self, api, symbol):
-        # Same SDK owner loop; no additional account or nested wait_update.
-        if symbol in self.option_requested or len(self.option_requested) >= 128:
+    def watch(self, api, symbol):
+        if symbol in self.requested or len(self.requested) >= 256:
             return
         if not callable(getattr(api,"create_task",None)):
             return
-        self.option_requested.add(symbol)
+        self.requested.add(symbol)
         async def read():
             try:
-                self.option_quotes[symbol] = await api.get_quote(symbol)
+                self.quotes[symbol] = await api.get_quote(symbol)
             except Exception as exc:
-                self.option_requested.discard(symbol)
+                self.requested.discard(symbol)
                 audit("funding_preview_quote_failed",symbol=symbol,error_type=type(exc).__name__)
         api.create_task(read())
 
-    def option_bid(self, symbol):
-        q = self.option_quotes.get(symbol)
-        if q is None:
+    def inputs(self,symbol):
+        parts=self.option_parts(symbol)
+        if not parts:
             return None
-        try:
-            stamp = datetime.fromisoformat(str(q.datetime)).replace(tzinfo=timezone(timedelta(hours=8)))
-            age = time.time() - stamp.timestamp()
-            bid = number(q.bid_price1)
-            if 0 <= age < 60 and bid is not None and bid > 0:
-                return bid
-        except (ValueError,TypeError,AttributeError,OverflowError):
-            pass
-        return None
-
-    @staticmethod
-    def response_object(api, pack):
-        return (api._data.get("trade",{}).get(pack["account_key"],{})
-                .get("pre_insert_orders",{}).get(pack["order_id"],{}))
+        underlying,side,strike=parts
+        q,f=self.quotes.get(symbol),self.quotes.get(underlying)
+        if q is None or f is None:
+            return None
+        if (getattr(q,"instrument_id",None)!=symbol or getattr(f,"instrument_id",None)!=underlying
+                or getattr(q,"underlying_symbol",None)!=underlying
+                or getattr(q,"option_class",None)!=("CALL" if side=="C" else "PUT")
+                or number(getattr(q,"strike_price",None))!=strike
+                or getattr(q,"expired",True) or getattr(f,"expired",True)
+                or getattr(f,"ins_class",None)!="FUTURE"):
+            return None
+        premium,settle,mult,fmult=(number(getattr(o,k,None)) for o,k in
+            ((q,"pre_settlement"),(f,"pre_settlement"),(q,"volume_multiple"),(f,"volume_multiple")))
+        if any(x is None or x<=0 for x in (premium,settle,mult,fmult)) or mult!=fmult:
+            return None
+        # A changed previous settlement invalidates cached underlying margin.
+        return underlying,side,strike,premium,settle,mult
 
     @staticmethod
     def response(api, pack):
-        obj = FundingPreview.response_object(api,pack)
+        obj=(api._data.get("trade",{}).get(pack["account_key"],{})
+             .get("pre_insert_orders",{}).get(pack["order_id"],{}))
         if not obj or any(obj.get(k)!=pack[k] for k in ("exchange_id","instrument_id","direction")):
             return None
-        raw = obj.get("pre_margin")
+        raw=obj.get("pre_margin")
         if isinstance(raw,bool):
             return None
-        value = number(raw)
-        return value if value is not None and value > 0 else None
+        value=number(raw)
+        return value if value is not None and value>0 else None
 
     def finish(self, api, amount, now):
         if self.pending is None:
             return
-        pack,symbol,direction,_ = self.pending
-        self.pending = None
-        if amount is not None and self.directions(symbol) == ("SELL",):
-            self.last_option_probe = None
-        reason = "positive_margin"
-        if amount is None:
-            obj = self.response_object(api,pack)
-            if not obj:
-                reason = "no_reply"
-            elif any(obj.get(k)!=pack[k] for k in ("exchange_id","instrument_id","direction")):
-                reason = "identity_mismatch"
-            elif "pre_margin" not in obj:
-                reason = "missing_pre_margin"
-            else:
-                raw = obj.get("pre_margin")
-                value = number(raw)
-                reason = "zero_pre_margin" if value == 0 else "invalid_or_nonpositive_pre_margin"
+        pack,symbol,direction,_,context=self.pending
+        self.pending=None
         try:
             api._send_pack(dict(pack,instrument_id=""))
         except Exception:
             audit("funding_preview_cleanup_failed")
+        if context is not None:
+            underlying,side,strike,premium,settle,mult=context
+            # Account preview queried the underlying, NEVER the option.
+            # A changed settlement while waiting invalidates the response.
+            if amount is not None and self.inputs(symbol)==context:
+                self.underlying_margin[(underlying,pack["direction"],settle)]=(amount,now)
+                amount=self.option_margin(premium,settle,strike,mult,amount,side)
+            else:
+                amount=None
         with self.lock:
-            if self.symbol == symbol:
-                self.results[direction] = (amount,now)
+            if self.symbol==symbol:
+                self.results[direction]=(amount,now)
         audit("funding_preview_result",symbol=symbol,direction=direction,
               status="returned" if amount is not None else "unavailable",
-              reason=reason,price_mode="quoted_bid" if pack["limit_price"]>0 else "zero",
-              bid_available=self.option_bid(symbol) is not None)
+              source="commodity_margin_estimate" if context is not None else "otg_pre_margin",
+              per_lot=amount)
 
     def step(self, api, account):
         if not self.enabled:
             return
-        now = time.monotonic()
+        now=time.monotonic()
         if self.pending is not None:
-            pack,symbol,_,deadline = self.pending
+            pack,symbol,_,deadline,_=self.pending
             with self.lock:
-                active = self.symbol == symbol and now-self.requested_at < self.INTEREST
-            amount = self.response(api,pack) if active and now < deadline else None
-            if amount is not None or now >= deadline or not active or MAINTENANCE.is_set():
+                active=self.symbol==symbol and now-self.requested_at<self.INTEREST
+            amount=self.response(api,pack) if active and now<deadline else None
+            if amount is not None or now>=deadline or not active or MAINTENANCE.is_set():
                 self.finish(api,amount if active and not MAINTENANCE.is_set() else None,now)
             return
         if MAINTENANCE.is_set():
             return
         with self.lock:
-            symbol = self.symbol
-            if not symbol or now-self.requested_at >= self.INTEREST:
+            symbol=self.symbol
+            if not symbol or now-self.requested_at>=self.INTEREST:
                 return
-            direction = next((d for d in self.directions(symbol)
-                              if d not in self.results or now-self.results[d][1]>=self.TTL),None)
+            direction=next((d for d in self.directions(symbol) if d not in self.results or
+                now-self.results[d][1]>=(self.TTL if self.results[d][0] is not None else self.RETRY)),None)
             if direction is None:
                 return
+        context=None
+        target=symbol
+        query_direction=direction
+        if self.directions(symbol)==("SELL",):
+            parts=self.option_parts(symbol)
+            if parts is None:
+                return
+            target,side,_=parts
+            self.watch(api,symbol)
+            self.watch(api,target)
+            context=self.inputs(symbol)
+            if context is None:
+                return
+            _,_,strike,premium,settle,mult=context
+            # Call writer exercises into short futures, put writer into long.
+            query_direction="SELL" if side=="C" else "BUY"
+            self.underlying_margin={k:v for k,v in self.underlying_margin.items() if 0<=now-v[1]<self.UNDERLYING_TTL}
+            cached=self.underlying_margin.get((target,query_direction,settle))
+            if cached is not None:
+                amount=self.option_margin(premium,settle,strike,mult,cached[0],side)
+                with self.lock:
+                    if self.symbol==symbol:
+                        self.results[direction]=(amount,now)
+                audit("funding_preview_result",symbol=symbol,direction=direction,
+                      status="returned" if amount is not None else "unavailable",
+                      source="commodity_margin_estimate_cached",per_lot=amount)
+                return
         try:
-            key = api._account._get_account_key(account)
-            user = api._account._get_account_id(account)
-            exchange,instrument = symbol.split(".",1)
-            # Futures retain the SDK's proven zero-price request. For an
-            # option, ask using a fresh actual bid when available, alternating
-            # with the original zero-price probe after a failed priced probe.
-            price = 0.0
-            if self.directions(symbol) == ("SELL",):
-                self.watch_option(api,symbol)
-                bid = self.option_bid(symbol)
-                if bid is not None:
-                    previous = getattr(self,"last_option_probe",None)
-                    if previous != (symbol,"priced"):
-                        price = bid
-                    self.last_option_probe = (symbol,"priced" if price>0 else "zero")
-            # Fresh preview IDs avoid confusing delayed responses with a new query.
-            pack = {"aid":"pre_insert_order","account_key":key,"user_id":user,
-                    "order_id":secrets.token_hex(16),"exchange_id":exchange,
-                    "instrument_id":instrument,"direction":direction,"offset":"OPEN",
-                    "limit_price":price,"volume":1,"price_type":"LIMIT",
-                    "volume_condition":"ANY","time_condition":"GFD",
-                    "hedge_flag":"SPECULATION","contingent_condition":"IMMEDIATELY"}
+            key=api._account._get_account_key(account)
+            user=api._account._get_account_id(account)
+            exchange,instrument=target.split(".",1)
+            pack={"aid":"pre_insert_order","account_key":key,"user_id":user,
+                  "order_id":secrets.token_hex(16),"exchange_id":exchange,
+                  "instrument_id":instrument,"direction":query_direction,"offset":"OPEN",
+                  "limit_price":0.0,"volume":1,"price_type":"LIMIT",
+                  "volume_condition":"ANY","time_condition":"GFD",
+                  "hedge_flag":"SPECULATION","contingent_condition":"IMMEDIATELY"}
             api._send_pack(pack.copy())
-            self.pending = (pack,symbol,direction,now+self.TIMEOUT)
+            self.pending=(pack,symbol,direction,now+self.TIMEOUT,context)
         except Exception as exc:
             with self.lock:
-                if self.symbol == symbol:
+                if self.symbol==symbol:
                     self.results[direction]=(None,now)
             audit("funding_preview_failed",error_type=type(exc).__name__)
 

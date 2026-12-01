@@ -14,27 +14,48 @@ class FakeAPI:
             exchange_id=pack["exchange_id"],instrument_id=pack["instrument_id"],
             direction=pack["direction"],pre_margin=margin)
 
+def setup_quotes(p, symbol, side, strike, settle=8600., premium=50.):
+    p.quotes[symbol]=NS(instrument_id=symbol,underlying_symbol="DCE.y2701",
+        option_class=side,strike_price=strike,pre_settlement=premium,volume_multiple=10,expired=False)
+    p.quotes["DCE.y2701"]=NS(instrument_id="DCE.y2701",ins_class="FUTURE",
+        pre_settlement=settle,volume_multiple=10,expired=False)
+
 def test_option_preview_and_switch(monkeypatch):
     clock=[100.]
     monkeypatch.setattr(sdk.time,"monotonic",lambda:clock[0])
     api=FakeAPI()
     p=sdk.FundingPreview()
     p.enabled=True
-    assert p.request("DCE.p2701-C-8000")["sell_per_lot"] is None
+    symbol="DCE.y2701-C-8700"
+    setup_quotes(p,symbol,"CALL",8700.)
+    assert p.request(symbol)["sell_per_lot"] is None
     p.step(api,None)
     a=api.sent[-1]
-    assert a["direction"]=="SELL" and a["volume"]==1 and a["offset"]=="OPEN"
-    api.respond(a,9888)
+    assert a["instrument_id"]=="y2701" and a["direction"]=="SELL" and a["volume"]==1
+    api.respond(a,8000)
     p.step(api,None)
     assert api.sent[-1]["instrument_id"]==""
-    assert p.request("DCE.p2701-C-8000")["sell_per_lot"]==9888
-    assert p.request("DCE.p2701-P-8000")["sell_per_lot"] is None
+    assert p.request(symbol)["sell_per_lot"]==8000
+    assert p.request(symbol)["source"]=="commodity_margin_estimate"
+    second="DCE.y2701-C-8800"
+    setup_quotes(p,second,"CALL",8800.)
+    p.request(second)
+    count=len(api.sent)
     p.step(api,None)
-    b=api.sent[-1]
-    assert b["order_id"]!=a["order_id"]
-    clock[0]+=6
+    assert len(api.sent)==count
+    assert p.request(second)["sell_per_lot"]==7500
+    put="DCE.y2701-P-8500"
+    setup_quotes(p,put,"PUT",8500.)
+    p.request(put)
     p.step(api,None)
-    assert p.request("DCE.p2701-P-8000")["sell_per_lot"] is None
+    assert api.sent[-1]["instrument_id"]=="y2701" and api.sent[-1]["direction"]=="BUY"
+    api.respond(api.sent[-1],8000)
+    p.step(api,None)
+    assert p.request(put)["sell_per_lot"]==8000
+    clock[0]+=121
+    p.request(second)
+    p.step(api,None)
+    assert len(api.sent)>count
 
 def test_future_directions_and_age(monkeypatch):
     clock=[100.]
@@ -70,33 +91,12 @@ def test_missing_and_mismatched_reply():
     api._data["trade"]["key"]["pre_insert_orders"]["preview"]["instrument_id"]="p2701-P-8000"
     assert sdk.FundingPreview.response(api,pack) is None
 
-def test_option_preview_uses_live_bid_and_retries_zero(monkeypatch):
-    clock=[100.]
-    monkeypatch.setattr(sdk.time,"monotonic",lambda:clock[0])
-    monkeypatch.setattr(sdk.time,"time",lambda:1796130000.)
-    from datetime import datetime, timezone, timedelta
-    stamp=datetime.fromtimestamp(1796130000.,timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")
-    api=FakeAPI()
-    p=sdk.FundingPreview()
-    p.enabled=True
-    symbol="DCE.y2701-P-8500"
-    p.option_quotes[symbol]=NS(datetime=stamp,bid_price1=49.5)
-    p.request(symbol)
-    p.step(api,None)
-    assert api.sent[-1]["limit_price"]==49.5
-    assert api.sent[-1]["aid"]=="pre_insert_order"
-    clock[0]+=6
-    p.step(api,None)
-    clock[0]+=21
-    p.request(symbol)
-    p.step(api,None)
-    assert api.sent[-1]["limit_price"]==0
-    api.respond(api.sent[-1],9888)
-    p.step(api,None)
-    assert p.request(symbol)["sell_per_lot"]==9888
-
-def test_stale_option_bid_is_not_used(monkeypatch):
-    monkeypatch.setattr(sdk.time,"time",lambda:1796130000.)
-    p=sdk.FundingPreview()
-    p.option_quotes["DCE.y2701-P-8500"]=NS(datetime="2020-01-01 15:00:00",bid_price1=50)
-    assert p.option_bid("DCE.y2701-P-8500") is None
+def test_commodity_margin_formula():
+    f=sdk.FundingPreview.option_margin
+    assert f(50,8600,8700,10,8000,"C")==8000
+    assert f(50,8600,8500,10,8000,"P")==8000
+    assert f(50,8600,10000,10,8000,"C")==4500
+    assert f(50,8600,8400,10,8000,"C")==8500
+    assert f(50,8600,8700,10,0,"C") is None
+    assert f(float("nan"),8600,8700,10,8000,"C") is None
+    assert sdk.FundingPreview.option_parts("CFFEX.IO2612-C-4000") is None

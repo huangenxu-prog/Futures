@@ -419,7 +419,7 @@ private final class CloudTradeSession: ObservableObject {
         do {
             let reply = try await request(base: url, action: "funding", key: accessKey, token: token, body: ["symbol":symbol])
             guard generation == current, signedIn, !Task.isCancelled,
-                  let value = reply.funding, value.symbol == symbol, value.source == "otg_pre_margin", value.enabled else { return nil }
+                  let value = reply.funding, value.symbol == symbol, ["otg_pre_margin", "commodity_margin_estimate"].contains(value.source), value.enabled else { return nil }
             return value
         } catch { return nil }
     }
@@ -1164,7 +1164,8 @@ struct TradingCenterView: View {
         else if expandedHolding == c.symbol + "/short" { amount = sell }
         else if !c.isOption, let buy, let sell, abs(buy - sell) < 0.005 { amount = buy }
         else { amount = nil }
-        return amount.map { compact($0) + "元" } ?? "--"
+        let approximate = c.isOption && expandedHolding == c.symbol + "/short" && previewFunding?.source == "commodity_margin_estimate"
+        return amount.map { (approximate ? "≈" : "") + compact($0) + "元" } ?? "--"
     }
     private var quickOrderPanel: some View {
         VStack(spacing: 8) {
