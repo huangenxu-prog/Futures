@@ -1,0 +1,6 @@
+//@version=6
+indicator("Fill contract", overlay=true)
+a = plot(high, "Upper", color=color.blue)
+b = plot(low, "Lower", color=color.red)
+fill(a, b, close >= open ? color.new(color.red, 80) : color.new(color.aqua, 80), title="Band")
+fill(a, b, high, low, color.new(color.red, 10), color.new(color.aqua, 90), title="Gradient")

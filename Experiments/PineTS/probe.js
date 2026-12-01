@@ -1,5 +1,5 @@
 // Shared browser-bundle contract probe; no market data provider or network.
-globalThis.qihuiPineProbe = async function(trendSource, macdSource) {
+globalThis.qihuiPineProbe = async function(trendSource, macdSource, fillSource) {
   function assert(ok, msg) { if (!ok) throw new Error(msg); }
   function close(a,b) { return typeof a === 'number' && Math.abs(a-b)<1e-7; }
   const bars = Array.from({length:1200}, (_,i)=>{
@@ -70,5 +70,11 @@ globalThis.qihuiPineProbe = async function(trendSource, macdSource) {
     assert(events.length>0 && events.every(d=>d.options?.char===char),'Missing glyph '+title);
     glyphs[title]=events.length;
   }
-  return {bars:bars.length,trendMs:trend.ms,macdMs:macd.ms,buys,sells,glyphs,colors:[...colors],trendPlotKeys:Object.keys(trend.plots),macdPlotKeys:Object.keys(macd.plots)};
+  const fills=await run(fillSource);
+  const band=series(fills.plots,'Band'),gradient=series(fills.plots,'Gradient');
+  assert(band.options?.style==='fill' && band.data.some(d=>typeof d.options?.color==='string'),'Missing dynamic fill');
+  assert(gradient.options?.gradient===true && gradient.data.some(d=>Number.isFinite(d.options?.top_value)&&typeof d.options?.top_color==='string'&&typeof d.options?.bottom_color==='string'),'Missing gradient payload');
+  const pack=plots=>({entries:Object.entries(plots).map(([id,payload])=>({id,payload}))});
+  globalThis.qihuiProbeFrames={trend:pack(trend.plots),macd:pack(macd.plots),fills:pack(fills.plots)};
+  return {fillMs:fills.ms,bars:bars.length,trendMs:trend.ms,macdMs:macd.ms,buys,sells,glyphs,colors:[...colors],trendPlotKeys:Object.keys(trend.plots),macdPlotKeys:Object.keys(macd.plots)};
 };

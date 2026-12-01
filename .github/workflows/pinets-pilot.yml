@@ -2,7 +2,7 @@ name: PineTS replacement contract
 on:
   push:
     branches: [rebuild/pinets-pilot]
-    paths: ['Experiments/PineTS/**', '.github/workflows/pinets-pilot.yml']
+    paths: ['Experiments/PineTS/**', '.github/workflows/pinets-pilot.yml', 'App/Models/PinePlotFrame.swift']
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,5 +24,6 @@ jobs:
       - name: Apple JavaScriptCore contract
         if: always()
         run: |
-          swiftc Experiments/PineTS/probe-jsc.swift -framework JavaScriptCore -o "$RUNNER_TEMP/pinets-jsc"
+          cp Experiments/PineTS/probe-jsc.swift "$RUNNER_TEMP/main.swift"
+          swiftc "$RUNNER_TEMP/main.swift" App/Models/PinePlotFrame.swift -framework JavaScriptCore -o "$RUNNER_TEMP/pinets-jsc"
           "$RUNNER_TEMP/pinets-jsc" "$RUNNER_TEMP/pinets.js" Experiments/PineTS

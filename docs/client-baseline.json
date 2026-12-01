@@ -184,7 +184,8 @@
     "App/Models/TradingChartIndicatorBridge.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
     "App/Views/CandleKitChartHost.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
     "App/Views/IndicatorSettingsView.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
-    "App/Views/TradingChartHost.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.; Owner-approved compact native TradingChart current-price badge; preserve measured width probe and live-edge action."
+    "App/Views/TradingChartHost.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.; Owner-approved compact native TradingChart current-price badge; preserve measured width probe and live-edge action.",
+    "App/Models/PinePlotFrame.swift": "Owner-approved PineTS replacement: shared native drawing data contract only; no activation or unrelated chart changes."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "f85401069563a97b68e573ff065a191be109e79a",
@@ -379,6 +380,7 @@
     "Vendor/TradingChart/Sources/TradingChartIndicators/MovingAverages.swift": "fadbe780092fdc954105e1b55667ac4b027e077e",
     "Vendor/TradingChart/Sources/TradingChartIndicators/RSI.swift": "d953f9569a25a741c7cad31f363a2da94fa59ab3",
     "Vendor/TradingChart/Sources/TradingChartIndicators/TradingChartIndicators.docc/TradingChartIndicators.md": "941bdbe5850d363bdc1587bc9db8c7681e52b205",
-    "Vendor/TradingChart/Sources/TradingChartIndicators/Volume.swift": "e18e8701d67d678c13ada90cdbb50ca17b6e0b66"
+    "Vendor/TradingChart/Sources/TradingChartIndicators/Volume.swift": "e18e8701d67d678c13ada90cdbb50ca17b6e0b66",
+    "App/Models/PinePlotFrame.swift": "b03753b632bb29404345e6c566553c82904c6133"
   }
 }
