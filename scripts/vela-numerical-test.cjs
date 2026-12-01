@@ -36,7 +36,8 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
   console.log('VELA_TEST_BROWSER',browserName);
   try{
     const page=await browser.newPage({viewport:{width:390,height:844}});
-    await page.setContent('<html><body><div id="chart" style="width:380px;height:600px"></div></body></html>');
+    const detailCSS=fs.readFileSync('ChartAssets/Vela/index.html','utf8').match(/<style>([\s\S]*?)<\/style>/)[1];
+    await page.setContent('<html><head><style>'+detailCSS+'</style></head><body><div id="chart"></div></body></html>');
     await page.evaluate(()=>{window.nativeEvents=[];window.webkit={messageHandlers:{qihuiVela:{postMessage:m=>window.nativeEvents.push(m)}}}});
     for(const file of ['vela.global.min.js','vela-pinets.global.min.js'])await page.addScriptTag({path:path.resolve('ChartAssets/Vela',file)});
     await page.addScriptTag({path:path.resolve('ChartAssets/Vela/bridge.js')});
@@ -45,7 +46,10 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
       await window.qihuiUpdate(p);
       await window.qihuiUpdate({...p,bars});
       const range=chart.getVisibleRange();
-      return {range,config:chart.renderer.getConfig(),errors:window.nativeEvents.filter(e=>e.type==='error')};
+      const host=document.getElementById('chart');
+      return {range,config:chart.renderer.getConfig(),hostHeight:host.getBoundingClientRect().height,
+        visibleHeight:document.body.getBoundingClientRect().height,overflow:getComputedStyle(document.body).overflow,
+        errors:window.nativeEvents.filter(e=>e.type==='error')};
     },bars);
     assert.ok(firstFrame.range&&firstFrame.range.to>firstFrame.range.from,'Real Vela initial snapshot did not create a visible range');
     assert.deepEqual(firstFrame.errors,[],'Real Vela bridge errors');
@@ -53,6 +57,14 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
     assert.equal(firstFrame.config.grid.vertLines.color,'#191919');
     assert.equal(firstFrame.config.grid.horzLines.color,'#191919');
     assert.equal(firstFrame.config.priceScale.borderColor,'#111111');
+    assert.equal(firstFrame.config.grid.vertLines.visible,false);
+    assert.equal(firstFrame.config.grid.horzLines.visible,true);
+    assert.equal(firstFrame.config.priceScale.indicatorValueLabels,false);
+    assert.equal(firstFrame.config.priceScale.indicatorNameLabels,false);
+    assert.equal(firstFrame.config.priceScale.priceLabel,true);
+    assert.equal(firstFrame.config.priceScale.currentPriceLine,true);
+    assert.equal(firstFrame.hostHeight-firstFrame.visibleHeight,22);
+    assert.equal(firstFrame.overflow,'hidden');
     console.log('REAL_VELA_FIRST_FRAME_OK',firstFrame.range);
     const brtSource=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf8');
     const streaming=await page.evaluate(async({bars,brtSource})=>{

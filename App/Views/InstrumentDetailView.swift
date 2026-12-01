@@ -310,11 +310,12 @@ private struct InstrumentDetailPage: View {
                 priceSummary
                 marketStatistics
                 periodRow
-                // Reserve the readout row once; cursor movement must never
-                // resize the WebKit chart or shift the price/indicator panes.
+                // Read OHLC only under an active crosshair. Reserve its fixed row
+                // so cursor movement cannot resize or shift the chart panes.
                 Group {
                     if displayedKey == chartKey,
-                       let candle = selectedCandleTime.flatMap({ timestamp in rawBars.first(where:{$0.time==timestamp}) }) ?? rawBars.last {
+                       let timestamp = selectedCandleTime,
+                       let candle = rawBars.first(where: {$0.time == timestamp}) {
                         selectedCandleInfo(candle)
                     } else { Color.clear }
                 }

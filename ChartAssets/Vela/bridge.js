@@ -209,8 +209,9 @@ function settings(p){
     const theme=detailTheme(p);
     Object.assign(cosmetics,{
       layout:{background:theme.background,textColor:theme.textColor,fontFamily:theme.fontFamily,fontSize:11},
-      grid:{vertLines:{visible:true,color:theme.gridColor},horzLines:{visible:true,color:theme.gridColor}},
-      priceScale:{borderColor:p.background},
+      grid:{vertLines:{visible:false,color:theme.gridColor},horzLines:{visible:true,color:theme.gridColor}},
+      // One last-price label only; all standard study value/name chips are off.
+      priceScale:{borderColor:p.background,indicatorValueLabels:false,indicatorNameLabels:false,priceLabel:true,currentPriceLine:true},
       panes:{separatorColor:theme.borderColor}
     });
   }
@@ -252,6 +253,9 @@ function syncStudies(list){
 async function build(p){
   if(chart){chart.destroy();chart=null}
   subscribers.clear();studies.clear();
+  // Establish the host geometry before Vela mounts, so hiding the time strip
+  // does not cause a second resize or viewport jump after initial paint.
+  document.body.className=p.compactDetail?'qihui-detail':'';
   const initial=p.bars.slice(-100);
   chart=new Vela.Vela('#chart',{symbol:'TQ:'+p.symbol,timeframe:p.timeframe,bars:p.bars.length,live:true,
     theme:detailTheme(p),formatters:{price:detailPrice},upColor:p.up,downColor:p.down,animations:{intro:false,liveBar:false},

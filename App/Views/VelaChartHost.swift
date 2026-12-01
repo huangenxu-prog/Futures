@@ -161,7 +161,7 @@ struct VelaChartHost: View {
                 Button("清空当前合约画线",systemImage:"trash.slash",role:.destructive){confirmClearDrawings=true}
             }
         } label:{
-            Image(systemName:"chart.line.uptrend.xyaxis")
+            Image(systemName:"pencil")
                 .font(.system(size:16,weight:.medium)).foregroundStyle(MarketPalette.ink)
                 .frame(width:30,height:32).contentShape(Rectangle())
         }.accessibilityLabel("图表画线工具")
