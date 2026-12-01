@@ -101,6 +101,13 @@ import Foundation
         precondition(workingDisplay("FILLED","FINISHED",3,0,nil,true,false) == "FILLED")
         precondition(workingDisplay("REJECTED","FINISHED",3,3,nil,true,true) == "REJECTED")
         precondition(workingDisplay(nil,"FINISHED",3,3,nil,true,nil) == nil)
+        precondition(TradeQuotePolicy.openingMargin(perLot: 9888, quantity: 4, serverAgeMS: 100, requestStarted: 10, now: 11) == 39552)
+        precondition(TradeQuotePolicy.openingMargin(perLot: 9888, quantity: 1, serverAgeMS: 0, requestStarted: 10, now: 11) == 9888)
+        precondition(TradeQuotePolicy.premium(price: 10, multiplier: 10, quantity: 4) == 400)
+        precondition(TradeQuotePolicy.openingMargin(perLot: 0, quantity: 4, serverAgeMS: 0, requestStarted: 10, now: 11) == nil)
+        precondition(TradeQuotePolicy.openingMargin(perLot: 9888, quantity: 4, serverAgeMS: 19000, requestStarted: 10, now: 11) == nil)
+        precondition(TradeQuotePolicy.openingMargin(perLot: Double.greatestFiniteMagnitude, quantity: 4, serverAgeMS: 0, requestStarted: 10, now: 11) == nil)
+        precondition(TradeQuotePolicy.openingMargin(perLot: 9888, quantity: 4, serverAgeMS: nil, requestStarted: 10, now: 11) == nil)
         print("Trade quote policy passed")
     }
 }

@@ -124,9 +124,17 @@ private struct CloudSnapshot: Decodable {
     let maintenance: Bool?
     let snapshot_age_ms: Int?
 }
+private struct CloudFunding: Decodable {
+    let symbol: String
+    let source: String
+    let enabled: Bool
+    let buy_per_lot, sell_per_lot: Double?
+    let buy_age_ms, sell_age_ms: Int?
+}
 private struct CloudReply: Decodable {
     let token: String?
     let snapshot: CloudSnapshot?
+    let funding: CloudFunding?
 }
 private enum CloudTradeError: LocalizedError {
     case invalidURL, rejected, unavailable, expired, conflict
@@ -404,6 +412,17 @@ private final class CloudTradeSession: ObservableObject {
             }
         }
     }
+    // An unavailable preview must not affect order/cancel or login state.
+    func openingFunding(symbol: String) async -> CloudFunding? {
+        guard let url = endpoint, let token, signedIn, !isLive, !Task.isCancelled else { return nil }
+        let current = generation
+        do {
+            let reply = try await request(base: url, action: "funding", key: accessKey, token: token, body: ["symbol":symbol])
+            guard generation == current, signedIn, !Task.isCancelled,
+                  let value = reply.funding, value.symbol == symbol, value.source == "otg_pre_margin", value.enabled else { return nil }
+            return value
+        } catch { return nil }
+    }
     func logout() async {
         guard !busy else { return }
         busy = true
@@ -424,6 +443,7 @@ private final class CloudTradeSession: ObservableObject {
         var req = URLRequest(url: base.appendingPathComponent("v1/trade").appendingPathComponent(action))
         req.httpMethod = body == nil ? "GET" : "POST"
         if action == "snapshot" { req.timeoutInterval = 10 }
+        if action == "funding" { req.timeoutInterval = 4 }
         req.setValue(key, forHTTPHeaderField: "X-Qihui-Access")
         if let token { req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         if let body {
@@ -522,6 +542,8 @@ struct TradingCenterView: View {
     @State private var quoteStamp: TradeQuotePolicy.Stamp?
     @State private var quoteFromSSE = false
     @State private var fundingStamp: TradeQuotePolicy.Stamp?
+    @State private var previewFunding: CloudFunding?
+    @State private var previewFundingStarted: TimeInterval?
     @State private var tradeMetadataReady = false
     @State private var quoteError = false
     @State private var selectedQuoteCompleted = false
@@ -650,6 +672,19 @@ struct TradingCenterView: View {
                 let request = selectionRequest
                 while !Task.isCancelled {
                     await refreshQuote(c, request: request)
+                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                }
+            }
+            .task(id: "funding-\(selectionRequest)-\(scenePhase)-\(session.signedIn)") {
+                previewFunding = nil; previewFundingStarted = nil
+                guard scenePhase == .active, session.signedIn, let symbol = selected?.symbol else { return }
+                let selection = selectionRequest
+                while !Task.isCancelled {
+                    let started = ProcessInfo.processInfo.systemUptime
+                    let value = await session.openingFunding(symbol: symbol)
+                    guard !Task.isCancelled, selectionRequest == selection, selected?.symbol == symbol, session.signedIn else { return }
+                    previewFunding = value
+                    previewFundingStarted = value == nil ? nil : started
                     do { try await Task.sleep(for: .seconds(2)) } catch { return }
                 }
             }
@@ -1080,7 +1115,7 @@ struct TradingCenterView: View {
             HStack(spacing: 8) {
                 Text("最大可开：多—手，空—手")
                 Spacer(minLength: 0)
-                Text(selected?.isOption == true ? "卖出预占保证金：--" : "预占保证金：" + perLotMargin)
+                Text("预占保证金：" + openingFundingText).monospacedDigit()
             }.font(.system(size: 11)).foregroundStyle(MarketPalette.muted)
                 .lineLimit(1).minimumScaleFactor(0.65)
             HStack(spacing: 6) {
@@ -1091,11 +1126,25 @@ struct TradingCenterView: View {
             openingLimitNotice
         }
     }
-    private var perLotMargin: String {
-        guard fundingIsFresh, let c = selected, !c.isOption,
-              let q = detailedQuote, q.code == c.symbol,
-              let value = q.referenceMargin, value.isFinite, value > 0 else { return "--" }
-        return tradePrice(value, option: false) + "元/手（参考）"
+    private func estimatedMargin(buy: Bool) -> Double? {
+        guard session.signedIn, scenePhase == .active, let symbol = selected?.symbol,
+              let value = previewFunding, value.symbol == symbol else { return nil }
+        return TradeQuotePolicy.openingMargin(perLot: buy ? value.buy_per_lot : value.sell_per_lot,
+            quantity: selectedQuantity, serverAgeMS: buy ? value.buy_age_ms : value.sell_age_ms,
+            requestStarted: previewFundingStarted, now: ProcessInfo.processInfo.systemUptime)
+    }
+    private var openingFundingText: String {
+        guard let c = selected, selectedQuantity > 0 else { return "--" }
+        let buy = c.isOption
+            ? (fundingIsFresh ? TradeQuotePolicy.premium(price: effectivePrice(buy: true), multiplier: c.multiplier, quantity: selectedQuantity) : nil)
+            : estimatedMargin(buy: true)
+        let sell = estimatedMargin(buy: false)
+        func compact(_ amount: Double?) -> String {
+            guard let amount, amount.isFinite else { return "--" }
+            return amount.formatted(.number.precision(.fractionLength(0...2)))
+        }
+        if !c.isOption, let buy, let sell, abs(buy - sell) < 0.005 { return compact(buy) + "元" }
+        return "买 " + compact(buy) + " / 卖 " + compact(sell)
     }
     private var quickOrderPanel: some View {
         VStack(spacing: 8) {
@@ -1233,6 +1282,7 @@ struct TradingCenterView: View {
     private func choose(_ c: PaperContract) {
         selectedQuoteCompleted = false
         detailedQuote = nil; optionQuote = nil; expandedHolding = nil
+        previewFunding = nil; previewFundingStarted = nil
         selected = c; selectedPrice = c.last.flatMap { $0.isFinite && $0 > 0 ? String($0) : nil } ?? ""
         priceMode = .opponent; selectedQuantity = 1; closeToday = false; quoteStamp = nil; quoteFromSSE = false; fundingStamp = nil; tradeMetadataReady = false; quoteError = false; selectionRequest = UUID()
     }

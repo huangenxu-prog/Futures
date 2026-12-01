@@ -60,6 +60,16 @@ enum TradeQuotePolicy {
         let amount = price * multiplier * Double(quantity)
         return amount.isFinite && amount > 0 ? amount : nil
     }
+    // Fresh one-lot account preview, excluding fees and offsets.
+    static func openingMargin(perLot: Double?, quantity: Int, serverAgeMS: Int?,
+                              requestStarted: TimeInterval?, now: TimeInterval) -> Double? {
+        guard let perLot, perLot.isFinite, perLot > 0, quantity > 0,
+              let serverAgeMS, serverAgeMS >= 0, let requestStarted,
+              requestStarted.isFinite, now.isFinite, now >= requestStarted,
+              Double(serverAgeMS) / 1000 + now - requestStarted < 20 else { return nil }
+        let total = perLot * Double(quantity)
+        return total.isFinite && total > 0 ? total : nil
+    }
     static func totalCloseCapacity(held: Int, frozen: Int) -> Int? {
         guard held >= 0, frozen >= 0 else { return nil }
         return max(0, held - frozen)
