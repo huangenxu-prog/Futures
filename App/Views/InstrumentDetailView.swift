@@ -345,6 +345,15 @@ private struct InstrumentDetailPage: View {
             currentPriceTick = selectedContract?.priceTick
             currentVolumeMultiple = selectedContract?.volumeMultiple
             repeat {
+                // Static exchange metadata is available from the verified
+                // contract directory even when the live quote is unavailable.
+                if currentPriceTick == nil || currentVolumeMultiple == nil,
+                   let rows = try? await MarketDataService.listedContracts(for: instrument.id),
+                   let meta = rows.first(where: { $0.code == symbol }) {
+                    guard !Task.isCancelled, chartSymbol == symbol else { return }
+                    if let tick = meta.priceTick, tick.isFinite, tick > 0 { currentPriceTick = tick }
+                    if let multiple = meta.volumeMultiple, multiple.isFinite, multiple > 0 { currentVolumeMultiple = multiple }
+                }
                 if let contract = try? await MarketDataService.contractQuote(symbol: symbol) {
                     guard !Task.isCancelled, chartSymbol == symbol else { return }
                     if let previous = statisticsQuote?.time, let incoming = contract.time, incoming < previous {
@@ -355,8 +364,11 @@ private struct InstrumentDetailPage: View {
                         if let multiple = contract.volumeMultiple, multiple > 0 { currentVolumeMultiple = multiple }
                     }
                 }
-                // Main contracts already receive live board updates.
-                guard selectedContract != nil, !Task.isCancelled else { return }
+                // The main board does not supply tick/multiplier metadata.
+                // Retry missing metadata rather than permanently losing it
+                // when an exact quote or the directory is briefly unavailable.
+                guard !Task.isCancelled, chartSymbol == symbol else { return }
+                guard selectedContract != nil || currentPriceTick == nil || currentVolumeMultiple == nil else { return }
                 do { try await Task.sleep(for: .seconds(15)) } catch { return }
             } while !Task.isCancelled
         }

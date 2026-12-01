@@ -171,6 +171,26 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
     assert.deepEqual(axisProbe.errors,[],'Adaptive axis bridge errors');
     console.log('REAL_VELA_ADAPTIVE_AXIS_OK',axisProbe);
     const brtSource=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf8');
+    // A quote outage may leave the first chart without mintick. Recovery of
+    // exact-symbol metadata must recreate the engine's symbol context once.
+    const metaProbe=await page.evaluate(async bars=>{
+      const p={...current,symbol:'SHFE.au2702',timeframe:'15',bars,studies:[],tick:null,multiplier:null};
+      await window.qihuiUpdate(p);
+      const old=chart;
+      await window.qihuiUpdate({...p,tick:.02,multiplier:1000});
+      const recovered=chart;
+      if(recovered===old)throw new Error('Late tick metadata did not refresh chart symbol context');
+      const info=await provider.getSymbolInfo(p.symbol);
+      if(info.mintick!==.02)throw new Error('Wrong late mintick');
+      await window.qihuiUpdate(p);
+      if(chart!==recovered||current.tick!==.02||current.multiplier!==1000)
+        throw new Error('Temporary missing metadata discarded verified exact-symbol values');
+      await window.qihuiUpdate({...p,tick:.02,multiplier:1000});
+      if(chart!==recovered)throw new Error('Repeated valid metadata rebuilt chart');
+      return true;
+    },bars);
+    assert.equal(metaProbe,true);
+    console.log('REAL_VELA_LATE_METADATA_OK');
     const streaming=await page.evaluate(async({bars,brtSource})=>{
       const delay=ms=>new Promise(r=>setTimeout(r,ms));
       const until=async(pred,label)=>{

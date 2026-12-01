@@ -293,7 +293,7 @@ function syncStudies(list){
     if(!studies.has(h.id)&&h.language===undefined && /volume/i.test(h.title||''))h.remove();
   }
 }
-async function build(p){
+async function build(p,restoreRange=null,restoreDrawings=null){
   hideDetailOHLC();detailPointerX=null;
   if(chart){chart.destroy();chart=null}
   subscribers.clear();studies.clear();
@@ -303,7 +303,7 @@ async function build(p){
   const initial=p.bars.slice(-100);
   chart=new Vela.Vela('#chart',{symbol:'TQ:'+p.symbol,timeframe:p.timeframe,bars:p.bars.length,live:true,
     theme:detailTheme(p),formatters:{price:detailPrice},upColor:p.up,downColor:p.down,animations:{intro:false,liveBar:false},
-    ...(initial.length?{visibleRange:{from:initial[0].time,to:initial.at(-1).time}}:{}),
+    ...(restoreRange?{visibleRange:restoreRange}:initial.length?{visibleRange:{from:initial[0].time,to:initial.at(-1).time}}:{}),
     drawings:{toolbar:p.drawingToolbar!==false,clearOnSymbolChange:true}});
   chart.registerEngine('pine',new VelaPinets.PineWorkerEngine());
   chart.renderer.onCrosshairMove(e=>{renderDetailOHLC(e);post('crosshair',{time:e.time??null})});
@@ -320,8 +320,8 @@ async function build(p){
   // closure is bound to its chart and symbol, never the mutable global symbol.
   if(p.drawingPersistence){
     const owner=chart,symbol=p.symbol;
-    if(p.drawingDocument){
-      try{owner.drawings.fromJSON(JSON.parse(p.drawingDocument))}
+    if(restoreDrawings||p.drawingDocument){
+      try{owner.drawings.fromJSON(restoreDrawings||JSON.parse(p.drawingDocument))}
       catch(e){post('error',{message:'画线恢复失败：'+String(e?.message||e)})}
     }
     const save=()=>{
@@ -347,7 +347,16 @@ function applyDrawingCommand(p){
 async function apply(p){
   const old=current;
   const changed=!old||old.symbol!==p.symbol||old.timeframe!==p.timeframe;
-  if(changed){
+  const validMeta=v=>Number.isFinite(v)&&v>0;
+  // Retain known exact-symbol metadata through temporary nil updates.
+  if(!changed)p={...p,tick:validMeta(p.tick)?p.tick:old.tick,
+    multiplier:validMeta(p.multiplier)?p.multiplier:old.multiplier};
+  const metadataChanged=!!chart&&!changed&&(
+    (validMeta(p.tick)&&p.tick!==old.tick)||
+    (validMeta(p.multiplier)&&p.multiplier!==old.multiplier));
+  const restoreRange=metadataChanged?chart.getVisibleRange():null;
+  const restoreDrawings=metadataChanged&&p.drawingPersistence?chart.drawings.toJSON():null;
+  if(changed||metadataChanged){
     hideDetailOHLC();detailPointerX=null;
     generation++;
     cancelSecondary();
@@ -361,7 +370,7 @@ async function apply(p){
   if(p.secondaryHistory&&!old?.secondaryHistory)for(const entry of liveSecondary.values())startSecondaryStream(entry);
   updateInterest(p.bars);
   if(!p.bars.length)return;
-  if(!chart||changed){await build(p);return}
+  if(!chart||changed||metadataChanged){await build(p,restoreRange,restoreDrawings);return}
   const existing=new Map(old.bars.map(b=>[b.time,b]));
   const oldTail=old.bars.at(-1)?.time??-Infinity;
   // A corrected closed bar, updated forming bar or new bar is passed to the
