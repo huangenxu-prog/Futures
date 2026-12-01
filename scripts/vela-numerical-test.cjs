@@ -48,6 +48,46 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
     assert.ok(firstFrame.range&&firstFrame.range.to>firstFrame.range.from,'Real Vela initial snapshot did not create a visible range');
     assert.deepEqual(firstFrame.errors,[],'Real Vela bridge errors');
     console.log('REAL_VELA_FIRST_FRAME_OK',firstFrame.range);
+    const brtSource=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf8');
+    const streaming=await page.evaluate(async({bars,brtSource})=>{
+      const delay=ms=>new Promise(r=>setTimeout(r,ms));
+      const until=async(pred,label)=>{
+        const deadline=Date.now()+20000;
+        while(!pred()){if(Date.now()>deadline)throw new Error(label);await delay(50)}
+      };
+      const brt={id:'brt-live-probe',title:'BRT live probe',source:brtSource,placement:'overlay'};
+      let p={symbol:'CFFEX.IC2612',timeframe:'15',bars,studies:[brt],tick:.2,dark:true,hollow:true,up:'#ff0000',down:'#00ff00',background:'#111111',drawingToolbar:true};
+      await window.qihuiUpdate(p);
+      const owner=chart;
+      const summary=()=>owner.inspect().indicators.find(i=>i.id===brt.id);
+      await until(()=>summary()?.tables>0,'BRT worker did not produce dashboard');
+      const handle=owner.indicators().find(i=>i.id===brt.id);
+      if(!handle)throw new Error('BRT indicator missing');
+      // Look into history to ensure ordinary same-bar live corrections
+      // neither rebuild the chart nor drag the user's viewport to latest.
+      owner.setVisibleRange({from:bars[60].time,to:bars[130].time});
+      await delay(300);
+      const before=owner.getVisibleRange();
+      let ticks=0;const off=owner.on('bar',()=>ticks++);
+      try{
+        for(let i=0;i<16;i++){
+          const last=p.bars.at(-1),close=last.close+.2;
+          p={...p,bars:[...p.bars.slice(0,-1),{...last,close,high:Math.max(last.high,close)}]};
+          await window.qihuiUpdate(p);
+          await delay(125);
+          if(chart!==owner||owner.indicators().find(h=>h.id===brt.id)!==handle)throw new Error('BRT handle or chart replaced on ordinary tick');
+          if(!summary()||summary().tables<1)throw new Error('BRT scene disappeared on ordinary tick '+i);
+        }
+        await until(()=>ticks>0,'No live bar notifications');
+        const after=owner.getVisibleRange();
+        return {before,after,ticks,errors:window.nativeEvents.filter(e=>e.type==='error')};
+      }finally{if(typeof off==='function')off()}
+    },{bars,brtSource});
+    assert.ok(streaming.ticks>0,'No actual live bars');
+    assert.deepEqual(streaming.errors,[],'Live BRT bridge errors');
+    assert.ok(Math.abs(streaming.before.from-streaming.after.from)<=900000&&Math.abs(streaming.before.to-streaming.after.to)<=900000,
+      'Viewport jumped during same-bar live corrections: '+JSON.stringify(streaming));
+    console.log('REAL_VELA_LIVE_BRT_OK',streaming);
     const models=await page.evaluate(async({studies,bars})=>{
       const output=[];
       for(const study of studies){

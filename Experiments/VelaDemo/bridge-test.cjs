@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 let builds=0,received=[],messages=[],chart,nativeSpecs=new Map(),readyGate=null;
 class FakeChart {
-  constructor(_,options){builds++;this.options=options;this.handles=[];this.data={registerProvider:(_,p)=>{this.provider=p}};this.renderer={onCrosshairMove:()=>()=>{},set:(k,v)=>{if(k==='scalePriceOnly')this.scale=v},applyConfig:c=>{this.config=c}};this.events={};this.document={version:1,drawings:[]};this.drawings={getTool:()=>null,toJSON:()=>this.document,fromJSON:d=>{this.document=d}};chart=this}
+  constructor(_,options){builds++;this.options=options;this.handles=[];this.data={registerProvider:(_,p)=>{this.provider=p}};this.renderer={onCrosshairMove:()=>()=>{},set:(k,v)=>{if(k==='scalePriceOnly')this.scale=v},applyConfig:c=>{this.config=c;this.configWrites=(this.configWrites||0)+1}};this.events={};this.document={version:1,drawings:[]};this.drawings={getTool:()=>null,toJSON:()=>this.document,fromJSON:d=>{this.document=d}};chart=this}
   registerEngine(){}
   on(event,fn){this.events[event]=fn}
   emit(event){this.events[event]?.()}
@@ -55,8 +55,9 @@ const wait=()=>new Promise(r=>setImmediate(r));
  ctx.window.qihuiUpdate(p);await wait();assert.equal(received.length,1);assert.equal(received[0].close,3210);
  p={...p,bars:[...p.bars,bar(1700001800000,3208)]};
  ctx.window.qihuiUpdate(p);await wait();assert.equal(received.length,2);
+ const appearanceWrites=chart.configWrites;
  p={...p,studies:[{id:'brt',title:'BRT',source:'//@version=6\nindicator("BRT")\nplot(close)',placement:'attached'}]};
- ctx.window.qihuiUpdate(p);await wait();assert.equal(chart.handles.length,1);assert.equal(chart.scale,true);assert.equal(builds,1);
+ ctx.window.qihuiUpdate(p);await wait();assert.equal(chart.handles.length,1);assert.equal(chart.scale,true);assert.equal(builds,1);assert.equal(chart.configWrites,appearanceWrites);
  p={...p,studies:[]};ctx.window.qihuiUpdate(p);await wait();assert.equal(chart.handles.length,0);assert.equal(chart.scale,false);
  // OPI uses exact closeInterest; missing and negative values stay null,
  // and an interest-only correction refreshes without a chart rebuild.

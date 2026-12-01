@@ -183,12 +183,12 @@ function settings(p){
   // Vela 0.10.20 supports one body visibility flag for both directions.
   // Preserve opaque up/down colors for legend and last-price labels.
   chart.renderer.applyConfig({candles:{bodyVisible:!p.hollow,borderVisible:!!p.hollow,borderUpColor:p.up,borderDownColor:p.down}});
-  // Official Vela has a price-pane-wide option; never silently promise
-  // per-study scale independence when both attached and ordinary overlays exist.
-  chart.renderer.set('scalePriceOnly',p.studies.some(s=>s.placement==='attached'));
   document.body.style.background=p.background;
 }
 function syncStudies(list){
+  // The attached-study scale policy belongs to indicator changes, not a
+  // complete renderer config re-application. Keep the viewport and handles.
+  chart.renderer.set('scalePriceOnly',list.some(s=>s.placement==='attached'));
   const next=new Map(list.map(s=>[s.id,s]));
   for(const [id,old] of studies){
     const n=next.get(id);
@@ -277,9 +277,8 @@ async function apply(p){
   // A correction may affect only open interest; OHLCV deduplication in
   // Vela must not prevent this field from repainting.
   for(const refresh of oiRefresh)refresh();
-  if(old.dark!==p.dark||old.hollow!==p.hollow||old.up!==p.up||old.down!==p.down||old.background!==p.background||JSON.stringify(old.studies)!==JSON.stringify(p.studies)){
-    settings(p);syncStudies(p.studies);
-  }
+  if(old.dark!==p.dark||old.hollow!==p.hollow||old.up!==p.up||old.down!==p.down||old.background!==p.background)settings(p);
+  if(JSON.stringify(old.studies)!==JSON.stringify(p.studies))syncStudies(p.studies);
 }
 // One application at a time; native waits for the tagged completion message.
 window.qihuiUpdate=async p=>{
