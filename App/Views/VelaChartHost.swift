@@ -39,7 +39,7 @@ struct VelaChartHost: View {
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:hollow,
             up:VelaColor.css(CandleAppearance.color(candleUp,fallback:MarketPalette.up),dark:dark),
             down:VelaColor.css(CandleAppearance.color(candleDown,fallback:MarketPalette.down),dark:dark),
-            background:VelaColor.css(backgroundStyle.surface,dark:dark),drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),secondaryHistory:!isReplay && isInteractive)
+            background:VelaColor.css(backgroundStyle.surface,dark:dark),drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),secondaryHistory:!isReplay && isInteractive && scene == .active)
     }
     var body:some View {
         VStack(spacing:0) {
@@ -185,9 +185,12 @@ struct VelaSurface:UIViewRepresentable {
         var ready=false,busy=false,closed=false
         var sent:VelaPayload?
         private var secondaryTasks:[Int:Task<Void,Never>]=[:]
+        private var secondaryStreams:[Int:Task<Void,Never>]=[:]
         func cancelSecondary(){
             for task in secondaryTasks.values{task.cancel()}
             secondaryTasks.removeAll()
+            for task in secondaryStreams.values{task.cancel()}
+            secondaryStreams.removeAll()
         }
         init(_ parent:VelaSurface){self.parent=parent}
         func flush(){
@@ -233,6 +236,44 @@ struct VelaSurface:UIViewRepresentable {
                       let symbol=event["symbol"] as? String,symbol==parent.payload.symbol,
                       let document=event["document"] as? String else{return}
                 VelaDrawingStore.save(document,symbol:symbol)
+            case "secondarySubscribe":
+                guard let id=event["id"] as? Int,
+                      let symbol=event["symbol"] as? String,
+                      let timeframe=event["timeframe"] as? String,
+                      let period=VelaSecondaryHistory.period(timeframe),
+                      parent.payload.secondaryHistory,symbol==parent.payload.symbol,
+                      timeframe != parent.payload.timeframe,
+                      secondaryStreams.count<4,secondaryStreams[id]==nil else{return}
+                let mainTimeframe=parent.payload.timeframe
+                secondaryStreams[id]=Task { @MainActor [weak self] in
+                    var previous:[MarketBar]=[]
+                    var delay=1.0
+                    while !Task.isCancelled {
+                        do{
+                            try await MarketDataService.streamCandles(symbol:symbol,period:period,count:KlineStartupMerge.initialCount){[weak self] event in
+                                guard let self,!closed,!Task.isCancelled,secondaryStreams[id] != nil,
+                                      parent.payload.secondaryHistory,parent.payload.symbol==symbol,
+                                      parent.payload.timeframe==mainTimeframe,event.symbol==symbol,
+                                      let rows=event.bars,event.bar==nil,
+                                      KlineStreamWindow.validate(rows,previous:previous,timestamp:{$0.time}) else{return}
+                                let prior=Dictionary(uniqueKeysWithValues:previous.map{($0.time,$0)})
+                                let tail=previous.last?.time
+                                let changed=tail == nil ? Array(rows.suffix(1)) : rows.filter{row in
+                                    if let before=prior[row.time]{return before != row}
+                                    return row.time > (tail ?? 0)
+                                }
+                                previous=rows;delay=1
+                                guard !changed.isEmpty,let data=try? JSONEncoder().encode(changed.map(VelaBar.init)) else{return}
+                                web?.evaluateJavaScript("window.qihuiSecondaryBars(\(id),"+String(decoding:data,as:UTF8.self)+")",completionHandler:nil)
+                            }
+                        }catch is CancellationError{return}
+                        catch{if Task.isCancelled{return}}
+                        do{try await Task.sleep(for:.seconds(delay))}catch{return}
+                        delay=min(30,delay*2)
+                    }
+                }
+            case "secondaryUnsubscribe":
+                if let id=event["id"] as? Int{secondaryStreams.removeValue(forKey:id)?.cancel()}
             case "secondaryHistory":
                 guard let id=event["id"] as? Int else{return}
                 let symbol=event["symbol"] as? String ?? ""

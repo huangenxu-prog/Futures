@@ -62,6 +62,25 @@ const wait=()=>new Promise(r=>setImmediate(r));
  ctx.window.qihuiUpdate(p);await wait();
  assert.equal(native.output.series[0].points[0].value,135);assert.equal(builds,1);
  p={...p,studies:[]};ctx.window.qihuiUpdate(p);await wait();assert.equal(chart.handles.length,0);
+ // Multiple scripts share a single native subscription per resolution.
+ const a=[],b=[];
+ const unsubA=chart.provider.subscribe(p.symbol,'60',row=>a.push(row));
+ const unsubB=chart.provider.subscribe(p.symbol,'1h',row=>b.push(row));
+ const opened=messages.filter(m=>m.type==='secondarySubscribe');
+ assert.equal(opened.length,1);assert.equal(opened[0].timeframe,'60');
+ ctx.window.qihuiSecondaryBars(opened[0].id,[bar(1700003600000,4020)]);
+ assert.equal(a[0].close,4020);assert.equal(b[0].close,4020);
+ unsubA();assert.equal(messages.filter(m=>m.type==='secondaryUnsubscribe').length,0);
+ ctx.window.qihuiUpdate({...p,secondaryHistory:false});await wait();
+ assert.equal(messages.filter(m=>m.type==='secondaryUnsubscribe').length,1);
+ ctx.window.qihuiSecondaryBars(opened[0].id,[bar(1700003600000,9999)]);
+ assert.equal(b.length,1);
+ ctx.window.qihuiUpdate(p);await wait();
+ const resumed=messages.filter(m=>m.type==='secondarySubscribe').at(-1);
+ assert.notEqual(resumed.id,opened[0].id);
+ ctx.window.qihuiSecondaryBars(resumed.id,[bar(1700003600000,4030)]);
+ assert.equal(b[1].close,4030);assert.equal(a.length,1);
+ unsubB();assert.equal(messages.filter(m=>m.type==='secondaryUnsubscribe').length,2);
  // Cross-period requests use their own source and coalesce identical reads.
  const x=chart.provider.getBars(p.symbol,'60',{limit:2});
  const y=chart.provider.getBars(p.symbol,'1h',{limit:2});
@@ -72,6 +91,9 @@ const wait=()=>new Promise(r=>setImmediate(r));
  for(const rows of await Promise.all([x,y]))assert.equal(rows[1].close,4001);
  await assert.rejects(chart.provider.getBars('OTHER','60',{limit:2}),/当前合约/);
  await assert.rejects(chart.provider.getBars(p.symbol,'2M',{limit:2}),/已接入周期/);
+ const staleLive=[];
+ const staleUnsubscribe=chart.provider.subscribe(p.symbol,'5',row=>staleLive.push(row));
+ const staleStream=messages.filter(m=>m.type==='secondarySubscribe').at(-1);
  const pendingSecondary=chart.provider.getBars(p.symbol,'5',{limit:2});
  const cancelledSecondary=assert.rejects(pendingSecondary,/已失效/);
  // Partial overlap: the original provider returned only the cached half.
@@ -100,6 +122,7 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(builds,2);assert.equal(chart.rows[0].close,5000);assert.equal(chart.options.drawings.toolbar,false);
  ctx.window.qihuiHistory(requests[2].id,[bar(earlier-1800000,3197)],false);
  await rejected;await cancelledSecondary;
+ ctx.window.qihuiSecondaryBars(staleStream.id,[bar(oldest,9999)]);assert.equal(staleLive.length,0);staleUnsubscribe();
  assert.equal((await chart.provider.getBars(q.symbol,q.timeframe,{limit:100})).length,1);
  // Official drawings are saved on create/edit/delete/undo and restored per symbol.
  const document={version:1,drawings:[{id:'line1',type:'trendline'}]};

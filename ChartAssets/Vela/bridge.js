@@ -33,6 +33,42 @@ Vela.registerNativeIndicator({
 const tf=x=>({D:'1D',W:'1W',M:'1M','1d':'1D','1w':'1W','1h':'60','2h':'120'}[x]||(/^\d+m$/.test(x)?String(x).slice(0,-1):String(x)));
 const allowedTimeframes=new Set(['1','3','5','10','15','30','60','120','1D','1W','1M']);
 const secondary=new Map(),secondaryFlights=new Map();
+const liveSecondary=new Map(),liveByID=new Map();
+function startSecondaryStream(entry){
+  if(entry.id!=null||!current?.secondaryHistory||entry.symbol!==current.symbol)return;
+  entry.id=++sequence;liveByID.set(entry.id,entry);
+  post('secondarySubscribe',{id:entry.id,symbol:entry.symbol,timeframe:entry.timeframe});
+}
+function stopSecondaryStream(entry){
+  if(entry.id==null)return;
+  const id=entry.id;entry.id=null;liveByID.delete(id);post('secondaryUnsubscribe',{id});
+}
+function stopSecondaryStreams(clear){
+  for(const entry of liveSecondary.values())stopSecondaryStream(entry);
+  if(clear)liveSecondary.clear();
+}
+window.qihuiSecondaryBars=(id,rows)=>{
+  const entry=liveByID.get(id);
+  if(!entry||entry.symbol!==current?.symbol||!current.secondaryHistory||!Array.isArray(rows))return;
+  if(rows.some((b,i)=>!Number.isFinite(b.time)||(i>0&&rows[i-1].time>=b.time)))return;
+  for(const b of rows)for(const callback of [...entry.callbacks])callback(b);
+};
+function subscribeSecondary(ticker,timeframe,onBar){
+  const period=tf(timeframe);
+  if(ticker!==current?.symbol||!allowedTimeframes.has(period))return ()=>{};
+  const key=JSON.stringify([ticker,period]);
+  let entry=liveSecondary.get(key);
+  if(!entry){
+    if(liveSecondary.size>=4){post('error',{message:'跨周期实时订阅超出上限'});return ()=>{}}
+    entry={symbol:ticker,timeframe:period,id:null,callbacks:new Set()};liveSecondary.set(key,entry);
+  }
+  entry.callbacks.add(onBar);startSecondaryStream(entry);
+  return ()=>{
+    if(liveSecondary.get(key)!==entry)return;
+    entry.callbacks.delete(onBar);
+    if(!entry.callbacks.size){stopSecondaryStream(entry);liveSecondary.delete(key)}
+  };
+}
 function cancelSecondary(){
   for(const item of secondary.values()){clearTimeout(item.timer);item.reject(new Error('跨周期请求已失效'))}
   secondary.clear();secondaryFlights.clear();
@@ -137,7 +173,7 @@ const provider={
       ...(current.multiplier>0?{pointvalue:current.multiplier}:{})};
   },
   subscribe(ticker,timeframe,onBar){
-    if(!belongs(ticker,timeframe))return ()=>{};
+    if(!belongs(ticker,timeframe))return subscribeSecondary(ticker,timeframe,onBar);
     subscribers.add(onBar);return ()=>subscribers.delete(onBar);
   }
 };
@@ -211,12 +247,14 @@ async function apply(p){
   if(changed){
     generation++;
     cancelSecondary();
+    stopSecondaryStreams(true);
     olderFlight=null;
     if(chart){chart.destroy();chart=null}
     subscribers.clear();studies.clear();
   }
-  if(old?.secondaryHistory&&!p.secondaryHistory)cancelSecondary();
+  if(old?.secondaryHistory&&!p.secondaryHistory){cancelSecondary();stopSecondaryStreams(false)}
   current=p;
+  if(p.secondaryHistory&&!old?.secondaryHistory)for(const entry of liveSecondary.values())startSecondaryStream(entry);
   updateInterest(p.bars);
   if(!p.bars.length)return;
   if(!chart||changed){await build(p);return}
