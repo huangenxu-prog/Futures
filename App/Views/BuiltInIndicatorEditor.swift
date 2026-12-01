@@ -45,7 +45,7 @@ struct BuiltInIndicatorEditor:View {
         .onChange(of:draft) { _,updated in if updated.isValid {updated.save();onSave(updated)} }
     }
     @ViewBuilder private var previewSection:some View {
-        if let market, !market.bars.isEmpty, kind != .intraday, draft.isValid {
+        if let market, !market.bars.isEmpty, draft.isValid {
             let studies:[VelaStudy]=previewSettings.velaStudies
             let height:CGFloat=(type != nil || kind == .boll || kind == .sar) ? 170 : 250
             Text("效果预览").font(.subheadline.weight(.semibold)).foregroundStyle(MarketPalette.muted)

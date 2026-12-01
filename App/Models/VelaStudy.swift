@@ -51,7 +51,6 @@ extension ChartDisplaySettings {
             case .wma:add(k.rawValue,k.title,"plot(ta.wma(close,\(wma)))",overlay:true)
             case .opi:
                 output.append(.init(id:k.rawValue,title:"OPI",source:"",placement:"pane",nativeType:"qihui.opi"))
-            case .intraday:break
             }
         }
         for f in formulas where f.pine==true && f.enabled && toolbarFormulas.contains(f.id) {

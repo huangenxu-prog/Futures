@@ -1,7 +1,7 @@
 import Foundation
 
 enum ChartIndicatorKind: String, Codable, CaseIterable, Hashable, Identifiable {
-    case sma, emaFast, emaSlow, wma, boll, volume, macd, rsi, kdj, atr, sar, opi, intraday
+    case sma, emaFast, emaSlow, wma, boll, volume, macd, rsi, kdj, atr, sar, opi
     var id: String { rawValue }
     static var available: [Self] { allCases }
 
@@ -19,7 +19,6 @@ enum ChartIndicatorKind: String, Codable, CaseIterable, Hashable, Identifiable {
         case .atr: return "ATR"
         case .sar: return "SAR"
         case .opi: return "OPI"
-        case .intraday: return "分时"
         }
     }
 }
@@ -97,7 +96,12 @@ struct ChartDisplaySettings: Codable, Equatable {
               let value = try? JSONDecoder().decode(Self.self, from: data),
               value.isValid else { return Self() }
         let migrated = value.withoutLegacyFormulas()
-        if migrated != value {
+        // Unknown retired indicator kinds are ignored by the decoder. Persist
+        // the cleaned preferences while keeping all surviving user settings.
+        let retiredKind = (try? JSONSerialization.jsonObject(with:data) as? [String:Any]).map { raw in
+            ["enabled","toolbarKinds"].contains { key in (raw[key] as? [String])?.contains("intraday") == true }
+        } ?? false
+        if migrated != value || retiredKind {
             // Preserve the exact old settings for rollback, without exposing
             // Lua scripts as runnable formulas in the new engine.
             let backupKey = key + ".pre-pine-backup"
@@ -146,7 +150,7 @@ struct ChartDisplaySettings: Codable, Equatable {
     }
 
     static let mainKinds: [ChartIndicatorKind] = [.boll,.sar]
-    static let subKinds: [ChartIndicatorKind] = [.macd,.rsi,.kdj,.atr,.volume,.opi,.intraday]
+    static let subKinds: [ChartIndicatorKind] = [.macd,.rsi,.kdj,.atr,.volume,.opi]
     mutating func setToolbarKind(_ kind:ChartIndicatorKind,_ visible:Bool) {
         if visible { toolbarKinds.insert(kind) } else { toolbarKinds.remove(kind); enabled.remove(kind) }
     }
@@ -197,7 +201,6 @@ struct ChartDisplaySettings: Codable, Equatable {
         case .atr: return "ATR"
         case .sar: return "SAR"
         case .opi: return "OPI"
-        case .intraday: return "分时"
         }
     }
 

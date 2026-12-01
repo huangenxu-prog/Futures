@@ -53,9 +53,6 @@ struct VelaChartHost: View {
                     }
                 }).frame(maxHeight:.infinity)
             if let error {Text(error).font(.caption2).foregroundStyle(MarketPalette.muted).lineLimit(2)}
-            if settings.enabled.contains(.intraday) {
-                Text("分时专用序列正在迁移").font(.caption2).foregroundStyle(MarketPalette.muted)
-            }
             toolbar.padding(.horizontal,6)
         }.background(backgroundStyle.surface)
         .onAppear { if isInteractive || isReplay {attach()} else {accept(bars)} }
