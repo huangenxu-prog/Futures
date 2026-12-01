@@ -43,9 +43,10 @@ jobs:
       - name: Test actual TradingChart drawing adapter
         run: |
           CORE=Vendor/TradingChart/Sources/TradingChartCore
-          swiftc -swift-version 5 -O "$CORE"/Candle.swift "$CORE"/ChartColor.swift "$CORE"/ChartInterval.swift "$CORE"/ChartSeries.swift "$CORE"/Indicators.swift "$CORE"/Search.swift "$CORE"/SeriesStyle.swift App/Models/PinePlotFrame.swift App/Models/PineFormulaRuntime.swift App/Models/PineTradingChartAdapter.swift Experiments/PineTS/adapter-test.swift -framework JavaScriptCore -o "$RUNNER_TEMP/pine-adapter"
+          swiftc -swift-version 5 "$CORE"/Candle.swift "$CORE"/ChartColor.swift "$CORE"/ChartInterval.swift "$CORE"/ChartSeries.swift "$CORE"/Indicators.swift "$CORE"/Search.swift "$CORE"/SeriesStyle.swift App/Models/PinePlotFrame.swift App/Models/PineFormulaRuntime.swift App/Models/PineTradingChartAdapter.swift Experiments/PineTS/adapter-test.swift -framework JavaScriptCore -o "$RUNNER_TEMP/pine-adapter"
           "$RUNNER_TEMP/pine-adapter" "$RUNNER_TEMP/PineRuntime" Experiments/PineTS/fixtures/uptrick-brt.pine
       - name: iOS compile native TradingChart rendering
+        if: always()
         run: |
           cd Vendor/TradingChart
           xcodebuild -scheme TradingChart -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/pine-chart-build" CODE_SIGNING_ALLOWED=NO build

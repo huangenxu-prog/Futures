@@ -14,13 +14,19 @@ import Foundation
         let frame=try await runtime.evaluate(.init(source:source,symbol:"QIHUI:TEST",timeframe:"30",bars:bars,symbolInfo:info))
         let axis=Dictionary(uniqueKeysWithValues:bars.map{($0.openTime,Date(timeIntervalSince1970:Double($0.openTime)/1000))})
         let output=PineTradingChartAdapter.output(frame:frame,bars:bars,axis:axis)
-        precondition(output.paintedCandles.count==1200,"Missing native candles")
-        precondition(output.gradientStrips.count>1000,"Missing native gradient geometry")
-        precondition(output.badges.contains{$0.text=="𝓤𝓹" && $0.background != nil},"Missing up badge")
-        precondition(output.badges.contains{$0.text=="𝓓𝓸𝔀𝓷" && $0.background != nil},"Missing down badge")
-        precondition(output.badges.contains{$0.text=="×"},"Missing target markers")
-        precondition(!output.segmentSeries.isEmpty,"Missing native dynamic line segments")
-        precondition(!output.isEmpty)
+        let marker=frame.entry("TP1")?.points.first{$0.value.number != nil}
+        print("TP1 payload: \(String(describing:marker))")
+        print("Native TradingChart counts: candles=\(output.paintedCandles.count), gradients=\(output.gradientStrips.count), badges=\(output.badges.count), text=\(Set(output.badges.map(\.text))), segments=\(output.segmentSeries.count)")
+        var failures=[String]()
+        func require(_ condition:Bool,_ reason:String){if !condition{failures.append(reason)}}
+        require(output.paintedCandles.count==1200,"Missing native candles")
+        require(output.gradientStrips.count>1000,"Missing native gradient geometry")
+        require(output.badges.contains{$0.text=="𝓤𝓹" && $0.background != nil},"Missing up badge")
+        require(output.badges.contains{$0.text=="𝓓𝓸𝔀𝓷" && $0.background != nil},"Missing down badge")
+        require(output.badges.contains{$0.text=="×"},"Missing target markers")
+        require(!output.segmentSeries.isEmpty,"Missing native dynamic line segments")
+        require(!output.isEmpty,"Empty native output")
+        if !failures.isEmpty {throw PineRuntimeFailure(message:failures.joined(separator:"; "))}
         print("Native TradingChart geometry: candles=\(output.paintedCandles.count) gradients=\(output.gradientStrips.count) badges=\(output.badges.count) segments=\(output.segmentSeries.count) status=\(output.statusText ?? "none")")
     }
 }

@@ -29,7 +29,7 @@ enum PineTradingChartAdapter {
             switch size {case "tiny":return 8;case "small":return 10;case "large":return 15;case "huge":return 19;default:return 12}
         }
         func marker(_ shape:String?)->String {
-            switch shape{case "xcross":return "×";case "cross":return "+";case "triangleup":return "▲";case "triangledown":return "▼";case "arrowup":return "↑";case "arrowdown":return "↓";case "diamond":return "◆";case "square":return "■";case "flag":return "⚑";default:return "●"}
+            switch shape?.replacingOccurrences(of:"shape_",with:""){case "xcross":return "×";case "cross":return "+";case "triangleup":return "▲";case "triangledown":return "▼";case "arrowup":return "↑";case "arrowdown":return "↓";case "diamond":return "◆";case "square":return "■";case "flag":return "⚑";default:return "●"}
         }
         var unsupported=Set<String>()
         for entry in frame.entries {
@@ -56,7 +56,7 @@ enum PineTradingChartAdapter {
                 continue
             }
             if display=="none" || display=="display_none" {continue}
-            if display=="data_window" || display=="display_data_window" || display=="status_line" {
+            if let display, display != "all" && !display.contains("pane") {
                 out.legendValues.append(.init(id:entry.id,name:entry.title,values:points(entry),style:.init(color:color(entry.options["color"]?.text))))
                 continue
             }
@@ -105,9 +105,11 @@ enum PineTradingChartAdapter {
                         else if location=="belowbar"{value=bar.low-(bar.high-bar.low)*0.12}
                         else {unsupported.insert("marker location");continue}
                     }else{continue}
-                    let shape=q.options["shape"]?.text ?? entry.options["shape"]?.text
-                    let text=q.text ?? q.glyph ?? (style=="style_cross" ? "+":marker(shape))
-                    out.badges.append(.init(time:time,value:value,text:text,foreground:color(q.options["textcolor"]?.text) ?? col,background:q.text != nil && shape?.hasPrefix("label")==true ? col:nil,fontSize:style.hasPrefix("style_") ? max(5,width*2):font(q.options["size"]?.text ?? entry.options["size"]?.text),pointer:shape=="labelup" ? "up":shape=="labeldown" ? "down":"none"))
+                    let shape=(q.options["shape"]?.text ?? entry.options["shape"]?.text)?.replacingOccurrences(of:"shape_",with:"")
+                    // PineTS exports an empty string for a shape without custom text.
+                    let customText=[q.text,q.glyph].compactMap{$0}.first{!$0.isEmpty}
+                    let text=customText ?? (style=="style_cross" ? "+":marker(shape))
+                    out.badges.append(.init(time:time,value:value,text:text,foreground:color(q.options["textcolor"]?.text) ?? col,background:customText != nil && shape?.hasPrefix("label")==true ? col:nil,fontSize:style.hasPrefix("style_") ? max(5,width*2):font(q.options["size"]?.text ?? entry.options["size"]?.text),pointer:shape=="labelup" ? "up":shape=="labeldown" ? "down":"none"))
                 }
             } else if style=="style_histogram" || style=="style_columns" {
                 let values=entry.points.compactMap{q -> HistogramBar? in

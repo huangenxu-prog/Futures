@@ -20,9 +20,8 @@ struct IndicatorSignalLayer: View {
                 CGFloat(time.timeIntervalSince(visible.lowerBound)/span)*size.width
             }
             for output in outputs {
-                let left = output.gradientStrips.partitionPoint { $0.end >= visible.lowerBound }
-                let right = output.gradientStrips.partitionPoint { $0.start > visible.upperBound }
-                for strip in output.gradientStrips[left..<max(left,right)] {
+                // Multiple fill series may overlap; end times are not necessarily monotonic.
+                for strip in output.gradientStrips where strip.end >= visible.lowerBound && strip.start <= visible.upperBound {
                     let x1=x(strip.start),x2=x(strip.end)
                     let u1=mapping.y(of:strip.upperStart),u2=mapping.y(of:strip.upperEnd)
                     let l1=mapping.y(of:strip.lowerStart),l2=mapping.y(of:strip.lowerEnd)
