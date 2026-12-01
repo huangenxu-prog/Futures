@@ -69,3 +69,34 @@ def test_missing_and_mismatched_reply():
     api.respond(pack,9888)
     api._data["trade"]["key"]["pre_insert_orders"]["preview"]["instrument_id"]="p2701-P-8000"
     assert sdk.FundingPreview.response(api,pack) is None
+
+def test_option_preview_uses_live_bid_and_retries_zero(monkeypatch):
+    clock=[100.]
+    monkeypatch.setattr(sdk.time,"monotonic",lambda:clock[0])
+    monkeypatch.setattr(sdk.time,"time",lambda:1796130000.)
+    from datetime import datetime, timezone, timedelta
+    stamp=datetime.fromtimestamp(1796130000.,timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")
+    api=FakeAPI()
+    p=sdk.FundingPreview()
+    p.enabled=True
+    symbol="DCE.y2701-P-8500"
+    p.option_quotes[symbol]=NS(datetime=stamp,bid_price1=49.5)
+    p.request(symbol)
+    p.step(api,None)
+    assert api.sent[-1]["limit_price"]==49.5
+    assert api.sent[-1]["aid"]=="pre_insert_order"
+    clock[0]+=6
+    p.step(api,None)
+    clock[0]+=21
+    p.request(symbol)
+    p.step(api,None)
+    assert api.sent[-1]["limit_price"]==0
+    api.respond(api.sent[-1],9888)
+    p.step(api,None)
+    assert p.request(symbol)["sell_per_lot"]==9888
+
+def test_stale_option_bid_is_not_used(monkeypatch):
+    monkeypatch.setattr(sdk.time,"time",lambda:1796130000.)
+    p=sdk.FundingPreview()
+    p.option_quotes["DCE.y2701-P-8500"]=NS(datetime="2020-01-01 15:00:00",bid_price1=50)
+    assert p.option_bid("DCE.y2701-P-8500") is None

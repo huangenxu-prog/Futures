@@ -222,6 +222,8 @@ class FundingPreview:
         self.results = {}
         self.pending = None
         self.enabled = False
+        self.option_quotes = {}
+        self.option_requested = set()
 
     def configure(self, api, account):
         try:
@@ -251,10 +253,43 @@ class FundingPreview:
                 reply[key+"_age_ms"] = int((now-stamp)*1000) if fresh else None
             return reply
 
+    def watch_option(self, api, symbol):
+        # Same SDK owner loop; no additional account or nested wait_update.
+        if symbol in self.option_requested or len(self.option_requested) >= 128:
+            return
+        if not callable(getattr(api,"create_task",None)):
+            return
+        self.option_requested.add(symbol)
+        async def read():
+            try:
+                self.option_quotes[symbol] = await api.get_quote(symbol)
+            except Exception as exc:
+                self.option_requested.discard(symbol)
+                audit("funding_preview_quote_failed",symbol=symbol,error_type=type(exc).__name__)
+        api.create_task(read())
+
+    def option_bid(self, symbol):
+        q = self.option_quotes.get(symbol)
+        if q is None:
+            return None
+        try:
+            stamp = datetime.fromisoformat(str(q.datetime)).replace(tzinfo=timezone(timedelta(hours=8)))
+            age = time.time() - stamp.timestamp()
+            bid = number(q.bid_price1)
+            if 0 <= age < 60 and bid is not None and bid > 0:
+                return bid
+        except (ValueError,TypeError,AttributeError,OverflowError):
+            pass
+        return None
+
+    @staticmethod
+    def response_object(api, pack):
+        return (api._data.get("trade",{}).get(pack["account_key"],{})
+                .get("pre_insert_orders",{}).get(pack["order_id"],{}))
+
     @staticmethod
     def response(api, pack):
-        obj = (api._data.get("trade",{}).get(pack["account_key"],{})
-               .get("pre_insert_orders",{}).get(pack["order_id"],{}))
+        obj = FundingPreview.response_object(api,pack)
         if not obj or any(obj.get(k)!=pack[k] for k in ("exchange_id","instrument_id","direction")):
             return None
         raw = obj.get("pre_margin")
@@ -268,6 +303,19 @@ class FundingPreview:
             return
         pack,symbol,direction,_ = self.pending
         self.pending = None
+        reason = "positive_margin"
+        if amount is None:
+            obj = self.response_object(api,pack)
+            if not obj:
+                reason = "no_reply"
+            elif any(obj.get(k)!=pack[k] for k in ("exchange_id","instrument_id","direction")):
+                reason = "identity_mismatch"
+            elif "pre_margin" not in obj:
+                reason = "missing_pre_margin"
+            else:
+                raw = obj.get("pre_margin")
+                value = number(raw)
+                reason = "zero_pre_margin" if value == 0 else "invalid_or_nonpositive_pre_margin"
         try:
             api._send_pack(dict(pack,instrument_id=""))
         except Exception:
@@ -276,7 +324,9 @@ class FundingPreview:
             if self.symbol == symbol:
                 self.results[direction] = (amount,now)
         audit("funding_preview_result",symbol=symbol,direction=direction,
-              status="returned" if amount is not None else "unavailable")
+              status="returned" if amount is not None else "unavailable",
+              reason=reason,price_mode="quoted_bid" if pack["limit_price"]>0 else "zero",
+              bid_available=self.option_bid(symbol) is not None)
 
     def step(self, api, account):
         if not self.enabled:
@@ -304,11 +354,23 @@ class FundingPreview:
             key = api._account._get_account_key(account)
             user = api._account._get_account_id(account)
             exchange,instrument = symbol.split(".",1)
+            # Futures retain the SDK's proven zero-price request. For an
+            # option, ask using a fresh actual bid when available, alternating
+            # with the original zero-price probe after a failed priced probe.
+            price = 0.0
+            if self.directions(symbol) == ("SELL",):
+                self.watch_option(api,symbol)
+                bid = self.option_bid(symbol)
+                if bid is not None:
+                    previous = getattr(self,"last_option_probe",None)
+                    if previous != (symbol,"priced"):
+                        price = bid
+                    self.last_option_probe = (symbol,"priced" if price>0 else "zero")
             # Fresh preview IDs avoid confusing delayed responses with a new query.
             pack = {"aid":"pre_insert_order","account_key":key,"user_id":user,
                     "order_id":secrets.token_hex(16),"exchange_id":exchange,
                     "instrument_id":instrument,"direction":direction,"offset":"OPEN",
-                    "limit_price":0.0,"volume":1,"price_type":"LIMIT",
+                    "limit_price":price,"volume":1,"price_type":"LIMIT",
                     "volume_condition":"ANY","time_condition":"GFD",
                     "hedge_flag":"SPECULATION","contingent_condition":"IMMEDIATELY"}
             api._send_pack(pack.copy())
