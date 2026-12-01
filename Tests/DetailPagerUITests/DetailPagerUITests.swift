@@ -34,7 +34,16 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(footer.exists || footer.waitForExistence(timeout: 5), file: file, line: line)
         XCTAssertTrue(footer.isHittable, file: file, line: line)
         XCTAssertGreaterThan(viewport.height, app.frame.height * 0.80, file: file, line: line)
-        XCTAssertEqual(footer.frame.maxY, viewport.maxY, accuracy: 1, file: file, line: line)
+        // The settings button is centered inside the Vela bottom toolbar.
+        // Its accessibility frame is not the outer toolbar frame. Verify
+        // containment and a bounded bottom gap instead of edge equality.
+        let footerFrame = footer.frame
+        XCTAssertTrue(viewport.insetBy(dx: -1, dy: -1).contains(footerFrame),
+                      "Bottom toolbar button is clipped by the page", file: file, line: line)
+        let bottomGap = viewport.maxY - footerFrame.maxY
+        XCTAssertGreaterThanOrEqual(bottomGap, -1, file: file, line: line)
+        XCTAssertLessThanOrEqual(bottomGap, footerFrame.height / 2 + 1,
+                                 "Bottom toolbar is displaced from the page edge", file: file, line: line)
         XCTAssertEqual(title.frame.minY, viewport.minY, accuracy: 2, file: file, line: line)
     }
 
