@@ -151,7 +151,7 @@
     "App/Models/PineTradingChartAdapter.swift": "Owner-approved display placement selector and K-line attached overlay scaling, no unrelated UI changes.",
     "App/Models/PineCandleKitAdapter.swift": "Owner-approved display placement selector and K-line attached overlay scaling, no unrelated UI changes.",
     "App/Models/PineChartIndicators.swift": "Owner-approved display placement selector and K-line attached overlay scaling, no unrelated UI changes.",
-    "App/Models/PineChartSnapshot.swift": "PineTS indicator editor, offline worker or dual native chart rendering under rebuild/pinets-pilot.",
+    "App/Models/PineChartSnapshot.swift": "Fix device reported daily Pine guard; preserve real timestamps, conservative SDK period boundary pending authoritative session metadata.",
     "App/Models/NativeFuturesIndicatorMath.swift": "Owner-approved removal of built-in TA-Lib calls after 371 aligned-series parity comparisons; preserve output semantics.",
     "App/Models/MovingAverageConfiguration.swift": "Owner-approved old runtime removal; retain Pine-only contracts and numerical parity.",
     "App/Models/PineBacktestSignals.swift": "Owner-approved migration of strategy formula signal calculation to PineTS; preserve Backtrader service, trading risk parameters and existing layout."
@@ -316,7 +316,7 @@
     "App/Models/PineTradingChartAdapter.swift": "592ad0bab33ca445ad6de0fb04de614d0f581e57",
     "App/Models/PineCandleKitAdapter.swift": "9bd26a58073d43b2fc1c324fcb9f37b093d28ce8",
     "App/Models/PineChartIndicators.swift": "2680aabbc9485f687263d8ab380e567729954494",
-    "App/Models/PineChartSnapshot.swift": "c0f18a72fb4e0c4576fee036662dd894cf8524f5",
+    "App/Models/PineChartSnapshot.swift": "71bb43360bf4d8eedfd674c2b7035e7a5a94741e",
     "App/Models/NativeFuturesIndicatorMath.swift": "6a0a4bd41c7c0f82cf9a9cbae406d5ab5765e003",
     "App/Models/PineBacktestSignals.swift": "68de39885da7718bf0bf127145bdfee72b73fb68"
   }
