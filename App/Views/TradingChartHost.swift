@@ -69,6 +69,10 @@ struct TradingChartHost: View {
     }
     private func updatePine() {
         guard isInteractive || isReplay else {return}
+        guard displaySettings.formulas.contains(where:{$0.pine==true && $0.enabled && displaySettings.toolbarFormulas.contains($0.id)}) else {
+            if pine.hasActiveWork {pine.invalidate()}
+            return
+        }
         pine.update(pineMarket,settings:displaySettings,axis:sessionAxis.actualToVirtual)
     }
     @State private var displaySettings = ChartDisplaySettings.load()
@@ -300,6 +304,7 @@ struct TradingChartHost: View {
     }
 
     private func applyPineFrames(_ frames: [PineChartIndicators.Rendered]) {
+        guard !frames.isEmpty || model.indicators.contains(where:{$0 is PinePrecomputedTradingIndicator}) else{return}
         let built: [any ChartIndicator] = model.indicators.filter { !($0 is PinePrecomputedTradingIndicator) }
         let custom: [any ChartIndicator] = frames.map { $0.indicator as any ChartIndicator }
         model.indicators = built + custom

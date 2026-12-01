@@ -37,15 +37,6 @@ enum TradeQuotePolicy {
         guard let incoming else { return false }
         return incoming > current || (allowEqual && incoming == current)
     }
-    /// Header quote display only. A candle close is a fallback when a real
-    /// quote is absent; changing periods must never override a valid last.
-    /// Negative futures prices are possible, so test finiteness, not sign.
-    static func headerLast(quoteLast:Double?,chartClose:Double?) -> Double? {
-        if let quoteLast,quoteLast.isFinite{return quoteLast}
-        if let chartClose,chartClose.isFinite{return chartClose}
-        return nil
-    }
-
     // A user-confirmed close belongs to an exact contract, not the current UI selection.
     // This is command identity validation, not a position or tradability rule.
     static func matchesConfirmedContract(confirmed: String?, selected: String?) -> Bool {

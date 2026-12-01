@@ -290,28 +290,12 @@ private struct InstrumentDetailPage: View {
     @State private var streamRun = UUID()
 
     @AppStorage("qihui.change.basis.v1") private var changeBasis = "settlement"
-    // Exact-contract quotes, not a selected historical K-line period, own
-    // the header's last, change, book and quantities.
-    private var headerMainQuote: MarketDataService.MainContract? {
-        guard selectedContract == nil, quote?.code == chartSymbol else { return nil }
-        return quote
-    }
-    private var headerExactQuote: MarketDataService.ContractQuote? {
-        guard let selected = selectedContract else { return nil }
-        if let exact = statisticsQuote, exact.code == selected.code,
-           TradeQuotePolicy.accepts(TradeQuotePolicy.stamp(exact.time),over:TradeQuotePolicy.stamp(selected.time),allowEqual:true) {
-            return exact
-        }
-        return selected
-    }
-    private var displayedChange: Double? { selectedContract == nil ? headerMainQuote?.change(basis: changeBasis) : headerExactQuote?.change(basis: changeBasis) }
+    private var displayedChange: Double? { selectedContract == nil ? quote?.change(basis: changeBasis) : selectedContract?.change(basis: changeBasis) }
     private var quoteAppearance = QuoteAppearanceStyle()
     private var changeColor: Color { quoteAppearance.movement(displayedChange) }
-    private var changeText: String { (selectedContract == nil ? headerMainQuote?.changePercent(basis: changeBasis) : headerExactQuote?.changePercent(basis: changeBasis)) ?? "--" }
+    private var changeText: String { (selectedContract == nil ? quote?.changePercent(basis: changeBasis) : selectedContract?.changePercent(basis: changeBasis)) ?? "--" }
     private var currentLast: Double? {
-        TradeQuotePolicy.headerLast(
-            quoteLast:selectedContract == nil ? headerMainQuote?.last : headerExactQuote?.last,
-            chartClose:displayedKey == chartKey ? rawBars.last?.close : nil)
+        (displayedKey == chartKey ? rawBars.last?.close : nil) ?? (selectedContract == nil ? quote?.last : selectedContract?.last)
     }
     private var periodSeconds: Int { QihuiPeriods.seconds[period] ?? 900 }
     var body: some View {
@@ -363,7 +347,7 @@ private struct InstrumentDetailPage: View {
             repeat {
                 if let contract = try? await MarketDataService.contractQuote(symbol: symbol) {
                     guard !Task.isCancelled, chartSymbol == symbol else { return }
-                    if statisticsQuote?.code == contract.code && !TradeQuotePolicy.accepts(TradeQuotePolicy.stamp(contract.time),over:TradeQuotePolicy.stamp(statisticsQuote?.time),allowEqual:true) {
+                    if let previous = statisticsQuote?.time, let incoming = contract.time, incoming < previous {
                         // Never replace a newer exact quote with an older snapshot.
                     } else {
                         statisticsQuote = contract
@@ -421,6 +405,7 @@ private struct InstrumentDetailPage: View {
             // A navigation destination may have captured an older environment
             // dictionary. Consume the actual shared live feed directly.
             liveQuote = incoming
+            recordQuoteKlineDifference(source:"quote")
         }
         .sheet(item: $tradeContract) { contract in
             QuickTradeSheet(contract: contract)
@@ -468,18 +453,17 @@ private struct InstrumentDetailPage: View {
             chartFeed.publish(key: chartKey, snapshot: updated)
         }
         KlineDiagnostics.record(event, period: periodSeconds, newest: updated.last, started: applyStarted)
-        // Diagnostic capture is opt-in; compare the real, separate market
-        // streams without mutating the SDK's authoritative candles.
-        if DevicePerformanceCapture.shared.running, let close=updated.last?.close {
-            let last=selectedContract == nil ? headerMainQuote?.last : headerExactQuote?.last
-            let stamp=selectedContract == nil ? headerMainQuote?.time : headerExactQuote?.time
-            if let last, last.isFinite, close != last {
-                DevicePerformanceCapture.shared.record("QUOTE_KLINE_DIFF symbol=\(chartSymbol) period=\(periodSeconds) quote_last=\(last) quote_time=\(stamp ?? "unknown") candle_close=\(close) bar_start=\(updated.last?.time ?? 0)")
-            }
-        }
+        recordQuoteKlineDifference(source:"candle")
         loadError = nil
         loading = false
         return true
+    }
+
+    @MainActor private func recordQuoteKlineDifference(source:String) {
+        guard DevicePerformanceCapture.shared.running,displayedKey==chartKey,
+              selectedContract==nil,let q=quote,q.code==chartSymbol,
+              let last=q.last,let bar=rawBars.last else{return}
+        DevicePerformanceCapture.shared.record("QUOTE_KLINE source=\(source) symbol=\(chartSymbol) period=\(periodSeconds) quote_time=\(q.time ?? "unknown") quote_last=\(last) bar_start=\(bar.time) candle_close=\(bar.close)")
     }
 
     private var topBar: some View {
@@ -570,10 +554,10 @@ private struct InstrumentDetailPage: View {
             }.buttonStyle(.plain).accessibilityLabel("期限结构")
             Spacer(minLength: 0)
             VStack(spacing: 4) {
-                bookQuote("卖1", price: contractQuote(headerMainQuote?.ask, headerExactQuote?.ask),
-                          quantity: selectedContract == nil ? headerMainQuote?.askVolume : headerExactQuote?.askVolume)
-                bookQuote("买1", price: contractQuote(headerMainQuote?.bid, headerExactQuote?.bid),
-                          quantity: selectedContract == nil ? headerMainQuote?.bidVolume : headerExactQuote?.bidVolume)
+                bookQuote("卖1", price: contractQuote(quote?.ask, selectedContract?.ask),
+                          quantity: selectedContract == nil ? quote?.askVolume : selectedContract?.askVolume)
+                bookQuote("买1", price: contractQuote(quote?.bid, selectedContract?.bid),
+                          quantity: selectedContract == nil ? quote?.bidVolume : selectedContract?.bidVolume)
             }
             .frame(width: 132)
         }
@@ -582,8 +566,8 @@ private struct InstrumentDetailPage: View {
     }
 
     private var marketStatistics: some View {
-        let exact = headerExactQuote
-        let main = headerMainQuote
+        let exact = statisticsQuote?.code == chartSymbol ? statisticsQuote : nil
+        let main = quote?.code == chartSymbol ? quote : nil
         let current = selectedContract == nil ? main : nil
         let change = selectedContract == nil ? current?.interestChange : exact?.interestChange ?? selectedContract?.interestChange
         return GeometryReader { geometry in

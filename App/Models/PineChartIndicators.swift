@@ -17,11 +17,21 @@ final class PineChartIndicators: ObservableObject {
     private var workers: [UUID:PineFormulaRuntime] = [:]
 
     func invalidate() {
-        generation=UUID(); pending?.cancel();pending=nil;latest=nil;identity=[]
+        // Do not release the in-flight slot until the detached worker returns.
+        generation=UUID();latest=nil;identity=[]
         workers.removeAll()
         if !rendered.isEmpty {rendered=[]}
         if error != nil {error=nil}
     }
+    var hasActiveWork:Bool { !identity.isEmpty }
+    private static func sameFrames(_ a:[Rendered],_ b:[Rendered])->Bool {
+        guard a.count==b.count else{return false}
+        return zip(a,b).allSatisfy { x,y in
+            x.formula==y.formula && x.indicator.id==y.indicator.id &&
+            x.indicator.placement==y.indicator.placement && x.indicator.output==y.indicator.output
+        }
+    }
+
     func update(_ snapshot:PineChartSnapshot, settings:ChartDisplaySettings, axis:[Int64:Int64]?=nil) {
         let active=settings.formulas.filter { $0.pine == true && $0.enabled && settings.toolbarFormulas.contains($0.id) }
         guard !active.isEmpty else { if !identity.isEmpty { invalidate() }; return }
@@ -30,14 +40,14 @@ final class PineChartIndicators: ObservableObject {
         if key != identity { invalidate();identity=key }
         latest=(snapshot,active,axis)
         guard pending == nil else {return}
-        let token=generation
         pending=Task { @MainActor [weak self] in
             guard let self else {return}
-            while token==generation,let (market,formulas,axis)=latest {
+            while let (market,formulas,axis)=latest {
+                let token=generation
                 latest=nil
                 var values=[Rendered](), errors=[String]()
                 for formula in formulas {
-                    guard token==generation else {return}
+                    guard token==generation else {break}
                     let runtime=workers[formula.id] ?? PineFormulaRuntime()
                     workers[formula.id]=runtime
                     do {
@@ -59,12 +69,13 @@ final class PineChartIndicators: ObservableObject {
                         if let message=indicator.output.statusText {errors.append(formula.name+"："+message)}
                     } catch { errors.append(formula.name+"："+error.localizedDescription) }
                 }
-                guard token==generation else {return}
-                rendered=values
-                error=errors.isEmpty ? nil:errors.joined(separator:"；")
-                do { try await Task.sleep(nanoseconds:500_000_000) } catch {return}
+                guard token==generation else {continue}
+                if !Self.sameFrames(rendered,values) { rendered=values }
+                let message=errors.isEmpty ? nil:errors.joined(separator:"；")
+                if error != message { error=message }
+                do { try await Task.sleep(nanoseconds:1_000_000_000) } catch {break}
             }
-            if token==generation {pending=nil}
+            pending=nil
         }
     }
 }

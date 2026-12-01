@@ -95,6 +95,7 @@ struct CandleKitChartHost: View {
         }
         .background(backgroundStyle.surface)
         .onReceive(pine.$rendered.dropFirst()) { rendered in
+            guard !rendered.isEmpty || !pineNative.isEmpty else{return}
             pineRevision += 1
             pineNative=rendered.map { PineCandleKitAdapter($0,revision:pineRevision).native }
         }
@@ -155,10 +156,16 @@ struct CandleKitChartHost: View {
     }
     @MainActor private func scheduleCalculation(){
         guard isInteractive || isReplay else {stopCalculation();return}
-        pine.update(pineMarket,settings:displaySettings)
-        if !isReplay && !selectedFormulas.contains(where:{$0.enabled && $0.pine != true}) {
-            calculationID=UUID();calculation?.cancel();calculation=nil;dirty=false
-            output=KLineIndicatorData.Result();return
+        if selectedFormulas.contains(where:{$0.enabled && $0.pine == true}) {
+            pine.update(pineMarket,settings:displaySettings)
+        } else if pine.hasActiveWork { pine.invalidate() }
+        // Live native built-ins are owned by CandleKit; the removed Lua
+        // calculation path must not mutate SwiftUI state on each tick.
+        if !isReplay {
+            if calculation != nil {calculationID=UUID();calculation?.cancel();calculation=nil}
+            dirty=false
+            if !output.indicators.isEmpty || !output.errors.isEmpty {output=KLineIndicatorData.Result()}
+            return
         }
         dirty=true
         guard calculation==nil else{return}
