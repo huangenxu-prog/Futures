@@ -16,13 +16,35 @@ enum KlineStartupMerge {
 
 }
 
-/// Validation only. The SDK's complete window is used as received.
+/// Authoritative SDK frames: full windows, or the gateway's explicit same-timestamp tail replacement.
 enum KlineStreamWindow {
     static func validate<Bar>(_ full: [Bar], previous: [Bar], timestamp: (Bar) -> Int64) -> Bool {
         guard !full.isEmpty, full.count <= KlineStartupMerge.initialCount,
               timestamp(full[0]) > 0,
               zip(full, full.dropFirst()).allSatisfy({ timestamp($0.0) < timestamp($0.1) }) else { return false }
         return previous.last.map { timestamp(full.last!) >= timestamp($0) } ?? true
+    }
+
+    // Legacy gateway emits `bar` only when the preceding window is unchanged.
+    // Never create a window from a delta, append a guessed candle, or change
+    // its identity. A new timestamp requires an authoritative full frame.
+    static func resolve<Bar>(full: [Bar]?, tail: Bar?, previous: [Bar], timestamp: (Bar) -> Int64) -> [Bar]? {
+        if let full, tail == nil {
+            return validate(full, previous: previous, timestamp: timestamp) ? full : nil
+        }
+        guard full == nil, let tail, let last=previous.last,
+              timestamp(tail)>0, timestamp(tail)==timestamp(last),
+              validate(previous,previous:[],timestamp:timestamp) else{return nil}
+        return Array(previous.dropLast())+[tail]
+    }
+}
+
+/// Display a genuine quote independently of the authoritative candle stream.
+enum MarketLastDisplay {
+    static func value(quote:Double?, candle:Double?)->Double? {
+        if let quote,quote.isFinite,quote>0{return quote}
+        if let candle,candle.isFinite{return candle}
+        return nil
     }
 }
 

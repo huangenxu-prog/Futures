@@ -295,7 +295,13 @@ private struct InstrumentDetailPage: View {
     private var changeColor: Color { quoteAppearance.movement(displayedChange) }
     private var changeText: String { (selectedContract == nil ? quote?.changePercent(basis: changeBasis) : selectedContract?.changePercent(basis: changeBasis)) ?? "--" }
     private var currentLast: Double? {
-        (displayedKey == chartKey ? rawBars.last?.close : nil) ?? (selectedContract == nil ? quote?.last : selectedContract?.last)
+        let latestQuote:Double?
+        if selectedContract == nil {
+            latestQuote=quote?.code==chartSymbol ? quote?.last:nil
+        } else {
+            latestQuote=(statisticsQuote?.code==chartSymbol ? statisticsQuote?.last:nil) ?? selectedContract?.last
+        }
+        return MarketLastDisplay.value(quote:latestQuote,candle:displayedKey==chartKey ? rawBars.last?.close:nil)
     }
     private var periodSeconds: Int { QihuiPeriods.seconds[period] ?? 900 }
     var body: some View {
@@ -382,7 +388,7 @@ private struct InstrumentDetailPage: View {
             let key = chartKey
             var retryDelay = 1.0
             while !Task.isCancelled && streamRun == run {
-                // Every SSE event contains the SDK's full authoritative window.
+                // The SDK gateway may send a full window or a same-candle correction.
                 do {
                     try await MarketDataService.streamCandles(symbol: symbol, period: seconds, count: KlineStartupMerge.initialCount) { event in
                         guard !Task.isCancelled, streamRun == run,
@@ -449,8 +455,10 @@ private struct InstrumentDetailPage: View {
     private func applyLiveCandle(_ event: MarketDataService.CandlePush) -> Bool {
         guard event.symbol == chartSymbol, displayedKey == chartKey else { return false }
         let applyStarted = ProcessInfo.processInfo.systemUptime
-        guard let updated = event.bars, event.bar == nil,
-              KlineStreamWindow.validate(updated, previous: rawBars, timestamp: { $0.time }) else { return false }
+        guard let updated=KlineStreamWindow.resolve(full:event.bars,tail:event.bar,previous:rawBars,timestamp:{$0.time}) else {
+            DevicePerformanceCapture.shared.record("KLINE_REJECT symbol=\(event.symbol) period=\(periodSeconds) full=\(event.bars?.count ?? 0) delta=\(event.bar?.time ?? 0) previous=\(rawBars.last?.time ?? 0)")
+            return false
+        }
         let changed = rawBars != updated
         if changed {
             rawBars = updated

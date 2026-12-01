@@ -360,8 +360,7 @@ struct VelaSurface:UIViewRepresentable {
                                 guard let self,!closed,!Task.isCancelled,secondaryStreams[id] != nil,
                                       parent.payload.secondaryHistory,parent.payload.symbol==symbol,
                                       parent.payload.timeframe==mainTimeframe,event.symbol==symbol,
-                                      let rows=event.bars,event.bar==nil,
-                                      KlineStreamWindow.validate(rows,previous:previous,timestamp:{$0.time}) else{return}
+                                      let rows=KlineStreamWindow.resolve(full:event.bars,tail:event.bar,previous:previous,timestamp:{$0.time}) else{return}
                                 let prior=Dictionary(uniqueKeysWithValues:previous.map{($0.time,$0)})
                                 let tail=previous.last?.time
                                 let changed=tail == nil ? Array(rows.suffix(1)) : rows.filter{row in

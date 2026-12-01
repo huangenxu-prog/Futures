@@ -53,6 +53,24 @@ struct KlineStartupMergeSelfTest {
             precondition(!KlineStartupMerge.matchesResponse(symbol: "CZCE.SR701P5000", period: 300, requestedSymbol: "CZCE.SR701", requestedPeriod: 300, requirePeriod: strict))
             precondition(KlineStartupMerge.matchesResponse(symbol: "CZCE.SR701", period: nil, requestedSymbol: "CZCE.SR701", requestedPeriod: 300, requirePeriod: strict) == !strict)
         }
-        print("SSE full-window validation checks OK")
+        // Replay the reported startup regression: a full 3316 frame followed
+        // by the gateway's same-candle updates must not remain stuck at 3316.
+        let first=[B(time:100,price:3300),B(time:200,price:3316)]
+        let delta=B(time:200,price:3325)
+        func resolve(_ full:[B]?,_ tail:B?,_ prior:[B])->[B]? {
+            KlineStreamWindow.resolve(full:full,tail:tail,previous:prior,timestamp:{$0.time})
+        }
+        precondition(resolve(first,nil,[])==first)
+        precondition(resolve(nil,delta,first)==[first[0],delta])
+        precondition(resolve(nil,delta,[])==nil)
+        precondition(resolve(nil,B(time:100,price:3324),first)==nil)
+        precondition(resolve(nil,B(time:300,price:3324),first)==nil)
+        precondition(resolve(first,delta,first)==nil)
+        let next=[delta,B(time:300,price:3324)]
+        precondition(resolve(next,nil,first)==next)
+        precondition(MarketLastDisplay.value(quote:3325,candle:3316)==3325)
+        precondition(MarketLastDisplay.value(quote:3324,candle:3319)==3324)
+        precondition(MarketLastDisplay.value(quote:nil,candle:3316)==3316)
+        print("SSE authoritative full/tail window and quote display checks OK")
     }
 }
