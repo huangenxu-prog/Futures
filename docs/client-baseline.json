@@ -395,6 +395,6 @@
     "App/Models/PineCandleKitAdapter.swift": "7f5d2f40d534db2122b969d19a54f03f2f2e0828",
     "App/Models/PineChartIndicators.swift": "ca04df74af15a4abaf5798c258f8bbfb474d5889",
     "App/Models/PineChartSnapshot.swift": "c0f18a72fb4e0c4576fee036662dd894cf8524f5",
-    "App/Models/NativeFuturesIndicatorMath.swift": "22d850a85fc3855d982ec137afa34c6622a48ca7"
+    "App/Models/NativeFuturesIndicatorMath.swift": "3410b49bd1c33a6cd0ccec2c63b395e58ceb6b77"
   }
 }

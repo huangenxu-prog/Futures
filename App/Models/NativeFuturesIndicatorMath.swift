@@ -49,7 +49,7 @@ enum NativeFuturesIndicatorMath {
             switch function {
             case .ema:
                 let previous=ema ?? x
-                let next=previous+(x-previous)*2/Double(period+1)
+                let next=previous+(x-previous)*(2/Double(period+1))
                 ema=next
                 if next.isFinite{out[i]=next}
             case .maximum,.minimum:
@@ -102,7 +102,7 @@ enum NativeFuturesIndicatorMath {
               step>0,maximum>=step,maximum<=3e37,
               bars.allSatisfy({$0.high.isFinite && $0.low.isFinite && $0.close.isFinite}) else{return out}
         let up=bars[1].high-bars[0].high,down=bars[0].low-bars[1].low
-        var long=!(down>0 && down>up)
+        var long = !(down>0 && down>up)
         var af=step,ep=long ? bars[1].high:bars[1].low
         var sar=long ? bars[0].low:bars[0].high
         var previous=bars[1]
