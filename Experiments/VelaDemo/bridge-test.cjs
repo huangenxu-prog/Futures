@@ -1,9 +1,8 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 let builds=0,received=[],messages=[],chart,nativeSpecs=new Map(),readyGate=null;
 class FakeChart {
-  constructor(_,options){builds++;this.options=options;this.handles=[];this.data={registerProvider:(_,p)=>{this.provider=p}};this.renderer={set:(k,v)=>{if(k==='scalePriceOnly')this.scale=v},applyConfig:c=>{this.config=c}};this.events={};this.document={version:1,drawings:[]};this.drawings={getTool:()=>null,toJSON:()=>this.document,fromJSON:d=>{this.document=d}};chart=this}
+  constructor(_,options){builds++;this.options=options;this.handles=[];this.data={registerProvider:(_,p)=>{this.provider=p}};this.renderer={onCrosshairMove:()=>()=>{},set:(k,v)=>{if(k==='scalePriceOnly')this.scale=v},applyConfig:c=>{this.config=c}};this.events={};this.document={version:1,drawings:[]};this.drawings={getTool:()=>null,toJSON:()=>this.document,fromJSON:d=>{this.document=d}};chart=this}
   registerEngine(){}
-  onCrosshairMove(){}
   on(event,fn){this.events[event]=fn}
   emit(event){this.events[event]?.()}
   async ready(){

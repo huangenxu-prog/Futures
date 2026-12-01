@@ -220,7 +220,7 @@ async function build(p){
     ...(initial.length?{visibleRange:{from:initial[0].time,to:initial.at(-1).time}}:{}),
     drawings:{toolbar:p.drawingToolbar!==false,clearOnSymbolChange:true}});
   chart.registerEngine('pine',new VelaPinets.PineWorkerEngine());
-  chart.onCrosshairMove(e=>post('crosshair',{time:e.time??null}));
+  chart.renderer.onCrosshairMove(e=>post('crosshair',{time:e.time??null}));
   if(p.viewportProbe)chart.on('viewport:changed',({from,to})=>{
     if(Number.isFinite(from)&&Number.isFinite(to)&&from<to)post('viewport',{from,to});
   });

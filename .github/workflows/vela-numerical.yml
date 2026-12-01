@@ -10,6 +10,7 @@ on:
       - 'scripts/VelaStudySelfTest.swift'
       - 'scripts/vela-numerical-test.cjs'
       - 'scripts/prepare-vela.sh'
+      - 'ChartAssets/Vela/**'
       - '.github/workflows/vela-numerical.yml'
   workflow_dispatch:
 jobs:
