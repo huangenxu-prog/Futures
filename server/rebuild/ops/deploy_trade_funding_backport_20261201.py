@@ -65,10 +65,33 @@ def idle(key):
     if h.get("session_active") is not False or h.get("snapshot_ready") is not False:
         raise RuntimeError("LOGOUT_SIMULATION_AND_CLOSE_APP_FIRST")
     return h
-def stop():
+def stopped_successfully():
+    if pid(UNIT)!=0 or prop(UNIT,"ActiveState")!="inactive" or prop(UNIT,"Result")!="success":
+        return False
+    # Uvicorn may re-raise SIGTERM after completing lifespan shutdown.
+    # CLD_EXITED=1/status=0 or CLD_KILLED=2/status=SIGTERM(15).
+    return (prop(UNIT,"ExecMainCode"),prop(UNIT,"ExecMainStatus")) in {("1","0"),("2","15")}
+def stop(audit_path):
+    since=time.time_ns()
     run("systemctl","stop",UNIT)
-    if pid(UNIT)!=0 or prop(UNIT,"ActiveState")!="inactive" or prop(UNIT,"Result")!="success" or prop(UNIT,"ExecMainStatus")!="0":
+    if not stopped_successfully():
         raise RuntimeError("uncertain_shutdown_no_file_changes")
+    # A successful SIGTERM alone does not prove SDK shutdown completed.
+    # Require the production lifespan's own fresh drain marker.
+    drained=False
+    for path in (audit_path,Path(str(audit_path)+".1")):
+        if not path.is_file(): continue
+        with path.open("rb") as f:
+            f.seek(max(0,path.stat().st_size-262144))
+            for line in f:
+                try:
+                    row=json.loads(line)
+                    if row.get("event")=="maintenance_drained" and row.get("time_ns",0)>=since:
+                        drained=True
+                except (ValueError,TypeError,AttributeError): pass
+    if not drained:
+        raise RuntimeError("maintenance_drain_marker_missing")
+    print("SHUTDOWN_DRAIN_CONFIRMED",flush=True)
 def ready(key,new):
     until=time.monotonic()+30
     while time.monotonic()<until:
@@ -175,7 +198,16 @@ print("BACKPORT_SMOKE_OK",flush=True)
     if pid(UNIT)!=oldpid or pid(MARKET)!=marketpid or pid(LIVE)!=livepid:
         raise RuntimeError("service_changed_before_stop")
     idle(key)
-    stop()
+    try:
+        stop(ledger.parent/"trade-audit.jsonl")
+    except Exception:
+        # Still the old, byte-verified production files. Restore availability
+        # if systemd confirms the process is gone; never start over live PID.
+        if stopped_successfully():
+            run("systemctl","start",UNIT)
+            ready(key,False)
+            print("ORIGINAL_SERVICE_RESTORED",flush=True)
+        raise
     print("DRAINED_STOP_OK",flush=True)
     try:
         for rel,data in new.items(): atomic(root/rel,data,infos[rel])
@@ -194,7 +226,7 @@ print("BACKPORT_SMOKE_OK",flush=True)
         print("DEPLOY_FAILED",type(exc).__name__,flush=True)
         if pid(UNIT)>0:
             # Do not automatically restart a potentially active new account.
-            idle(key);stop()
+            idle(key);stop(ledger.parent/"trade-audit.jsonl")
         elif prop(UNIT,"ActiveState") not in ("inactive","failed"):
             raise RuntimeError("uncertain_state_no_rollback")
         for rel,data in old.items(): atomic(root/rel,data,infos[rel])
