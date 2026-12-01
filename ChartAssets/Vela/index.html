@@ -10,4 +10,10 @@ body.qihui-detail{position:relative;overflow:hidden}
 .qihui-detail [data-vela-pane]>div>div{flex-basis:auto}
 .qihui-detail [data-vela-pane]>div>span:first-child>span:first-child{font-weight:400!important}
 .qihui-detail .vela-ind-fold{position:absolute;right:0;top:0;margin-top:0!important;border-color:transparent!important}
-</style></head><body><div id="chart"></div><script src="vela.global.min.js"></script><script src="vela-pinets.global.min.js"></script><script src="bridge.js"></script></body></html>
+.qihui-detail [data-vela-pane-at-top]{top:0!important}
+#qihui-ohlc{position:absolute;z-index:12;pointer-events:none;box-sizing:border-box;min-width:80px;max-width:45%;padding:6px 8px;border-radius:5px;font-size:11px;line-height:21px;font-variant-numeric:tabular-nums;display:grid;grid-template-columns:auto auto;column-gap:8px;user-select:none;-webkit-user-select:none}
+#qihui-ohlc[hidden]{display:none!important}
+#qihui-ohlc time{grid-column:1/-1;line-height:18px;text-align:center;white-space:nowrap;font-size:10px;color:var(--ohlc-muted)}
+#qihui-ohlc .key{color:var(--ohlc-muted)}
+#qihui-ohlc [data-value]{text-align:right;white-space:nowrap}
+</style></head><body><div id="chart"></div><aside id="qihui-ohlc" hidden aria-label="K线信息"><time></time><span class="key">开</span><span data-value="open"></span><span class="key">高</span><span data-value="high"></span><span class="key">低</span><span data-value="low"></span><span class="key">收</span><span data-value="close"></span></aside><script src="vela.global.min.js"></script><script src="vela-pinets.global.min.js"></script><script src="bridge.js"></script></body></html>

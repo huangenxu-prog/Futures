@@ -36,8 +36,10 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
   console.log('VELA_TEST_BROWSER',browserName);
   try{
     const page=await browser.newPage({viewport:{width:390,height:844}});
-    const detailCSS=fs.readFileSync('ChartAssets/Vela/index.html','utf8').match(/<style>([\s\S]*?)<\/style>/)[1];
-    await page.setContent('<html><head><style>'+detailCSS+'</style></head><body><div id="chart"></div></body></html>');
+    const detailHTML=fs.readFileSync('ChartAssets/Vela/index.html','utf8');
+    const detailCSS=detailHTML.match(/<style>([\s\S]*?)<\/style>/)[1];
+    const detailBody=detailHTML.match(/<body>([\s\S]*?)<script/)[1];
+    await page.setContent('<html><head><style>'+detailCSS+'</style></head><body>'+detailBody+'</body></html>');
     await page.evaluate(()=>{window.nativeEvents=[];window.webkit={messageHandlers:{qihuiVela:{postMessage:m=>window.nativeEvents.push(m)}}}});
     for(const file of ['vela.global.min.js','vela-pinets.global.min.js'])await page.addScriptTag({path:path.resolve('ChartAssets/Vela',file)});
     await page.addScriptTag({path:path.resolve('ChartAssets/Vela/bridge.js')});
@@ -65,6 +67,23 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
     assert.equal(firstFrame.config.priceScale.currentPriceLine,true);
     assert.equal(firstFrame.hostHeight-firstFrame.visibleHeight,22);
     assert.equal(firstFrame.overflow,'hidden');
+    const inspector=await page.evaluate(()=>{
+      const panel=document.getElementById('qihui-ohlc');
+      const before=chart.getVisibleRange(),host=document.getElementById('chart');
+      const initialHidden=panel.hidden,h0=host.getBoundingClientRect().height;
+      const bar={time:1700000000000,open:782.68,high:783.12,low:781.04,close:782.90};
+      detailPointerX=360;renderDetailOHLC({paneKind:'price',ohlc:bar});
+      const left=panel.getBoundingClientRect(),price=panel.querySelector('[data-value="open"]').textContent,stamp=panel.querySelector('time').textContent;
+      const pointer=getComputedStyle(panel).pointerEvents;
+      detailPointerX=20;renderDetailOHLC({paneKind:'price',ohlc:bar});
+      const right=panel.getBoundingClientRect();
+      renderDetailOHLC({paneKind:null,ohlc:null});
+      return {initialHidden,finalHidden:panel.hidden,price,stamp,left:left.x,right:right.x,width:left.width,height:left.height,pointer,stable:h0===host.getBoundingClientRect().height&&JSON.stringify(before)===JSON.stringify(chart.getVisibleRange())};
+    });
+    assert.ok(inspector.initialHidden&&inspector.finalHidden&&inspector.stable);
+    assert.equal(inspector.price,'782.68');assert.equal(inspector.stamp,'11/15 06:13');
+    assert.ok(inspector.width>=80&&inspector.width<=110&&inspector.height>=110&&inspector.height<=125);
+    assert.ok(inspector.right>inspector.left);assert.equal(inspector.pointer,'none');
     console.log('REAL_VELA_FIRST_FRAME_OK',firstFrame.range);
     const brtSource=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf8');
     const streaming=await page.evaluate(async({bars,brtSource})=>{

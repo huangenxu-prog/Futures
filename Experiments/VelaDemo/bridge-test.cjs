@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 let builds=0,received=[],messages=[],chart,nativeSpecs=new Map(),readyGate=null;
 class FakeChart {
-  constructor(_,options){builds++;this.options=options;this.handles=[];this.data={registerProvider:(_,p)=>{this.provider=p}};this.renderer={onCrosshairMove:()=>()=>{},set:(k,v)=>{if(k==='scalePriceOnly')this.scale=v},applyConfig:c=>{this.config=c;this.configWrites=(this.configWrites||0)+1}};this.events={};this.document={version:1,drawings:[]};this.drawings={getTool:()=>this.tool??null,setTool:t=>{this.tool=t;this.toolWrites=(this.toolWrites||0)+1},setMode:m=>{this.mode=m},undo(){},redo(){},clear(){},toJSON:()=>this.document,fromJSON:d=>{this.document=d}};chart=this}
+  constructor(_,options){builds++;this.options=options;this.handles=[];this.data={registerProvider:(_,p)=>{this.provider=p}};this.renderer={onCrosshairMove:fn=>{this.crosshair=fn;return ()=>{}},set:(k,v)=>{if(k==='scalePriceOnly')this.scale=v},applyConfig:c=>{this.config=c;this.configWrites=(this.configWrites||0)+1}};this.events={};this.document={version:1,drawings:[]};this.drawings={getTool:()=>this.tool??null,setTool:t=>{this.tool=t;this.toolWrites=(this.toolWrites||0)+1},setMode:m=>{this.mode=m},undo(){},redo(){},clear(){},toJSON:()=>this.document,fromJSON:d=>{this.document=d}};chart=this}
   registerEngine(){}
   on(event,fn){this.events[event]=fn}
   emit(event){this.events[event]?.()}
@@ -27,8 +27,10 @@ class FakeChart {
   setTheme(){}
   destroy(){this.unsubscribe?.();for(const h of [...this.handles])h.remove()}
 }
+const fields=new Map(),panel={hidden:true,style:{setProperty(){}},querySelector(key){if(!fields.has(key))fields.set(key,{});return fields.get(key)}};
+const plot={addEventListener(){},querySelector(){return null},getBoundingClientRect(){return {left:0,right:390,top:0,width:390}}};
 const ctx=vm.createContext({window:{webkit:{messageHandlers:{qihuiVela:{postMessage:m=>messages.push(m)}}},addEventListener(){}},
-  document:{body:{style:{}},getElementById:()=>({addEventListener(){}})},Vela:{Vela:FakeChart,registerNativeIndicator:s=>nativeSpecs.set(s.type,s),stableSeriesId:o=>o.instanceId+'.'+o.title},VelaPinets:{PineWorkerEngine:class{}},setTimeout,clearTimeout,performance});
+  document:{body:{style:{}},getElementById:id=>id==='qihui-ohlc'?panel:plot},Vela:{Vela:FakeChart,registerNativeIndicator:s=>nativeSpecs.set(s.type,s),stableSeriesId:o=>o.instanceId+'.'+o.title},VelaPinets:{PineWorkerEngine:class{}},setTimeout,clearTimeout,performance});
 vm.runInContext(fs.readFileSync('ChartAssets/Vela/bridge.js','utf8'),ctx);
 const bar=(time,close)=>({time,open:3200,high:Math.max(3200,close),low:Math.min(3200,close),close,volume:100});
 const wait=()=>new Promise(r=>setImmediate(r));
@@ -55,6 +57,14 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(chart.config.priceScale.indicatorNameLabels,false);
  assert.equal(chart.config.priceScale.priceLabel,true);
  assert.equal(chart.config.priceScale.currentPriceLine,true);
+ assert.equal(panel.hidden,true);
+ chart.crosshair({paneKind:'price',ohlc:bar(1700000000000,3201),time:1700000000000});
+ assert.equal(panel.hidden,false);assert.equal(fields.get('[data-value="close"]').textContent,'3201');
+ assert.equal(fields.get('time').textContent,'11/15 06:13');
+ assert.equal(panel.style.left,'8px');
+ vm.runInContext('detailPointerX=20',ctx);chart.crosshair({paneKind:'price',ohlc:bar(1700000000000,3201)});
+ assert.equal(panel.style.left,'auto');assert.equal(panel.style.right,'72px');
+ chart.crosshair({paneKind:null,ohlc:null});assert.equal(panel.hidden,true);
  const price=chart.options.formatters.price;
  const fmt=(v,mode='price',surface='priceAxis')=>price(Number(v),{mode,surface,fallback:()=>v});
  assert.equal(fmt('3206.00'),'3206');

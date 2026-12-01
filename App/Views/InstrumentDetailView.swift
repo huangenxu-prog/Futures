@@ -310,17 +310,6 @@ private struct InstrumentDetailPage: View {
                 priceSummary
                 marketStatistics
                 periodRow
-                // Read OHLC only under an active crosshair. Reserve its fixed row
-                // so cursor movement cannot resize or shift the chart panes.
-                Group {
-                    if displayedKey == chartKey,
-                       let timestamp = selectedCandleTime,
-                       let candle = rawBars.first(where: {$0.time == timestamp}) {
-                        selectedCandleInfo(candle)
-                    } else { Color.clear }
-                }
-                .padding(.horizontal,8).frame(height:15)
-                .transaction { $0.animation=nil }
                 if loading && rawBars.isEmpty {
                     Spacer()
                     ProgressView("正在获取行情")
@@ -630,29 +619,6 @@ private struct InstrumentDetailPage: View {
         .padding(.vertical, 3)
         .overlay(alignment: .top) { quoteSeparator }
         .overlay(alignment: .bottom) { quoteSeparator }
-    }
-
-    private func timeLabel(_ timestamp: Int64) -> String {
-        let date = Date(timeIntervalSince1970: TimeInterval(timestamp))
-        let formatter = DateFormatter()
-        formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
-        formatter.dateFormat = (period == "日线" || period == "周线") ? "MM/dd" : "MM/dd HH:mm"
-        return formatter.string(from: date)
-    }
-    private func selectedCandleInfo(_ candle: MarketBar) -> some View {
-        HStack(spacing: 5) {
-            Text(timeLabel(candle.time)).foregroundStyle(MarketPalette.muted)
-            Text("开" + candle.open.formatted())
-            Text("高" + candle.high.formatted())
-            Text("低" + candle.low.formatted())
-            Text("收" + candle.close.formatted())
-        }
-        .font(.system(size: 10, design: .rounded))
-        .monospacedDigit()
-        .foregroundStyle(MarketPalette.ink.opacity(0.88))
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func openTrade() {

@@ -199,6 +199,44 @@ function detailPrice(value,ctx){
   if(!current?.compactDetail||ctx.mode!=='price'||!['priceAxis','lastPrice','crosshair'].includes(ctx.surface))return fallback;
   return fallback.replace(/(\.\d*?[1-9])0+$|\.0+$/,'$1');
 }
+// Present the renderer's own crosshair OHLC, including older bars fetched
+// into its history. The inspector is pure host chrome, never a chart series.
+let detailPointerX=null;
+const inspectorPrice=new Intl.NumberFormat('en-US',{useGrouping:false,maximumFractionDigits:6});
+const inspectorDate=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Shanghai',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+const inspectorDaily=new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',month:'2-digit',day:'2-digit'});
+function detailDate(ms,frame){
+  const daily=['1D','1W','1M'].includes(tf(frame));
+  const parts=Object.fromEntries((daily?inspectorDaily:inspectorDate).formatToParts(ms).map(x=>[x.type,x.value]));
+  return parts.month+'/'+parts.day+(daily?'':' '+parts.hour+':'+parts.minute);
+}
+function hideDetailOHLC(){
+  const panel=document.getElementById('qihui-ohlc');
+  if(panel)panel.hidden=true;
+}
+function renderDetailOHLC(event){
+  const panel=document.getElementById('qihui-ohlc');
+  const bar=event?.ohlc;
+  if(!panel)return;
+  if(!current?.compactDetail||!event?.paneKind||!bar||!Number.isFinite(bar.time)||!['open','high','low','close'].every(k=>Number.isFinite(bar[k]))){
+    panel.hidden=true;return;
+  }
+  panel.querySelector('time').textContent=detailDate(bar.time,current.timeframe);
+  for(const key of ['open','high','low','close'])panel.querySelector('[data-value="'+key+'"]').textContent=inspectorPrice.format(bar[key]);
+  const host=document.getElementById('chart'),bounds=host.getBoundingClientRect();
+  const legend=host.querySelector('[data-vela-pane-at-top]');
+  const legendBounds=legend?.getBoundingClientRect();
+  const visibleLegend=legendBounds&&legendBounds.width>0&&legendBounds.height>0;
+  const rightInset=visibleLegend?Math.max(72,Math.ceil(bounds.right-legendBounds.right)):72;
+  const onLeft=Number.isFinite(detailPointerX)&&detailPointerX-bounds.left<bounds.width/2;
+  panel.style.left=onLeft?'auto':'8px';
+  panel.style.right=onLeft?rightInset+'px':'auto';
+  panel.style.top=Math.max(28,visibleLegend?Math.ceil(legendBounds.bottom-bounds.top)+5:28)+'px';
+  panel.style.background=current.dark?'rgba(39,43,51,.85)':'rgba(255,255,255,.90)';
+  panel.style.color=current.dark?'#e0e4ea':'#252b35';
+  panel.style.setProperty('--ohlc-muted',current.dark?'#aab3c1':'#596575');
+  panel.hidden=false;
+}
 function settings(p){
   chart.setTheme(detailTheme(p));
   chart.renderer.set({upColor:p.up,downColor:p.down,timezone:'Asia/Shanghai',animLiveBar:0});
@@ -251,6 +289,7 @@ function syncStudies(list){
   }
 }
 async function build(p){
+  hideDetailOHLC();detailPointerX=null;
   if(chart){chart.destroy();chart=null}
   subscribers.clear();studies.clear();
   // Establish the host geometry before Vela mounts, so hiding the time strip
@@ -262,7 +301,7 @@ async function build(p){
     ...(initial.length?{visibleRange:{from:initial[0].time,to:initial.at(-1).time}}:{}),
     drawings:{toolbar:p.drawingToolbar!==false,clearOnSymbolChange:true}});
   chart.registerEngine('pine',new VelaPinets.PineWorkerEngine());
-  chart.renderer.onCrosshairMove(e=>post('crosshair',{time:e.time??null}));
+  chart.renderer.onCrosshairMove(e=>{renderDetailOHLC(e);post('crosshair',{time:e.time??null})});
   if(p.viewportProbe)chart.on('viewport:changed',({from,to})=>{
     if(Number.isFinite(from)&&Number.isFinite(to)&&from<to)post('viewport',{from,to});
   });
@@ -304,6 +343,7 @@ async function apply(p){
   const old=current;
   const changed=!old||old.symbol!==p.symbol||old.timeframe!==p.timeframe;
   if(changed){
+    hideDetailOHLC();detailPointerX=null;
     generation++;
     cancelSecondary();
     stopSecondaryStreams(true);
@@ -338,6 +378,7 @@ async function apply(p){
 window.qihuiUpdate=async p=>{
   try{await apply(p);applyDrawingCommand(p);return true}
   catch(e){
+    hideDetailOHLC();
     if(chart){chart.destroy();chart=null}
     current=null;subscribers.clear();studies.clear();
     post('error',{message:'Vela：'+String(e?.message||e)});throw e
@@ -352,6 +393,9 @@ window.qihuiAccept=(p,id)=>{
 
 let start=null;
 const element=document.getElementById('chart');
+// Capture coordinates before Vela handles the same gesture. No interception.
+for(const type of ['pointerdown','pointermove'])element.addEventListener(type,e=>{detailPointerX=e.clientX},{passive:true,capture:true});
+for(const type of ['touchstart','touchmove'])element.addEventListener(type,e=>{if(e.touches.length===1)detailPointerX=e.touches[0].clientX},{passive:true,capture:true});
 element.addEventListener('touchstart',e=>{start=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY,t:performance.now()}:null},{passive:true});
 element.addEventListener('touchmove',e=>{if(e.touches.length!==1)start=null},{passive:true});
 element.addEventListener('touchcancel',()=>start=null,{passive:true});
