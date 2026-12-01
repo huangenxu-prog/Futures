@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 let builds=0,received=[],messages=[],chart,nativeSpecs=new Map(),readyGate=null;
 class FakeChart {
-  constructor(_,options){builds++;this.options=options;this.handles=[];this.data={registerProvider:(_,p)=>{this.provider=p}};this.renderer={onCrosshairMove:()=>()=>{},set:(k,v)=>{if(k==='scalePriceOnly')this.scale=v},applyConfig:c=>{this.config=c;this.configWrites=(this.configWrites||0)+1}};this.events={};this.document={version:1,drawings:[]};this.drawings={getTool:()=>null,toJSON:()=>this.document,fromJSON:d=>{this.document=d}};chart=this}
+  constructor(_,options){builds++;this.options=options;this.handles=[];this.data={registerProvider:(_,p)=>{this.provider=p}};this.renderer={onCrosshairMove:()=>()=>{},set:(k,v)=>{if(k==='scalePriceOnly')this.scale=v},applyConfig:c=>{this.config=c;this.configWrites=(this.configWrites||0)+1}};this.events={};this.document={version:1,drawings:[]};this.drawings={getTool:()=>this.tool??null,setTool:t=>{this.tool=t;this.toolWrites=(this.toolWrites||0)+1},setMode:m=>{this.mode=m},undo(){},redo(){},clear(){},toJSON:()=>this.document,fromJSON:d=>{this.document=d}};chart=this}
   registerEngine(){}
   on(event,fn){this.events[event]=fn}
   emit(event){this.events[event]?.()}
@@ -45,6 +45,10 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(applied,true);
  assert.equal(builds,1);assert.equal(chart.rows.length,2);assert.equal(chart.options.drawings.toolbar,true);
  assert.equal(chart.config.candles.bodyVisible,true);
+ p={...p,drawingPersistence:true,drawingToolbar:false,hostAttribution:true,drawingCommand:{id:'draw-one',action:'hline'}};
+ // A native command is consumed once and never repeated on ordinary ticks.
+ ctx.window.qihuiUpdate(p);await wait();assert.equal(chart.tool,'hline');assert.equal(chart.toolWrites,1);
+ ctx.window.qihuiUpdate(p);await wait();assert.equal(chart.toolWrites,1);
  p={...p,hollow:true};ctx.window.qihuiUpdate(p);await wait();
  assert.equal(chart.config.candles.bodyVisible,false);assert.equal(chart.config.candles.borderVisible,true);
  assert.equal(chart.config.candles.borderUpColor,p.up);assert.equal(chart.config.candles.borderDownColor,p.down);

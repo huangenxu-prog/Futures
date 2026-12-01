@@ -52,12 +52,15 @@ struct IndicatorSettingsView: View {
                             .swipeActions { Button("删除",role:.destructive) { draft.formulas.removeAll{$0.id==formula.id};draft.toolbarFormulas.remove(formula.id) } }
                     }
                 } footer:{Text("开关控制绘制状态。启用时自动加入K线底栏，点击指标名称可修改参数。")}
-            }.listStyle(.insetGrouped).scrollContentBackground(.hidden)
+            }.listStyle(.plain).scrollContentBackground(.hidden)
+                .contentMargins(.top,0,for:.scrollContent)
+                .listSectionSpacing(0)
+                .padding(.horizontal,16)
             Button { route = .newFormula } label:{
                 Label("新建公式指标",systemImage:"plus").foregroundStyle(.white).frame(maxWidth:.infinity).padding(13)
                     .background(MarketPalette.accent,in:RoundedRectangle(cornerRadius:10))
             }.buttonStyle(.plain).disabled(draft.formulas.count>=12).padding(.horizontal,16)
-        }.padding(.top,8).padding(.bottom,12)
+        }.padding(.top,0).padding(.bottom,12)
         .background(backgroundStyle.raised.ignoresSafeArea()).navigationTitle("指标管理").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !inPageStack { ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}} }
@@ -105,7 +108,8 @@ struct IndicatorSettingsView: View {
             Button(action:action) { HStack { Text(name).font(.subheadline.weight(.semibold));Text(detail).font(.caption).foregroundStyle(MarketPalette.muted);Spacer(minLength:0) }.foregroundStyle(.primary).contentShape(Rectangle()) }.buttonStyle(.plain)
             Toggle("启用 "+name,isOn:visible).labelsHidden().scaleEffect(0.82).fixedSize()
             Button(action:action){Image(systemName:"chevron.right").font(.caption.weight(.semibold)).foregroundStyle(MarketPalette.muted)}.buttonStyle(.plain)
-        }
+        }.listRowInsets(EdgeInsets(top:5,leading:8,bottom:5,trailing:8))
+            .listRowBackground(backgroundStyle.surface)
     }
     private func description(_ type:MovingAverageType)->String {
         switch type {

@@ -111,12 +111,16 @@ struct FormulaEditorView: View {
                 }
                 if let metadata {
                     ForEach(metadata.inputs) { input in
-                        HStack {
-                            Text(input.name)
-                            Spacer()
-                            TextField(input.type, text: parameterBinding(input))
-                                .multilineTextAlignment(.trailing)
-                                .autocorrectionDisabled()
+                        if input.type == "bool" {
+                            Toggle(input.name,isOn:Binding(get:{parameterBinding(input).wrappedValue.lowercased()=="true"},set:{parameterBinding(input).wrappedValue=$0 ? "true":"false"}))
+                        } else {
+                            HStack {
+                                Text(input.name)
+                                Spacer()
+                                TextField(input.type, text: parameterBinding(input))
+                                    .multilineTextAlignment(.trailing)
+                                    .autocorrectionDisabled()
+                            }
                         }
                     }
                 }

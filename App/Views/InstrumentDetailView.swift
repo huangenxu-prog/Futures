@@ -304,12 +304,16 @@ private struct InstrumentDetailPage: View {
                 priceSummary
                 marketStatistics
                 periodRow
-                if let timestamp = selectedCandleTime,
-                   let candle = rawBars.first(where: { $0.time == timestamp }) {
-                    selectedCandleInfo(candle)
-                        .padding(.horizontal, 8)
-                        .frame(height: 15)
+                // Reserve the readout row once; cursor movement must never
+                // resize the WebKit chart or shift the price/indicator panes.
+                Group {
+                    if displayedKey == chartKey,
+                       let candle = selectedCandleTime.flatMap({ timestamp in rawBars.first(where:{$0.time==timestamp}) }) ?? rawBars.last {
+                        selectedCandleInfo(candle)
+                    } else { Color.clear }
                 }
+                .padding(.horizontal,8).frame(height:15)
+                .transaction { $0.animation=nil }
                 if loading && rawBars.isEmpty {
                     Spacer()
                     ProgressView("正在获取行情")

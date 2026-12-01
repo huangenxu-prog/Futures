@@ -3,7 +3,7 @@
 // No gateway credentials, arbitrary URLs or trade commands cross this bridge.
 const post=(type,extra={})=>window.webkit.messageHandlers.qihuiVela.postMessage({type,...extra});
 let current=null,chart=null,subscribers=new Set(),studies=new Map(),sequence=0,history=new Map();
-let generation=0,olderFlight=null;
+let generation=0,olderFlight=null,lastDrawingCommand=null;
 let openInterestByTime=new Map();
 const oiRefresh=new Set();
 function updateInterest(rows){
@@ -183,6 +183,7 @@ function settings(p){
   // Vela 0.10.20 supports one body visibility flag for both directions.
   // Preserve opaque up/down colors for legend and last-price labels.
   chart.renderer.applyConfig({candles:{bodyVisible:!p.hollow,borderVisible:!!p.hollow,borderUpColor:p.up,borderDownColor:p.down}});
+  if(p.hostAttribution)chart.renderer.set('attribution',false);
   document.body.style.background=p.background;
 }
 // Swift JSONEncoder does not promise object key order. Compare only the
@@ -247,8 +248,20 @@ async function build(p){
       try{post('drawings',{symbol,document:JSON.stringify(owner.drawings.toJSON())})}
       catch(e){post('error',{message:'画线保存失败：'+String(e?.message||e)})}
     };
-    for(const event of ['drawing:created','drawing:edited','drawing:removed','drawing:history'])owner.on(event,save);
+    for(const event of ['drawing:created','drawing:edited','drawing:removed','drawing:history','drawing:replaced'])owner.on(event,save);
   }
+}
+function applyDrawingCommand(p){
+  const cmd=p.drawingCommand;
+  if(!chart||!p.drawingPersistence||!cmd||cmd.id===lastDrawingCommand)return;
+  lastDrawingCommand=cmd.id;
+  const d=chart.drawings;
+  if(['hline','trendline','polyline','ray','vline','box'].includes(cmd.action))d.setTool(cmd.action);
+  else if(cmd.action==='cancel'){d.setTool(null);d.setMode(null)}
+  else if(cmd.action==='eraser')d.setMode('eraser');
+  else if(cmd.action==='undo')d.undo();
+  else if(cmd.action==='redo')d.redo();
+  else if(cmd.action==='clear')d.clear();
 }
 async function apply(p){
   const old=current;
@@ -286,7 +299,7 @@ async function apply(p){
 }
 // One application at a time; native waits for the tagged completion message.
 window.qihuiUpdate=async p=>{
-  try{await apply(p);return true}
+  try{await apply(p);applyDrawingCommand(p);return true}
   catch(e){
     if(chart){chart.destroy();chart=null}
     current=null;subscribers.clear();studies.clear();

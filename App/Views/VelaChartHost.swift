@@ -32,6 +32,8 @@ struct VelaChartHost: View {
     @State private var fetching=false
     @State private var exhausted=false
     @State private var testViewport=""
+    @State private var drawingCommand:VelaDrawingCommand?
+    @State private var confirmClearDrawings=false
     private var viewportProbe:Bool {
         #if DEBUG
         return ProcessInfo.processInfo.arguments.contains("-detail-pager-ui-test")
@@ -47,7 +49,7 @@ struct VelaChartHost: View {
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:hollow,
             up:VelaColor.css(CandleAppearance.color(candleUp,fallback:MarketPalette.up),dark:dark),
             down:VelaColor.css(CandleAppearance.color(candleDown,fallback:MarketPalette.down),dark:dark),
-            background:VelaColor.css(backgroundStyle.surface,dark:dark),drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),secondaryHistory:!isReplay && isInteractive && scene == .active,viewportProbe:viewportProbe)
+            background:VelaColor.css(backgroundStyle.surface,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),secondaryHistory:!isReplay && isInteractive && scene == .active,viewportProbe:viewportProbe,hostAttribution:true,drawingCommand:drawingCommand)
     }
     var body:some View {
         VStack(spacing:0) {
@@ -81,6 +83,10 @@ struct VelaChartHost: View {
             IndicatorSettingsView(settings:settings,pineMarket:market){settings=$0}
         }
         .onDisappear{feed.detach(owner:owner)}
+        .confirmationDialog("清空当前合约画线？",isPresented:$confirmClearDrawings,titleVisibility:.visible){
+            Button("清空画线",role:.destructive){chooseDrawing("clear")}
+            Button("取消",role:.cancel){}
+        }
     }
     @MainActor private func attach(){
         feed.attach(key:feedKey,owner:owner,fallback:bars,receiveTail:{accept($0)}){_,incoming in accept(incoming)}
@@ -129,9 +135,50 @@ struct VelaChartHost: View {
                 }
             }
             Button{showingIndicatorSettings=true}label:{Image(systemName:"slider.horizontal.3").font(.system(size:14)).foregroundStyle(MarketPalette.ink).frame(width:34,height:32)}.buttonStyle(.plain).accessibilityLabel("指标参数设置")
+            if !isReplay { drawingMenu }
+            VelaAttributionLink()
 
         }
     }
+    private func chooseDrawing(_ action:String){drawingCommand = .init(action:action)}
+    private var drawingMenu:some View {
+        Menu {
+            Section("画线工具"){
+                Button("水平线",systemImage:"minus"){chooseDrawing("hline")}
+                Button("趋势线",systemImage:"chart.line.uptrend.xyaxis"){chooseDrawing("trendline")}
+                Button("折线",systemImage:"point.topleft.down.to.point.bottomright.curvepath"){chooseDrawing("polyline")}
+                Button("射线",systemImage:"arrow.up.right"){chooseDrawing("ray")}
+                Button("垂直线",systemImage:"line.vertical"){chooseDrawing("vline")}
+                Button("矩形",systemImage:"rectangle"){chooseDrawing("box")}
+            }
+            Section {
+                Button("取消画线",systemImage:"cursorarrow"){chooseDrawing("cancel")}
+                Button("橡皮擦",systemImage:"eraser"){chooseDrawing("eraser")}
+                Button("撤销",systemImage:"arrow.uturn.backward"){chooseDrawing("undo")}
+                Button("重做",systemImage:"arrow.uturn.forward"){chooseDrawing("redo")}
+                Button("清空当前合约画线",systemImage:"trash.slash",role:.destructive){confirmClearDrawings=true}
+            }
+        } label:{
+            Label("画线",systemImage:"pencil.tip")
+                .font(.system(size:12,weight:.medium)).foregroundStyle(MarketPalette.ink)
+                .fixedSize().frame(height:32)
+        }.accessibilityLabel("图表画线工具")
+    }
+}
+
+private struct VelaAttributionLink:View {
+    var body:some View {
+        Link("Vela",destination:URL(string:"https://velacharts.dev")!)
+            .font(.system(size:10,weight:.medium))
+            .foregroundStyle(MarketPalette.muted)
+            .padding(.horizontal,3)
+            .accessibilityLabel("图表由 Vela 提供")
+    }
+}
+
+struct VelaDrawingCommand:Codable,Equatable {
+    var id=UUID()
+    let action:String
 }
 
 struct VelaBar:Codable,Equatable {
@@ -156,6 +203,8 @@ struct VelaPayload:Codable,Equatable {
     var drawingDocument:String? = nil
     var secondaryHistory:Bool = false
     var viewportProbe:Bool = false
+    var hostAttribution:Bool = false
+    var drawingCommand:VelaDrawingCommand? = nil
 }
 
 struct VelaSurface:UIViewRepresentable {
@@ -256,7 +305,7 @@ struct VelaSurface:UIViewRepresentable {
         func webView(_ webView:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping(WKNavigationActionPolicy)->Void){
             if action.request.url?.isFileURL==true {decisionHandler(.allow);return}
             decisionHandler(.cancel)
-            if action.navigationType == .linkActivated,let url=action.request.url,url.scheme=="https",url.host=="velacharts.dev"{UIApplication.shared.open(url)}
+            // External attribution is available via the dedicated native link.
         }
         func userContentController(_ controller:WKUserContentController,didReceive message:WKScriptMessage){
             guard !closed,message.frameInfo.isMainFrame,let event=message.body as? [String:Any],let type=event["type"] as? String else{return}
@@ -395,12 +444,13 @@ struct VelaIndicatorPreview: View {
             studies:studies,tick:market.tick,multiplier:market.multiplier,dark:dark,hollow:hollow,
             up:VelaColor.css(CandleAppearance.color(up,fallback:MarketPalette.up),dark:dark),
             down:VelaColor.css(CandleAppearance.color(down,fallback:MarketPalette.down),dark:dark),
-            background:VelaColor.css(backgroundStyle.surface,dark:dark),drawingToolbar:false)
+            background:VelaColor.css(backgroundStyle.surface,dark:dark),drawingToolbar:false,hostAttribution:true)
     }
     var body:some View {
         VStack(spacing:4) {
             VelaSurface(payload:payload,interactive:false,onCrosshair:{_ in},onError:{error=$0},
                 onHistory:{_,_ in []},onSwipe:{_ in},onApplied:{_,_ in})
+            HStack{Spacer();VelaAttributionLink()}
             if let error {Text(error).font(.caption2).foregroundStyle(MarketPalette.muted).lineLimit(2)}
         }
         .onChange(of:studies){_,_ in error=nil}
