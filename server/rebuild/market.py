@@ -20,6 +20,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from quotes import QuoteBoard, product_for, watch_main
+from quotes import finite
 from catalog import Catalog, refresh_catalog, watch_exact
 from options import OptionBook, collect_chain, option_underlying
 from history import Archive
@@ -531,11 +532,19 @@ def create_app(config, *, start_feed=True):
             quote_symbols.add(canonical)
             quote_requests.put(canonical)
         row = await catalog.await_quote(canonical)
-        if not row or canonical not in catalog.contracts:
+        meta = catalog.contracts.get(canonical)
+        if meta is None:
             raise HTTPException(503, "contract_quote_unavailable")
+        if not row:
+            # Static verified exchange metadata is independent of live prices.
+            # Never invent a timestamp, last price or order-book values.
+            if not (meta.get("month") and finite(meta.get("priceTick")) and
+                    meta["priceTick"] > 0 and finite(meta.get("volumeMultiple")) and
+                    meta["volumeMultiple"] > 0):
+                raise HTTPException(503, "contract_quote_unavailable")
+            return dict(meta, code=symbol, quoteAvailable=False)
         # Preserve requested identity: iOS checks exact equality.
-        # Pilot is display-only; do not route trade tickets through it.
-        return dict(row, code=symbol)
+        return dict(meta, **row) | {"code":symbol, "quoteAvailable":True}
 
     async def option_chain(symbol):
         try:

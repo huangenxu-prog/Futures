@@ -235,18 +235,21 @@ def test_catalog_and_exact_quote_http(tmp_path):
         assert client.get("/v1/catalog",headers=HEADERS).json()[0]["name"]=="甲醇"
         assert client.get("/v1/contracts?product=CZCE.MA",headers=HEADERS).json()==[meta]
         url="/v1/quote?symbol=CZCE.MA2701"
-        assert client.get(url,headers=HEADERS).status_code==503
+        pending=client.get(url,headers=HEADERS)
+        assert pending.status_code==200
+        assert pending.json()==dict(meta,code="CZCE.MA2701",quoteAvailable=False)
+        assert not {"last","bid","ask","time"}.intersection(pending.json())
         q=SimpleNamespace(datetime="2026-11-30 10:00:00",delivery_year=2027,delivery_month=1,
                           last_price=2500.,price_tick=1.,volume_multiple=10.,expired=False,
                           upper_limit=2700.,open_min_limit_order_volume=2.)
         row=exact_row(KEY[0],q)
         assert row["openMinLimitVolume"]==2
         client.portal.call(catalog.quote,KEY[0],row)
-        assert client.get(url,headers=HEADERS).json()==dict(row,code="CZCE.MA2701")
+        assert client.get(url,headers=HEADERS).json()==dict(meta,**row,quoteAvailable=True) | {"code":"CZCE.MA2701"}
         assert client.get("/v1/quote?symbol=CZCE.MA705",headers=HEADERS).status_code==503
         assert client.get("/v1/contracts?product=CZCE.MA",headers=HEADERS).json()[0]["last"]==2500.
         client.portal.call(catalog.reset_quotes)
-        assert client.get(url,headers=HEADERS).status_code==503
+        assert client.get(url,headers=HEADERS).json()==dict(meta,code="CZCE.MA2701",quoteAvailable=False)
 
 def test_partial_metadata_is_not_catalog():
     from catalog import discover
