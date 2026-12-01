@@ -56,43 +56,6 @@ extension ChartDisplaySettings {
         for average in additionalAverages where average.enabled && toolbarAverages.contains(average.type) && activeAverages.contains(average.type) {
             if let indicator = movingAverage(average) { result.append(indicator) }
         }
-        for formula in formulas where formula.pine != true && formula.enabled && toolbarFormulas.contains(formula.id) {
-            if let program = try? formula.program() {
-                result.append(QihuiFormulaIndicator(definition:formula,program:program))
-            }
-        }
         return result
-    }
-}
-
-struct QihuiFormulaIndicator:ChartIndicator {
-    let definition:FormulaDefinition
-    let program:FormulaProgram
-    var id:String{"formula:"+definition.id.uuidString+":"+definition.source}
-    var displayName:String{definition.name}
-    var placement:IndicatorPlacement{definition.overlay ? .overlay:.pane}
-    func calculate(_ input:IndicatorInput)->IndicatorOutput {
-        do {
-            let bars=input.candles.map{FormulaBar(open:$0.open,high:$0.high,low:$0.low,close:$0.close,volume:$0.volume,openInterest:$0.openInterest,closeInterest:$0.closeInterest)}
-            let outputs=try program.evaluate(bars)
-            var lines=[IndicatorLine](),histograms=[IndicatorHistogram]()
-            for (i,o) in outputs.enumerated() {
-                let color=o.color.flatMap{ChartColor(hex:$0)}
-                if o.histogram {
-                    let values=zip(input.candles,o.values).compactMap{b,v -> HistogramBar? in
-                        guard let v,v.isFinite else{return nil}
-                        return HistogramBar(time:b.time,value:v,tone:v>0 ? .positive:v<0 ? .negative:.neutral,color:color)
-                    }
-                    histograms.append(IndicatorHistogram(id:"output."+String(i),name:o.name,bars:values))
-                } else {
-                    let values=zip(input.candles,o.values).compactMap{b,v -> IndicatorValue? in
-                        guard let v,v.isFinite else{return nil}
-                        return IndicatorValue(time:b.time,value:v)
-                    }
-                    lines.append(IndicatorLine(id:"output."+String(i),name:o.name,values:values,style:IndicatorLineStyle(color:color,width:o.width,dash:o.dash),paletteSlot:i))
-                }
-            }
-            return IndicatorOutput(lines:lines,histograms:histograms,statusText:outputs.allSatisfy{!$0.values.contains(where:{$0?.isFinite == true})} ? "指标暂无有效数值":nil)
-        } catch {return IndicatorOutput(statusText:"计算失败："+error.localizedDescription)}
     }
 }

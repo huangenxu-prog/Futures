@@ -329,15 +329,7 @@ struct TradingChartHost: View {
             })
     }
 
-    private var formulaStatus: String? {
-        let messages = model.indicators.compactMap { indicator -> String? in
-            guard indicator is QihuiFormulaIndicator,
-                  let status = model.output(for: indicator.id)?.statusText else { return nil }
-            return indicator.displayName + "：" + status
-        }
-        if let error=pine.error {return ([error]+messages).joined(separator:"；")}
-        return messages.isEmpty ? nil : messages.joined(separator: "；")
-    }
+    private var formulaStatus: String? { pine.error }
 
     private func indicatorLabel(_ title:String,active:Bool,main:Bool=true)->some View {
         Text(title).font(.system(size:12,weight:active ? .semibold : .regular))

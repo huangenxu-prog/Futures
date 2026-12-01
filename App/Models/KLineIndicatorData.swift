@@ -91,19 +91,6 @@ enum KLineIndicatorData {
         for a in settings.additionalAverages where a.enabled && settings.toolbarAverages.contains(a.type) && settings.activeAverages.contains(a.type) {
             average(a,key:a.id.uuidString)
         }
-        for f in settings.formulas where f.pine != true && f.enabled && settings.toolbarFormulas.contains(f.id) {
-            do {
-                let outputs=try f.program().evaluate(data)
-                let figures=outputs.enumerated().map{i,o -> Figure in
-                    let explicit=o.color.flatMap{FormulaLineColor(hex:$0)?.css}
-                    let color=explicit ?? (colors.isEmpty ? "#aaaaaa":colors[i%colors.count])
-                    let pts=points(o.values,color:o.histogram ? {v in explicit ?? (v>0 ? up:v<0 ? down:neutral)}:nil)
-                    return .init(name:o.name,kind:o.histogram ? "bar":"line",color:color,width:o.width,dash:o.dash,baseline:0,points:pts)
-                }
-                if !outputs.isEmpty && figures.allSatisfy({$0.points.isEmpty}){r.errors.append(f.name+"：指标暂无有效数值")}
-                add("formula:"+f.id.uuidString,f.name,f.overlay,figures)
-            }catch{r.errors.append(f.name+"："+error.localizedDescription)}
-        }
         return r
     }
 }

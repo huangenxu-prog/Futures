@@ -96,7 +96,24 @@ struct ChartDisplaySettings: Codable, Equatable {
         guard let data = UserDefaults.standard.data(forKey: key),
               let value = try? JSONDecoder().decode(Self.self, from: data),
               value.isValid else { return Self() }
-        return value
+        let migrated = value.withoutLegacyFormulas()
+        if migrated != value {
+            // Preserve the exact old settings for rollback, without exposing
+            // Lua scripts as runnable formulas in the new engine.
+            let backupKey = key + ".pre-pine-backup"
+            if UserDefaults.standard.data(forKey:backupKey) == nil {
+                UserDefaults.standard.set(data,forKey:backupKey)
+            }
+            migrated.save()
+        }
+        return migrated
+    }
+
+    func withoutLegacyFormulas() -> Self {
+        var copy=self
+        copy.formulas.removeAll { $0.pine != true }
+        copy.toolbarFormulas.formIntersection(Set(copy.formulas.map(\.id)))
+        return copy
     }
 
     func save() {

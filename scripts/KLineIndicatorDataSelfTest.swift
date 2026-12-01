@@ -15,19 +15,30 @@ struct KLineIndicatorDataSelfTest {
         settings.activeAverages=[]
         settings.enabled=[.kdj,.atr,.sar,.opi,.macd]
         settings.toolbarKinds=settings.enabled
-        var f=FormulaDefinition()
-        f.name="Dual EMA"
-        f.source="plot('LINE1',EMA(EMA(C,20),50),'yellow',3) plot('LINE2',EMA(C,50),'green',3) plot('OI',OI_CHANGE,'auto',2,'histogram')"
-        f.enabled=true
-        settings.formulas=[f];settings.toolbarFormulas=[f.id]
+        var legacy=FormulaDefinition()
+        legacy.name="Old Lua";legacy.enabled=true;legacy.source="not a runnable Pine indicator"
+        var pine=FormulaDefinition()
+        pine.name="Pine";pine.pine=true;pine.enabled=true
+        pine.source="//@version=6\nindicator(\"Pine\")\nplot(close)"
+        settings.formulas=[legacy,pine];settings.toolbarFormulas=[legacy.id,pine.id]
+        let migrated=settings.withoutLegacyFormulas()
+        precondition(migrated.formulas==[pine] && migrated.toolbarFormulas==[pine.id])
+        precondition(migrated.enabled==settings.enabled && migrated.toolbarKinds==settings.toolbarKinds)
+        precondition(migrated.additionalAverages==settings.additionalAverages)
+        let encodedPreferences=try JSONEncoder().encode(settings)
+        let decoded=try JSONDecoder().decode(ChartDisplaySettings.self,from:encodedPreferences)
+        precondition(decoded.withoutLegacyFormulas()==migrated)
         let result=KLineIndicatorData.calculate(bars,settings:settings,colors:["#aaaaaa"],up:"#ff0000",down:"#00ff00",neutral:"#ffffff")
         precondition(result.errors.isEmpty,result.errors.joined(separator:"; "))
-        let formula=result.indicators.first { $0.id=="formula:"+f.id.uuidString }!
-        let a=formula.figures[0],b=formula.figures[1],oi=formula.figures[2]
-        precondition(a.name=="LINE1" && a.width==3 && a.points.first?.time==bars[68].time)
-        precondition(abs(a.points.first!.value-35)<1e-8)
-        precondition(b.name=="LINE2" && b.points.first?.time==bars[49].time && abs(b.points.first!.value-25.5)<1e-8)
-        precondition(oi.kind=="bar" && oi.points.count==bars.count && oi.points.allSatisfy{$0.value==5})
+        precondition(!result.indicators.contains{$0.id.hasPrefix("formula:")})
+        // Pine plots belong only to the asynchronous native Pine runtime.
+        // Legacy built-in numerical coverage remains in this test.
+        var averages=migrated
+        averages.enabled=[.emaSlow];averages.toolbarKinds=[.emaSlow]
+        averages.emaSlow=50
+        let values=KLineIndicatorData.calculate(bars,settings:averages,colors:["#aaaaaa"],up:"#ff0000",down:"#00ff00",neutral:"#ffffff")
+        let ema=values.indicators.first{$0.id=="average:"+ChartIndicatorKind.emaSlow.rawValue}!.figures[0]
+        precondition(ema.points.first?.time==bars[49].time && abs(ema.points.first!.value-25.5)<1e-8)
         precondition(result.indicators.first{$0.id=="opi"}!.figures[0].points.last!.value==325)
         precondition(result.indicators.first{$0.id=="sar"}!.figures[0].kind=="circle")
         for indicator in result.indicators {
@@ -41,6 +52,6 @@ struct KLineIndicatorDataSelfTest {
         precondition(native[0].params==[12,26,9])
         let encoded=try JSONEncoder().encode(result.indicators)
         precondition(!encoded.isEmpty)
-        print("KLineChart independent Lua/TA-Lib output, exchange timestamps, styles, warm-up, OI and native settings passed")
+        print("Native built-in output, Pine-only formula migration, exchange timestamps, warm-up, OI and settings passed")
     }
 }
