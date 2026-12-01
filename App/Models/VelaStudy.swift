@@ -16,7 +16,7 @@ extension ChartDisplaySettings {
         }
         for a in additionalAverages where a.enabled && activeAverages.contains(a.type) && toolbarAverages.contains(a.type) {
             let n=a.period, style=averageStyle(key:a.key,type:a.type,period:n)
-            let color=style.color?.css ?? "#aaaaaa"
+            let color=style.color?.pineLiteral ?? "#aaaaaa"
             let expr:String
             var prelude=""
             switch a.type {

@@ -25,7 +25,9 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Verify frozen client source baseline
-        run: python3 scripts/check-client-baseline.py
+        run: |
+          python3 scripts/check-client-baseline.py
+          python3 scripts/check-vela-only.py
 
       - name: Verify only PineTS is linked for user formulas
         run: |
@@ -92,10 +94,10 @@ jobs:
         run: |
           swiftc App/Models/MarketBar.swift App/Models/KlineStartupMerge.swift scripts/KlineStartupMergeSelfTest.swift -o /tmp/kline-startup-merge-test
           /tmp/kline-startup-merge-test
-      - name: Verify native built-in output and Pine-only preference migration
+      - name: Verify Vela studies and Pine-only preference migration
         run: |
-          swiftc -O App/Models/FormulaEngine.swift App/Models/MovingAverageConfiguration.swift App/Models/FuturesIndicatorMath.swift App/Models/NativeFuturesIndicatorMath.swift App/Models/MarketBar.swift App/Models/ChartDisplaySettings.swift App/Models/KLineIndicatorData.swift scripts/KLineIndicatorDataSelfTest.swift -o "$RUNNER_TEMP/klc-indicator-test"
-          "$RUNNER_TEMP/klc-indicator-test"
+          swiftc -O App/Models/FormulaEngine.swift App/Models/MovingAverageConfiguration.swift App/Models/IndicatorAppearance.swift App/Models/ChartDisplaySettings.swift App/Models/VelaStudy.swift scripts/VelaStudySelfTest.swift -o "$RUNNER_TEMP/vela-study-test"
+          "$RUNNER_TEMP/vela-study-test"
       - name: Verify bounded live window
         run: |
           swiftc App/Models/MarketBar.swift App/Models/KlineStartupMerge.swift scripts/KLineWindowSelfTest.swift -o "$RUNNER_TEMP/klc-window-test"
@@ -103,11 +105,6 @@ jobs:
       - name: Generate app icon asset
         run: swift scripts/generate-app-icon.swift
 
-      - name: Prepare pinned KLineChart local assets
-        run: bash scripts/prepare-klinechart.sh
-
-      - name: Prepare pinned native chart components
-        run: bash scripts/prepare-native-charts.sh
       - name: Prepare verified offline PineTS assets
         run: bash scripts/prepare-pinets.sh
       - name: Generate Xcode project
@@ -138,19 +135,12 @@ jobs:
             test -s "$APP_PATH/ChartAssets/Vela/$file"
             cmp "ChartAssets/Vela/$file" "$APP_PATH/ChartAssets/Vela/$file"
           done
-          mkdir -p "$APP_PATH/ThirdPartyLicenses"
-          cp Vendor/TradingChart/LICENSE "$APP_PATH/ThirdPartyLicenses/TradingChart-MIT.txt"
-          cp .native-chart-deps/CandleKit/LICENSE "$APP_PATH/ThirdPartyLicenses/CandleKit-MIT.txt"
           for file in pinets.js offline-runtime.js LICENSE UPSTREAM.txt; do
             cmp "ChartAssets/PineRuntime/$file" "$APP_PATH/ChartAssets/PineRuntime/$file"
           done
           test -z "$(find "$APP_PATH" -iname '*.pine' -print -quit)"
-          # Verify actual archived resources, not just the source checkout.
-          for file in chart.html chart.css chart.js native-tools.js indicators.js klinecharts.js licenses/LICENSE licenses/asset-sha256.txt; do
-            test -s "$APP_PATH/ChartAssets/$file"
-            cmp "ChartAssets/$file" "$APP_PATH/ChartAssets/$file"
-          done
-          shasum -a 256 "$APP_PATH/ChartAssets/klinecharts.js" | awk '{print $1}' > "$RUNNER_TEMP/klinechart-sha256.txt"
+          python3 scripts/check-vela-only.py "$APP_PATH"
+          shasum -a 256 "$APP_PATH/ChartAssets/Vela/vela.global.min.js" | awk '{print $1}' > "$RUNNER_TEMP/vela-sha256.txt"
           printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/source-commit.txt"
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/Futures.app"
@@ -185,6 +175,6 @@ jobs:
             ${{ runner.temp }}/Futures-*.ipa
             ${{ runner.temp }}/source-commit.txt
             ${{ runner.temp }}/gateway-origin.txt
-            ${{ runner.temp }}/klinechart-sha256.txt
+            ${{ runner.temp }}/vela-sha256.txt
           if-no-files-found: error
           retention-days: 7

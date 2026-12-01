@@ -1,0 +1,46 @@
+import Foundation
+
+@main
+struct VelaStudySelfTest {
+    static func main() throws {
+        var settings=ChartDisplaySettings()
+        settings.activeAverages=[]
+        settings.enabled=[.kdj,.atr,.sar,.opi,.macd]
+        settings.toolbarKinds=settings.enabled
+        var legacy=FormulaDefinition()
+        legacy.name="Old Lua";legacy.enabled=true;legacy.source="not a runnable Pine indicator"
+        var pine=FormulaDefinition()
+        pine.name="Pine";pine.pine=true;pine.enabled=true
+        pine.source="//@version=6\nindicator(\"Pine\")\nplot(close)"
+        settings.formulas=[legacy,pine];settings.toolbarFormulas=[legacy.id,pine.id]
+        let migrated=settings.withoutLegacyFormulas()
+        precondition(migrated.formulas==[pine] && migrated.toolbarFormulas==[pine.id])
+        precondition(migrated.enabled==settings.enabled && migrated.toolbarKinds==settings.toolbarKinds)
+        precondition(migrated.additionalAverages==settings.additionalAverages)
+        let encodedPreferences=try JSONEncoder().encode(settings)
+        let decoded=try JSONDecoder().decode(ChartDisplaySettings.self,from:encodedPreferences)
+        precondition(decoded.withoutLegacyFormulas()==migrated)
+        // Older records have no explicit placement; preserve their overlay flag.
+        precondition(pine.resolvedPlacement == .overlay)
+        var placement=pine
+        for mode in FormulaDisplayPlacement.allCases {
+            placement.selectPlacement(mode)
+            let saved=try JSONEncoder().encode(placement)
+            let restored=try JSONDecoder().decode(FormulaDefinition.self,from:saved)
+            precondition(restored.resolvedPlacement==mode && restored.overlay==mode.isOverlay)
+            precondition(restored.resolvedPlacement.participatesInAutoscale == (mode != .attached))
+        }
+        let studies=migrated.velaStudies
+        precondition(studies.contains{$0.id==pine.id.uuidString && $0.source==pine.source})
+        precondition(!studies.contains{$0.id==legacy.id.uuidString})
+        precondition(studies.contains{$0.id=="macd" && $0.placement=="pane"})
+        precondition(studies.contains{$0.id=="sar" && $0.placement=="overlay"})
+        var averages=migrated
+        averages.enabled=[];averages.toolbarKinds=[]
+        averages.activeAverages=[.ema];averages.toolbarAverages=[.ema]
+        let lines=averages.velaStudies.filter{$0.id.hasPrefix("ma.")}
+        precondition(!lines.isEmpty && lines.allSatisfy{$0.source.contains("ta.ema(") && $0.source.contains("color=#") && !$0.source.contains("rgba(")})
+        precondition(FormulaLineColor(hex:"FF0000")?.pineLiteral=="#FF0000FF")
+        print("Vela study source, native placement and Pine-only preference migration passed")
+    }
+}

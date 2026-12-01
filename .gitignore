@@ -22,10 +22,6 @@ Secrets/
 # Verified Lua sources generated from the pinned archive at build time
 Vendor/CLuaFormula/lua-source/
 
-# Build-time pinned KLineChart assets
-/ChartAssets/klinecharts.js
-/ChartAssets/licenses/
-
 # Build-time pinned PineTS runtime (never package indicator fixtures)
 /ChartAssets/PineRuntime/
 

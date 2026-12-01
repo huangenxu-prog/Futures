@@ -11,11 +11,16 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - run: |
           sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
           brew install xcodegen
           swift scripts/generate-app-icon.swift
-          bash scripts/prepare-klinechart.sh
+          bash scripts/prepare-vela.sh
+          bash scripts/prepare-pinets.sh
+          python3 scripts/check-vela-only.py
           xcodegen generate
       - name: Test on an available iPhone
         run: |

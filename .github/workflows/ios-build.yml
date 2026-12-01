@@ -15,7 +15,25 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Verify frozen client source baseline
-        run: python3 scripts/check-client-baseline.py
+        run: |
+          python3 scripts/check-client-baseline.py
+          python3 scripts/check-vela-only.py
+
+      - name: Verify only PineTS is linked for user formulas
+        run: |
+          test ! -e Vendor/CTALib
+          test ! -e Vendor/CLuaFormula
+          if git grep -nE 'import (CTALib|CLuaFormula)|FormulaProgram|LuaFormulaRuntime|TALibMath|FormulaComposerView|FormulaComposition' -- App project.yml; then
+            echo "Legacy execution reference remains"; exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare official Vela browser assets
+        run: |
+          bash scripts/prepare-vela.sh
+          node Experiments/VelaDemo/bridge-test.cjs
 
       - name: Select Xcode
         run: |
@@ -25,16 +43,9 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-
-      - name: Build and verify upstream TA-Lib numerical core
-        run: bash scripts/build-talib-host.sh
-
-      - name: Build pinned Lua and verify sandbox
-        run: bash scripts/test-lua-formula.sh --prepare-ios
-
       - name: Verify Backtrader strategy contract
         run: |
-          swiftc -O -I Vendor/CTALib/Sources/CTALib/include -L "$RUNNER_TEMP/qihui-talib" -I Vendor/CLuaFormula/include -L "$RUNNER_TEMP/qihui-lua" -lqihuilua -lqihuitalib App/Models/TALibMath.swift App/Models/LuaFormulaRuntime.swift App/Models/FormulaEngine.swift App/Models/FormulaComposition.swift App/Models/FuturesBacktest.swift scripts/StrategySelfTest.swift -o /tmp/strategy-test
+          swiftc -O App/Models/FormulaEngine.swift App/Models/FuturesBacktest.swift scripts/StrategySelfTest.swift -o /tmp/strategy-test
           /tmp/strategy-test
           swiftc App/Models/MarketBar.swift App/Models/IntradaySession.swift scripts/IntradaySessionSelfTest.swift -o /tmp/intraday-test
           /tmp/intraday-test
@@ -42,14 +53,9 @@ jobs:
           /tmp/paper-trading-test
 
 
-      - name: Verify sandboxed formula engine
-        run: |
-          swiftc -O -I Vendor/CTALib/Sources/CTALib/include -L "$RUNNER_TEMP/qihui-talib" -I Vendor/CLuaFormula/include -L "$RUNNER_TEMP/qihui-lua" -lqihuilua -lqihuitalib App/Models/TALibMath.swift App/Models/LuaFormulaRuntime.swift App/Models/FormulaEngine.swift App/Models/FormulaComposition.swift App/Models/MovingAverageConfiguration.swift scripts/FormulaEngineSelfTest.swift -o /tmp/formula-engine
-          /tmp/formula-engine
-
       - name: Verify futures indicator calculations
         run: |
-          swiftc -O -I Vendor/CTALib/Sources/CTALib/include -L "$RUNNER_TEMP/qihui-talib" -lqihuitalib App/Models/TALibMath.swift App/Models/FuturesIndicatorMath.swift scripts/FuturesIndicatorSelfTest.swift -o /tmp/futures-indicators
+          swiftc -O App/Models/FuturesIndicatorMath.swift App/Models/NativeFuturesIndicatorMath.swift scripts/FuturesIndicatorSelfTest.swift -o /tmp/futures-indicators
           /tmp/futures-indicators
 
       - name: Verify direct live chart delivery
@@ -78,12 +84,19 @@ jobs:
         run: |
           swiftc App/Models/MarketBar.swift App/Models/KlineStartupMerge.swift scripts/KlineStartupMergeSelfTest.swift -o /tmp/kline-startup-merge-test
           /tmp/kline-startup-merge-test
+      - name: Verify Vela studies and Pine-only preference migration
+        run: |
+          swiftc -O App/Models/FormulaEngine.swift App/Models/MovingAverageConfiguration.swift App/Models/IndicatorAppearance.swift App/Models/ChartDisplaySettings.swift App/Models/VelaStudy.swift scripts/VelaStudySelfTest.swift -o "$RUNNER_TEMP/vela-study-test"
+          "$RUNNER_TEMP/vela-study-test"
+      - name: Verify bounded live window
+        run: |
+          swiftc App/Models/MarketBar.swift App/Models/KlineStartupMerge.swift scripts/KLineWindowSelfTest.swift -o "$RUNNER_TEMP/klc-window-test"
+          "$RUNNER_TEMP/klc-window-test"
       - name: Generate app icon asset
         run: swift scripts/generate-app-icon.swift
 
-      - name: Prepare pinned KLineChart local assets
-        run: bash scripts/prepare-klinechart.sh
-
+      - name: Prepare verified offline PineTS assets
+        run: bash scripts/prepare-pinets.sh
       - name: Generate Xcode project
         run: xcodegen generate
 
@@ -92,23 +105,5 @@ jobs:
 
       - name: Build iOS Simulator
         run: |
-          xcodebuild \
-            -project Futures.xcodeproj \
-            -scheme Futures \
-            -sdk iphonesimulator \
-            -derivedDataPath "$RUNNER_TEMP/QihuiReplayBuild" \
-            -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO \
-            build
-
-      - name: Replay the single chart engine
-        run: bash scripts/test-klc-candidate.sh "$RUNNER_TEMP/QihuiReplayBuild/Build/Products/Debug-iphonesimulator/Futures.app" "$RUNNER_TEMP/chart-replay"
-
-      - name: Upload live chart replay evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: chart-renderer-replay
-          path: ${{ runner.temp }}/chart-replay
-          if-no-files-found: warn
-          retention-days: 7
+          xcodebuild -project Futures.xcodeproj -scheme Futures -sdk iphonesimulator -derivedDataPath "$RUNNER_TEMP/QihuiBuild" -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+          python3 scripts/check-vela-only.py "$RUNNER_TEMP/QihuiBuild/Build/Products/Debug-iphonesimulator/Futures.app"

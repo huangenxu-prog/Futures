@@ -4,12 +4,11 @@ struct BuiltInIndicatorEditor:View {
     @State private var draft:ChartDisplaySettings
     let type:MovingAverageType?
     let kind:ChartIndicatorKind?
-    let bars:[FormulaBar]
     let market:PineChartSnapshot?
     let onSave:(ChartDisplaySettings)->Void
     private var backgroundStyle=MarketBackgroundStyle()
-    init(settings:ChartDisplaySettings,type:MovingAverageType?,kind:ChartIndicatorKind?,bars:[FormulaBar],market:PineChartSnapshot?=nil,onSave:@escaping(ChartDisplaySettings)->Void) {
-        _draft=State(initialValue:settings);self.type=type;self.kind=kind;self.bars=bars;self.market=market;self.onSave=onSave
+    init(settings:ChartDisplaySettings,type:MovingAverageType?,kind:ChartIndicatorKind?,market:PineChartSnapshot?=nil,onSave:@escaping(ChartDisplaySettings)->Void) {
+        _draft=State(initialValue:settings);self.type=type;self.kind=kind;self.market=market;self.onSave=onSave
     }
     var body:some View {
         ScrollView {

@@ -4,11 +4,6 @@ options:
   deploymentTarget:
     iOS: "18.0"
   createIntermediateGroups: true
-packages:
-  TradingChart:
-    path: Vendor/TradingChart
-  CandleKit:
-    path: .native-chart-deps/CandleKit
 settings:
   base:
     SWIFT_VERSION: "5.9"
@@ -21,11 +16,6 @@ targets:
       - path: App
       - path: ChartAssets
         type: folder
-    dependencies:
-      - package: TradingChart
-        product: TradingChart
-      - package: CandleKit
-        product: CandleKit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.huangenxu.futures

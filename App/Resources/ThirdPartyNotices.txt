@@ -47,4 +47,4 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-KLineChart 10.1.1: Apache License 2.0; upstream https://github.com/klinecharts/KLineChart; full license and NOTICE in ChartAssets/licenses when prepared.
+Vela and Vela-PineTS: upstream license and notice files in ChartAssets/Vela/licenses.

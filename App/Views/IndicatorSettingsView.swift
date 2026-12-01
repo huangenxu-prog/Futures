@@ -4,11 +4,9 @@ struct IndicatorSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.qihuiInPageStack) private var inPageStack
     @State private var draft:ChartDisplaySettings
-    let engine:QihuiChartEngine
     @State private var route:Route?
     private var backgroundStyle=MarketBackgroundStyle()
     let pineMarket: PineChartSnapshot?
-    let previewBars:[FormulaBar]
     let onSave:(ChartDisplaySettings)->Void
     var onExit:(()->Void)?=nil
     private enum Route:Hashable {
@@ -17,10 +15,8 @@ struct IndicatorSettingsView: View {
         case formula(UUID)
         case newFormula
     }
-    init(settings:ChartDisplaySettings,engine:QihuiChartEngine = .resolve(UserDefaults.standard.string(forKey:QihuiChartEngine.storageKey) ?? ""),previewBars:[FormulaBar]=[],pineMarket:PineChartSnapshot?=nil,onExit:(()->Void)?=nil,onSave:@escaping(ChartDisplaySettings)->Void) {
-        self.engine=engine
+    init(settings:ChartDisplaySettings,pineMarket:PineChartSnapshot?=nil,onExit:(()->Void)?=nil,onSave:@escaping(ChartDisplaySettings)->Void) {
         _draft=State(initialValue:settings)
-        self.previewBars=previewBars
         self.pineMarket=pineMarket
         self.onExit=onExit
         self.onSave=onSave
@@ -71,9 +67,9 @@ struct IndicatorSettingsView: View {
         .navigationDestination(item:$route) { current in
                 switch current {
                 case .average(let type):
-                    BuiltInIndicatorEditor(settings:draft,type:type,kind:nil,bars:previewBars,market:pineMarket,onSave:{ commit($0) })
+                    BuiltInIndicatorEditor(settings:draft,type:type,kind:nil,market:pineMarket,onSave:{ commit($0) })
                 case .builtIn(let kind):
-                    BuiltInIndicatorEditor(settings:draft,type:nil,kind:kind,bars:previewBars,market:pineMarket,onSave:{ commit($0) })
+                    BuiltInIndicatorEditor(settings:draft,type:nil,kind:kind,market:pineMarket,onSave:{ commit($0) })
                 case .formula(let id):
                     if let formula=draft.formulas.first(where:{$0.id==id}) { formulaEditor(formula) }
                 case .newFormula:

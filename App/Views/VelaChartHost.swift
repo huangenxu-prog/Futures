@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import UIKit
 
 /// Vela is the single live chart surface. Native code owns market transport,
 /// contract identity, history budget and settings; the official renderer and
@@ -30,15 +31,15 @@ struct VelaChartHost: View {
     @State private var error:String?
     @State private var fetching=false
     @State private var exhausted=false
-    private var timeframe:String {period==86400 ? "1D":period==604800 ? "1W":String(period/60)}
+    private var timeframe:String {period==86400 ? "1D":period==604800 ? "1W":period==2592000 ? "1M":String(period/60)}
     private var market:PineChartSnapshot {.init(symbol:symbol,period:period,tick:priceTick,multiplier:contractMultiplier,bars:window)}
     private var payload:VelaPayload {
         let dark=scheme == .dark
         return .init(symbol:symbol,timeframe:timeframe,bars:window.map(VelaBar.init),studies:settings.velaStudies,
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:hollow,
-            up:KLineChartCandidate.cssColor(CandleAppearance.color(candleUp,fallback:MarketPalette.up),dark:dark),
-            down:KLineChartCandidate.cssColor(CandleAppearance.color(candleDown,fallback:MarketPalette.down),dark:dark),
-            background:KLineChartCandidate.cssColor(backgroundStyle.surface,dark:dark))
+            up:VelaColor.css(CandleAppearance.color(candleUp,fallback:MarketPalette.up),dark:dark),
+            down:VelaColor.css(CandleAppearance.color(candleDown,fallback:MarketPalette.down),dark:dark),
+            background:VelaColor.css(backgroundStyle.surface,dark:dark))
     }
     var body:some View {
         VStack(spacing:0) {
@@ -68,7 +69,7 @@ struct VelaChartHost: View {
         }
         .onChange(of:settings){_,s in s.save()}
         .sheet(isPresented:$showingIndicatorSettings){
-            IndicatorSettingsView(settings:settings,engine:.tradingChart,previewBars:KLineIndicatorData.formulaBars(window),pineMarket:market){settings=$0}
+            IndicatorSettingsView(settings:settings,pineMarket:market){settings=$0}
         }
         .onDisappear{feed.detach(owner:owner)}
     }
@@ -118,7 +119,7 @@ struct VelaChartHost: View {
                     }
                 }
             }
-            Button{showingIndicatorSettings=true}label:{Image(systemName:"slider.horizontal.3").font(.system(size:14)).foregroundStyle(MarketPalette.ink).frame(width:34,height:32)}.buttonStyle(.plain)
+            Button{showingIndicatorSettings=true}label:{Image(systemName:"slider.horizontal.3").font(.system(size:14)).foregroundStyle(MarketPalette.ink).frame(width:34,height:32)}.buttonStyle(.plain).accessibilityLabel("指标参数设置")
 
         }
     }
@@ -253,9 +254,9 @@ struct VelaIndicatorPreview: View {
         let dark=scheme == .dark
         return .init(symbol:market.symbol,timeframe:timeframe,bars:market.bars.map(VelaBar.init),
             studies:studies,tick:market.tick,multiplier:market.multiplier,dark:dark,hollow:hollow,
-            up:KLineChartCandidate.cssColor(CandleAppearance.color(up,fallback:MarketPalette.up),dark:dark),
-            down:KLineChartCandidate.cssColor(CandleAppearance.color(down,fallback:MarketPalette.down),dark:dark),
-            background:KLineChartCandidate.cssColor(backgroundStyle.surface,dark:dark),drawingToolbar:false)
+            up:VelaColor.css(CandleAppearance.color(up,fallback:MarketPalette.up),dark:dark),
+            down:VelaColor.css(CandleAppearance.color(down,fallback:MarketPalette.down),dark:dark),
+            background:VelaColor.css(backgroundStyle.surface,dark:dark),drawingToolbar:false)
     }
     var body:some View {
         VStack(spacing:4) {
@@ -264,5 +265,16 @@ struct VelaIndicatorPreview: View {
             if let error {Text(error).font(.caption2).foregroundStyle(MarketPalette.muted).lineLimit(2)}
         }
         .onChange(of:studies){_,_ in error=nil}
+    }
+}
+
+
+/// Color conversion only; Vela owns all painting.
+enum VelaColor {
+    static func css(_ color:Color?,dark:Bool)->String {
+        let resolved=UIColor(color ?? .white).resolvedColor(with:UITraitCollection(userInterfaceStyle:dark ? .dark:.light))
+        var r:CGFloat=0,g:CGFloat=0,b:CGFloat=0,a:CGFloat=0
+        guard resolved.getRed(&r,green:&g,blue:&b,alpha:&a) else{return "#ffffff"}
+        return String(format:"#%02x%02x%02x",Int((r*255).rounded()),Int((g*255).rounded()),Int((b*255).rounded()))
     }
 }
