@@ -115,6 +115,26 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
       await window.qihuiUpdate({...small,symbol:'CZCE.MA702'});
       await until(()=>width()>=36&&width()<64,'Integer price axis did not contract');
       const narrow=width(),owner=chart;
+      // Capture actual canvas text geometry, not just configuration. The
+      // close label and master-axis tick labels share the same right edge.
+      const ops=[],proto=CanvasRenderingContext2D.prototype,fillText=proto.fillText;
+      proto.fillText=function(text,x,y,...rest){
+        if(this.canvas.closest('.qihui-detail') && /^-?\d+(?:\.\d+)?$/.test(String(text)) &&
+           x>=this.canvas.width/devicePixelRatio-narrow-2)
+          ops.push({text:String(text),align:this.textAlign,x,right:this.canvas.width/devicePixelRatio-8});
+        return fillText.call(this,text,x,y,...rest);
+      };
+      try{
+        await window.qihuiUpdate({...current,hollow:!current.hollow});
+        await delay(200);
+        await window.qihuiUpdate({...current,hollow:!current.hollow});
+        await delay(200);
+      }finally{proto.fillText=fillText}
+      const lastText=String(current.bars.at(-1).close);
+      if(!ops.some(o=>o.text===lastText&&o.align==='right'&&Math.abs(o.x-o.right)<1))
+        throw new Error('Last-price chip was not right aligned '+JSON.stringify(ops.slice(-12)));
+      if(!ops.some(o=>o.text!==lastText&&o.align==='right'&&Math.abs(o.x-o.right)<1))
+        throw new Error('Price ticks were not right aligned '+JSON.stringify(ops.slice(-12)));
       // A separate study pane uses the same measured gutter; its long signed
       // values must be included rather than clipped by the main price width.
       const sub={id:'wide-axis-study',title:'Wide axis probe',source:'//@version=6\nindicator("Wide axis probe",overlay=false)\nplot(close*100000-900000000,"Probe")',placement:'pane'};
