@@ -7,6 +7,7 @@ globalThis.qihuiPineProbe = async function(trendSource, macdSource) {
     const t = 1700000000000+i*1800000;
     return {open:c+0.4*Math.cos(i), high:c+1, low:c-1, close:c, volume:100+i, openTime:t, closeTime:t+1799999};
   });
+  assert([...new TextEncoder().encode('A买☀😀\ud800')].join(',')==='65,228,185,176,226,152,128,240,159,152,128,239,191,189','UTF8 encoder contract');
   const ctrl = new AbortController();
   let count=0;
   ctrl.signal.addEventListener('abort',()=>count++,{once:true});

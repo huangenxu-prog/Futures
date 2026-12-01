@@ -1,3 +1,22 @@
+// UTF-8 implementation for bare JSCore; replacement of unpaired surrogates
+// matches WHATWG TextEncoder. No native callbacks or browser/network access.
+if(typeof globalThis.TextEncoder==='undefined'){
+  globalThis.TextEncoder=class {
+    get encoding(){return 'utf-8';}
+    encode(input=''){
+      const out=[];
+      for(const ch of String(input)){
+        let n=ch.codePointAt(0);
+        if(n>=0xd800&&n<=0xdfff)n=0xfffd;
+        if(n<0x80)out.push(n);
+        else if(n<0x800)out.push(0xc0|(n>>6),0x80|(n&63));
+        else if(n<0x10000)out.push(0xe0|(n>>12),0x80|((n>>6)&63),0x80|(n&63));
+        else out.push(0xf0|(n>>18),0x80|((n>>12)&63),0x80|((n>>6)&63),0x80|(n&63));
+      }
+      return Uint8Array.from(out);
+    }
+  };
+}
 // Host adapter for bare JavaScriptCore. This is a compatibility shim, not a complete sandbox.
 // No network provider or native application objects are supplied.
 if (typeof globalThis.AbortController === 'undefined') {
