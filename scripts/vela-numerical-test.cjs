@@ -41,14 +41,18 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
     for(const file of ['vela.global.min.js','vela-pinets.global.min.js'])await page.addScriptTag({path:path.resolve('ChartAssets/Vela',file)});
     await page.addScriptTag({path:path.resolve('ChartAssets/Vela/bridge.js')});
     const firstFrame=await page.evaluate(async bars=>{
-      const p={symbol:'CZCE.MA701',timeframe:'15',bars:[],studies:[],tick:1,dark:true,hollow:true,up:'#ff0000',down:'#00ff00',background:'#111111',drawingToolbar:false};
+      const p={symbol:'CZCE.MA701',timeframe:'15',bars:[],studies:[],tick:1,dark:true,hollow:true,up:'#ff0000',down:'#00ff00',background:'#111111',drawingToolbar:false,compactDetail:true};
       await window.qihuiUpdate(p);
       await window.qihuiUpdate({...p,bars});
       const range=chart.getVisibleRange();
-      return {range,errors:window.nativeEvents.filter(e=>e.type==='error')};
+      return {range,config:chart.renderer.getConfig(),errors:window.nativeEvents.filter(e=>e.type==='error')};
     },bars);
     assert.ok(firstFrame.range&&firstFrame.range.to>firstFrame.range.from,'Real Vela initial snapshot did not create a visible range');
     assert.deepEqual(firstFrame.errors,[],'Real Vela bridge errors');
+    assert.equal(firstFrame.config.layout.background,'#111111');
+    assert.equal(firstFrame.config.grid.vertLines.color,'#191919');
+    assert.equal(firstFrame.config.grid.horzLines.color,'#191919');
+    assert.equal(firstFrame.config.priceScale.borderColor,'#111111');
     console.log('REAL_VELA_FIRST_FRAME_OK',firstFrame.range);
     const brtSource=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf8');
     const streaming=await page.evaluate(async({bars,brtSource})=>{

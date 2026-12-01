@@ -305,7 +305,7 @@ private struct InstrumentDetailPage: View {
     }
     private var periodSeconds: Int { QihuiPeriods.seconds[period] ?? 900 }
     var body: some View {
-        VStack(spacing: 3) {
+        VStack(spacing: 2) {
                 topBar
                 priceSummary
                 marketStatistics
@@ -544,7 +544,7 @@ private struct InstrumentDetailPage: View {
     private var priceSummary: some View {
         HStack(alignment: .center, spacing: 7) {
             Text(currentLast?.formatted() ?? "--")
-                .font(.system(size: 30, weight: .semibold, design: .rounded))
+                .font(.system(size: 29, weight: .semibold, design: .rounded))
                 .foregroundStyle(changeColor)
                 .monospacedDigit()
                 .lineLimit(1)
@@ -560,7 +560,7 @@ private struct InstrumentDetailPage: View {
             .lineLimit(1)
             .minimumScaleFactor(0.7)
             Button { showTermStructure = true } label: {
-                Image(systemName: "chart.xyaxis.line").font(.system(size: 19, weight: .medium))
+                Image(systemName: "chart.xyaxis.line").font(.system(size: 17, weight: .medium))
                     .foregroundStyle(MarketPalette.muted).frame(width: 30, height: 40)
                     .contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("期限结构")
@@ -626,7 +626,7 @@ private struct InstrumentDetailPage: View {
             actions
         }
         .padding(.horizontal, 7)
-        .padding(.vertical, 4)
+        .padding(.vertical, 3)
         .overlay(alignment: .top) { quoteSeparator }
         .overlay(alignment: .bottom) { quoteSeparator }
     }
@@ -684,7 +684,7 @@ private struct InstrumentDetailPage: View {
     }
 
     private var quoteSeparator: some View {
-        Rectangle().fill(backgroundStyle.divider).frame(height: 0.5)
+        Rectangle().fill(backgroundStyle.divider.opacity(0.42)).frame(height: 0.5)
     }
 
     private func smallQuote(_ label: String, _ value: String, _ tint: Color) -> some View {

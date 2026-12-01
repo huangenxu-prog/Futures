@@ -50,7 +50,7 @@ struct VelaChartHost: View {
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:hollow,
             up:VelaColor.css(CandleAppearance.color(candleUp,fallback:MarketPalette.up),dark:dark),
             down:VelaColor.css(CandleAppearance.color(candleDown,fallback:MarketPalette.down),dark:dark),
-            background:VelaColor.css(backgroundStyle.surface,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),secondaryHistory:!isReplay && isInteractive && scene == .active,viewportProbe:viewportProbe,hostAttribution:true,drawingCommand:drawingCommand)
+            background:VelaColor.css(backgroundStyle.surface,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),secondaryHistory:!isReplay && isInteractive && scene == .active,viewportProbe:viewportProbe,hostAttribution:true,drawingCommand:drawingCommand,compactDetail:!isReplay)
     }
     var body:some View {
         VStack(spacing:0) {
@@ -135,7 +135,8 @@ struct VelaChartHost: View {
                     }
                 }
             }
-            Button{showingIndicatorSettings=true}label:{Image(systemName:"slider.horizontal.3").font(.system(size:14)).foregroundStyle(MarketPalette.ink).frame(width:34,height:32)}.buttonStyle(.plain).accessibilityLabel("指标参数设置")
+            if !isReplay { Rectangle().fill(backgroundStyle.divider.opacity(0.55)).frame(width:0.5,height:18) }
+            Button{showingIndicatorSettings=true}label:{Image(systemName:"slider.horizontal.3").font(.system(size:15)).foregroundStyle(MarketPalette.ink).frame(width:34,height:32)}.buttonStyle(.plain).accessibilityLabel("指标参数设置")
             if !isReplay { drawingMenu }
             if !personalChart { VelaAttributionLink() }
 
@@ -160,9 +161,9 @@ struct VelaChartHost: View {
                 Button("清空当前合约画线",systemImage:"trash.slash",role:.destructive){confirmClearDrawings=true}
             }
         } label:{
-            Label("画线",systemImage:"pencil.tip")
-                .font(.system(size:12,weight:.medium)).foregroundStyle(MarketPalette.ink)
-                .fixedSize().frame(height:32)
+            Image(systemName:"chart.line.uptrend.xyaxis")
+                .font(.system(size:16,weight:.medium)).foregroundStyle(MarketPalette.ink)
+                .frame(width:30,height:32).contentShape(Rectangle())
         }.accessibilityLabel("图表画线工具")
     }
 }
@@ -212,6 +213,7 @@ struct VelaPayload:Codable,Equatable {
     var viewportProbe:Bool = false
     var hostAttribution:Bool = false
     var drawingCommand:VelaDrawingCommand? = nil
+    var compactDetail:Bool = false
 }
 
 struct VelaSurface:UIViewRepresentable {

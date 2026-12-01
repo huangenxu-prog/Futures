@@ -33,7 +33,7 @@ vm.runInContext(fs.readFileSync('ChartAssets/Vela/bridge.js','utf8'),ctx);
 const bar=(time,close)=>({time,open:3200,high:Math.max(3200,close),low:Math.min(3200,close),close,volume:100});
 const wait=()=>new Promise(r=>setImmediate(r));
 (async()=>{
- let p={symbol:'CZCE.MA701',timeframe:'15',secondaryHistory:true,bars:[bar(1700000000000,3200),bar(1700000900000,3201)],studies:[],tick:1,dark:true,up:'#ff0000',down:'#00ff00',background:'#111111'};
+ let p={symbol:'CZCE.MA701',timeframe:'15',secondaryHistory:true,bars:[bar(1700000000000,3200),bar(1700000900000,3201)],studies:[],tick:1,dark:true,up:'#ff0000',down:'#00ff00',background:'#111111',compactDetail:true};
  // Acknowledgement must wait for actual chart initialization.
  let release;
  readyGate=new Promise(resolve=>{release=resolve});
@@ -45,6 +45,19 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(applied,true);
  assert.equal(builds,1);assert.equal(chart.rows.length,2);assert.equal(chart.options.drawings.toolbar,true);
  assert.equal(chart.config.candles.bodyVisible,true);
+ assert.equal(chart.config.layout.background,p.background);
+ assert.equal(chart.config.priceScale.borderColor,p.background);
+ assert.equal(chart.config.grid.vertLines.color,chart.config.grid.horzLines.color);
+ assert.equal(chart.config.grid.vertLines.color,'#191919');
+ const price=chart.options.formatters.price;
+ const fmt=(v,mode='price',surface='priceAxis')=>price(Number(v),{mode,surface,fallback:()=>v});
+ assert.equal(fmt('3206.00'),'3206');
+ assert.equal(fmt('782.68'),'782.68');
+ assert.equal(fmt('3208.10'),'3208.1');
+ assert.equal(fmt('4.34'),'4.34');
+ assert.equal(fmt('-3.20'),'-3.2');
+ assert.equal(fmt('2.00','percent'),'2.00');
+ assert.equal(fmt('4.00','price','legend'),'4.00');
  p={...p,drawingPersistence:true,drawingToolbar:false,hostAttribution:true,drawingCommand:{id:'draw-one',action:'hline'}};
  // A native command is consumed once and never repeated on ordinary ticks.
  ctx.window.qihuiUpdate(p);await wait();assert.equal(chart.tool,'hline');assert.equal(chart.toolWrites,1);

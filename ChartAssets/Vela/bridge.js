@@ -177,12 +177,45 @@ const provider={
     subscribers.add(onBar);return ()=>subscribers.delete(onBar);
   }
 };
+// Visual-only detail theme: the host's exact surface also drives native canvas
+// chrome, not just the surrounding HTML. Keep the pinned Vela renderer.
+function mixSurface(hex, toward, amount){
+  if(!/^#[0-9a-f]{6}$/i.test(hex))return hex;
+  const channels=[1,3,5].map(i=>Math.round(parseInt(hex.slice(i,i+2),16)*(1-amount)+toward*amount));
+  return '#'+channels.map(v=>v.toString(16).padStart(2,'0')).join('');
+}
+function detailTheme(p){
+  if(!p.compactDetail)return p.dark?'dark':'light';
+  const toward=p.dark?255:0;
+  return {background:p.background,textColor:p.dark?'#aab4c3':'#526074',
+    gridColor:mixSurface(p.background,toward,p.dark?0.035:0.06),
+    borderColor:mixSurface(p.background,toward,p.dark?0.025:0.045),
+    upColor:p.up,downColor:p.down,fontFamily:'-apple-system, BlinkMacSystemFont, sans-serif'};
+}
+// Strip ONLY trailing fractional zeroes in price-axis labels. Do not round
+// fractional exchange ticks or indicator values, and leave percent mode intact.
+function detailPrice(value,ctx){
+  const fallback=ctx.fallback();
+  if(!current?.compactDetail||ctx.mode!=='price'||!['priceAxis','lastPrice','crosshair'].includes(ctx.surface))return fallback;
+  return fallback.replace(/(\.\d*?[1-9])0+$|\.0+$/,'$1');
+}
 function settings(p){
-  chart.setTheme(p.dark?'dark':'light');
+  chart.setTheme(detailTheme(p));
   chart.renderer.set({upColor:p.up,downColor:p.down,timezone:'Asia/Shanghai',animLiveBar:0});
   // Vela 0.10.20 supports one body visibility flag for both directions.
   // Preserve opaque up/down colors for legend and last-price labels.
-  chart.renderer.applyConfig({candles:{bodyVisible:!p.hollow,borderVisible:!!p.hollow,borderUpColor:p.up,borderDownColor:p.down}});
+  const cosmetics={candles:{bodyVisible:!p.hollow,borderVisible:!!p.hollow,borderUpColor:p.up,borderDownColor:p.down}};
+  if(p.compactDetail){
+    const theme=detailTheme(p);
+    Object.assign(cosmetics,{
+      layout:{background:theme.background,textColor:theme.textColor,fontFamily:theme.fontFamily,fontSize:11},
+      grid:{vertLines:{visible:true,color:theme.gridColor},horzLines:{visible:true,color:theme.gridColor}},
+      priceScale:{borderColor:p.background},
+      panes:{separatorColor:theme.borderColor}
+    });
+  }
+  chart.renderer.applyConfig(cosmetics);
+  document.body.className=p.compactDetail?'qihui-detail':'';
   if(p.hostAttribution)chart.renderer.set('attribution',false);
   document.body.style.background=p.background;
 }
@@ -221,7 +254,7 @@ async function build(p){
   subscribers.clear();studies.clear();
   const initial=p.bars.slice(-100);
   chart=new Vela.Vela('#chart',{symbol:'TQ:'+p.symbol,timeframe:p.timeframe,bars:p.bars.length,live:true,
-    theme:p.dark?'dark':'light',upColor:p.up,downColor:p.down,animations:{intro:false,liveBar:false},
+    theme:detailTheme(p),formatters:{price:detailPrice},upColor:p.up,downColor:p.down,animations:{intro:false,liveBar:false},
     ...(initial.length?{visibleRange:{from:initial[0].time,to:initial.at(-1).time}}:{}),
     drawings:{toolbar:p.drawingToolbar!==false,clearOnSymbolChange:true}});
   chart.registerEngine('pine',new VelaPinets.PineWorkerEngine());
@@ -294,7 +327,7 @@ async function apply(p){
   // A correction may affect only open interest; OHLCV deduplication in
   // Vela must not prevent this field from repainting.
   for(const refresh of oiRefresh)refresh();
-  if(old.dark!==p.dark||old.hollow!==p.hollow||old.up!==p.up||old.down!==p.down||old.background!==p.background)settings(p);
+  if(old.dark!==p.dark||old.hollow!==p.hollow||old.up!==p.up||old.down!==p.down||old.background!==p.background||old.compactDetail!==p.compactDetail)settings(p);
   if(studyListKey(old.studies)!==studyListKey(p.studies))syncStudies(p.studies);
 }
 // One application at a time; native waits for the tagged completion message.
