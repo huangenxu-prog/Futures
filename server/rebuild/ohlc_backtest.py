@@ -111,7 +111,10 @@ def run(request:Request):
 
         def close_orders(self,r):
             for order in r.get("protective",[]):
-                if order.alive(): self.cancel(order)
+                if order.alive():
+                    self.cancel(order)
+                    if order.alive():
+                        raise RuntimeError("protective cancellation not acknowledged")
             r["protective"]=[]
 
         def flatten(self,r,reason):
@@ -179,12 +182,19 @@ def run(request:Request):
         def protect(self,r):
             # Standard broker stop/limit OCO, active from the next bar.
             # No synthetic intrabar fill on the entry candle.
+            if self.position.size != r["side"]*p.lots:
+                raise RuntimeError("protective size differs from broker position")
             fn=self.sell if r["side"]>0 else self.buy
-            stop=fn(size=p.lots,exectype=bt.Order.Stop,price=r["stop"],tradeid=r["id"])
+            # Backtrader 1.9.78 queues ordinary submissions before acceptance.
+            # cancel() only removes accepted pending orders. These strictly
+            # position-reducing OCO orders must be immediately cancellable,
+            # including a break-even replacement on the entry candle.
+            # Entries and explicit closing orders retain normal broker checks.
+            stop=fn(size=p.lots,exectype=bt.Order.Stop,price=r["stop"],tradeid=r["id"],_checksubmit=False)
             stop.addinfo(role="exit",reason="盈利回撤归零" if r["armed"] else "止损")
             r["protective"]=[stop]
             if r["initialTarget"] is not None:
-                target=fn(size=p.lots,exectype=bt.Order.Limit,price=r["initialTarget"],oco=stop,tradeid=r["id"])
+                target=fn(size=p.lots,exectype=bt.Order.Limit,price=r["initialTarget"],oco=stop,tradeid=r["id"],_checksubmit=False)
                 target.addinfo(role="exit",reason="止盈")
                 r["protective"].append(target)
 
@@ -241,6 +251,8 @@ def run(request:Request):
     final=float(broker.getvalue())
     if not math.isfinite(final) or len(result.equity)!=len(bars)-request.startIndex:
         raise RuntimeError("invalid broker result")
+    if not math.isclose(final,p.initial+sum(t["net"] for t in result.trades),rel_tol=1e-9,abs_tol=1e-6):
+        raise RuntimeError("realized P&L does not reconcile with broker")
     return dict(engine="Backtrader",initial=p.initial,final=final,
                 trades=result.trades,equity=result.equity,
                 maxDrawdown=float(result.analyzers.drawdown.get_analysis().max.drawdown)/100,

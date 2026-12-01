@@ -62,3 +62,24 @@ def test_native_margin_and_flat_account_conservation():
     assert r["trades"][0]["fees"]==pytest.approx(8)
     assert r["final"]==pytest.approx(r["initial"]+sum(t["net"] for t in r["trades"]))
     assert r["equity"][-1]==pytest.approx(r["final"])
+
+
+@pytest.mark.parametrize("side",[1,-1])
+@pytest.mark.parametrize("break_even",[False,True])
+def test_cancel_protection_before_next_broker_cycle(side,break_even):
+    # A signal closes the position immediately after entry, before the first
+    # protection can execute. Entry-bar profit may also replace the stop.
+    prices=[100,100,103,103,103,103,103]
+    bars=[Bar(time=1700000000+i*900,open=float(c),high=float(c+1),low=float(c-1),close=float(c),volume=10) for i,c in enumerate(prices)]
+    bars[2]=Bar(time=bars[2].time,open=103.,high=106.,low=100.,close=103.+side*2,volume=10)
+    bars[3]=Bar(time=bars[3].time,open=103.,high=120.,low=85.,close=103.,volume=10)
+    sig=[Signal() for _ in bars]
+    sig[1]=Signal(long=side==1,short=side==-1)
+    sig[2]=Signal(exit=True)
+    req=fixture(bars=bars,signals=sig)
+    req.parameters=req.parameters.model_copy(update={"targetR":1.5,"breakEvenAfterProfit":break_even,"feePerSide":0.})
+    r=run(req)
+    assert len(r["trades"])==1
+    assert r["trades"][0]["exitIndex"]==3
+    assert r["trades"][0]["reason"]=="信号平仓"
+    assert r["final"]==pytest.approx(r["initial"]+sum(t["net"] for t in r["trades"]))
