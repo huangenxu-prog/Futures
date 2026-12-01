@@ -68,24 +68,22 @@ final class DetailPagerUITests: XCTestCase {
         }
     }
 
-    // Read the same visible time range that VoiceOver announces on the chart.
-    private func visibleMinutes() throws -> Double {
-        let chart = app.otherElements.matching(NSPredicate(format: "label == %@", "K线图")).firstMatch
-        let spoken = try XCTUnwrap(chart.value as? String)
-        let pattern = try NSRegularExpression(pattern: #"\d{2}/\d{2} \d{2}:\d{2}"#)
-        let matches = pattern.matches(in: spoken, range: NSRange(spoken.startIndex..., in: spoken))
-        XCTAssertEqual(matches.count, 2, spoken)
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "yyyy/MM/dd HH:mm"
-        let dates = try matches.map { match in
-            let range = try XCTUnwrap(Range(match.range, in: spoken))
-            return try XCTUnwrap(formatter.date(from: "2024/" + String(spoken[range])))
+    // The debug-only diagnostic is fed by Vela's actual viewport event.
+    private func visibleRange() throws -> (Double,Double) {
+        let chart=app.staticTexts["vela.viewport"]
+        XCTAssertTrue(chart.waitForExistence(timeout:10))
+        let ready=NSPredicate { _,_ in
+            let parts=chart.label.split(separator:",").compactMap{Double($0)}
+            return parts.count==2 && parts[1]>parts[0]
         }
-        let start = try XCTUnwrap(dates.first)
-        let end = try XCTUnwrap(dates.last)
-        return end.timeIntervalSince(start) / 60
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:ready,object:nil)],timeout:10),.completed)
+        let parts=chart.label.split(separator:",").compactMap{Double($0)}
+        XCTAssertEqual(parts.count,2)
+        return (parts[0],parts[1])
+    }
+    private func visibleMinutes() throws -> Double {
+        let range=try visibleRange()
+        return (range.1-range.0)/60000
     }
 
     func testChartInputAndPaging() throws {
@@ -115,8 +113,14 @@ final class DetailPagerUITests: XCTestCase {
         print("Chart window in minutes before and after pinch:", before, after)
         XCTAssertGreaterThan(after, 0)
         XCTAssertLessThan(after, before)
+        let latest=try visibleRange()
         drag(0.22, 0.49, to: 0.77, 0.49)
-        XCTAssertTrue(app.buttons["回到最新K线"].waitForExistence(timeout: 5))
+        let older=NSPredicate { _,_ in
+            guard let range=try? self.visibleRange() else{return false}
+            return range.1<latest.1
+        }
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:older,object:nil)],timeout:5),.completed,
+                       "Horizontal pan must move the real Vela viewport toward older bars")
         verify(0)
         XCUIDevice.shared.press(.home)
         app.activate()

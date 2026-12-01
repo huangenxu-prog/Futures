@@ -31,6 +31,14 @@ struct VelaChartHost: View {
     @State private var error:String?
     @State private var fetching=false
     @State private var exhausted=false
+    @State private var testViewport=""
+    private var viewportProbe:Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("-detail-pager-ui-test")
+        #else
+        return false
+        #endif
+    }
     private var timeframe:String {period==86400 ? "1D":period==604800 ? "1W":period==2592000 ? "1M":String(period/60)}
     private var market:PineChartSnapshot {.init(symbol:symbol,period:period,tick:priceTick,multiplier:contractMultiplier,bars:window)}
     private var payload:VelaPayload {
@@ -39,7 +47,7 @@ struct VelaChartHost: View {
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:hollow,
             up:VelaColor.css(CandleAppearance.color(candleUp,fallback:MarketPalette.up),dark:dark),
             down:VelaColor.css(CandleAppearance.color(candleDown,fallback:MarketPalette.down),dark:dark),
-            background:VelaColor.css(backgroundStyle.surface,dark:dark),drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),secondaryHistory:!isReplay && isInteractive && scene == .active)
+            background:VelaColor.css(backgroundStyle.surface,dark:dark),drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),secondaryHistory:!isReplay && isInteractive && scene == .active,viewportProbe:viewportProbe)
     }
     var body:some View {
         VStack(spacing:0) {
@@ -51,7 +59,11 @@ struct VelaChartHost: View {
                     if let newest=window.last,newest.time==bar {
                         if isReplay {onReplayApplied?(newest,ms)}
                     }
-                }).frame(maxHeight:.infinity)
+                },onViewport:{from,to in testViewport="\(from),\(to)"}).frame(maxHeight:.infinity)
+            #if DEBUG
+            // Expose the real Vela viewport to XCTest, not a second chart model.
+            if viewportProbe {Text(testViewport).font(.system(size:8)).accessibilityIdentifier("vela.viewport")}
+            #endif
             if let error {Text(error).font(.caption2).foregroundStyle(MarketPalette.muted).lineLimit(2)}
             toolbar.padding(.horizontal,6)
         }.background(backgroundStyle.surface)
@@ -143,6 +155,7 @@ struct VelaPayload:Codable,Equatable {
     var drawingPersistence:Bool = false
     var drawingDocument:String? = nil
     var secondaryHistory:Bool = false
+    var viewportProbe:Bool = false
 }
 
 struct VelaSurface:UIViewRepresentable {
@@ -153,6 +166,7 @@ struct VelaSurface:UIViewRepresentable {
     let onHistory:(Int64,Int) async throws -> [VelaBar]
     let onSwipe:(Int)->Void
     let onApplied:(Int64,Double)->Void
+    var onViewport:((Int64,Int64)->Void)? = nil
     func makeCoordinator()->Coordinator{Coordinator(self)}
     func makeUIView(context:Context)->WKWebView{
         let c=WKWebViewConfiguration()
@@ -241,6 +255,11 @@ struct VelaSurface:UIViewRepresentable {
             guard !closed,message.frameInfo.isMainFrame,let event=message.body as? [String:Any],let type=event["type"] as? String else{return}
             switch type {
             case "crosshair":parent.onCrosshair((event["time"] as? NSNumber).map{$0.int64Value/1000})
+            case "viewport":
+                guard parent.payload.viewportProbe,
+                      let from=event["from"] as? NSNumber,let to=event["to"] as? NSNumber,
+                      from.int64Value<to.int64Value else{return}
+                parent.onViewport?(from.int64Value,to.int64Value)
             case "error":parent.onError(event["message"] as? String)
             case "swipe":if parent.interactive,let n=event["direction"] as? Int {parent.onSwipe(n)}
             case "drawings":

@@ -1,12 +1,13 @@
 name: Detail pager UI regression
 on:
   push:
-    branches: [test]
-    paths: ['App/Views/InstrumentDetailView.swift', 'App/Views/LightMarketView.swift', 'Tests/DetailPagerUITests/**', 'project.yml', '.github/workflows/detail-pager-ui.yml']
+    branches: [rebuild/pinets-pilot]
+    paths: ['App/Views/InstrumentDetailView.swift', 'App/Views/LightMarketView.swift', 'App/Views/VelaChartHost.swift', 'ChartAssets/Vela/**', 'Tests/DetailPagerUITests/**', 'project.yml', '.github/workflows/detail-pager-ui.yml']
   workflow_dispatch:
 
 jobs:
   simulator:
+    if: github.ref == 'refs/heads/rebuild/pinets-pilot'
     runs-on: macos-26
     timeout-minutes: 40
     steps:

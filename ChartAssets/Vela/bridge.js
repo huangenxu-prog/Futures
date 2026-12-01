@@ -221,6 +221,9 @@ async function build(p){
     drawings:{toolbar:p.drawingToolbar!==false,clearOnSymbolChange:true}});
   chart.registerEngine('pine',new VelaPinets.PineWorkerEngine());
   chart.onCrosshairMove(e=>post('crosshair',{time:e.time??null}));
+  if(p.viewportProbe)chart.on('viewport:changed',({from,to})=>{
+    if(Number.isFinite(from)&&Number.isFinite(to)&&from<to)post('viewport',{from,to});
+  });
   chart.on('indicator:error',({error})=>post('error',{message:String(error?.message||error)}));
   chart.data.registerProvider('TQ',provider);
   await chart.ready();
