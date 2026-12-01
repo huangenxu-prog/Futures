@@ -49,6 +49,21 @@ struct VelaStudySelfTest {
         averages.activeAverages=[.ema];averages.toolbarAverages=[.ema]
         let lines=averages.velaStudies.filter{$0.id.hasPrefix("ma.")}
         precondition(!lines.isEmpty && lines.allSatisfy{$0.source.contains("ta.ema(") && $0.source.contains("color=#") && !$0.source.contains("rgba(")})
+        let row=averages.additionalAverages.first{$0.type == .ema}!
+        let key=row.id.uuidString
+        averages.averageColors[key]="F1C400"
+        averages.averageWidths[key]=2.5
+        averages.averageLineTypes[key]="dash"
+        let styled=averages.velaStudies.first{$0.id=="ma."+key}!
+        precondition(styled.source.contains("color=#F1C400FF"))
+        precondition(styled.source.contains("linewidth=2.50"))
+        precondition(styled.source.contains("linestyle=plot.linestyle_dashed"))
+        averages.averageLineTypes[key]="dot"
+        precondition(averages.velaStudies.first{$0.id=="ma."+key}!.source.contains("linestyle=plot.linestyle_dotted"))
+        averages.averageLineTypes[key]="solid"
+        precondition(averages.velaStudies.first{$0.id=="ma."+key}!.source.contains("linestyle=plot.linestyle_solid"))
+        let kdj=studies.first{$0.id=="kdj"}!.source
+        precondition(kdj.contains("bar_index<8?na") && kdj.contains("d:=na(k)?na:"))
         precondition(FormulaLineColor(hex:"FF0000")?.pineLiteral=="#FF0000FF")
         print("Vela study source, native placement and Pine-only preference migration passed")
     }
