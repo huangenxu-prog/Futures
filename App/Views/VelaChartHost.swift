@@ -39,7 +39,7 @@ struct VelaChartHost: View {
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:hollow,
             up:VelaColor.css(CandleAppearance.color(candleUp,fallback:MarketPalette.up),dark:dark),
             down:VelaColor.css(CandleAppearance.color(candleDown,fallback:MarketPalette.down),dark:dark),
-            background:VelaColor.css(backgroundStyle.surface,dark:dark),drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol))
+            background:VelaColor.css(backgroundStyle.surface,dark:dark),drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),secondaryHistory:!isReplay && isInteractive)
     }
     var body:some View {
         VStack(spacing:0) {
@@ -142,6 +142,7 @@ struct VelaPayload:Codable,Equatable {
     var drawingToolbar:Bool = true
     var drawingPersistence:Bool = false
     var drawingDocument:String? = nil
+    var secondaryHistory:Bool = false
 }
 
 struct VelaSurface:UIViewRepresentable {
@@ -174,6 +175,7 @@ struct VelaSurface:UIViewRepresentable {
     }
     static func dismantleUIView(_ view:WKWebView,coordinator:Coordinator){
         coordinator.closed=true
+        coordinator.cancelSecondary()
         view.configuration.userContentController.removeScriptMessageHandler(forName:"qihuiVela")
         view.stopLoading()
     }
@@ -182,12 +184,18 @@ struct VelaSurface:UIViewRepresentable {
         weak var web:WKWebView?
         var ready=false,busy=false,closed=false
         var sent:VelaPayload?
+        private var secondaryTasks:[Int:Task<Void,Never>]=[:]
+        func cancelSecondary(){
+            for task in secondaryTasks.values{task.cancel()}
+            secondaryTasks.removeAll()
+        }
         init(_ parent:VelaSurface){self.parent=parent}
         func flush(){
             guard ready,!busy,!closed,let web else{return}
             if sent != parent.payload {
                 let snapshot=parent.payload
                 guard let data=try? JSONEncoder().encode(snapshot) else{return}
+                if let sent, sent.symbol != snapshot.symbol || sent.timeframe != snapshot.timeframe || !snapshot.secondaryHistory {cancelSecondary()}
                 sent=snapshot;busy=true
                 let started=ProcessInfo.processInfo.systemUptime
                 web.evaluateJavaScript("window.qihuiUpdate("+String(decoding:data,as:UTF8.self)+")"){[weak self] _,failure in
@@ -201,10 +209,14 @@ struct VelaSurface:UIViewRepresentable {
             }
 
         }
+        private func replySecondary(_ id:Int,rows:[VelaBar],failed:Bool){
+            guard let data=try? JSONEncoder().encode(rows) else{return}
+            web?.evaluateJavaScript("window.qihuiSecondaryHistory(\(id),"+String(decoding:data,as:UTF8.self)+",\(failed))",completionHandler:nil)
+        }
         func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!){ready=true;flush()}
         func webView(_ webView:WKWebView,didFail navigation:WKNavigation!,withError error:Error){parent.onError(error.localizedDescription)}
         func webView(_ webView:WKWebView,didFailProvisionalNavigation navigation:WKNavigation!,withError error:Error){parent.onError(error.localizedDescription)}
-        func webViewWebContentProcessDidTerminate(_ webView:WKWebView){ready=false;busy=false;sent=nil;webView.reload()}
+        func webViewWebContentProcessDidTerminate(_ webView:WKWebView){cancelSecondary();ready=false;busy=false;sent=nil;webView.reload()}
         func webView(_ webView:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping(WKNavigationActionPolicy)->Void){
             if action.request.url?.isFileURL==true {decisionHandler(.allow);return}
             decisionHandler(.cancel)
@@ -221,6 +233,33 @@ struct VelaSurface:UIViewRepresentable {
                       let symbol=event["symbol"] as? String,symbol==parent.payload.symbol,
                       let document=event["document"] as? String else{return}
                 VelaDrawingStore.save(document,symbol:symbol)
+            case "secondaryHistory":
+                guard let id=event["id"] as? Int else{return}
+                let symbol=event["symbol"] as? String ?? ""
+                let timeframe=event["timeframe"] as? String ?? ""
+                let period=VelaSecondaryHistory.period(timeframe)
+                let from=(event["from"] as? NSNumber)?.int64Value
+                let to=(event["to"] as? NSNumber)?.int64Value
+                let count=max(1,min(1200,event["count"] as? Int ?? 500))
+                guard parent.payload.secondaryHistory,symbol==parent.payload.symbol,
+                      let period,secondaryTasks.count<4,secondaryTasks[id]==nil,
+                      VelaSecondaryHistory.validRange(from:from,to:to) else{
+                    replySecondary(id,rows:[],failed:true);return
+                }
+                let mainTimeframe=parent.payload.timeframe
+                secondaryTasks[id]=Task { @MainActor [weak self] in
+                    guard let self,!closed else{return}
+                    defer{secondaryTasks.removeValue(forKey:id)}
+                    do{
+                        let bars=try await VelaSecondaryHistory.fetch(symbol:symbol,period:period,from:from,to:to,count:count)
+                        try Task.checkCancellation()
+                        guard !closed,parent.payload.secondaryHistory,parent.payload.symbol==symbol,
+                              parent.payload.timeframe==mainTimeframe else{return}
+                        replySecondary(id,rows:bars,failed:false)
+                    }catch{
+                        if !Task.isCancelled && !closed{replySecondary(id,rows:[],failed:true)}
+                    }
+                }
             case "history":
                 guard let id=event["id"] as? Int,let before=event["before"] as? NSNumber else{return}
                 let count=max(5,min(300,event["count"] as? Int ?? 300))
@@ -301,5 +340,55 @@ private enum VelaDrawingStore {
               let data=document.data(using:.utf8),
               (try? JSONSerialization.jsonObject(with:data)) is [String:Any] else{return}
         UserDefaults.standard.set(document,forKey:prefix+symbol)
+    }
+}
+
+
+/// Read-only secondary-series transport. No client aggregation and no
+/// substitution of the primary timeframe. Historical replay is deliberately
+/// excluded so a request cannot leak present-day data into replay.
+private enum VelaSecondaryHistory {
+    static func period(_ timeframe:String)->Int? {
+        switch timeframe {
+        case "1":return 60
+        case "3":return 180
+        case "5":return 300
+        case "10":return 600
+        case "15":return 900
+        case "30":return 1800
+        case "60":return 3600
+        case "120":return 7200
+        case "D","1D":return 86400
+        case "W","1W":return 604800
+        case "M","1M":return 2592000
+        default:return nil
+        }
+    }
+    static func validRange(from:Int64?,to:Int64?)->Bool {
+        let maxTime:Int64=4_102_444_800_000
+        guard [from,to].compactMap({$0}).allSatisfy({$0>0 && $0<=maxTime}) else{return false}
+        return from==nil || to==nil || from!<=to!
+    }
+    static func fetch(symbol:String,period:Int,from:Int64?,to:Int64?,count:Int) async throws->[VelaBar] {
+        let now=Int64(Date().timeIntervalSince1970)
+        let upper=min(now,to.map{$0/1000} ?? now)
+        let lower=from.map{($0+999)/1000} ?? 0
+        var rows:[MarketBar]
+        if upper<now-Int64(period) {
+            rows=try await MarketDataService.fetchOlder(symbol:symbol,period:period,before:upper+1,count:min(300,max(5,count)),depth:8964)
+        }else{
+            rows=try await MarketDataService.fetch(symbol:symbol,period:period,count:min(500,max(5,count)),requirePeriod:true)
+        }
+        guard zip(rows,rows.dropFirst()).allSatisfy({$0.0.time<$0.1.time}) else{throw MarketDataError.invalidResponse}
+        for _ in 0..<4 {
+            try Task.checkCancellation()
+            let selected=rows.filter{$0.time>=lower && $0.time<=upper}
+            guard selected.count<count,let first=rows.first?.time,first>lower else{break}
+            let page=try await MarketDataService.fetchOlder(symbol:symbol,period:period,before:first,
+                count:min(300,max(5,count-selected.count)),depth:8964)
+            guard !page.isEmpty else{break}
+            rows=page+rows
+        }
+        return rows.filter{$0.time>=lower && $0.time<=upper}.suffix(count).map(VelaBar.init)
     }
 }

@@ -33,7 +33,7 @@ vm.runInContext(fs.readFileSync('ChartAssets/Vela/bridge.js','utf8'),ctx);
 const bar=(time,close)=>({time,open:3200,high:Math.max(3200,close),low:Math.min(3200,close),close,volume:100});
 const wait=()=>new Promise(r=>setImmediate(r));
 (async()=>{
- let p={symbol:'CZCE.MA701',timeframe:'15',bars:[bar(1700000000000,3200),bar(1700000900000,3201)],studies:[],tick:1,dark:true,up:'#ff0000',down:'#00ff00',background:'#111111'};
+ let p={symbol:'CZCE.MA701',timeframe:'15',secondaryHistory:true,bars:[bar(1700000000000,3200),bar(1700000900000,3201)],studies:[],tick:1,dark:true,up:'#ff0000',down:'#00ff00',background:'#111111'};
  ctx.window.qihuiUpdate(p);await wait();
  assert.equal(builds,1);assert.equal(chart.rows.length,2);assert.equal(chart.options.drawings.toolbar,true);
  assert.equal(chart.config.candles.bodyVisible,true);
@@ -62,6 +62,18 @@ const wait=()=>new Promise(r=>setImmediate(r));
  ctx.window.qihuiUpdate(p);await wait();
  assert.equal(native.output.series[0].points[0].value,135);assert.equal(builds,1);
  p={...p,studies:[]};ctx.window.qihuiUpdate(p);await wait();assert.equal(chart.handles.length,0);
+ // Cross-period requests use their own source and coalesce identical reads.
+ const x=chart.provider.getBars(p.symbol,'60',{limit:2});
+ const y=chart.provider.getBars(p.symbol,'1h',{limit:2});
+ await wait();
+ const remote=messages.filter(m=>m.type==='secondaryHistory');
+ assert.equal(remote.length,1);assert.equal(remote[0].timeframe,'60');assert.equal(remote[0].symbol,p.symbol);
+ ctx.window.qihuiSecondaryHistory(remote[0].id,[bar(1700000000000,4000),bar(1700003600000,4001)],false);
+ for(const rows of await Promise.all([x,y]))assert.equal(rows[1].close,4001);
+ await assert.rejects(chart.provider.getBars('OTHER','60',{limit:2}),/当前合约/);
+ await assert.rejects(chart.provider.getBars(p.symbol,'2M',{limit:2}),/已接入周期/);
+ const pendingSecondary=chart.provider.getBars(p.symbol,'5',{limit:2});
+ const cancelledSecondary=assert.rejects(pendingSecondary,/已失效/);
  // Partial overlap: the original provider returned only the cached half.
  const oldest=p.bars[0].time,earlier=oldest-900000;
  const overlapping=chart.provider.getBars(p.symbol,p.timeframe,{from:earlier,to:oldest,limit:2});
@@ -87,7 +99,7 @@ const wait=()=>new Promise(r=>setImmediate(r));
  ctx.window.qihuiUpdate({...q,bars:[bar(oldest,5000)]});await wait();
  assert.equal(builds,2);assert.equal(chart.rows[0].close,5000);assert.equal(chart.options.drawings.toolbar,false);
  ctx.window.qihuiHistory(requests[2].id,[bar(earlier-1800000,3197)],false);
- await rejected;
+ await rejected;await cancelledSecondary;
  assert.equal((await chart.provider.getBars(q.symbol,q.timeframe,{limit:100})).length,1);
  // Official drawings are saved on create/edit/delete/undo and restored per symbol.
  const document={version:1,drawings:[{id:'line1',type:'trendline'}]};

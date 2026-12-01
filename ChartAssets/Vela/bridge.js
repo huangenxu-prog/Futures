@@ -30,7 +30,41 @@ Vela.registerNativeIndicator({
       resume:()=>{oiRefresh.add(compute);compute()},stop:()=>{oiRefresh.delete(compute);ctx=null}};
   }
 });
-const tf=x=>({D:'1D',W:'1W','1d':'1D','1w':'1W'}[x]||String(x));
+const tf=x=>({D:'1D',W:'1W',M:'1M','1d':'1D','1w':'1W','1h':'60','2h':'120'}[x]||(/^\d+m$/.test(x)?String(x).slice(0,-1):String(x)));
+const allowedTimeframes=new Set(['1','3','5','10','15','30','60','120','1D','1W','1M']);
+const secondary=new Map(),secondaryFlights=new Map();
+function cancelSecondary(){
+  for(const item of secondary.values()){clearTimeout(item.timer);item.reject(new Error('跨周期请求已失效'))}
+  secondary.clear();secondaryFlights.clear();
+}
+window.qihuiSecondaryHistory=(id,rows,failed)=>{
+  const item=secondary.get(id);if(!item)return;
+  clearTimeout(item.timer);secondary.delete(id);
+  if(failed)item.reject(new Error('跨周期行情暂不可用'));else item.resolve(rows);
+};
+async function getSecondary(ticker,timeframe,range){
+  const period=tf(timeframe),epoch=generation;
+  if(!current?.secondaryHistory||ticker!==current.symbol||!allowedTimeframes.has(period))
+    throw new Error('仅支持当前合约的已接入周期历史行情');
+  const count=Math.max(1,Math.min(1200,Math.trunc(range.limit||500)));
+  const from=Number.isFinite(range.from)?Math.trunc(range.from):null;
+  const to=Number.isFinite(range.to)?Math.trunc(range.to):null;
+  const key=JSON.stringify([ticker,period,from,to,count]);
+  if(secondaryFlights.has(key))return secondaryFlights.get(key);
+  if(secondary.size>=4)throw new Error('跨周期请求过多');
+  const flight=new Promise((resolve,reject)=>{
+    const id=++sequence;
+    const timer=setTimeout(()=>{secondary.delete(id);reject(new Error('跨周期行情查询超时'))},60000);
+    secondary.set(id,{resolve,reject,timer});
+    post('secondaryHistory',{id,symbol:ticker,timeframe:period,from,to,count});
+  }).then(rows=>{
+    if(epoch!==generation)throw new Error('跨周期请求已失效');
+    if(!Array.isArray(rows)||rows.some((b,i)=>!Number.isFinite(b.time)||(i>0&&rows[i-1].time>=b.time)))
+      throw new Error('跨周期时间序列无效');
+    return selectBars(rows,range);
+  }).finally(()=>{if(secondaryFlights.get(key)===flight)secondaryFlights.delete(key)});
+  secondaryFlights.set(key,flight);return flight;
+}
 const equal=(a,b)=>a&&b&&a.time===b.time&&a.open===b.open&&a.high===b.high&&a.low===b.low&&a.close===b.close&&a.volume===b.volume;
 function belongs(ticker,timeframe){return current && ticker===current.symbol && tf(timeframe)===tf(current.timeframe)}
 function requestOlder(before,count){
@@ -76,7 +110,7 @@ async function extendOlder(epoch,before,count){
 }
 const provider={
   async getBars(ticker,timeframe,range={}){
-    if(!belongs(ticker,timeframe))throw new Error('该合约或周期尚未接入 Vela 行情桥');
+    if(!belongs(ticker,timeframe))return getSecondary(ticker,timeframe,range);
     const epoch=generation;
     // Explicit ranges can overlap the existing window or lie wholly before
     // it. Initial limit-only loads must not trigger extra historical fetches.
@@ -176,10 +210,12 @@ async function apply(p){
   const changed=!old||old.symbol!==p.symbol||old.timeframe!==p.timeframe;
   if(changed){
     generation++;
+    cancelSecondary();
     olderFlight=null;
     if(chart){chart.destroy();chart=null}
     subscribers.clear();studies.clear();
   }
+  if(old?.secondaryHistory&&!p.secondaryHistory)cancelSecondary();
   current=p;
   updateInterest(p.bars);
   if(!p.bars.length)return;

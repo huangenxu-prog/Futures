@@ -6,7 +6,7 @@
     "App/Models/TradeQuotePolicy.swift": "Regression isolation: restore stable quote display policy; opt-in stream comparison only; inactive Pine no work, retain single in-flight slot, deduplicate identical frames and avoid unnecessary state writes.",
     "App/Models/FormulaEngine.swift": "Owner-approved display placement selector and K-line attached overlay scaling, no unrelated UI changes.",
     "App/Models/KlineStartupMerge.swift": "Reject explicit mismatched HTTP candle response symbol/period before merge or cache; historical strict period unchanged; no rendering or SSE changes Monthly chart explicit 300 bar budget, broad 100-year age ceiling; no formula or backtest change. Remove HTTP preview, hydration and cross-source startup merge; SSE-only full-frame replacement and delta application; unchanged UI and pager. Remove client delta reconstruction; validate and assign complete SDK windows only. Bound live window with existing budget and verify authoritative overlap.",
-    "App/Models/MarketDataService.swift": "Owner-approved market speed work: reuse URLSession transport, preserve authoritative SSE snapshots, independent cancellation, no redirection, record first-frame and transport timing. Pending device validation.",
+    "App/Models/MarketDataService.swift": "Owner-approved market speed work: reuse URLSession transport, preserve authoritative SSE snapshots, independent cancellation, no redirection, record first-frame and transport timing. Pending device validation.; same-contract bounded secondary history via existing SDK gateway for Vela request.security; strict period identity; no replay access.",
     "App/Models/ChartDisplaySettings.swift": "Owner-approved Pine-only formula runtime and legacy custom indicator migration; retain preferences backup and other chart settings.; owner explicitly removed independent intraday chart; retain all candle periods and other saved settings.",
     "App/Models/FormulaIndicator.swift": "Owner-approved deletion of retired chart component.",
     "App/Models/FuturesBacktest.swift": "Owner-approved old runtime removal; retain Pine-only contracts and numerical parity.",
@@ -49,7 +49,7 @@
     "App/Models/MovingAverageConfiguration.swift": "Owner-approved old runtime removal; retain Pine-only contracts and numerical parity.",
     "App/Models/PineBacktestSignals.swift": "Owner-approved migration of strategy formula signal calculation to PineTS; preserve Backtrader service, trading risk parameters and existing layout.",
     "App/Models/VelaStudy.swift": "Owner-approved single Vela chart migration; preserve existing transport and settings.; owner approved physical retirement of all legacy chart renderers, preserve only Vela and shared preferences.; restore OPI from authoritative closeInterest via Vela native indicator extension; no separate renderer.; owner explicitly removed independent intraday chart; retain all candle periods and other saved settings.",
-    "App/Views/VelaChartHost.swift": "Owner-approved single Vela chart migration; preserve existing transport and settings.; fix Xcode async evaluateJavaScript overload in history completion, no behavior change.; owner approved Vela native indicator previews and drawing toolbar; no other chart UI or server changes.; owner approved physical retirement of all legacy chart renderers, preserve only Vela and shared preferences.; resolve SwiftUI preview typecheck and persist official Vela drawings per contract.; restore OPI from authoritative closeInterest via Vela native indicator extension; no separate renderer.; owner explicitly removed independent intraday chart; retain all candle periods and other saved settings.",
+    "App/Views/VelaChartHost.swift": "Owner-approved single Vela chart migration; preserve existing transport and settings.; fix Xcode async evaluateJavaScript overload in history completion, no behavior change.; owner approved Vela native indicator previews and drawing toolbar; no other chart UI or server changes.; owner approved physical retirement of all legacy chart renderers, preserve only Vela and shared preferences.; resolve SwiftUI preview typecheck and persist official Vela drawings per contract.; restore OPI from authoritative closeInterest via Vela native indicator extension; no separate renderer.; owner explicitly removed independent intraday chart; retain all candle periods and other saved settings.; same-contract bounded secondary history via existing SDK gateway for Vela request.security; strict period identity; no replay access.",
     "App/Models/IndicatorAppearance.swift": "; owner approved physical retirement of all legacy chart renderers, preserve only Vela and shared preferences."
   },
   "files": {
@@ -67,7 +67,7 @@
     "App/Models/KlineDiagnostics.swift": "cee2a5e8ce8455a58b6f01eeeaf3c637a4009c43",
     "App/Models/KlineStartupMerge.swift": "297e2b3f062adb077f1d2e56cc8b9944c6d21dc5",
     "App/Models/MarketBar.swift": "96a496c5c02e1eca8fd17629b5666ac2db5e8d66",
-    "App/Models/MarketDataService.swift": "b39cd91e16034656c136185285d2796162ddc0e0",
+    "App/Models/MarketDataService.swift": "7791f3c3f8fc04ea3781933840e8ba6890c99dbb",
     "App/Models/MarketPricePrecision.swift": "8b03242b0738b71d5e7ddf78e8c91962e0efa45f",
     "App/Models/MovingAverageConfiguration.swift": "8e62d1fa3b1bdf8a07be426b80e7cc3619531cc6",
     "App/Models/PaperTrading.swift": "45caf140d5ec9e009856f228b9ded61d26b61fbf",
@@ -109,7 +109,7 @@
     "App/Models/NativeFuturesIndicatorMath.swift": "6a0a4bd41c7c0f82cf9a9cbae406d5ab5765e003",
     "App/Models/PineBacktestSignals.swift": "68de39885da7718bf0bf127145bdfee72b73fb68",
     "App/Models/VelaStudy.swift": "6d269bb4436ffbe5f23ab29e3ac370092c428f7e",
-    "App/Views/VelaChartHost.swift": "6b46c69cb073955f9a35243fe7560da7e2972292",
+    "App/Views/VelaChartHost.swift": "d576ffc31d89f1954e1155833b656b603f0818a3",
     "App/Models/IndicatorAppearance.swift": "ed8af684198a56155faff60f91499d0de751d508"
   }
 }

@@ -497,7 +497,7 @@ enum MarketDataService {
         return Array(history.suffix(wanted))
     }
 
-    static func fetch(symbol: String, period: Int, count: Int = 100) async throws -> [MarketBar] {
+    static func fetch(symbol: String, period: Int, count: Int = 100, requirePeriod: Bool = false) async throws -> [MarketBar] {
         let url = try baseURL().appendingPathComponent("v1/klines")
         guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             throw MarketDataError.invalidResponse
@@ -516,7 +516,7 @@ enum MarketDataService {
         }
         let responseBars = try JSONDecoder().decode(KlineResponse.self, from: data)
         guard KlineStartupMerge.matchesResponse(symbol: responseBars.symbol, period: responseBars.period,
-                requestedSymbol: symbol, requestedPeriod: period, requirePeriod: false) else {
+                requestedSymbol: symbol, requestedPeriod: period, requirePeriod: requirePeriod) else {
             throw MarketDataError.invalidResponse
         }
         guard responseBars.source == "live" else { throw MarketDataError.noData }
