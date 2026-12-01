@@ -1143,8 +1143,15 @@ struct TradingCenterView: View {
             guard let amount, amount.isFinite else { return "--" }
             return amount.formatted(.number.precision(.fractionLength(0...2)))
         }
-        if !c.isOption, let buy, let sell, abs(buy - sell) < 0.005 { return compact(buy) + "元" }
-        return "买 " + compact(buy) + " / 卖 " + compact(sell)
+        if c.isOption { return "买 " + compact(buy) + " / 卖 " + compact(sell) }
+        // Futures show one amount, for the selected holding's opening side.
+        // With no chosen side, do not invent an amount if the two sides differ.
+        let amount: Double?
+        if expandedHolding == c.symbol + "/long" { amount = buy }
+        else if expandedHolding == c.symbol + "/short" { amount = sell }
+        else if let buy, let sell, abs(buy - sell) < 0.005 { amount = buy }
+        else { amount = nil }
+        return amount.map { compact($0) + "元" } ?? "--"
     }
     private var quickOrderPanel: some View {
         VStack(spacing: 8) {
