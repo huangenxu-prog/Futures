@@ -22,6 +22,7 @@ struct FormulaEditorView: View {
     @State private var command = ""
     @State private var commandID = 0
     @State private var showFind = false
+    @State private var copiedSource = false
     @State private var query = ""
     @State private var showPreview = false
     @State private var editorHeight: CGFloat = 320
@@ -62,6 +63,17 @@ struct FormulaEditorView: View {
                     Button { runCommand("undo") } label: { Image(systemName:"arrow.uturn.backward") }.accessibilityLabel("撤销")
                     Button { runCommand("redo") } label: { Image(systemName:"arrow.uturn.forward") }.accessibilityLabel("重做")
                     Button { showFind.toggle() } label: { Image(systemName:"magnifyingglass") }.accessibilityLabel("查找")
+                    Button {
+                        UIPasteboard.general.string = draft.source
+                        copiedSource = true
+                        UIAccessibility.post(notification: .announcement, argument: "已复制全部公式")
+                    } label: {
+                        Label(copiedSource ? "已复制" : "复制", systemImage: copiedSource ? "checkmark" : "doc.on.doc")
+                            .foregroundStyle(copiedSource ? Color.green : MarketPalette.ink)
+                    }
+                    .accessibilityLabel("复制全部公式")
+                    .accessibilityHint("将完整公式源码复制到剪贴板")
+                    .disabled(draft.source.isEmpty)
                     Spacer()
                     Button { dismissInput(); showHelp.toggle(); if showHelp { showColors=false } } label: { Label("函数",systemImage:"function") }
                     Button { dismissInput(); showColors.toggle(); if showColors { showHelp=false } } label: { Label("颜色",systemImage:"paintpalette") }
@@ -155,7 +167,7 @@ struct FormulaEditorView: View {
                 }
             }
             .onChange(of:draft.compilationIdentity) { _,_ in result = nil; errorRange = nil; showPreview = false }
-            .onChange(of:draft.source) { _,_ in metadata=nil;draft.parameters=nil }
+            .onChange(of:draft.source) { _,_ in metadata=nil;draft.parameters=nil;copiedSource=false }
             .onChange(of:draft.displayPlacement) { _,_ in showPreview=false }
         }
     }
