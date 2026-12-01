@@ -1201,7 +1201,7 @@ struct TradingCenterView: View {
             else { chooseCloseSide = true }
         } label: {
             VStack(spacing: 5) {
-                Text(side == nil ? (closeCandidates.isEmpty ? "先开先平" : "选择方向") : tradePrice(side.flatMap { effectivePrice(buy: !$0) }, option: selected?.isOption == true)).font(.system(size: 19).monospacedDigit())
+                Text(side == nil ? (closeCandidates.isEmpty ? "--" : "选择方向") : tradePrice(side.flatMap { effectivePrice(buy: !$0) }, option: selected?.isOption == true)).font(.system(size: 19).monospacedDigit())
                 Text("平仓").font(.system(size: 16, weight: .medium))
             }.foregroundStyle(.white)
                 .frame(maxWidth: .infinity).frame(height: 64)
