@@ -1,0 +1,91 @@
+// Runs the EXACT browser globals shipped in the IPA, with the official engine
+// port; reference maths are test-only and never shipped to the client.
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const {chromium}=require(process.env.PLAYWRIGHT_CORE);
+const studies=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+const bars=Array.from({length:240},(_,i)=>{
+  const close=100+i*.13+Math.sin(i/5)*4+Math.cos(i/13)*2;
+  const open=close+Math.sin(i/3)*.7;
+  return {time:1700000000000+i*900000,open,close,high:Math.max(open,close)+1.1,low:Math.min(open,close)-.9,volume:100+i%17};
+});
+const close=bars.map(b=>b.close);
+const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
+const rolling=(a,n,fn)=>a.map((_,i)=>i<n-1||a.slice(i-n+1,i+1).some(x=>x==null)?null:fn(a.slice(i-n+1,i+1)));
+const sma=(a,n)=>rolling(a,n,mean);
+const wma=(a,n)=>rolling(a,n,x=>x.reduce((v,e,i)=>v+e*(i+1),0)/(n*(n+1)/2));
+const ema=(a,n)=>{let last=null;return a.map(x=>x==null?null:(last=last==null?x:last+(x-last)*2/(n+1)))};
+const hma=(a,n)=>{const fast=wma(a,Math.floor(n/2)),slow=wma(a,n);return wma(a.map((_,i)=>fast[i]==null||slow[i]==null?null:2*fast[i]-slow[i]),Math.floor(Math.sqrt(n)))};
+const diff=ema(close,12).map((x,i)=>x-ema(close,26)[i]);
+const dea=ema(diff,9);
+const middle=sma(close,20),dev=rolling(close,20,a=>Math.sqrt(mean(a.map(x=>(x-mean(a))**2))));
+let k=50,d=50;const ks=[],ds=[],js=[];
+for(let i=0;i<bars.length;i++){
+  if(i<8){ks.push(null);ds.push(null);js.push(null);continue}
+  const range=bars.slice(i-8,i+1),h=Math.max(...range.map(b=>b.high)),l=Math.min(...range.map(b=>b.low));
+  const r=h===l?50:100*(bars[i].close-l)/(h-l);k+=(r-k)/3;d+=(k-d)/3;
+  ks.push(k);ds.push(d);js.push(3*k-2*d);
+}
+const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)],HMA20:[hma(close,20)],
+  MACD:[diff,dea,diff.map((x,i)=>2*(x-dea[i]))],
+  BOLL:[middle,middle.map((x,i)=>x==null?null:x+2*dev[i]),middle.map((x,i)=>x==null?null:x-2*dev[i])],KDJ:[ks,ds,js]};
+(async()=>{
+  const browser=await chromium.launch({headless:true});
+  try{
+    const page=await browser.newPage();
+    await page.setContent('<html><body></body></html>');
+    for(const file of ['vela.global.min.js','vela-pinets.global.min.js'])await page.addScriptTag({path:path.resolve('ChartAssets/Vela',file)});
+    const models=await page.evaluate(async({studies,bars})=>{
+      const output=[];
+      for(const study of studies){
+        if(study.nativeType)continue;
+        const engine=new VelaPinets.PineEngine();
+        const prepared=await engine.prepare(study.source,study.id);
+        let session;
+        try{
+          const model=await new Promise((resolve,reject)=>{
+            const timeout=setTimeout(()=>reject(new Error(study.title+' execution timed out')),15000);
+            const done=(fn,x)=>{clearTimeout(timeout);fn(x)};
+            session=engine.execute({prepared,market:{symbol:'TQ:TEST',timeframe:'15'},bars,getBars:()=>bars,inputs:{},mode:'static'},
+              {onModel:m=>done(resolve,m),onError:e=>done(reject,e)});
+          });
+          output.push({title:study.title,series:model.series.map(s=>({title:s.title,style:s.style,points:s.points}))});
+        }finally{session?.stop()}
+      }
+      return output;
+    },{studies,bars});
+    for(const model of models){
+      assert.ok(model.series.length>0,model.title+' produced no series');
+      for(const series of model.series){
+        assert.ok(series.points?.some(p=>Number.isFinite(p.value)),model.title+' produced no finite values');
+      }
+      const ref=expected[model.title];
+      if(ref){
+        assert.equal(model.series.length,ref.length,model.title+' series count');
+        for(let j=0;j<ref.length;j++){
+          const actual=model.series[j].points;
+          assert.equal(actual.length,bars.length,model.title+' length');
+          // Compare the mature window: seeding variants converge, but wrong
+          // formulas, period or histogram multiplier do not. KDJ must also
+          // preserve its explicit eight-bar warm-up.
+          const start=model.title==='KDJ'?0:180;
+          for(let i=start;i<bars.length;i++){
+            assert.equal(actual[i].time,bars[i].time,model.title+' time '+i);
+            const want=ref[j][i],got=actual[i].value;
+            if(want==null)assert.equal(got,null,model.title+' warmup '+i);
+            else assert.ok(Number.isFinite(got)&&Math.abs(got-want)<1e-3,model.title+' series '+j+' bar '+i+': '+got+' vs '+want);
+          }
+        }
+      }
+      if(model.title==='EMA20'){
+        const style=model.series[0].style;
+        assert.equal(style.lineStyle,'dashed');
+        assert.equal(style.width,2.5);
+        assert.ok(/^#f1c400(?:ff)?$/i.test(style.color)||/^rgba?\(241,\s*196,\s*0(?:,\s*1(?:\.0+)?)?\)$/i.test(style.color),'EMA color '+style.color);
+      }
+      console.log('REAL_VELA_PINE_OK',model.title,model.series.length);
+    }
+    for(const title of Object.keys(expected))assert.ok(models.some(m=>m.title===title),'Missing fixture '+title);
+  }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

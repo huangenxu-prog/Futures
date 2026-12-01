@@ -65,6 +65,19 @@ struct VelaStudySelfTest {
         let kdj=studies.first{$0.id=="kdj"}!.source
         precondition(kdj.contains("bar_index<8?na") && kdj.contains("d:=na(k)?na:"))
         precondition(FormulaLineColor(hex:"FF0000")?.pineLiteral=="#FF0000FF")
+        // Export the actual app-generated source, never a duplicate fixture.
+        if CommandLine.arguments.count==2 {
+            var probe=ChartDisplaySettings()
+            probe.enabled=[.macd,.boll,.kdj,.rsi,.atr,.sar,.volume]
+            probe.toolbarKinds=probe.enabled
+            probe.activeAverages=[.sma,.ema,.wma,.hma]
+            probe.toolbarAverages=probe.activeAverages
+            probe.additionalAverages=[.init(type:.sma,period:20),.init(type:.ema,period:20),
+                .init(type:.wma,period:20),.init(type:.hma,period:20)]
+            let ema=probe.additionalAverages[1].id.uuidString
+            probe.averageColors[ema]="F1C400";probe.averageWidths[ema]=2.5;probe.averageLineTypes[ema]="dash"
+            try JSONEncoder().encode(probe.velaStudies).write(to:URL(fileURLWithPath:CommandLine.arguments[1]))
+        }
         print("Vela study source, native placement and Pine-only preference migration passed")
     }
 }
