@@ -101,6 +101,15 @@ import Foundation
         precondition(workingDisplay("FILLED","FINISHED",3,0,nil,true,false) == "FILLED")
         precondition(workingDisplay("REJECTED","FINISHED",3,3,nil,true,true) == "REJECTED")
         precondition(workingDisplay(nil,"FINISHED",3,3,nil,true,nil) == nil)
-        print("Trade quote policy passed")
+        // Device report: market last must not follow period-specific close.
+        for close in [3251.0,3262.0,3246.0] {
+            precondition(TradeQuotePolicy.headerLast(quoteLast:3269,chartClose:close)==3269)
+        }
+        precondition(TradeQuotePolicy.headerLast(quoteLast:3269,chartClose:nil)==3269)
+        precondition(TradeQuotePolicy.headerLast(quoteLast:nil,chartClose:3262)==3262)
+        precondition(TradeQuotePolicy.headerLast(quoteLast:.nan,chartClose:3262)==3262)
+        precondition(TradeQuotePolicy.headerLast(quoteLast:nil,chartClose:.infinity)==nil)
+        precondition(TradeQuotePolicy.headerLast(quoteLast:-5,chartClose:10) == -5)
+        print("Trade quote policy and period-independent header last passed")
     }
 }
