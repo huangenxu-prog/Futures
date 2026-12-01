@@ -12,7 +12,7 @@
     "App/Models/FuturesBacktest.swift": "Owner-approved old runtime removal; retain Pine-only contracts and numerical parity.",
     "App/Views/FormulaEditorView.swift": "Owner-approved display placement selector and K-line attached overlay scaling, no unrelated UI changes.",
     "App/Views/StrategyBacktestView.swift": "Owner-approved migration of strategy formula signal calculation to PineTS; preserve Backtrader service, trading risk parameters and existing layout.",
-    "App/Views/ProfessionalChartHost.swift": "Owner-approved restore two-state indicator toolbar tint; no chart geometry or gateway changes.",
+    "App/Views/ProfessionalChartHost.swift": "Owner-approved single Vela chart migration; preserve existing transport and settings.",
     "App/Views/InstrumentDetailView.swift": "Regression isolation: restore stable quote display policy; opt-in stream comparison only; inactive Pine no work, retain single in-flight slot, deduplicate identical frames and avoid unnecessary state writes.",
     "App/Models/KlineDiagnostics.swift": " Owner-approved opt-in v2 performance timing only, no business behavior change. Build-only syntax fix: extract bundle version and build strings before interpolation. Remove old engine diagnostic observer; chart-only reset.",
     "Vendor/TradingChart/Sources/TradingChart/Model/TradingChartModel.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
@@ -137,9 +137,9 @@
     "Vendor/TradingChart/Sources/TradingChartIndicators/TradingChartIndicators.docc/TradingChartIndicators.md": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
     "Vendor/TradingChart/Sources/TradingChartIndicators/Volume.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
     "App/Models/KLineIndicatorData.swift": "Owner-approved Pine-only formula runtime and legacy custom indicator migration; retain preferences backup and other chart settings.",
-    "App/Models/QihuiChartEngine.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
+    "App/Models/QihuiChartEngine.swift": "Owner-approved single Vela chart migration; preserve existing transport and settings.",
     "App/Views/QihuiNativeChartSurface.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
-    "App/Views/QihuiSettingsView.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
+    "App/Views/QihuiSettingsView.swift": "Owner-approved single Vela chart migration; preserve existing transport and settings.",
     "App/Views/QihuiEngineParameterView.swift": "Owner approved TradingChart restoration or six acceptance changes; pending device validation.",
     "App/Models/TradingChartIndicatorBridge.swift": "Owner-approved Pine-only formula runtime and legacy custom indicator migration; retain preferences backup and other chart settings.",
     "App/Views/CandleKitChartHost.swift": "Regression isolation: restore stable quote display policy; opt-in stream comparison only; inactive Pine no work, retain single in-flight slot, deduplicate identical frames and avoid unnecessary state writes.",
@@ -154,7 +154,9 @@
     "App/Models/PineChartSnapshot.swift": "Fix device reported daily Pine guard; preserve real timestamps, conservative SDK period boundary pending authoritative session metadata.",
     "App/Models/NativeFuturesIndicatorMath.swift": "Owner-approved removal of built-in TA-Lib calls after 371 aligned-series parity comparisons; preserve output semantics.",
     "App/Models/MovingAverageConfiguration.swift": "Owner-approved old runtime removal; retain Pine-only contracts and numerical parity.",
-    "App/Models/PineBacktestSignals.swift": "Owner-approved migration of strategy formula signal calculation to PineTS; preserve Backtrader service, trading risk parameters and existing layout."
+    "App/Models/PineBacktestSignals.swift": "Owner-approved migration of strategy formula signal calculation to PineTS; preserve Backtrader service, trading risk parameters and existing layout.",
+    "App/Models/VelaStudy.swift": "Owner-approved single Vela chart migration; preserve existing transport and settings.",
+    "App/Views/VelaChartHost.swift": "Owner-approved single Vela chart migration; preserve existing transport and settings."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "f85401069563a97b68e573ff065a191be109e79a",
@@ -197,9 +199,9 @@
     "App/Views/LightMarketView.swift": "a321e2db161898b8cd2ce059a51b4fc9b336970c",
     "App/Views/MarketHomeView.swift": "50dd5e82331ac9c862bcfdcc4c219dfbdeafdd96",
     "App/Views/OptionChainView.swift": "4bcd0b7e85522e4834f24ab674afe0193e302295",
-    "App/Views/ProfessionalChartHost.swift": "35665aa03e54adca7132b87916fd879d9b13d2b0",
+    "App/Views/ProfessionalChartHost.swift": "70da47fbfc57af79c38363f3e2c9b512c3c57d1c",
     "App/Views/QihuiPageStack.swift": "4fd4abbc988ada18c0b102d3bdde653afce751fa",
-    "App/Views/QihuiSettingsView.swift": "66340cfc810fa93e16cd21be4bc61deca96fbaa2",
+    "App/Views/QihuiSettingsView.swift": "c023771d5da9f2fd54a59971c6c999b5a2ee844e",
     "App/Views/StrategyBacktestView.swift": "bc498555d5dab001ece2a058e05f5c8a88ee859f",
     "App/Views/StrategyCenterView.swift": "6eccdbdc8554b343fa06dcee9e73ea376a6ac8fc",
     "App/Views/TermStructureView.swift": "48649b4f973445ec0c009f90dbfdb5f2bf8d5ee9",
@@ -210,7 +212,7 @@
     "App/ThirdParty/LDSSE/Types.swift": "336b30e9146b1f5a22fc81bcd5580cbd44fe4aa0",
     "App/Views/KLineChartCandidate.swift": "4b74f1fcd2d49a0c46cb8d266c12b361b6faf077",
     "App/Models/KLineIndicatorData.swift": "0934ef6755312a6fa31e3dc31edd88ea7a8d9566",
-    "App/Models/QihuiChartEngine.swift": "150181880ab82bb3ed6d9a813d03cc72fdaffafb",
+    "App/Models/QihuiChartEngine.swift": "16166fba6cd9f9828667ad895520b48a83b20baa",
     "App/Views/QihuiNativeChartSurface.swift": "73bb9ff2b078aa8e6381814301a5ff7e39804689",
     "App/Views/QihuiEngineParameterView.swift": "3b92955edec867125ba01bbf902c496c94093872",
     "App/Models/ExtendedIndicators.swift": "d17e53200d65457cafa8cc9c15224a64d3a72e56",
@@ -318,6 +320,8 @@
     "App/Models/PineChartIndicators.swift": "88b9f300cf7680c251ac0703fb22992b27682734",
     "App/Models/PineChartSnapshot.swift": "71bb43360bf4d8eedfd674c2b7035e7a5a94741e",
     "App/Models/NativeFuturesIndicatorMath.swift": "6a0a4bd41c7c0f82cf9a9cbae406d5ab5765e003",
-    "App/Models/PineBacktestSignals.swift": "68de39885da7718bf0bf127145bdfee72b73fb68"
+    "App/Models/PineBacktestSignals.swift": "68de39885da7718bf0bf127145bdfee72b73fb68",
+    "App/Models/VelaStudy.swift": "dd28f9cf30ed1183e0900ea1df1b41aa8fcd4cf4",
+    "App/Views/VelaChartHost.swift": "f67379a677292fa0ba05c0e604d942de8688a322"
   }
 }

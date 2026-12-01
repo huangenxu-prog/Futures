@@ -5,6 +5,8 @@ enum QihuiChartEngine: String, CaseIterable, Identifiable {
     case candleKit = "CandleKit"
     var id: String { rawValue }
     static let storageKey = "qihui.native-chart.engine.v1"
-    static func resolve(_ raw:String)->Self { Self(rawValue:raw) ?? .tradingChart }
+    // Old enum retained solely for legacy settings/preview source compatibility during migration.
+    // Stored engine selection no longer controls any live chart.
+    static func resolve(_ raw:String)->Self { .tradingChart }
     static let initial = Self.tradingChart
 }

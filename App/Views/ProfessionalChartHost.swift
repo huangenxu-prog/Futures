@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Select exactly one chart host, retaining the same quote feed and contract identity.
+/// Single Vela chart entry; retains the same quote feed and contract identity.
 @available(iOS 17.0, *)
 struct ProfessionalChartHost: View {
     var backgroundStyle = MarketBackgroundStyle()
@@ -18,13 +18,11 @@ struct ProfessionalChartHost: View {
     var onReplayApplied: ((MarketBar, Double) -> Void)? = nil
     var onVerticalSwipe: ((Int) -> Void)? = nil
     var isInteractive = true
-    @AppStorage(QihuiChartEngine.storageKey) private var engineRaw=QihuiChartEngine.initial.rawValue
     var body:some View {
-        if isReplay || QihuiChartEngine.resolve(engineRaw) == .tradingChart {
-            TradingChartHost(backgroundStyle:backgroundStyle,symbol:symbol,period:period,bars:bars,feed:feed,feedKey:feedKey,priceTick:priceTick,contractMultiplier:contractMultiplier,previousSettlement:previousSettlement,showingIndicatorSettings:$showingIndicatorSettings,selectedCandleTime:$selectedCandleTime,isReplay:isReplay,onReplayApplied:onReplayApplied,onVerticalSwipe:onVerticalSwipe,isInteractive:isInteractive)
-        } else {
-            CandleKitChartHost(backgroundStyle:backgroundStyle,symbol:symbol,period:period,bars:bars,feed:feed,feedKey:feedKey,priceTick:priceTick,contractMultiplier:contractMultiplier,previousSettlement:previousSettlement,showingIndicatorSettings:$showingIndicatorSettings,selectedCandleTime:$selectedCandleTime,isReplay:isReplay,onReplayApplied:onReplayApplied,onVerticalSwipe:onVerticalSwipe,isInteractive:isInteractive)
-        }
+        VelaChartHost(backgroundStyle:backgroundStyle,symbol:symbol,period:period,bars:bars,feed:feed,
+            feedKey:feedKey,priceTick:priceTick,contractMultiplier:contractMultiplier,
+            showingIndicatorSettings:$showingIndicatorSettings,selectedCandleTime:$selectedCandleTime,
+            isReplay:isReplay,onReplayApplied:onReplayApplied,onVerticalSwipe:onVerticalSwipe,isInteractive:isInteractive)
     }
 }
 

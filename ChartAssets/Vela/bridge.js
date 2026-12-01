@@ -1,0 +1,139 @@
+'use strict';
+// The only market-data source is the native authoritative candle stream.
+// No gateway credentials, arbitrary URLs or trade commands cross this bridge.
+const post=(type,extra={})=>window.webkit.messageHandlers.qihuiVela.postMessage({type,...extra});
+let current=null,chart=null,subscribers=new Set(),studies=new Map(),sequence=0,history=new Map(),pending=null,working=false;
+const tf=x=>({D:'1D',W:'1W','1d':'1D','1w':'1W'}[x]||String(x));
+const equal=(a,b)=>a&&b&&a.time===b.time&&a.open===b.open&&a.high===b.high&&a.low===b.low&&a.close===b.close&&a.volume===b.volume;
+function belongs(ticker,timeframe){return current && ticker===current.symbol && tf(timeframe)===tf(current.timeframe)}
+function requestOlder(before,count){
+  return new Promise((resolve,reject)=>{
+    const id=++sequence;
+    const timer=setTimeout(()=>{history.delete(id);reject(new Error('历史查询超时'))},15000);
+    history.set(id,{resolve,reject,timer});
+    post('history',{id,before,count});
+  });
+}
+window.qihuiHistory=(id,rows,failed)=>{
+  const item=history.get(id);if(!item)return;
+  clearTimeout(item.timer);history.delete(id);
+  if(failed)item.reject(new Error('历史行情暂不可用'));else item.resolve(rows);
+};
+function selectBars(rows,range){
+  const selected=rows.filter(b=>(range.from==null||b.time>=range.from)&&(range.to==null||b.time<=range.to));
+  return range.limit==null?selected:selected.slice(-Math.max(1,range.limit));
+}
+const provider={
+  async getBars(ticker,timeframe,range={}){
+    if(!belongs(ticker,timeframe))throw new Error('该合约或周期尚未接入 Vela 行情桥');
+    let bars=selectBars(current.bars,range);
+    if(current.bars.length && range.to!=null && range.to<current.bars[0].time){
+      const older=await requestOlder(Math.min(current.bars[0].time,range.to+1),Math.min(300,range.limit||300));
+      bars=selectBars(older,range);
+    }
+    return bars;
+  },
+  async getSymbolInfo(ticker){
+    if(ticker!==current.symbol)throw new Error('未知合约');
+    const [prefix,...rest]=ticker.split('.');
+    const tick=current.tick;
+    const digits=tick>0?Math.min(6,Math.max(0,Array.from({length:7},(_,i)=>i).find(i=>Math.abs(tick*10**i-Math.round(tick*10**i))<1e-7)??6)):2;
+    return {ticker,description:rest.join('.')||ticker,prefix,timezone:'Asia/Shanghai',currency:'CNY',type:'futures',
+      ...(tick>0?{mintick:tick,pricescale:10**digits,minmove:Math.round(tick*10**digits)}:{}),
+      ...(current.multiplier>0?{pointvalue:current.multiplier}:{})};
+  },
+  subscribe(ticker,timeframe,onBar){
+    if(!belongs(ticker,timeframe))return ()=>{};
+    subscribers.add(onBar);return ()=>subscribers.delete(onBar);
+  }
+};
+function settings(p){
+  chart.setTheme(p.dark?'dark':'light');
+  chart.renderer.set({upColor:p.up,downColor:p.down,timezone:'Asia/Shanghai',animLiveBar:0});
+  // Official Vela has a price-pane-wide option; never silently promise
+  // per-study scale independence when both attached and ordinary overlays exist.
+  chart.renderer.set('scalePriceOnly',p.studies.some(s=>s.placement==='attached'));
+  document.body.style.background=p.background;
+}
+function syncStudies(list){
+  const next=new Map(list.map(s=>[s.id,s]));
+  for(const [id,old] of studies){
+    const n=next.get(id);
+    if(!n||JSON.stringify(n)!==old.key){old.handle.remove();studies.delete(id)}
+  }
+  for(const s of list){
+    if(studies.has(s.id))continue;
+    try{
+      const handle=chart.addIndicator(s.source,{id:s.id,title:s.title,overlay:s.placement!=='pane',
+        ...(s.placement==='pane'?{pane:'new'}:{}),...(s.inputJSON?{inputs:JSON.parse(s.inputJSON)}:{})});
+      studies.set(s.id,{key:JSON.stringify(s),handle});
+      handle.on('error',({error})=>post('error',{message:s.title+'：'+String(error?.message||error)}));
+    }catch(e){post('error',{message:s.title+'：'+String(e)})}
+  }
+  // Volume is explicitly managed by the existing bottom toolbar. Do not
+  // allow an auto-added volume pane to duplicate the selected VOL study.
+  for(const h of chart.indicators()){
+    if(!studies.has(h.id)&&h.language===undefined && /volume/i.test(h.title||''))h.remove();
+  }
+}
+async function build(p){
+  if(chart){chart.destroy();chart=null}
+  subscribers.clear();studies.clear();
+  const initial=p.bars.slice(-100);
+  chart=new Vela.Vela('#chart',{symbol:'TQ:'+p.symbol,timeframe:p.timeframe,bars:p.bars.length,live:true,
+    theme:p.dark?'dark':'light',upColor:p.up,downColor:p.down,animations:{intro:false,liveBar:false},
+    ...(initial.length?{visibleRange:{from:initial[0].time,to:initial.at(-1).time}}:{}),
+    drawings:{toolbar:false}});
+  chart.registerEngine('pine',new VelaPinets.PineWorkerEngine());
+  chart.onCrosshairMove(e=>post('crosshair',{time:e.time??null}));
+  chart.on('indicator:error',({error})=>post('error',{message:String(error?.message||error)}));
+  chart.data.registerProvider('TQ',provider);
+  await chart.ready();
+  settings(p);syncStudies(p.studies);
+}
+async function apply(p){
+  if(!p.bars.length){current=p;return}
+  const old=current;
+  current=p;
+  if(!chart||!old||old.symbol!==p.symbol||old.timeframe!==p.timeframe){await build(p);return}
+  const existing=new Map(old.bars.map(b=>[b.time,b]));
+  const oldTail=old.bars.at(-1)?.time??-Infinity;
+  // A corrected closed bar, updated forming bar or new bar is passed to the
+  // official live subscription. A history prepend belongs to getBars, not
+  // to the live stream. Never derive candle values from quotes.
+  for(const b of p.bars){
+    const prior=existing.get(b.time);
+    if((prior&&!equal(prior,b))||(!prior&&b.time>oldTail)){
+      for(const callback of subscribers)callback(b);
+    }
+  }
+  if(old.dark!==p.dark||old.up!==p.up||old.down!==p.down||old.background!==p.background||JSON.stringify(old.studies)!==JSON.stringify(p.studies)){
+    settings(p);syncStudies(p.studies);
+  }
+}
+window.qihuiUpdate=p=>{
+  pending=p;
+  if(working)return;
+  working=true;
+  (async()=>{
+    try{while(pending){const next=pending;pending=null;await apply(next)}}
+    catch(e){post('error',{message:'Vela：'+String(e?.message||e)})}
+    finally{working=false}
+  })();
+};
+window.qihuiDraw=command=>{
+  if(!chart)return;
+  if(command==='clear')chart.drawings.clear();
+  else chart.drawings.setTool(command==='cancel'?null:command);
+};
+let start=null;
+const element=document.getElementById('chart');
+element.addEventListener('touchstart',e=>{start=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY,t:performance.now()}:null},{passive:true});
+element.addEventListener('touchmove',e=>{if(e.touches.length!==1)start=null},{passive:true});
+element.addEventListener('touchcancel',()=>start=null,{passive:true});
+element.addEventListener('touchend',e=>{
+  const a=start;start=null;if(!a||!e.changedTouches.length||chart?.drawings.getTool())return;
+  const dx=e.changedTouches[0].clientX-a.x,dy=e.changedTouches[0].clientY-a.y;
+  if(performance.now()-a.t<700&&Math.abs(dy)>65&&Math.abs(dy)>Math.abs(dx)*1.6)post('swipe',{direction:dy<0?1:-1});
+},{passive:true});
+window.addEventListener('unhandledrejection',e=>post('error',{message:String(e.reason)}));

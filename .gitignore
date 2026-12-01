@@ -28,3 +28,7 @@ Vendor/CLuaFormula/lua-source/
 
 # Build-time pinned PineTS runtime (never package indicator fixtures)
 /ChartAssets/PineRuntime/
+
+# Official Vela browser bundles generated at build time
+/ChartAssets/Vela/*.min.js
+/ChartAssets/Vela/licenses/

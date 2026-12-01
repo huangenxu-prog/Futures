@@ -35,6 +35,14 @@ jobs:
             echo "Legacy execution reference remains"; exit 1
           fi
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare official Vela browser assets
+        run: |
+          bash scripts/prepare-vela.sh
+          node Experiments/VelaDemo/bridge-test.cjs
+
       - name: Select Xcode
         run: |
           sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
@@ -126,6 +134,10 @@ jobs:
           APP_PATH="$RUNNER_TEMP/Futures.xcarchive/Products/Applications/Futures.app"
           test -d "$APP_PATH"
           if /usr/bin/otool -L "$APP_PATH/Futures" | grep -iE 'lib(lua|ta_lib)|CTALib|CLuaFormula'; then exit 1; fi
+          for file in index.html bridge.js vela.global.min.js vela-pinets.global.min.js licenses/Vela.txt licenses/Vela-NOTICE.txt licenses/Vela-PineTS-AGPL.txt; do
+            test -s "$APP_PATH/ChartAssets/Vela/$file"
+            cmp "ChartAssets/Vela/$file" "$APP_PATH/ChartAssets/Vela/$file"
+          done
           mkdir -p "$APP_PATH/ThirdPartyLicenses"
           cp Vendor/TradingChart/LICENSE "$APP_PATH/ThirdPartyLicenses/TradingChart-MIT.txt"
           cp .native-chart-deps/CandleKit/LICENSE "$APP_PATH/ThirdPartyLicenses/CandleKit-MIT.txt"
