@@ -99,6 +99,64 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
     assert.ok(Math.abs(streaming.before.from-streaming.after.from)<=900000&&Math.abs(streaming.before.to-streaming.after.to)<=900000,
       'Viewport jumped during same-bar live corrections: '+JSON.stringify(streaming));
     console.log('REAL_VELA_LIVE_BRT_OK',streaming);
+    // Reproduce the device report: WMA (main) and MACD (sub-pane) both
+    // affected, while bare candles remain steady. Drive the SAME tagged
+    // message bridge as the iOS host and vary serialized property order.
+    const paneProbe=await page.evaluate(async({bars,studies})=>{
+      const delay=ms=>new Promise(r=>setTimeout(r,ms));
+      const until=async(pred,label)=>{
+        const deadline=Date.now()+20000;
+        while(!pred()){if(Date.now()>deadline)throw new Error(label);await delay(20)}
+      };
+      const wma=studies.find(s=>s.title==='WMA20'),macd=studies.find(s=>s.title==='MACD');
+      if(!wma||!macd)throw new Error('Missing generated indicator fixtures');
+      let seq=0;
+      const send=async p=>{
+        const id='pane-test-'+(++seq);
+        if(window.qihuiAccept(JSON.parse(JSON.stringify(p)),id)!==true)throw new Error('Native bridge did not accept snapshot');
+        let event;
+        await until(()=>!!(event=window.nativeEvents.find(e=>e.type==='applied'&&e.id===id)),'Snapshot acknowledgement timeout '+id);
+        if(!event.ok)throw new Error(event.message||'Snapshot failed');
+      };
+      let p={symbol:'CFFEX.IC2612',timeframe:'15',bars,studies:[],tick:.2,dark:true,hollow:true,up:'#ff0000',down:'#00ff00',background:'#111111',drawingToolbar:true};
+      // Change market from previous BRT scenario to start clean.
+      await send({...p,symbol:'CFFEX.IH2612'});
+      p={...p,symbol:'CFFEX.IH2612'};
+      const owner=chart;
+      const result=[];
+      for(const active of [[],[wma],[macd],[wma,macd]]){
+        p={...p,studies:active};await send(p);
+        await until(()=>active.every(s=>owner.inspect().indicators.some(m=>m.id===s.id)),'Indicator model not ready');
+        await delay(250);
+        owner.setVisibleRange({from:bars[60].time,to:bars[130].time});await delay(250);
+        const before=owner.getVisibleRange();
+        const handles=new Map(owner.indicators().map(h=>[h.id,h]));
+        const signature=()=>JSON.stringify(owner.inspect().indicators.map(m=>[m.id,m.paneId,m.overlay,m.series]).sort((a,b)=>a[0].localeCompare(b[0])));
+        const expected=signature();
+        const expectedPanes=owner.inspect().totals.panes;
+        let ticks=0;const off=owner.on('bar',()=>ticks++);
+        try{
+          for(let i=0;i<24;i++){
+            const last=p.bars.at(-1),close=last.close+(i%2===0?.2:-.1);
+            p={...p,bars:[...p.bars.slice(0,-1),{...last,close,high:Math.max(last.high,close),low:Math.min(last.low,close)}],
+              studies:p.studies.map(s=>Object.fromEntries(Object.entries(s).reverse()))};
+            await send(p);
+            await delay(45);
+            if(chart!==owner)throw new Error('Chart recreated on tick '+i);
+            if(owner.inspect().totals.panes!==expectedPanes||signature()!==expected)throw new Error('Indicator scene/pane changed on tick '+i+' '+active.map(s=>s.title));
+            for(const s of active)if(owner.indicators().find(h=>h.id===s.id)!==handles.get(s.id))throw new Error('Indicator rebuilt on tick '+i+' '+s.title);
+            const v=owner.getVisibleRange();
+            if(v.from!==before.from||v.to!==before.to)throw new Error('Viewport jumped on tick '+i+' '+active.map(s=>s.title));
+          }
+          await until(()=>ticks>0,'No actual live updates');
+          result.push({studies:active.map(s=>s.title),ticks,panes:expectedPanes,range:before});
+        }finally{if(typeof off==='function')off()}
+      }
+      return {result,errors:window.nativeEvents.filter(e=>e.type==='error')};
+    },{bars,studies});
+    assert.deepEqual(paneProbe.errors,[],'WMA/MACD bridge errors');
+    assert.equal(paneProbe.result.length,4);
+    console.log('REAL_VELA_MAIN_SUB_PANE_OK',JSON.stringify(paneProbe.result));
     const models=await page.evaluate(async({studies,bars})=>{
       const output=[];
       for(const study of studies){
