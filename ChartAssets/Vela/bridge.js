@@ -185,6 +185,10 @@ function settings(p){
   chart.renderer.applyConfig({candles:{bodyVisible:!p.hollow,borderVisible:!!p.hollow,borderUpColor:p.up,borderDownColor:p.down}});
   document.body.style.background=p.background;
 }
+// Swift JSONEncoder does not promise object key order. Compare only the
+// study's actual transport fields so identical studies survive every tick.
+const studyKey=s=>JSON.stringify([s.id,s.title,s.source,s.placement,s.inputJSON??null,s.nativeType??null]);
+const studyListKey=list=>JSON.stringify(list.map(studyKey));
 function syncStudies(list){
   // The attached-study scale policy belongs to indicator changes, not a
   // complete renderer config re-application. Keep the viewport and handles.
@@ -192,7 +196,7 @@ function syncStudies(list){
   const next=new Map(list.map(s=>[s.id,s]));
   for(const [id,old] of studies){
     const n=next.get(id);
-    if(!n||JSON.stringify(n)!==old.key){old.handle.remove();studies.delete(id)}
+    if(!n||studyKey(n)!==old.key){old.handle.remove();studies.delete(id)}
   }
   for(const s of list){
     if(studies.has(s.id))continue;
@@ -201,7 +205,7 @@ function syncStudies(list){
         ?chart.addNativeIndicator(s.nativeType)
         :chart.addIndicator(s.source,{id:s.id,title:s.title,overlay:s.placement!=='pane',
           ...(s.placement==='pane'?{pane:'new'}:{}),...(s.inputJSON?{inputs:JSON.parse(s.inputJSON)}:{})});
-      studies.set(s.id,{key:JSON.stringify(s),handle});
+      studies.set(s.id,{key:studyKey(s),handle});
       handle.on('error',({error})=>post('error',{message:s.title+'：'+String(error?.message||error)}));
     }catch(e){post('error',{message:s.title+'：'+String(e)})}
   }
@@ -278,7 +282,7 @@ async function apply(p){
   // Vela must not prevent this field from repainting.
   for(const refresh of oiRefresh)refresh();
   if(old.dark!==p.dark||old.hollow!==p.hollow||old.up!==p.up||old.down!==p.down||old.background!==p.background)settings(p);
-  if(JSON.stringify(old.studies)!==JSON.stringify(p.studies))syncStudies(p.studies);
+  if(studyListKey(old.studies)!==studyListKey(p.studies))syncStudies(p.studies);
 }
 // One application at a time; native waits for the tagged completion message.
 window.qihuiUpdate=async p=>{

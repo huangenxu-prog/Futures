@@ -58,6 +58,9 @@ const wait=()=>new Promise(r=>setImmediate(r));
  const appearanceWrites=chart.configWrites;
  p={...p,studies:[{id:'brt',title:'BRT',source:'//@version=6\nindicator("BRT")\nplot(close)',placement:'attached'}]};
  ctx.window.qihuiUpdate(p);await wait();assert.equal(chart.handles.length,1);assert.equal(chart.scale,true);assert.equal(builds,1);assert.equal(chart.configWrites,appearanceWrites);
+ const retained=chart.handles[0];
+ p={...p,studies:p.studies.map(s=>Object.fromEntries(Object.entries(s).reverse()))};
+ ctx.window.qihuiUpdate(p);await wait();assert.equal(chart.handles[0],retained);assert.equal(chart.configWrites,appearanceWrites);
  p={...p,studies:[]};ctx.window.qihuiUpdate(p);await wait();assert.equal(chart.handles.length,0);assert.equal(chart.scale,false);
  // OPI uses exact closeInterest; missing and negative values stay null,
  // and an interest-only correction refreshes without a chart rebuild.

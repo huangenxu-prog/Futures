@@ -18,6 +18,10 @@ jobs:
     if: github.ref == 'refs/heads/rebuild/pinets-pilot'
     runs-on: macos-26
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,7 +35,9 @@ jobs:
       - name: Install isolated browser test dependency
         run: |
           npm install --prefix "$RUNNER_TEMP/vela-browser" --no-audit --no-fund playwright-core@1.51.1
-          node "$RUNNER_TEMP/vela-browser/node_modules/playwright-core/cli.js" install chromium
+          node "$RUNNER_TEMP/vela-browser/node_modules/playwright-core/cli.js" install ${{ matrix.browser }}
       - name: Verify numerical results in actual production bundle
+        env:
+          VELA_BROWSER: ${{ matrix.browser }}
         run: |
           PLAYWRIGHT_CORE="$RUNNER_TEMP/vela-browser/node_modules/playwright-core" node scripts/vela-numerical-test.cjs "$RUNNER_TEMP/vela-studies.json"

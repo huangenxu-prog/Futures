@@ -3,7 +3,8 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
-const {chromium}=require(process.env.PLAYWRIGHT_CORE);
+const browsers=require(process.env.PLAYWRIGHT_CORE);
+const browserName=process.env.VELA_BROWSER||'chromium';
 const studies=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
 const bars=Array.from({length:240},(_,i)=>{
   const close=100+i*.13+Math.sin(i/5)*4+Math.cos(i/13)*2;
@@ -31,7 +32,8 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
   MACD:[diff,dea,diff.map((x,i)=>2*(x-dea[i]))],
   BOLL:[middle,middle.map((x,i)=>x==null?null:x+2*dev[i]),middle.map((x,i)=>x==null?null:x-2*dev[i])],KDJ:[ks,ds,js]};
 (async()=>{
-  const browser=await chromium.launch({headless:true});
+  const browser=await browsers[browserName].launch({headless:true});
+  console.log('VELA_TEST_BROWSER',browserName);
   try{
     const page=await browser.newPage({viewport:{width:390,height:844}});
     await page.setContent('<html><body><div id="chart" style="width:380px;height:600px"></div></body></html>');
@@ -72,7 +74,7 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
       try{
         for(let i=0;i<16;i++){
           const last=p.bars.at(-1),close=last.close+.2;
-          p={...p,bars:[...p.bars.slice(0,-1),{...last,close,high:Math.max(last.high,close)}]};
+          p={...p,bars:[...p.bars.slice(0,-1),{...last,close,high:Math.max(last.high,close)}],studies:p.studies.map(s=>Object.fromEntries(Object.entries(s).reverse()))};
           await window.qihuiUpdate(p);
           await delay(125);
           if(chart!==owner||owner.indicators().find(h=>h.id===brt.id)!==handle)throw new Error('BRT handle or chart replaced on ordinary tick');
@@ -80,6 +82,15 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
         }
         await until(()=>ticks>0,'No live bar notifications');
         const after=owner.getVisibleRange();
+        // Exercise actual enable/disable and market switching using Vela handles.
+        await window.qihuiUpdate({...p,studies:[]});
+        if(owner.indicators().some(i=>i.id===brt.id))throw new Error('BRT disable did not remove handle');
+        await window.qihuiUpdate(p);
+        await until(()=>summary()?.tables>0,'BRT enable did not restore dashboard');
+        const q={...p,symbol:'CFFEX.IF2612',bars:p.bars.map(b=>({...b,open:b.open+100,high:b.high+100,low:b.low+100,close:b.close+100}))};
+        await window.qihuiUpdate(q);
+        if(chart===owner)throw new Error('New market did not replace chart');
+        await until(()=>chart.inspect().indicators.some(i=>i.id===brt.id&&i.tables>0),'BRT did not restore on market switch');
         return {before,after,ticks,errors:window.nativeEvents.filter(e=>e.type==='error')};
       }finally{if(typeof off==='function')off()}
     },{bars,brtSource});
