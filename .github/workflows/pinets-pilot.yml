@@ -2,7 +2,7 @@ name: PineTS replacement contract
 on:
   push:
     branches: [rebuild/pinets-pilot]
-    paths: ['Experiments/PineTS/**', '.github/workflows/pinets-pilot.yml', 'App/Models/PinePlotFrame.swift']
+    paths: ['Experiments/PineTS/**', '.github/workflows/pinets-pilot.yml', 'App/Models/Pine*.swift', 'scripts/prepare-pinets.sh']
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,3 +30,13 @@ jobs:
       - name: Third-party BRT full indicator
         if: always()
         run: node Experiments/PineTS/brt-node.cjs "$RUNNER_TEMP/pinets.js"
+      - name: Build production runtime assets
+        run: bash scripts/prepare-pinets.sh "$RUNNER_TEMP/PineRuntime"
+      - name: Test production Swift runtime and scheduler
+        run: |
+          swiftc -swift-version 5 -O App/Models/PinePlotFrame.swift App/Models/PineFormulaRuntime.swift App/Models/PineIndicatorScheduler.swift Experiments/PineTS/runtime-test.swift -framework JavaScriptCore -o "$RUNNER_TEMP/pine-runtime-test"
+          "$RUNNER_TEMP/pine-runtime-test" "$RUNNER_TEMP/PineRuntime" Experiments/PineTS/fixtures/uptrick-brt.pine
+      - name: iOS SDK typecheck of production runtime
+        run: |
+          SDK="$(xcrun --sdk iphonesimulator --show-sdk-path)"
+          xcrun swiftc -swift-version 5 -target arm64-apple-ios18.0-simulator -sdk "$SDK" -typecheck App/Models/PinePlotFrame.swift App/Models/PineFormulaRuntime.swift App/Models/PineIndicatorScheduler.swift

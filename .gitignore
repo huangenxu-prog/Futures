@@ -25,3 +25,6 @@ Vendor/CLuaFormula/lua-source/
 # Build-time pinned KLineChart assets
 /ChartAssets/klinecharts.js
 /ChartAssets/licenses/
+
+# Build-time pinned PineTS runtime (never package indicator fixtures)
+/ChartAssets/PineRuntime/
