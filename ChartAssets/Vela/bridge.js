@@ -119,7 +119,7 @@ async function build(p){
   chart=new Vela.Vela('#chart',{symbol:'TQ:'+p.symbol,timeframe:p.timeframe,bars:p.bars.length,live:true,
     theme:p.dark?'dark':'light',upColor:p.up,downColor:p.down,animations:{intro:false,liveBar:false},
     ...(initial.length?{visibleRange:{from:initial[0].time,to:initial.at(-1).time}}:{}),
-    drawings:{toolbar:false}});
+    drawings:{toolbar:p.drawingToolbar!==false}});
   chart.registerEngine('pine',new VelaPinets.PineWorkerEngine());
   chart.onCrosshairMove(e=>post('crosshair',{time:e.time??null}));
   chart.on('indicator:error',({error})=>post('error',{message:String(error?.message||error)}));
@@ -164,11 +164,7 @@ window.qihuiUpdate=p=>{
     finally{working=false}
   })();
 };
-window.qihuiDraw=command=>{
-  if(!chart)return;
-  if(command==='clear')chart.drawings.clear();
-  else chart.drawings.setTool(command==='cancel'?null:command);
-};
+
 let start=null;
 const element=document.getElementById('chart');
 element.addEventListener('touchstart',e=>{start=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY,t:performance.now()}:null},{passive:true});

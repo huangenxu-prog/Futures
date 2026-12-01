@@ -5,10 +5,11 @@ struct BuiltInIndicatorEditor:View {
     let type:MovingAverageType?
     let kind:ChartIndicatorKind?
     let bars:[FormulaBar]
+    let market:PineChartSnapshot?
     let onSave:(ChartDisplaySettings)->Void
     private var backgroundStyle=MarketBackgroundStyle()
-    init(settings:ChartDisplaySettings,type:MovingAverageType?,kind:ChartIndicatorKind?,bars:[FormulaBar],onSave:@escaping(ChartDisplaySettings)->Void) {
-        _draft=State(initialValue:settings);self.type=type;self.kind=kind;self.bars=bars;self.onSave=onSave
+    init(settings:ChartDisplaySettings,type:MovingAverageType?,kind:ChartIndicatorKind?,bars:[FormulaBar],market:PineChartSnapshot?=nil,onSave:@escaping(ChartDisplaySettings)->Void) {
+        _draft=State(initialValue:settings);self.type=type;self.kind=kind;self.bars=bars;self.market=market;self.onSave=onSave
     }
     var body:some View {
         ScrollView {
@@ -36,9 +37,9 @@ struct BuiltInIndicatorEditor:View {
                     VStack(spacing:12){parameters}.padding(12).background(backgroundStyle.surface,in:RoundedRectangle(cornerRadius:12))
                 }
                 if !draft.isValid { Text("参数无效或重复，保留上一次有效设置。").font(.caption).foregroundStyle(.red) }
-                if !bars.isEmpty && kind != .intraday && draft.isValid {
+                if let market, !market.bars.isEmpty, kind != .intraday, kind != .opi, draft.isValid {
                     Text("效果预览").font(.subheadline.weight(.semibold)).foregroundStyle(MarketPalette.muted)
-                    IndicatorWorkspacePreview(bars:bars,settings:previewSettings).frame(height:type != nil || kind == .boll || kind == .sar ? 170:250)
+                    VelaIndicatorPreview(market:market,studies:previewSettings.velaStudies).frame(height:type != nil || kind == .boll || kind == .sar ? 170:250)
                 }
             }.padding(16)
         }.background(backgroundStyle.raised.ignoresSafeArea())

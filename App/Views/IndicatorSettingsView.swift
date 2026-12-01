@@ -71,9 +71,9 @@ struct IndicatorSettingsView: View {
         .navigationDestination(item:$route) { current in
                 switch current {
                 case .average(let type):
-                    BuiltInIndicatorEditor(settings:draft,type:type,kind:nil,bars:previewBars,onSave:{ commit($0) })
+                    BuiltInIndicatorEditor(settings:draft,type:type,kind:nil,bars:previewBars,market:pineMarket,onSave:{ commit($0) })
                 case .builtIn(let kind):
-                    BuiltInIndicatorEditor(settings:draft,type:nil,kind:kind,bars:previewBars,onSave:{ commit($0) })
+                    BuiltInIndicatorEditor(settings:draft,type:nil,kind:kind,bars:previewBars,market:pineMarket,onSave:{ commit($0) })
                 case .formula(let id):
                     if let formula=draft.formulas.first(where:{$0.id==id}) { formulaEditor(formula) }
                 case .newFormula:

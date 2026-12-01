@@ -28,8 +28,6 @@ struct VelaChartHost: View {
     @State private var window:[MarketBar]=[]
     @State private var settings=ChartDisplaySettings.load()
     @State private var error:String?
-    @State private var drawingCommand:String?
-    @State private var drawingRevision=0
     @State private var fetching=false
     @State private var exhausted=false
     private var timeframe:String {period==86400 ? "1D":period==604800 ? "1W":String(period/60)}
@@ -44,7 +42,7 @@ struct VelaChartHost: View {
     }
     var body:some View {
         VStack(spacing:0) {
-            VelaSurface(payload:payload,interactive:isInteractive || isReplay,drawingCommand:drawingCommand,drawingRevision:drawingRevision,
+            VelaSurface(payload:payload,interactive:isInteractive || isReplay,
                 onCrosshair:{selectedCandleTime=$0},onError:{error=$0},
                 onHistory:{before,count in try await older(before:before,count:count)},
                 onSwipe:{direction in if isInteractive && !isReplay {onVerticalSwipe?(direction)}},
@@ -121,17 +119,9 @@ struct VelaChartHost: View {
                 }
             }
             Button{showingIndicatorSettings=true}label:{Image(systemName:"slider.horizontal.3").font(.system(size:14)).foregroundStyle(MarketPalette.ink).frame(width:34,height:32)}.buttonStyle(.plain)
-            Menu {
-                Button("趋势线"){draw("trendline")}
-                Button("水平线"){draw("hline")}
-                Button("射线"){draw("ray")}
-                Button("矩形"){draw("box")}
-                Button("取消画线"){draw("cancel")}
-                Button("清空画线",role:.destructive){draw("clear")}
-            }label:{Label("画线",systemImage:"pencil.tip").font(.system(size:12)).foregroundStyle(MarketPalette.ink).frame(height:32)}
+
         }
     }
-    private func draw(_ value:String){drawingCommand=value;drawingRevision+=1}
 }
 
 struct VelaBar:Codable,Equatable {
@@ -147,13 +137,12 @@ struct VelaPayload:Codable,Equatable {
     let tick,multiplier:Double?
     let dark,hollow:Bool
     let up,down,background:String
+    var drawingToolbar:Bool = true
 }
 
 struct VelaSurface:UIViewRepresentable {
     let payload:VelaPayload
     let interactive:Bool
-    var drawingCommand:String?=nil
-    var drawingRevision=0
     let onCrosshair:(Int64?)->Void
     let onError:(String?)->Void
     let onHistory:(Int64,Int) async throws -> [VelaBar]
@@ -189,7 +178,6 @@ struct VelaSurface:UIViewRepresentable {
         weak var web:WKWebView?
         var ready=false,busy=false,closed=false
         var sent:VelaPayload?
-        var sentDrawing=0
         init(_ parent:VelaSurface){self.parent=parent}
         func flush(){
             guard ready,!busy,!closed,let web else{return}
@@ -207,11 +195,7 @@ struct VelaSurface:UIViewRepresentable {
                 }
                 return
             }
-            if sentDrawing != parent.drawingRevision,let command=parent.drawingCommand,
-               let data=try? JSONEncoder().encode(command){
-                sentDrawing=parent.drawingRevision
-                web.evaluateJavaScript("window.qihuiDraw("+String(decoding:data,as:UTF8.self)+")")
-            }
+
         }
         func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!){ready=true;flush()}
         func webView(_ webView:WKWebView,didFail navigation:WKNavigation!,withError error:Error){parent.onError(error.localizedDescription)}
@@ -242,5 +226,43 @@ struct VelaSurface:UIViewRepresentable {
             default:break
             }
         }
+    }
+}
+
+
+/// Both parameter editors use the same Vela renderer/worker and real exchange
+/// timestamps as the live chart. No market subscriptions or drawing toolbar in previews.
+struct VelaIndicatorPreview: View {
+    let market:PineChartSnapshot
+    let studies:[VelaStudy]
+    @Environment(\.colorScheme) private var scheme
+    @AppStorage(CandleAppearance.upKey) private var up=CandleAppearance.automatic
+    @AppStorage(CandleAppearance.downKey) private var down=CandleAppearance.automatic
+    @AppStorage(CandleAppearance.hollowKey) private var hollow=true
+    @State private var error:String?
+    private var backgroundStyle=MarketBackgroundStyle()
+    private var timeframe:String {
+        switch market.period {
+        case 86400:return "1D"
+        case 604800:return "1W"
+        case 2592000:return "1M"
+        default:return String(market.period/60)
+        }
+    }
+    private var payload:VelaPayload {
+        let dark=scheme == .dark
+        return .init(symbol:market.symbol,timeframe:timeframe,bars:market.bars.map(VelaBar.init),
+            studies:studies,tick:market.tick,multiplier:market.multiplier,dark:dark,hollow:hollow,
+            up:KLineChartCandidate.cssColor(CandleAppearance.color(up,fallback:MarketPalette.up),dark:dark),
+            down:KLineChartCandidate.cssColor(CandleAppearance.color(down,fallback:MarketPalette.down),dark:dark),
+            background:KLineChartCandidate.cssColor(backgroundStyle.surface,dark:dark),drawingToolbar:false)
+    }
+    var body:some View {
+        VStack(spacing:4) {
+            VelaSurface(payload:payload,interactive:false,onCrosshair:{_ in},onError:{error=$0},
+                onHistory:{_,_ in []},onSwipe:{_ in},onApplied:{_,_ in})
+            if let error {Text(error).font(.caption2).foregroundStyle(MarketPalette.muted).lineLimit(2)}
+        }
+        .onChange(of:studies){_,_ in error=nil}
     }
 }

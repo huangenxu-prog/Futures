@@ -1,6 +1,5 @@
 import SwiftUI
 import UIKit
-import TradingChart
 
 struct FormulaEditorView: View {
     @Environment(\.dismiss) private var dismiss
@@ -9,7 +8,6 @@ struct FormulaEditorView: View {
     @State var draft: FormulaDefinition
     let onSave: (FormulaDefinition) -> Void
     var market: PineChartSnapshot? = nil
-    @State private var previewModel: TradingChartModel?
     @State private var metadata: PinePlotFrame.Metadata?
     @State private var checking = false
     var onExit: (() -> Void)? = nil
@@ -26,7 +24,6 @@ struct FormulaEditorView: View {
     @State private var showFind = false
     @State private var query = ""
     @State private var showPreview = false
-    @State private var previewSource: String?
     @State private var editorHeight: CGFloat = 320
 
     var body: some View {
@@ -126,8 +123,9 @@ struct FormulaEditorView: View {
                 Button { dismissInput(); if showPreview { showPreview=false } else { validate(preview:true) } } label: {
                     HStack { Text("效果预览"); Spacer(); Image(systemName:showPreview ? "chevron.up" : "chevron.down") }.padding(12).background(Color.primary.opacity(0.055),in:RoundedRectangle(cornerRadius:10))
                 }
-                if showPreview, let previewModel {
-                    TradingChartView(model:previewModel).frame(height:draft.overlay ? 150 : 250)
+                if showPreview, let market {
+                    VelaIndicatorPreview(market:market,studies:[.init(id:draft.id.uuidString,title:draft.name,source:draft.source,placement:draft.resolvedPlacement.rawValue,inputJSON:draft.parameters)])
+                        .frame(height:draft.resolvedPlacement.isOverlay ? 150 : 250)
                 }
             }
             .frame(width:max(0,viewport.size.width-32),alignment:.leading)
@@ -157,7 +155,7 @@ struct FormulaEditorView: View {
             }
             .onChange(of:draft.compilationIdentity) { _,_ in result = nil; errorRange = nil; showPreview = false }
             .onChange(of:draft.source) { _,_ in metadata=nil;draft.parameters=nil }
-            .onChange(of:draft.displayPlacement) { _,_ in showPreview=false;previewModel=nil }
+            .onChange(of:draft.displayPlacement) { _,_ in showPreview=false }
         }
     }
 
@@ -232,26 +230,9 @@ struct FormulaEditorView: View {
                 guard let info=frame.metadata else { throw PineRuntimeFailure(message:"无法读取指标声明") }
                 metadata=info
                 if draft.displayPlacement == nil { draft.overlay=info.overlay }
-                let placement=draft.resolvedPlacement
                 if draft.name=="自定义指标" || draft.name.isEmpty { draft.name=info.title }
                 passed=true; result="检查通过 · "+info.title
-                if preview {
-                    let axis=Dictionary(uniqueKeysWithValues:request.bars.enumerated().map { ($0.element.openTime,Date(timeIntervalSince1970:Double($0.offset * market.period))) })
-                    let output=await Task.detached {
-                        PineTradingChartAdapter.output(frame:frame,bars:request.bars,axis:axis,participatesInAutoscale:placement.participatesInAutoscale)
-                    }.value
-                    guard draft.compilationIdentity==formula.compilationIdentity else { return }
-                    let chart=TradingChartModel(style:.candles,configuration:TradingChartConfiguration())
-                    let interval=ChartInterval(seconds:Double(market.period))
-                    let candles=request.bars.compactMap { bar -> Candle? in
-                        guard let time=axis[bar.openTime] else { return nil }
-                        return Candle(time:time,open:bar.open,high:bar.high,low:bar.low,close:bar.close,volume:bar.volume)
-                    }
-                    chart.setSeries(ChartSeries(candles:candles,interval:interval))
-                    chart.indicators=[PinePrecomputedTradingIndicator(id:formula.id.uuidString,displayName:draft.name,placement:placement.isOverlay ? .overlay:.pane,output:output)]
-                    previewModel=chart;showPreview=true
-                    if let warning=output.statusText {result=warning}
-                }
+                if preview { showPreview=true }
                 if save {
                     draft.selectPlacement(draft.resolvedPlacement)
                     draft.pine=true
