@@ -109,3 +109,21 @@ replace_candle("ChartFrame.swift","            let height = max(0, entry.height 
 PY
 
 git -C "$dest/CandleKit" apply "$PWD/scripts/candlekit-pine-drawing.patch"
+
+# K-line attached overlay retains native drawing and readouts but may not
+# expand the price axis. Native indicators keep their existing behavior.
+python3 - "$dest/CandleKit/Sources/CandleKit" <<'PY'
+from pathlib import Path
+import sys
+root=Path(sys.argv[1])
+def replace_exact(file, old, new):
+    p=root/file
+    s=p.read_text()
+    if s.count(old)!=1:
+        raise RuntimeError("Attached scale patch mismatch: "+file+" "+old)
+    p.write_text(s.replace(old,new))
+replace_exact("Configuration.swift","    public var nativeDrawing: NativeIndicatorDrawing? = nil","    public var nativeDrawing: NativeIndicatorDrawing? = nil\n    public var qihuiParticipatesInPriceAutoscale: Bool = true")
+replace_exact("Configuration.swift","    var nativeDrawing: NativeIndicatorDrawing? = nil","    var nativeDrawing: NativeIndicatorDrawing? = nil\n    var qihuiParticipatesInPriceAutoscale: Bool = true")
+replace_exact("CandleChartState.swift","                nativeDrawing:chartIndicator.nativeDrawing,","                nativeDrawing:chartIndicator.nativeDrawing,\n                qihuiParticipatesInPriceAutoscale:chartIndicator.qihuiParticipatesInPriceAutoscale,")
+replace_exact("CandleChartState.swift","        for indicator in priceOverlays {","        for indicator in priceOverlays where indicator.qihuiParticipatesInPriceAutoscale {")
+PY

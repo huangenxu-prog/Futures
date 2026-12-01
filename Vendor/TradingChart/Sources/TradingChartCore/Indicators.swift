@@ -358,6 +358,8 @@ public struct IndicatorOutput: Sendable, Equatable {
     public var legendValues: [IndicatorLine]
     /// Non-pane Pine outputs: available for readouts but never scaled or drawn.
     public var dataWindowValues: [IndicatorLine]
+    /// Attached overlays draw in price coordinates without changing the visible price domain.
+    public var participatesInAutoscale: Bool = true
     public var gradientStrips:[IndicatorGradientStrip]
     public var paintedCandles:[IndicatorPaintedCandle]
     public var badges:[IndicatorBadge]
@@ -413,6 +415,7 @@ public struct IndicatorOutput: Sendable, Equatable {
     /// its baseline so the zero line stays visible). Levels and `fixedRange` are not included.
     /// Values that are not finite (`nan`, `inf`) are left out. Returns `nil` when nothing is plotted in `range`.
     public func valueRange(in range: ClosedRange<Date>) -> ClosedRange<Double>? {
+        guard participatesInAutoscale else { return nil }
         var low = Double.infinity
         var high = -Double.infinity
 

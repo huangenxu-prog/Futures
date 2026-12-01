@@ -17,7 +17,7 @@ struct PineCandleKitAdapter: CandleKit.Indicator {
     init(_ rendered:PineChartIndicators.Rendered, revision:Int) {
         let formula=rendered.formula
         shortLabel=formula.name
-        pane=formula.overlay ? .price:.separate()
+        pane=formula.resolvedPlacement.isOverlay ? .price:.separate()
         let id=formula.id.uuidString
         parameters=[.init(key:"formula",name:"Formula",kind:.choice(options:[id]),value:.choice(id)),
                     .init(key:"revision",name:"Revision",kind:.integer(range:0...Int.max),value:.integer(revision))]
@@ -44,6 +44,7 @@ struct PineCandleKitAdapter: CandleKit.Indicator {
 
     var native:CandleKit.ChartIndicator {
         var indicator=CandleKit.ChartIndicator(self)
+        indicator.qihuiParticipatesInPriceAutoscale=output.participatesInAutoscale
         indicator.nativeDrawing={ context,visible,plot,width,x,y in
             NativeIndicatorPainter.drawHistogramsAndLevels(output,in:context,visible:visible,plot:plot,candleWidth:width,x:x,y:y)
             NativeIndicatorPainter.draw(output,in:context,visible:visible,candleWidth:width,plotWidth:plot.width,fallback:.primary,x:x,y:y)

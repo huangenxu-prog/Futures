@@ -7,8 +7,9 @@ import TradingChartCore
 /// JS never runs in ChartIndicator.calculate. Time mapping is injected by the host
 /// to respect TradingChart's gap-free axis; the original bar index is retained.
 enum PineTradingChartAdapter {
-    static func output(frame:PinePlotFrame,bars:[PineRuntimeBar],axis:[Int64:Date]) -> IndicatorOutput {
+    static func output(frame:PinePlotFrame,bars:[PineRuntimeBar],axis:[Int64:Date],participatesInAutoscale:Bool=true) -> IndicatorOutput {
         var out=IndicatorOutput()
+        out.participatesInAutoscale=participatesInAutoscale
         let index=Dictionary(uniqueKeysWithValues:bars.enumerated().map{($0.element.openTime,$0.offset)})
         let entries=Dictionary(uniqueKeysWithValues:frame.entries.map{($0.id,$0)})
         let fallback=ChartColor(hex:"#2962FF")!

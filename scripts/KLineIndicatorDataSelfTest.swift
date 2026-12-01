@@ -28,6 +28,16 @@ struct KLineIndicatorDataSelfTest {
         let encodedPreferences=try JSONEncoder().encode(settings)
         let decoded=try JSONDecoder().decode(ChartDisplaySettings.self,from:encodedPreferences)
         precondition(decoded.withoutLegacyFormulas()==migrated)
+        // Older records have no explicit placement; preserve their overlay flag.
+        precondition(pine.resolvedPlacement == .overlay)
+        var placement=pine
+        for mode in FormulaDisplayPlacement.allCases {
+            placement.selectPlacement(mode)
+            let saved=try JSONEncoder().encode(placement)
+            let restored=try JSONDecoder().decode(FormulaDefinition.self,from:saved)
+            precondition(restored.resolvedPlacement==mode && restored.overlay==mode.isOverlay)
+            precondition(restored.resolvedPlacement.participatesInAutoscale == (mode != .attached))
+        }
         let result=KLineIndicatorData.calculate(bars,settings:settings,colors:["#aaaaaa"],up:"#ff0000",down:"#00ff00",neutral:"#ffffff")
         precondition(result.errors.isEmpty,result.errors.joined(separator:"; "))
         precondition(!result.indicators.contains{$0.id.hasPrefix("formula:")})

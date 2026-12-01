@@ -41,12 +41,17 @@ struct FormulaEditorView: View {
 
                     }
                     Divider()
-                    HStack {
-                        Text("类型").foregroundStyle(MarketPalette.muted).frame(width:48,alignment:.leading)
-                        Picker("绘制位置",selection:$draft.overlay) {
-                            Text("主图").tag(true)
-                            Text("副图").tag(false)
+                    VStack(alignment:.leading,spacing:6) {
+                        Text("展示位置").foregroundStyle(MarketPalette.muted)
+                        Picker("展示位置",selection:Binding(get:{draft.resolvedPlacement},set:{draft.selectPlacement($0)})) {
+                            Text("副图").tag(FormulaDisplayPlacement.pane)
+                            Text("主图叠加").tag(FormulaDisplayPlacement.overlay)
+                            Text("K线附属").tag(FormulaDisplayPlacement.attached)
                         }.pickerStyle(.segmented)
+                        if draft.resolvedPlacement == .attached {
+                            Text("主图叠加（K线附属）：保持K线价格轴，不参与自动缩放。")
+                                .font(.caption2).foregroundStyle(MarketPalette.muted)
+                        }
                     }
 
                 }.font(.subheadline).padding(12).background(Color.primary.opacity(0.055),in:RoundedRectangle(cornerRadius:10))
@@ -152,6 +157,7 @@ struct FormulaEditorView: View {
             }
             .onChange(of:draft.compilationIdentity) { _,_ in result = nil; errorRange = nil; showPreview = false }
             .onChange(of:draft.source) { _,_ in metadata=nil;draft.parameters=nil }
+            .onChange(of:draft.displayPlacement) { _,_ in showPreview=false;previewModel=nil }
         }
     }
 
@@ -225,13 +231,14 @@ struct FormulaEditorView: View {
                 guard draft.compilationIdentity==formula.compilationIdentity else { return }
                 guard let info=frame.metadata else { throw PineRuntimeFailure(message:"无法读取指标声明") }
                 metadata=info
-                draft.overlay=info.overlay
+                if draft.displayPlacement == nil { draft.overlay=info.overlay }
+                let placement=draft.resolvedPlacement
                 if draft.name=="自定义指标" || draft.name.isEmpty { draft.name=info.title }
                 passed=true; result="检查通过 · "+info.title
                 if preview {
                     let axis=Dictionary(uniqueKeysWithValues:request.bars.enumerated().map { ($0.element.openTime,Date(timeIntervalSince1970:Double($0.offset * market.period))) })
                     let output=await Task.detached {
-                        PineTradingChartAdapter.output(frame:frame,bars:request.bars,axis:axis)
+                        PineTradingChartAdapter.output(frame:frame,bars:request.bars,axis:axis,participatesInAutoscale:placement.participatesInAutoscale)
                     }.value
                     guard draft.compilationIdentity==formula.compilationIdentity else { return }
                     let chart=TradingChartModel(style:.candles,configuration:TradingChartConfiguration())
@@ -241,11 +248,12 @@ struct FormulaEditorView: View {
                         return Candle(time:time,open:bar.open,high:bar.high,low:bar.low,close:bar.close,volume:bar.volume)
                     }
                     chart.setSeries(ChartSeries(candles:candles,interval:interval))
-                    chart.indicators=[PinePrecomputedTradingIndicator(id:formula.id.uuidString,displayName:draft.name,placement:info.overlay ? .overlay:.pane,output:output)]
+                    chart.indicators=[PinePrecomputedTradingIndicator(id:formula.id.uuidString,displayName:draft.name,placement:placement.isOverlay ? .overlay:.pane,output:output)]
                     previewModel=chart;showPreview=true
                     if let warning=output.statusText {result=warning}
                 }
                 if save {
+                    draft.selectPlacement(draft.resolvedPlacement)
                     draft.pine=true
                     onSave(draft)
                     if let onExit {onExit()} else {dismiss()}

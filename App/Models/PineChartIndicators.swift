@@ -26,7 +26,7 @@ final class PineChartIndicators: ObservableObject {
         let active=settings.formulas.filter { $0.pine == true && $0.enabled && settings.toolbarFormulas.contains($0.id) }
         guard !active.isEmpty else { if !identity.isEmpty { invalidate() }; return }
         let key=[snapshot.symbol,String(snapshot.period),String(describing:snapshot.tick),String(describing:snapshot.multiplier)] +
-            active.flatMap { [$0.id.uuidString,$0.compilationIdentity,$0.name,String($0.overlay)] }
+            active.flatMap { [$0.id.uuidString,$0.compilationIdentity,$0.name,$0.resolvedPlacement.rawValue] }
         if key != identity { invalidate();identity=key }
         latest=(snapshot,active,axis)
         guard pending == nil else {return}
@@ -52,8 +52,8 @@ final class PineChartIndicators: ObservableObject {
                                 }
                                 return (bar.openTime,Date(timeIntervalSince1970:Double(real)))
                             })
-                            let output=PineTradingChartAdapter.output(frame:frame,bars:request.bars,axis:times)
-                            return PinePrecomputedTradingIndicator(id:"pine."+formula.id.uuidString,displayName:formula.name,placement:formula.overlay ? .overlay:.pane,output:output)
+                            let output=PineTradingChartAdapter.output(frame:frame,bars:request.bars,axis:times,participatesInAutoscale:formula.resolvedPlacement.participatesInAutoscale)
+                            return PinePrecomputedTradingIndicator(id:"pine."+formula.id.uuidString,displayName:formula.name,placement:formula.resolvedPlacement.isOverlay ? .overlay:.pane,output:output)
                         }.value
                         values.append(.init(formula:formula,indicator:indicator))
                         if let message=indicator.output.statusText {errors.append(formula.name+"："+message)}

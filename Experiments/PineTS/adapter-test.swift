@@ -46,6 +46,15 @@ import Foundation
         require((drawable?.lowerBound ?? 0)>2800 && (drawable?.upperBound ?? 0)<3600,"Visible price range contains non-price values")
         let pricePlots=output.legendValues.flatMap{$0.values}.filter{visible.contains($0.time)}.map(\.value)
         require(!pricePlots.isEmpty && pricePlots.allSatisfy{(2800...3600).contains($0)},"CandleKit price series contains non-price values")
+        // The exact same drawable values must remain intact when K-line attached.
+        // Even an explicitly visible oscillator cannot expand the price axis.
+        let mixed=try await runtime.evaluate(.init(source:"//@version=6\nindicator(\"Mixed\", overlay=true)\nplot(close, \"Price\")\nplot(ta.rsi(close,14)-50, \"Oscillator\")",symbol:"QIHUI:TEST",timeframe:"30",bars:bars,symbolInfo:info))
+        let overlay=PineTradingChartAdapter.output(frame:mixed,bars:bars,axis:axis)
+        var attached=PineTradingChartAdapter.output(frame:mixed,bars:bars,axis:axis,participatesInAutoscale:false)
+        require((overlay.valueRange(in:visible)?.lowerBound ?? 9999)<100,"Ordinary overlay should include oscillator in autoscale")
+        require(attached.valueRange(in:visible)==nil,"K-line attached overlay must not expand scale")
+        attached.participatesInAutoscale=true
+        require(attached==overlay,"Attached mode must not alter actual plots or readout values")
         if !failures.isEmpty {throw PineRuntimeFailure(message:failures.joined(separator:"; "))}
         print("Native TradingChart geometry: candles=\(output.paintedCandles.count) gradients=\(output.gradientStrips.count) badges=\(output.badges.count) segments=\(output.segmentSeries.count) status=\(output.statusText ?? "none")")
     }
