@@ -32,6 +32,21 @@ jobs:
       - name: Third-party BRT full indicator
         if: always()
         run: node Experiments/PineTS/brt-node.cjs "$RUNNER_TEMP/pinets.js"
+      - name: Verify pinned public indicator originals against independent references
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/public-pine"
+          revision=8385cc421888bbf31f36407195796bc0eabafb19
+          fetch_fixture() {
+            local path="$1" expected="$2"
+            mkdir -p "$root/$(dirname "$path")"
+            curl -fL --retry 3 --max-time 60 "https://raw.githubusercontent.com/everget/tradingview-pinescript-indicators/$revision/$path" -o "$root/$path"
+            test "$(git hash-object "$root/$path")" = "$expected"
+          }
+          fetch_fixture volume/on_balance_volume.pine d0bae4541eb23510b1847c0e4c3f7d7a71083adb
+          fetch_fixture movings/sine_weighted_moving_average.pine b5b6edb751376c63e0c3ce9c39de85bb62e454ea
+          fetch_fixture trailing_stops/chandelier_exit.pine c1445a7ab5eb56751baaa38480298cbb1c6e0d9d
+          node Experiments/PineTS/public-indicators.cjs "$RUNNER_TEMP/pinets.js" "$root"
       - name: Build production runtime assets
         run: bash scripts/prepare-pinets.sh "$RUNNER_TEMP/PineRuntime"
       - name: Test production Swift runtime and scheduler
