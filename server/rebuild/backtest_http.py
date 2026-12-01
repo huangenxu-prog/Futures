@@ -17,16 +17,28 @@ def register_backtest(app,authorize):
     async def run_backtest(request:Request):
         if lock.locked():
             raise HTTPException(429,"backtest_busy")
-        size=request.headers.get("content-length","")
-        if request.headers.get("transfer-encoding") or not size.isdecimal() or len(size)>8 or not 0<int(size)<=MAX_BODY:
-            raise HTTPException(413,"invalid_backtest_size")
+        size=request.headers.get("content-length")
+        transfer=request.headers.get("transfer-encoding","").strip().lower()
+        # The ASGI server decodes HTTP/1.1 chunks. HTTP/2 and reverse
+        # proxies may also supply a body without Content-Length.
+        if transfer and transfer!="chunked":
+            raise HTTPException(400,"unsupported_backtest_transfer_encoding")
+        if transfer and size is not None:
+            raise HTTPException(400,"ambiguous_backtest_framing")
+        if size is not None:
+            if not size.isascii() or not size.isdecimal() or len(size)>8 or not 0<int(size)<=MAX_BODY:
+                raise HTTPException(413,"invalid_backtest_size")
         async with lock:
             chunks=bytearray()
-            async for chunk in request.stream():
-                chunks.extend(chunk)
-                if len(chunks)>MAX_BODY:
-                    raise HTTPException(413,"invalid_backtest_size")
-            if len(chunks)!=int(size):
+            try:
+                async with asyncio.timeout(30):
+                    async for chunk in request.stream():
+                        if len(chunks)+len(chunk)>MAX_BODY:
+                            raise HTTPException(413,"invalid_backtest_size")
+                        chunks.extend(chunk)
+            except TimeoutError:
+                raise HTTPException(408,"backtest_upload_timeout")
+            if not chunks or (size is not None and len(chunks)!=int(size)):
                 raise HTTPException(400,"invalid_backtest_body")
             # Only the isolated package path is inherited; no SDK credentials.
             env={"PATH":os.defpath,"LANG":"C.UTF-8","PYTHONUTF8":"1",
