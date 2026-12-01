@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Deploy only the CI-tested simulation funding adapter; never login or order."""
+import base64
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+UNIT="qihui-trade.service"
+MARKET="qihui-rebuild-market.service"
+LIVE="qihui-live-readonly.service"
+BASE="http://127.0.0.1:8766/v1/trade/"
+FILES={
+    "server/trade_gateway.py":("6b0a24171d8a51308a09beddb699c19bab1cd0b1","7d23d790369aea5cc28384961488267988a4b977"),
+    "server/rebuild/production_trade.py":("4dacbcf1610ccbe769b1d48108f3b981731dc1e0","63952c15219aba4eb0da56f0e39a18a9ac9a3eff"),
+}
+def run(*args, timeout=120):
+    return subprocess.run(args,check=True,capture_output=True,text=True,timeout=timeout).stdout.strip()
+def prop(unit,key):
+    return run("systemctl","show",unit,"-p",key,"--value",timeout=10)
+def pid(unit):
+    return int(prop(unit,"MainPID") or 0)
+def sha(data):
+    return hashlib.sha1(("blob "+str(len(data))+"\0").encode()+data).hexdigest()
+def fetch(blob):
+    req=urllib.request.Request("https://api.github.com/repos/huangenxu-prog/Futures/git/blobs/"+blob,headers={"User-Agent":"qihui-funding-deploy"})
+    with urllib.request.urlopen(req,timeout=30) as response:
+        data=base64.b64decode(json.load(response)["content"])
+    if sha(data)!=blob:
+        raise RuntimeError("download_hash_mismatch")
+    return data
+def atomic(path,data,info):
+    fd,name=tempfile.mkstemp(prefix=".funding-",dir=path.parent)
+    try:
+        with os.fdopen(fd,"wb") as f:
+            os.fchown(f.fileno(),info.st_uid,info.st_gid)
+            os.fchmod(f.fileno(),stat.S_IMODE(info.st_mode))
+            f.write(data);f.flush();os.fsync(f.fileno())
+        os.replace(name,path)
+    finally:
+        if os.path.exists(name): os.unlink(name)
+def request(action,key=None,body=None):
+    headers={} if key is None else {"X-Qihui-Access":key}
+    data=None if body is None else json.dumps(body).encode()
+    if data is not None: headers["Content-Type"]="application/json"
+    try:
+        with urllib.request.urlopen(urllib.request.Request(BASE+action,headers=headers,data=data),timeout=3) as r:
+            return r.status,json.load(r)
+    except urllib.error.HTTPError as exc:
+        return exc.code,None
+def health(key):
+    code,h=request("health",key)
+    if code!=200 or not isinstance(h,dict) or h.get("mode")!="simulation" or h.get("transport")!="fastapi-uvicorn" or h.get("maintenance") is not False:
+        raise RuntimeError("simulation_health_unverified")
+    return h
+def idle(key):
+    h=health(key)
+    if h.get("session_active") is not False or h.get("snapshot_ready") is not False:
+        raise RuntimeError("LOGOUT_SIMULATION_AND_CLOSE_APP_FIRST")
+    return h
+def stop():
+    run("systemctl","stop",UNIT)
+    if pid(UNIT)!=0 or prop(UNIT,"ActiveState")!="inactive" or prop(UNIT,"Result")!="success" or prop(UNIT,"ExecMainStatus")!="0":
+        raise RuntimeError("uncertain_shutdown_no_file_changes")
+def ready(key,new):
+    until=time.monotonic()+30
+    while time.monotonic()<until:
+        try:
+            h=health(key)
+            if pid(UNIT)>0 and prop(UNIT,"ActiveState")=="active":
+                if request("health")[0]!=403 or request("snapshot",key)[0]!=401:
+                    raise RuntimeError("auth_check_failed")
+                if new and request("funding",key,{"symbol":"CZCE.MA701"})[0]!=401:
+                    raise RuntimeError("funding_auth_check_failed")
+                return h
+        except (OSError,ValueError):
+            pass
+        except RuntimeError as exc:
+            if str(exc)!="simulation_health_unverified": raise
+        time.sleep(.5)
+    raise RuntimeError("health_timeout")
+def main():
+    if os.geteuid()!=0:
+        raise RuntimeError("root_required")
+    lock=os.open("/run/lock/qihui-trade-funding.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    oldpid=pid(UNIT);marketpid=pid(MARKET);livepid=pid(LIVE)
+    if oldpid<=0 or marketpid<=0 or prop(UNIT,"ActiveState")!="active" or prop(MARKET,"ActiveState")!="active":
+        raise RuntimeError("unexpected_service_state")
+    proc=Path("/proc",str(oldpid))
+    args=proc.joinpath("cmdline").read_bytes().decode().rstrip("\0").split("\0")
+    if "--app-dir" not in args or "--port" not in args or args[args.index("--port")+1]!="8766" or "server.rebuild.production_trade:app_factory" not in args or "uvicorn" not in args:
+        raise RuntimeError("unexpected_runtime")
+    root=Path(args[args.index("--app-dir")+1]).resolve()
+    releases=Path("/opt/qihui-rebuild/releases").resolve()
+    if releases not in root.parents:
+        raise RuntimeError("unexpected_release_path")
+    python=Path(args[0])
+    if not python.is_absolute() or not python.is_file():
+        raise RuntimeError("unexpected_python")
+    env=dict(x.split(b"=",1) for x in proc.joinpath("environ").read_bytes().split(b"\0") if b"=" in x)
+    if env.get(b"QIHUI_TRADE_MODE",b"simulation")!=b"simulation":
+        raise RuntimeError("not_simulation")
+    key=env.get(b"QIHUI_TRADE_ACCESS_KEY",b"").decode("ascii")
+    auto=env.get(b"QIHUI_TRADE_AUTO_LOGIN",b"0")==b"1"
+    del env
+    if len(key)<32: raise RuntimeError("missing_access")
+    sdk=run(str(python),"-c","from importlib.metadata import version; print(version('tqsdk'))",timeout=20)
+    if sdk!="3.10.6": raise RuntimeError("unexpected_sdk_version:"+sdk)
+    old={};new={};infos={};states=[]
+    for rel,(before,after) in FILES.items():
+        p=root/rel
+        if not p.is_file() or p.is_symlink() or p.resolve()!=p:
+            raise RuntimeError("invalid_source_path:"+rel)
+        old[rel]=p.read_bytes();infos[rel]=p.stat()
+        current=sha(old[rel])
+        if current not in (before,after):
+            raise RuntimeError("BASELINE_MISMATCH:"+rel+":"+current)
+        states.append(current==after)
+    if all(states):
+        if request("funding",key,{"symbol":"CZCE.MA701"})[0]!=401:
+            raise RuntimeError("new_files_present_but_endpoint_not_verified")
+        print("ALREADY_DEPLOYED",flush=True);return
+    if any(states): raise RuntimeError("mixed_baseline_no_changes")
+    idle(key)
+    for rel,(_,after) in FILES.items():
+        new[rel]=fetch(after);compile(new[rel],rel,"exec")
+    backup=Path(tempfile.mkdtemp(prefix="qihui-funding-backup-",dir="/root"))
+    for rel,data in old.items():
+        dst=backup/rel;dst.parent.mkdir(parents=True,exist_ok=True);dst.write_bytes(data);dst.chmod(0o600)
+    print("PREFLIGHT_OK sdk="+sdk+" auto_login="+str(auto)+" root="+str(root),flush=True)
+    print("BACKUP",backup,flush=True)
+    if pid(UNIT)!=oldpid or pid(MARKET)!=marketpid or pid(LIVE)!=livepid:
+        raise RuntimeError("service_changed_before_stop")
+    idle(key)
+    stop()
+    print("DRAINED_STOP_OK",flush=True)
+    try:
+        for rel,data in new.items(): atomic(root/rel,data,infos[rel])
+        # Validate without loading service credentials or starting any SDK session.
+        subprocess.run([str(python),"-c","from server.rebuild.production_trade import create_app; assert callable(create_app)"],cwd=root,check=True,capture_output=True,timeout=20)
+        run("systemctl","start",UNIT)
+        h=ready(key,True)
+        if pid(MARKET)!=marketpid or pid(LIVE)!=livepid:
+            raise RuntimeError("other_service_changed")
+        print("HEALTH",json.dumps(h),flush=True)
+        print("FUNDING_DEPLOY_OK",flush=True)
+    except BaseException as exc:
+        print("DEPLOY_FAILED",type(exc).__name__,flush=True)
+        if pid(UNIT)>0:
+            # Do not automatically restart a potentially active new account.
+            idle(key);stop()
+        elif prop(UNIT,"ActiveState") not in ("inactive","failed"):
+            raise RuntimeError("uncertain_state_no_rollback")
+        for rel,data in old.items(): atomic(root/rel,data,infos[rel])
+        run("systemctl","start",UNIT)
+        ready(key,False)
+        print("ROLLBACK_OK",flush=True)
+        raise SystemExit(1) from None
+if __name__=="__main__":
+    try: main()
+    except Exception as exc:
+        print("ERROR",type(exc).__name__,str(exc) if isinstance(exc,RuntimeError) else "",flush=True)
+        raise SystemExit(1) from None
