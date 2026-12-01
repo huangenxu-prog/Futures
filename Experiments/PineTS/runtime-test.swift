@@ -29,21 +29,11 @@ import Foundation
         try require(output.entry("Bullish Outer Gradient")?.options["gradient"]?.bool==true,"Missing gradient")
         try require(output.entries.first{$0.id=="__labels__"}?.points.first?.value.items?.isEmpty==false,"Missing labels")
         print("BRT Swift production runtime: \(Date().timeIntervalSince(start)*1000)ms")
-        let scheduler=await PineIndicatorScheduler(runtime:runtime,minimumInterval:0)
-        let keyA=PineIndicatorScheduler.Key(symbol:"A",period:30,formulaRevision:"1")
-        let keyB=PineIndicatorScheduler.Key(symbol:"B",period:30,formulaRevision:"1")
         let simple=request("//@version=6\nindicator(\"Test\")\nplot(close,\"Close\")")
-        await withCheckedContinuation { (continuation:CheckedContinuation<Void,Never>) in
-            Task { @MainActor in
-                scheduler.submit(key:keyA,request:simple){_ in fatalError("stale A published")}
-                scheduler.invalidate()
-                scheduler.submit(key:keyB,request:simple){_ in fatalError("superseded pending B published")}
-                scheduler.submit(key:keyB,request:simple){result in
-                    precondition((try? result.get().entry("Close")) != nil)
-                    continuation.resume()
-                }
-            }
-        }
-        print("Pine production runtime and latest-only scheduler passed")
+        let repeated=try await runtime.evaluate(simple)
+        let reused=try await runtime.evaluate(simple)
+        try require(repeated.entry("Close")?.points.count==1200,"Missing repeated runtime data")
+        try require(reused.entry("Close")?.points.last?.value.number==bars.last?.close,"Incorrect reused runtime data")
+        print("Pine production runtime and repeated execution passed")
     }
 }

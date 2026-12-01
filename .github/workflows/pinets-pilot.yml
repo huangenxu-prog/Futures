@@ -19,8 +19,8 @@ jobs:
           node-version: '22'
       - name: Fetch pinned upstream browser bundle
         run: |
-          curl -fL --retry 3 --max-time 120 https://github.com/LuxAlgo/PineTS/releases/download/v0.14.0/pinets.min.browser.js -o "$RUNNER_TEMP/pinets.js"
-          echo "0566f4af419ec9cbed3f7dbcd8957d051c85948ea388cd6c528fa9af6e517259  $RUNNER_TEMP/pinets.js" | shasum -a 256 -c -
+          bash scripts/prepare-pinets.sh "$RUNNER_TEMP/PineRuntime"
+          cp "$RUNNER_TEMP/PineRuntime/pinets.js" "$RUNNER_TEMP/pinets.js"
       - name: Browser-bundle contract in Node
         run: node Experiments/PineTS/probe-node.cjs "$RUNNER_TEMP/pinets.js"
       - name: Compare live tail, history corrections and input changes against cold execution
@@ -49,16 +49,14 @@ jobs:
           fetch_fixture movings/sine_weighted_moving_average.pine b5b6edb751376c63e0c3ce9c39de85bb62e454ea
           fetch_fixture trailing_stops/chandelier_exit.pine c1445a7ab5eb56751baaa38480298cbb1c6e0d9d
           node Experiments/PineTS/public-indicators.cjs "$RUNNER_TEMP/pinets.js" "$root"
-      - name: Build production runtime assets
-        run: bash scripts/prepare-pinets.sh "$RUNNER_TEMP/PineRuntime"
-      - name: Test production Swift runtime and scheduler
+      - name: Test production Swift runtime
         run: |
-          swiftc -swift-version 5 -O App/Models/PinePlotFrame.swift App/Models/PineFormulaRuntime.swift App/Models/PineIndicatorScheduler.swift Experiments/PineTS/runtime-test.swift -framework JavaScriptCore -o "$RUNNER_TEMP/pine-runtime-test"
+          swiftc -swift-version 5 -O App/Models/PinePlotFrame.swift App/Models/PineFormulaRuntime.swift Experiments/PineTS/runtime-test.swift -framework JavaScriptCore -o "$RUNNER_TEMP/pine-runtime-test"
           "$RUNNER_TEMP/pine-runtime-test" "$RUNNER_TEMP/PineRuntime" Experiments/PineTS/fixtures/uptrick-brt.pine
       - name: iOS SDK typecheck of production runtime
         run: |
           SDK="$(xcrun --sdk iphonesimulator --show-sdk-path)"
-          xcrun swiftc -swift-version 5 -target arm64-apple-ios18.0-simulator -sdk "$SDK" -typecheck App/Models/PinePlotFrame.swift App/Models/PineFormulaRuntime.swift App/Models/PineIndicatorScheduler.swift
+          xcrun swiftc -swift-version 5 -target arm64-apple-ios18.0-simulator -sdk "$SDK" -typecheck App/Models/PinePlotFrame.swift App/Models/PineFormulaRuntime.swift
       - name: Verify Vela data provider bridge
         run: node Experiments/VelaDemo/bridge-test.cjs
       - name: Prepare historical numerical reference outside App

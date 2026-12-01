@@ -8,10 +8,11 @@ root = Path(__file__).resolve().parent.parent
 retired = ("Vendor/TradingChart", ".native-chart-deps", "Experiments/ChartEngines",
            "ChartAssets/chart.html", "ChartAssets/chart.css", "ChartAssets/chart.js",
            "ChartAssets/native-tools.js", "ChartAssets/indicators.js", "ChartAssets/klinecharts.js",
-           "scripts/prepare-native-charts.sh", "scripts/prepare-klinechart.sh")
+           "scripts/prepare-native-charts.sh", "scripts/prepare-klinechart.sh",
+           "App/Models/PineIndicatorScheduler.swift", "App/Models/IntradaySession.swift")
 for name in retired:
     assert not (root / name).exists(), f"Retired asset: {name}"
-symbols = re.compile(r"\b(?:TradingChart(?:Core|Model|View|Host)?|CandleKit(?:ChartHost)?|KLineChartCandidate|QihuiChartEngine|QihuiNativeChartSurface|PineTradingChartAdapter|PineCandleKitAdapter|IndicatorWorkspacePreview)\b")
+symbols = re.compile(r"\b(?:TradingChart(?:Core|Model|View|Host)?|CandleKit(?:ChartHost)?|KLineChartCandidate|QihuiChartEngine|QihuiNativeChartSurface|PineTradingChartAdapter|PineCandleKitAdapter|IndicatorWorkspacePreview|PineIndicatorScheduler|IntradayPane|IntradaySession)\b")
 for path in list((root / "App").rglob("*.swift")) + [root / "project.yml"]:
     code = re.sub(r"//[^\n]*", "", path.read_text())
     assert not symbols.search(code), f"Retired renderer reference: {path}"
