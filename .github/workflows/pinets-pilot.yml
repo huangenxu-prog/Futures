@@ -70,5 +70,5 @@ jobs:
       - name: Compare native built-in candidate with vendored TA-Lib
         run: |
           bash scripts/build-talib-host.sh
-          swiftc -O -I Vendor/CTALib/Sources/CTALib/include -L "$RUNNER_TEMP/qihui-talib" -lqihuitalib App/Models/TALibMath.swift App/Models/FuturesIndicatorMath.swift App/Models/NativeFuturesIndicatorMath.swift Experiments/PineTS/native-indicator-parity.swift -o "$RUNNER_TEMP/native-indicator-parity"
+          swiftc -O -I Vendor/CTALib/Sources/CTALib/include -L "$RUNNER_TEMP/qihui-talib" -lqihuitalib App/Models/TALibMath.swift App/Models/FuturesIndicatorMath.swift App/Models/NativeFuturesIndicatorMath.swift Experiments/PineTS/LegacyFuturesIndicatorReference.swift Experiments/PineTS/native-indicator-parity.swift -o "$RUNNER_TEMP/native-indicator-parity"
           "$RUNNER_TEMP/native-indicator-parity"

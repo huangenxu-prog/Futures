@@ -43,7 +43,7 @@
     "Vendor/CTALib/Sources/CTALib/ta_SUM.c": "Official TA-Lib C v0.6.4 integration, source or license; no UI or interaction changes.",
     "Vendor/CTALib/Sources/CTALib/ta_WMA.c": "Official TA-Lib C v0.6.4 integration, source or license; no UI or interaction changes.",
     "Vendor/CTALib/Sources/CTALib/ta_global.c": "Official TA-Lib C v0.6.4 integration, source or license; no UI or interaction changes.",
-    "App/Models/FuturesIndicatorMath.swift": "Official TA-Lib ATR/SAR and KDJ numerical core replacement; no UI/interaction changes.",
+    "App/Models/FuturesIndicatorMath.swift": "Owner-approved removal of built-in TA-Lib calls after 371 aligned-series parity comparisons; preserve output semantics.",
     "Vendor/CTALib/Sources/CTALib/ta_ATR.c": "Official TA-Lib ATR/SAR and KDJ numerical core replacement; no UI/interaction changes.",
     "Vendor/CTALib/Sources/CTALib/ta_MINUS_DM.c": "Official TA-Lib ATR/SAR and KDJ numerical core replacement; no UI/interaction changes.",
     "Vendor/CTALib/Sources/CTALib/ta_SAR.c": "Official TA-Lib ATR/SAR and KDJ numerical core replacement; no UI/interaction changes.",
@@ -192,7 +192,7 @@
     "App/Models/PineCandleKitAdapter.swift": "PineTS indicator editor, offline worker or dual native chart rendering under rebuild/pinets-pilot.",
     "App/Models/PineChartIndicators.swift": "PineTS indicator editor, offline worker or dual native chart rendering under rebuild/pinets-pilot.",
     "App/Models/PineChartSnapshot.swift": "PineTS indicator editor, offline worker or dual native chart rendering under rebuild/pinets-pilot.",
-    "App/Models/NativeFuturesIndicatorMath.swift": "Owner approved TA-Lib replacement, differential-tested candidate, not connected to production callers yet."
+    "App/Models/NativeFuturesIndicatorMath.swift": "Owner-approved removal of built-in TA-Lib calls after 371 aligned-series parity comparisons; preserve output semantics."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "f85401069563a97b68e573ff065a191be109e79a",
@@ -205,7 +205,7 @@
     "App/Models/FormulaComposition.swift": "f5d40b8d9181bd6f9c28c04c0f37be446a2c7e27",
     "App/Models/FormulaEngine.swift": "ecb9db0de59e044b0b38761cbfbb28a5fa4058f6",
     "App/Models/FuturesBacktest.swift": "d7211ecb9e7fd9253c038729a92182f6545cb01d",
-    "App/Models/FuturesIndicatorMath.swift": "7be2ea554f19779928efe95b4bd34d51a4c6820b",
+    "App/Models/FuturesIndicatorMath.swift": "c6f17c95f5cc5a497f2d98af19a0485544a7e46d",
     "App/Models/FuturesInstrument.swift": "0143dd4d50fa338813c298e7b8958ccadc5ff74b",
     "App/Models/IntradaySession.swift": "4fa8d72c73b257f8971ebc30d5953ceee6d818fe",
     "App/Models/KlineDiagnostics.swift": "cee2a5e8ce8455a58b6f01eeeaf3c637a4009c43",
@@ -395,6 +395,6 @@
     "App/Models/PineCandleKitAdapter.swift": "7f5d2f40d534db2122b969d19a54f03f2f2e0828",
     "App/Models/PineChartIndicators.swift": "ca04df74af15a4abaf5798c258f8bbfb474d5889",
     "App/Models/PineChartSnapshot.swift": "c0f18a72fb4e0c4576fee036662dd894cf8524f5",
-    "App/Models/NativeFuturesIndicatorMath.swift": "3410b49bd1c33a6cd0ccec2c63b395e58ceb6b77"
+    "App/Models/NativeFuturesIndicatorMath.swift": "6a0a4bd41c7c0f82cf9a9cbae406d5ab5765e003"
   }
 }

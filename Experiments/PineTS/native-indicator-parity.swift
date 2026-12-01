@@ -38,14 +38,14 @@ import Foundation
                     try compare(NativeFuturesIndicatorMath.calculate(samples,period:n,function:a),TALibMath.calculate(samples,period:n,function:b),"kernel \(a) n=\(n)")
                     comparisons+=1
                 }
-                try compare(NativeFuturesIndicatorMath.atr(bars,period:n),FuturesIndicatorMath.atr(bars,period:n),"ATR \(n)")
-                let a=NativeFuturesIndicatorMath.kdj(bars,period:n,kPeriod:3,dPeriod:3)
-                let b=FuturesIndicatorMath.kdj(bars,period:n,kPeriod:3,dPeriod:3)
+                try compare(FuturesIndicatorMath.atr(bars,period:n),LegacyFuturesIndicatorReference.atr(bars,period:n),"ATR \(n)")
+                let a=FuturesIndicatorMath.kdj(bars,period:n,kPeriod:3,dPeriod:3)
+                let b=LegacyFuturesIndicatorReference.kdj(bars,period:n,kPeriod:3,dPeriod:3)
                 try compare(a.k,b.k,"KDJ K \(n)");try compare(a.d,b.d,"KDJ D \(n)");try compare(a.j,b.j,"KDJ J \(n)")
                 comparisons+=4
             }
             for (step,maxAF) in [(0.02,0.2),(0.01,0.1),(0.05,0.05),(0.2,0.8)]{
-                try compare(NativeFuturesIndicatorMath.sar(bars,step:step,maximum:maxAF),FuturesIndicatorMath.sar(bars,step:step,maximum:maxAF),"SAR \(step)/\(maxAF)")
+                try compare(FuturesIndicatorMath.sar(bars,step:step,maximum:maxAF),LegacyFuturesIndicatorReference.sar(bars,step:step,maximum:maxAF),"SAR \(step)/\(maxAF)")
                 comparisons+=1
             }
         }

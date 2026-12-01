@@ -1,4 +1,4 @@
-// Numerical compatibility candidate, not yet selected by production callers.
+// Native built-in calculations, verified against the previous TA-Lib implementation.
 // Preserve the existing TA-Lib KDJ/ATR/SAR initialization and reversal rules.
 // SAR recurrence adapted from the vendored TA-Lib implementation.
 // Copyright (c) 1999-2024, Mario Fortier
