@@ -1,0 +1,22 @@
+name: VelaDemo
+options:
+  deploymentTarget:
+    iOS: "18.0"
+targets:
+  VelaDemo:
+    type: application
+    platform: iOS
+    sources:
+      - Demo.swift
+      - path: Web
+        type: folder
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.huangenxu.futures.velademo
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: VelaDemo
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        MARKETING_VERSION: 1.0
+        CURRENT_PROJECT_VERSION: 1
+        SWIFT_VERSION: 5.0
+        TARGETED_DEVICE_FAMILY: 1

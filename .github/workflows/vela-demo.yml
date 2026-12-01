@@ -1,0 +1,52 @@
+name: Vela standalone demo IPA
+on:
+  push:
+    branches: [rebuild/pinets-pilot]
+    paths:
+      - 'Experiments/VelaDemo/**'
+      - '.github/workflows/vela-demo.yml'
+  workflow_dispatch:
+jobs:
+  demo:
+    if: github.ref == 'refs/heads/rebuild/pinets-pilot'
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Bundle official upstream packages
+        working-directory: Experiments/VelaDemo
+        run: |
+          set -euo pipefail
+          npm install --ignore-scripts --no-audit --no-fund --save-exact @luxalgo/vela@0.10.20 @luxalgo/vela-pinets@0.3.5 pinets@0.14.0
+          mkdir -p Web/licenses
+          cp node_modules/@luxalgo/vela/dist/vela.global.min.js Web/
+          cp node_modules/@luxalgo/vela-pinets/dist/vela-pinets.global.min.js Web/
+          cp node_modules/@luxalgo/vela/LICENSE Web/licenses/Vela.txt
+          cp node_modules/@luxalgo/vela/NOTICE Web/licenses/Vela-NOTICE.txt
+          cp node_modules/@luxalgo/vela-pinets/LICENSE Web/licenses/Vela-PineTS.txt
+          cp node_modules/pinets/LICENSE Web/licenses/PineTS.txt
+          node -e 'const fs=require("fs");fs.writeFileSync("Web/fixture.js","window.BRT_SOURCE="+JSON.stringify(fs.readFileSync("../PineTS/fixtures/uptrick-brt.pine","utf8"))+";")'
+          cp ../PineTS/fixtures/uptrick-brt.pine Web/licenses/uptrick-brt.pine
+          npm ls @luxalgo/vela @luxalgo/vela-pinets pinets
+      - name: Build standalone device app
+        working-directory: Experiments/VelaDemo
+        run: |
+          set -euo pipefail
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          xcodegen generate
+          xcodebuild -project VelaDemo.xcodeproj -scheme VelaDemo -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/vela-build" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          mkdir -p "$RUNNER_TEMP/vela-package/Payload"
+          cp -R "$RUNNER_TEMP/vela-build/Build/Products/Release-iphoneos/VelaDemo.app" "$RUNNER_TEMP/vela-package/Payload/"
+          test -s "$RUNNER_TEMP/vela-package/Payload/VelaDemo.app/Web/vela.global.min.js"
+          test -s "$RUNNER_TEMP/vela-package/Payload/VelaDemo.app/Web/vela-pinets.global.min.js"
+          (cd "$RUNNER_TEMP/vela-package" && zip -qr VelaDemo-unsigned.ipa Payload)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VelaDemo-unsigned-ipa
+          path: ${{ runner.temp }}/vela-package/VelaDemo-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VelaDemo-offline-web
+          path: Experiments/VelaDemo/Web
