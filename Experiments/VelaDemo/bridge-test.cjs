@@ -34,6 +34,33 @@ const wait=()=>new Promise(r=>setImmediate(r));
  p={...p,studies:[{id:'brt',title:'BRT',source:'//@version=6\nindicator("BRT")\nplot(close)',placement:'attached'}]};
  ctx.window.qihuiUpdate(p);await wait();assert.equal(chart.handles.length,1);assert.equal(chart.scale,true);assert.equal(builds,1);
  p={...p,studies:[]};ctx.window.qihuiUpdate(p);await wait();assert.equal(chart.handles.length,0);assert.equal(chart.scale,false);
+ // Partial overlap: the original provider returned only the cached half.
+ const oldest=p.bars[0].time,earlier=oldest-900000;
+ const overlapping=chart.provider.getBars(p.symbol,p.timeframe,{from:earlier,to:oldest,limit:2});
+ const concurrent=chart.provider.getBars(p.symbol,p.timeframe,{from:earlier,to:oldest,limit:2});
+ await wait();
+ let requests=messages.filter(m=>m.type==='history');
+ assert.equal(requests.length,1);assert.equal(requests[0].before,oldest);
+ ctx.window.qihuiHistory(requests[0].id,[bar(earlier,3199)],false);
+ for(const result of await Promise.all([overlapping,concurrent]))assert.equal(result.map(b=>b.time).join(','),[earlier,oldest].join(','));
+ // Requests wholly before the cached window still start at its boundary.
+ const older=chart.provider.getBars(p.symbol,p.timeframe,{to:earlier-900000,limit:1});
+ await wait();requests=messages.filter(m=>m.type==='history');
+ assert.equal(requests.length,2);assert.equal(requests[1].before,earlier);
+ ctx.window.qihuiHistory(requests[1].id,[bar(earlier-900000,3198)],false);
+ assert.equal((await older)[0].close,3198);
+ // A response from the old contract must not populate a new chart, including
+ // an intermediate empty snapshot while the new contract loads.
+ const stale=chart.provider.getBars(p.symbol,p.timeframe,{to:earlier-1800000,limit:1});
+ const rejected=assert.rejects(stale,/已失效/);
+ await wait();requests=messages.filter(m=>m.type==='history');
+ const q={...p,symbol:'SHFE.ag2702',bars:[]};
+ ctx.window.qihuiUpdate(q);await wait();
+ ctx.window.qihuiUpdate({...q,bars:[bar(oldest,5000)]});await wait();
+ assert.equal(builds,2);assert.equal(chart.rows[0].close,5000);
+ ctx.window.qihuiHistory(requests[2].id,[bar(earlier-1800000,3197)],false);
+ await rejected;
+ assert.equal((await chart.provider.getBars(q.symbol,q.timeframe,{limit:100})).length,1);
  assert.equal(messages.filter(x=>x.type==='error').length,0);
- console.log('Native snapshot provider: tail update, append, study toggle and chart lifetime passed');
+ console.log('Native snapshot provider: tail, append, studies, history overlap, coalescing and stale contract passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
