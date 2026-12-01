@@ -1,0 +1,30 @@
+globalThis.qihuiBRTProbe=async function(source){
+  const assert=(ok,m)=>{if(!ok)throw new Error(m)};
+  const bars=Array.from({length:1200},(_,i)=>{
+    const close=Math.round((100+0.025*i+8*Math.sin(i*0.23)+2*Math.sin(i*0.61))*100)/100;
+    const open=Math.round((close+0.4*Math.cos(i))*100)/100;
+    const t=1700000000000+i*1800000;
+    return {open,high:close+1,low:close-1,close,volume:100+i,openTime:t,closeTime:t+1800000};
+  });
+  const start=Date.now();
+  const plots=await qihuiRunPine({source,bars,symbol:'QIHUI:TEST',timeframe:'30',symbolInfo:{mintick:0.01,minmove:1,pricescale:100,pointvalue:1,mincontract:1,timezone:'Asia/Shanghai',type:'futures',currency:'CNY',prefix:'QIHUI',ticker:'TEST',description:'Synthetic test only'}});
+  const series=t=>Object.values(plots).find(p=>p.title===t);
+  const valid=t=>(series(t)?.data||[]).filter(d=>Number.isFinite(d.value));
+  const state=valid('Trend State'),score=valid('Bayesian Trend Score'),basis=valid('Band Center');
+  const regimes=new Set(state.map(d=>d.value));
+  const gradients=['Bullish Outer Gradient','Bearish Outer Gradient'].map(t=>({title:t,valid:(series(t)?.data||[]).filter(d=>Number.isFinite(d.options?.top_value)&&Number.isFinite(d.options?.bottom_value)&&typeof d.options?.top_color==='string'&&typeof d.options?.bottom_color==='string').length}));
+  const candles=series('Trend Candles');
+  const labels=plots.__labels__,tables=plots.__tables__;
+  const summary={ms:Date.now()-start,score:score.length,basis:basis.length,regimes:[...regimes],gradients,candleStyle:candles?.options?.style,candleSamples:candles?.data?.length,targets:[1,2,3,4,5].map(i=>valid('TP'+i).length),labelPayload:JSON.stringify(labels).slice(0,1200),tablePayload:JSON.stringify(tables).slice(0,1200),plotKeys:Object.keys(plots)};
+  console.log(JSON.stringify(summary));
+  assert(basis.length>1100,'Missing visual basis');
+  assert(score.length>1100&&score.every(d=>Math.abs(d.value)<=100),'Invalid probability score');
+  assert(regimes.has(1)&&regimes.has(-1),'Missing both regime directions');
+  assert(gradients.every(g=>g.valid>0),'Missing directional gradients');
+  assert(candles?.options?.style==='candle'&&candles.data.length===1200,'Missing trend candle output');
+  assert(summary.targets.some(n=>n>0),'No target marker output');
+  assert(summary.labelPayload.includes('𝓤𝓹')||JSON.stringify(labels).includes('𝓤𝓹'),'Missing up label');
+  assert(JSON.stringify(labels).includes('𝓓𝓸𝔀𝓷'),'Missing down label');
+  assert(JSON.stringify(tables).includes('Bull Probability'),'Missing dashboard content');
+  return summary;
+};

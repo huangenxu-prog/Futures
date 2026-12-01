@@ -27,3 +27,6 @@ jobs:
           cp Experiments/PineTS/probe-jsc.swift "$RUNNER_TEMP/main.swift"
           swiftc "$RUNNER_TEMP/main.swift" App/Models/PinePlotFrame.swift -framework JavaScriptCore -o "$RUNNER_TEMP/pinets-jsc"
           "$RUNNER_TEMP/pinets-jsc" "$RUNNER_TEMP/pinets.js" Experiments/PineTS
+      - name: Third-party BRT full indicator
+        if: always()
+        run: node Experiments/PineTS/brt-node.cjs "$RUNNER_TEMP/pinets.js"

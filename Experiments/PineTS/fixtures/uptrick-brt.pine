@@ -1,0 +1,264 @@
+// This work is licensed under an Attribution-ShareAlike 4.0 International License (CC BY-SA 4.0)
+// https://creativecommons.org/licenses/by-sa/4.0/
+// © Uptrick
+// Compatibility fixture transcribed from owner-supplied source: comments/layout compacted, algorithm and plots retained.
+//@version=6
+indicator("Uptrick: Bayesian Regime Trend", shorttitle="BRT", overlay=true, behind_chart=false, max_labels_count=500)
+gTrend = "01. Bayesian Engine"
+src = input.source(close, "Source", group=gTrend)
+volLen = input.int(16, "Volatility Length", minval=5, group=gTrend)
+structureLen = input.int(8, "Structural Length", minval=3, group=gTrend)
+transition = input.float(0.035, "Regime Transition Rate", minval=0.001, maxval=0.1, step=0.001, group=gTrend)
+drift = input.float(0.40, "Expected Directional Drift", minval=0.05, maxval=1.0, step=0.05, group=gTrend)
+clip = input.float(3.0, "Outlier Limit", minval=1.0, step=0.5, group=gTrend)
+gSignal = "02. Signal Engine"
+confidence = input.float(0.75, "Regime Confidence", minval=0.51, maxval=0.99, step=0.01, group=gSignal)
+structureThreshold = input.float(0.40, "Structural Threshold", minval=0.0, step=0.05, group=gSignal)
+confirmBars = input.int(1, "Confirmation Bars", minval=1, group=gSignal)
+gOverlay = "03. Overlay"
+overlayMode = input.string("Bands", "Overlay Mode", options=["Center", "Trail", "Bands", "None"], group=gOverlay)
+visualLen = input.int(13, "Visual Baseline Length", minval=1, group=gOverlay)
+atrLength = input.int(14, "Band ATR Length", minval=1, group=gOverlay)
+upperMult = input.float(1.50, "Upper Band Multiplier", minval=0.10, step=0.05, group=gOverlay)
+lowerMult = input.float(1.50, "Lower Band Multiplier", minval=0.10, step=0.05, group=gOverlay)
+outerBandSmooth = input.int(5, "Outer Band Smoothing", minval=1, group=gOverlay)
+outerTransparency = input.int(70, "Outer Gradient Transparency", minval=0, maxval=100, group=gOverlay)
+innerTransparency = input.int(100, "Inner Gradient Transparency", minval=0, maxval=100, group=gOverlay)
+trailOuterATR = input.float(0.85, "Trail Outer Expansion", minval=0.10, step=0.05, group=gOverlay)
+trailSmooth = input.int(5, "Trail Smoothing", minval=1, group=gOverlay)
+gAnchor = "04. Signal Anchor"
+signalAnchorMode = input.string("Bands", "Signal Anchor", options=["Bands", "ATR"], group=gAnchor)
+signalATRLength = input.int(14, "Signal ATR Length", minval=1, group=gAnchor)
+signalATRMult = input.float(0.80, "Signal ATR Distance", minval=0.05, step=0.05, group=gAnchor)
+gTP = "05. ATR Take Profits"
+showATRTP = input.bool(true, "Show TP Markers", group=gTP)
+showTPLevels = input.bool(false, "Show TP Levels", group=gTP)
+showEntryLevel = input.bool(false, "Show Entry Level", group=gTP)
+tpATRLength = input.int(14, "Target ATR Length", minval=1, group=gTP)
+tp1Mult = input.float(1.0, "TP1 ATR", minval=0.1, step=0.25, group=gTP)
+tp2Mult = input.float(2.0, "TP2 ATR", minval=0.1, step=0.25, group=gTP)
+tp3Mult = input.float(3.0, "TP3 ATR", minval=0.1, step=0.25, group=gTP)
+tp4Mult = input.float(4.0, "TP4 ATR", minval=0.1, step=0.25, group=gTP)
+tp5Mult = input.float(5.0, "TP5 ATR", minval=0.1, step=0.25, group=gTP)
+gDisplay = "06. Display"
+showSignals = input.bool(true, "Show Signals", group=gDisplay)
+showCandles = input.bool(true, "Trend Candles", group=gDisplay)
+showTable = input.bool(true, "Dashboard", group=gDisplay)
+showDetailedTP = input.bool(true, "Detailed TP Dashboard", group=gDisplay)
+tablePosition = input.string("Top Right", "Dashboard Position", options=["Top Right", "Top Left", "Bottom Right", "Bottom Left"], group=gDisplay)
+tableSize = input.string("Small", "Dashboard Size", options=["Tiny", "Small", "Normal", "Large"], group=gDisplay)
+bullColor = input.color(#00FFE5, "Bullish Color", group=gDisplay)
+bearColor = input.color(#FF00B5, "Bearish Color", group=gDisplay)
+black = #000000
+white = #FFFFFF
+neutralColor = #808080
+dimWhite = color.new(white, 45)
+logPrice = src > 0 ? math.log(src) : na
+ret = ta.change(logPrice)
+variance = ta.ema(ret * ret, volLen)
+sigma = math.sqrt(math.max(nz(variance[1], variance), 1e-12))
+normalizedReturn = ret / sigma
+z = math.max(-clip, math.min(clip, normalizedReturn))
+var float bullProb = 0.5
+if barstate.isconfirmed and not na(z)
+    prior = transition + (1.0 - 2.0 * transition) * bullProb
+    logLikelihood = 2.0 * drift * z
+    likelihood = math.exp(logLikelihood)
+    numerator = prior * likelihood
+    denominator = numerator + (1.0 - prior)
+    bullProb := numerator / denominator
+    bullProb := math.max(0.000001, math.min(0.999999, bullProb))
+bearProb = 1.0 - bullProb
+displacement = logPrice - logPrice[structureLen]
+realizedVolatility = math.sqrt(math.sum(ret * ret, structureLen))
+structure = displacement / math.max(realizedVolatility, 1e-10)
+ready = bar_index >= math.max(volLen, structureLen) and not na(structure) and not na(z)
+bullCondition = ready and bullProb >= confidence and structure >= structureThreshold
+bearCondition = ready and bearProb >= confidence and structure <= -structureThreshold
+var int trend = 0
+var int bullCount = 0
+var int bearCount = 0
+bool newLong = false
+bool newShort = false
+if barstate.isconfirmed
+    bullCount := bullCondition ? math.min(bullCount + 1, confirmBars) : 0
+    bearCount := bearCondition ? math.min(bearCount + 1, confirmBars) : 0
+    if bullCount >= confirmBars and trend != 1
+        trend := 1
+        newLong := true
+    else if bearCount >= confirmBars and trend != -1
+        trend := -1
+        newShort := true
+bullish = trend == 1
+bearish = trend == -1
+trendColor = bullish ? bullColor : bearish ? bearColor : neutralColor
+trendScore = 200.0 * bullProb - 100.0
+newTrade = newLong or newShort
+basis = math.exp(ta.ema(logPrice, visualLen))
+bandATR = ta.atr(atrLength)
+safeATR = math.max(bandATR, syminfo.mintick)
+rawUpperBand = basis + safeATR * upperMult
+rawLowerBand = basis - safeATR * lowerMult
+smoothUpperBand = ta.ema(rawUpperBand, outerBandSmooth)
+smoothLowerBand = ta.ema(rawLowerBand, outerBandSmooth)
+upperBand = math.max(smoothUpperBand, basis + syminfo.mintick)
+lowerBand = math.min(smoothLowerBand, basis - syminfo.mintick)
+smoothTrailBasis = ta.ema(basis, trailSmooth)
+smoothTrailATR = ta.ema(safeATR, trailSmooth)
+trailInner = bullish ? basis - safeATR * lowerMult : bearish ? basis + safeATR * upperMult : na
+trailOuter = bullish ? smoothTrailBasis - smoothTrailATR * (lowerMult + trailOuterATR) : bearish ? smoothTrailBasis + smoothTrailATR * (upperMult + trailOuterATR) : na
+trailOuter := bullish ? math.min(trailOuter, trailInner) : bearish ? math.max(trailOuter, trailInner) : na
+signalATR = ta.atr(signalATRLength)
+safeSignalATR = math.max(nz(signalATR, high - low), syminfo.mintick)
+bullBandAnchor = smoothTrailBasis - smoothTrailATR * (lowerMult + trailOuterATR)
+bearBandAnchor = smoothTrailBasis + smoothTrailATR * (upperMult + trailOuterATR)
+bullATRAnchor = low - safeSignalATR * signalATRMult
+bearATRAnchor = high + safeSignalATR * signalATRMult
+bullSignalAnchor = signalAnchorMode == "Bands" ? math.min(nz(bullBandAnchor, bullATRAnchor), bullATRAnchor) : bullATRAnchor
+bearSignalAnchor = signalAnchorMode == "Bands" ? math.max(nz(bearBandAnchor, bearATRAnchor), bearATRAnchor) : bearATRAnchor
+var int tradeSide = 0
+var int entryBar = na
+var float entryPrice = na
+var float entryATR = na
+targetATR = ta.atr(tpATRLength)
+safeTargetATR = math.max(nz(targetATR, high - low), syminfo.mintick)
+var array<float> targets = array.new_float(5, na)
+var array<bool> targetHits = array.new_bool(5, false)
+var array<float> multipliers = array.from(tp1Mult, tp2Mult, tp3Mult, tp4Mult, tp5Mult)
+var array<float> hitMarkers = array.new_float(5, na)
+array.fill(hitMarkers, na)
+if barstate.isconfirmed and tradeSide != 0 and not na(entryBar)
+    if bar_index > entryBar
+        for i = 0 to 4
+            targetLevel = array.get(targets, i)
+            alreadyHit = array.get(targetHits, i)
+            reached = tradeSide == 1 ? high >= targetLevel : low <= targetLevel
+            if not alreadyHit and not na(targetLevel) and reached
+                array.set(targetHits, i, true)
+                array.set(hitMarkers, i, targetLevel)
+if newTrade
+    tradeSide := newLong ? 1 : -1
+    entryPrice := close
+    entryATR := safeTargetATR
+    entryBar := bar_index
+    for i = 0 to 4
+        targetLevel = entryPrice + entryATR * array.get(multipliers, i) * tradeSide
+        array.set(targets, i, targetLevel)
+        array.set(targetHits, i, false)
+tp1 = array.get(targets, 0)
+tp2 = array.get(targets, 1)
+tp3 = array.get(targets, 2)
+tp4 = array.get(targets, 3)
+tp5 = array.get(targets, 4)
+tp1Hit = array.get(targetHits, 0)
+tp2Hit = array.get(targetHits, 1)
+tp3Hit = array.get(targetHits, 2)
+tp4Hit = array.get(targetHits, 3)
+tp5Hit = array.get(targetHits, 4)
+marker1 = array.get(hitMarkers, 0)
+marker2 = array.get(hitMarkers, 1)
+marker3 = array.get(hitMarkers, 2)
+marker4 = array.get(hitMarkers, 3)
+marker5 = array.get(hitMarkers, 4)
+anyTargetHit = not na(marker1) or not na(marker2) or not na(marker3) or not na(marker4) or not na(marker5)
+tpCount = (tp1Hit ? 1 : 0) + (tp2Hit ? 1 : 0) + (tp3Hit ? 1 : 0) + (tp4Hit ? 1 : 0) + (tp5Hit ? 1 : 0)
+progress = (tp1Hit ? "●" : "○") + " " + (tp2Hit ? "●" : "○") + " " + (tp3Hit ? "●" : "○") + " " + (tp4Hit ? "●" : "○") + " " + (tp5Hit ? "●" : "○")
+float nextTarget = na
+int nextTargetIndex = 0
+if tradeSide != 0
+    for i = 0 to 4
+        candidate = array.get(targets, i)
+        completed = array.get(targetHits, i)
+        if not completed and not na(candidate)
+            if na(nextTarget) or math.abs(candidate - entryPrice) < math.abs(nextTarget - entryPrice)
+                nextTarget := candidate
+                nextTargetIndex := i + 1
+showCenter = overlayMode == "Center"
+pCenter = plot(showCenter ? basis : na, "Center Line", color=trendColor, linewidth=3)
+pCenterPrice = plot(showCenter ? close : na, "Center Price", display=display.none, editable=false)
+centerTop = math.max(basis, close)
+centerBottom = math.min(basis, close)
+centerTopColor = basis >= close ? color.new(trendColor, 80) : color.new(trendColor, 98)
+centerBottomColor = basis >= close ? color.new(trendColor, 98) : color.new(trendColor, 80)
+fill(pCenter, pCenterPrice, centerTop, centerBottom, centerTopColor, centerBottomColor, title="Center Gradient")
+showTrail = overlayMode == "Trail"
+pTrailInner = plot(showTrail ? trailInner : na, "Trail Inner", color=color.new(trendColor, 100), linewidth=1, editable=false)
+pTrailOuter = plot(showTrail ? trailOuter : na, "Trail Outer", color=color.new(trendColor, 28), linewidth=2)
+trailTop = math.max(trailInner, trailOuter)
+trailBottom = math.min(trailInner, trailOuter)
+trailTopColor = bullish ? color.new(trendColor, 100) : color.new(trendColor, 92)
+trailBottomColor = bullish ? color.new(trendColor, 92) : color.new(trendColor, 100)
+fill(pTrailInner, pTrailOuter, trailTop, trailBottom, trailTopColor, trailBottomColor, title="Trail Gradient")
+showBands = overlayMode == "Bands"
+showBullBand = showBands and bullish
+showBearBand = showBands and bearish
+pBandBasis = plot(showBands ? basis : na, "Band Center", color=trendColor, linewidth=3)
+pUpper = plot(showBearBand ? upperBand : na, "Bearish Upper Band", color=color.new(bearColor, 40), linewidth=1, style=plot.style_linebr)
+pLower = plot(showBullBand ? lowerBand : na, "Bullish Lower Band", color=color.new(bullColor, 40), linewidth=1, style=plot.style_linebr)
+pBearBasis = plot(showBearBand ? basis : na, "Bearish Gradient Anchor", color=color.new(bearColor, 100), style=plot.style_linebr, display=display.none, editable=false)
+pBullBasis = plot(showBullBand ? basis : na, "Bullish Gradient Anchor", color=color.new(bullColor, 100), style=plot.style_linebr, display=display.none, editable=false)
+fill(pUpper, pBearBasis, showBearBand ? upperBand : na, showBearBand ? basis : na, color.new(bearColor, outerTransparency), color.new(bearColor, innerTransparency), title="Bearish Outer Gradient", fillgaps=false)
+fill(pBullBasis, pLower, showBullBand ? basis : na, showBullBand ? lowerBand : na, color.new(bullColor, innerTransparency), color.new(bullColor, outerTransparency), title="Bullish Outer Gradient", fillgaps=false)
+plotcandle(showCandles ? open : na, showCandles ? high : na, showCandles ? low : na, showCandles ? close : na, title="Trend Candles", color=trendColor, wickcolor=trendColor, bordercolor=trendColor)
+if showSignals and newLong
+    label.new(bar_index, bullSignalAnchor, "𝓤𝓹", style=label.style_label_up, color=bullColor, textcolor=black, size=size.normal)
+if showSignals and newShort
+    label.new(bar_index, bearSignalAnchor, "𝓓𝓸𝔀𝓷", style=label.style_label_down, color=bearColor, textcolor=white, size=size.normal)
+plotshape(showATRTP ? marker1 : na, title="TP1", style=shape.xcross, location=location.absolute, color=white, size=size.tiny)
+plotshape(showATRTP ? marker2 : na, title="TP2", style=shape.xcross, location=location.absolute, color=white, size=size.tiny)
+plotshape(showATRTP ? marker3 : na, title="TP3", style=shape.xcross, location=location.absolute, color=white, size=size.tiny)
+plotshape(showATRTP ? marker4 : na, title="TP4", style=shape.xcross, location=location.absolute, color=white, size=size.tiny)
+plotshape(showATRTP ? marker5 : na, title="TP5", style=shape.xcross, location=location.absolute, color=white, size=size.tiny)
+plot(showEntryLevel and not newTrade ? entryPrice : na, "Entry Price", color=color.new(white, 35), linewidth=1, style=plot.style_linebr)
+plot(showTPLevels and not tp1Hit and not newTrade ? tp1 : na, "TP1 Level", color=color.new(trendColor, 50), style=plot.style_linebr)
+plot(showTPLevels and not tp2Hit and not newTrade ? tp2 : na, "TP2 Level", color=color.new(trendColor, 50), style=plot.style_linebr)
+plot(showTPLevels and not tp3Hit and not newTrade ? tp3 : na, "TP3 Level", color=color.new(trendColor, 50), style=plot.style_linebr)
+plot(showTPLevels and not tp4Hit and not newTrade ? tp4 : na, "TP4 Level", color=color.new(trendColor, 50), style=plot.style_linebr)
+plot(showTPLevels and not tp5Hit and not newTrade ? tp5 : na, "TP5 Level", color=color.new(trendColor, 50), style=plot.style_linebr)
+dashboardPosition = tablePosition == "Top Left" ? position.top_left : tablePosition == "Bottom Right" ? position.bottom_right : tablePosition == "Bottom Left" ? position.bottom_left : position.top_right
+dashboardSize = tableSize == "Tiny" ? size.tiny : tableSize == "Normal" ? size.normal : tableSize == "Large" ? size.large : size.small
+dashboardRows = showDetailedTP ? 15 : 10
+var table dashboard = table.new(dashboardPosition, 2, dashboardRows, bgcolor=black, frame_color=color.new(white, 75), frame_width=1, border_width=0)
+f_price(float value) =>
+    na(value) ? "—" : str.tostring(value, format.mintick)
+f_row(int rowIndex, string rowName, string rowValue, color valueColor) =>
+    table.cell(dashboard, 0, rowIndex, rowName, text_color=dimWhite, bgcolor=black, text_size=dashboardSize, text_halign=text.align_left)
+    table.cell(dashboard, 1, rowIndex, rowValue, text_color=valueColor, bgcolor=black, text_size=dashboardSize, text_halign=text.align_right)
+f_targetRow(int rowIndex, string rowName, float target, bool hit) =>
+    targetText = na(target) ? "—" : hit ? "✓ " + f_price(target) : f_price(target)
+    targetColor = hit ? trendColor : white
+    f_row(rowIndex, rowName, targetText, targetColor)
+bullProbabilityText = str.tostring(bullProb * 100, "#.0") + "%"
+bearProbabilityText = str.tostring(bearProb * 100, "#.0") + "%"
+structureText = na(structure) ? "—" : str.tostring(structure, "#.00")
+structureColor = na(structure) ? neutralColor : structure > 0 ? bullColor : structure < 0 ? bearColor : neutralColor
+scoreColor = trendScore > 0 ? bullColor : trendScore < 0 ? bearColor : neutralColor
+nextTargetText = tradeSide == 0 ? "—" : tpCount == 5 ? "COMPLETED" : "TP" + str.tostring(nextTargetIndex) + " · " + f_price(nextTarget)
+if barstate.islast
+    table.clear(dashboard, 0, 0, 1, dashboardRows - 1)
+    if showTable
+        table.cell(dashboard, 0, 0, "𝓑𝓪𝔂𝓮𝓼𝓲𝓪𝓷", text_color=white, bgcolor=black, text_size=dashboardSize, text_halign=text.align_left)
+        table.cell(dashboard, 1, 0, bullish ? "𝓑𝓾𝓵𝓵" : bearish ? "𝓑𝓮𝓪𝓻" : "𝓝𝓮𝓾𝓽𝓻𝓪𝓵", text_color=trendColor, bgcolor=black, text_size=dashboardSize, text_halign=text.align_right)
+        f_row(1, "Trend", bullish ? "UP" : bearish ? "DOWN" : "NEUTRAL", trendColor)
+        f_row(2, "Bull Probability", bullProbabilityText, bullColor)
+        f_row(3, "Bear Probability", bearProbabilityText, bearColor)
+        f_row(4, "Structure", structureText, structureColor)
+        f_row(5, "Trend Score", str.tostring(trendScore, "#.0"), scoreColor)
+        f_row(6, "Overlay", overlayMode, white)
+        f_row(7, "Entry", f_price(entryPrice), white)
+        f_row(8, "ATR Targets", progress, trendColor)
+        f_row(9, "Next Target", nextTargetText, trendColor)
+        if showDetailedTP
+            f_targetRow(10, "TP 1", tp1, tp1Hit)
+            f_targetRow(11, "TP 2", tp2, tp2Hit)
+            f_targetRow(12, "TP 3", tp3, tp3Hit)
+            f_targetRow(13, "TP 4", tp4, tp4Hit)
+            f_targetRow(14, "TP 5", tp5, tp5Hit)
+plot(trendScore, "Bayesian Trend Score", display=display.data_window, editable=false)
+plot(structure, "Structural Strength", display=display.data_window, editable=false)
+plot(trend, "Trend State", display=display.data_window, editable=false)
+plot(tpCount, "Targets Hit", display=display.data_window, editable=false)
+alertcondition(newLong, "BRT Up", "Uptrick Bayesian Regime Trend turned bullish on {{ticker}}")
+alertcondition(newShort, "BRT Down", "Uptrick Bayesian Regime Trend turned bearish on {{ticker}}")
+alertcondition(newTrade, "Regime Change", "Uptrick Bayesian regime changed on {{ticker}}")
+alertcondition(anyTargetHit, "Any Target Hit", "Bayesian Regime Trend reached a target on {{ticker}}")
