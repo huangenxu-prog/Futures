@@ -3,6 +3,7 @@
 // No gateway credentials, arbitrary URLs or trade commands cross this bridge.
 const post=(type,extra={})=>window.webkit.messageHandlers.qihuiVela.postMessage({type,...extra});
 let current=null,chart=null,subscribers=new Set(),studies=new Map(),sequence=0,history=new Map(),pending=null,working=false;
+let generation=0,olderFlight=null;
 const tf=x=>({D:'1D',W:'1W','1d':'1D','1w':'1W'}[x]||String(x));
 const equal=(a,b)=>a&&b&&a.time===b.time&&a.open===b.open&&a.high===b.high&&a.low===b.low&&a.close===b.close&&a.volume===b.volume;
 function belongs(ticker,timeframe){return current && ticker===current.symbol && tf(timeframe)===tf(current.timeframe)}
@@ -23,15 +24,47 @@ function selectBars(rows,range){
   const selected=rows.filter(b=>(range.from==null||b.time>=range.from)&&(range.to==null||b.time<=range.to));
   return range.limit==null?selected:selected.slice(-Math.max(1,range.limit));
 }
+// Request from the actual native window boundary, never from an arbitrary
+// range.to that might skip intervening pages. All simultaneous requests for
+// this chart share one native page; native history remains authoritative.
+async function extendOlder(epoch,before,count){
+  if(olderFlight?.epoch===epoch)return olderFlight.promise;
+  const flight={epoch,promise:null};
+  flight.promise=(async()=>{
+    const rows=await requestOlder(before,count);
+    if(epoch!==generation)throw new Error('历史请求已失效：合约或周期已切换');
+    if(!Array.isArray(rows)||rows.some((b,i)=>!Number.isFinite(b.time)||b.time>=before||(i>0&&rows[i-1].time>=b.time)))
+      throw new Error('历史行情时间序列无效');
+    // Native may publish its expanded snapshot before replying to this
+    // request. Deduplicate, keeping the current authoritative live values.
+    if(rows.length){
+      const merged=new Map(rows.map(b=>[b.time,b]));
+      for(const b of current.bars)merged.set(b.time,b);
+      current={...current,bars:[...merged.values()].sort((a,b)=>a.time-b.time)};
+    }
+    return rows;
+  })().finally(()=>{if(olderFlight===flight)olderFlight=null});
+  olderFlight=flight;
+  return flight.promise;
+}
 const provider={
   async getBars(ticker,timeframe,range={}){
     if(!belongs(ticker,timeframe))throw new Error('该合约或周期尚未接入 Vela 行情桥');
-    let bars=selectBars(current.bars,range);
-    if(current.bars.length && range.to!=null && range.to<current.bars[0].time){
-      const older=await requestOlder(Math.min(current.bars[0].time,range.to+1),Math.min(300,range.limit||300));
-      bars=selectBars(older,range);
+    const epoch=generation;
+    // Explicit ranges can overlap the existing window or lie wholly before
+    // it. Initial limit-only loads must not trigger extra historical fetches.
+    for(let page=0;page<30;page++){
+      if(epoch!==generation||!belongs(ticker,timeframe))throw new Error('历史请求已失效：合约或周期已切换');
+      const selected=selectBars(current.bars,range);
+      const first=current.bars[0]?.time;
+      if(first==null)return selected;
+      const beforeWindow=(range.to!=null&&range.to<first)||(range.from!=null&&range.from<first);
+      if(!beforeWindow||(range.limit!=null&&selected.length>=Math.max(1,range.limit)))return selected;
+      const rows=await extendOlder(epoch,first,300);
+      if(epoch!==generation)throw new Error('历史请求已失效：合约或周期已切换');
+      if(!rows.length||current.bars[0]?.time>=first)break;
     }
-    return bars;
+    return selectBars(current.bars,range);
   },
   async getSymbolInfo(ticker){
     if(ticker!==current.symbol)throw new Error('未知合约');
@@ -92,10 +125,17 @@ async function build(p){
   settings(p);syncStudies(p.studies);
 }
 async function apply(p){
-  if(!p.bars.length){current=p;return}
   const old=current;
+  const changed=!old||old.symbol!==p.symbol||old.timeframe!==p.timeframe;
+  if(changed){
+    generation++;
+    olderFlight=null;
+    if(chart){chart.destroy();chart=null}
+    subscribers.clear();studies.clear();
+  }
   current=p;
-  if(!chart||!old||old.symbol!==p.symbol||old.timeframe!==p.timeframe){await build(p);return}
+  if(!p.bars.length)return;
+  if(!chart||changed){await build(p);return}
   const existing=new Map(old.bars.map(b=>[b.time,b]));
   const oldTail=old.bars.at(-1)?.time??-Infinity;
   // A corrected closed bar, updated forming bar or new bar is passed to the
