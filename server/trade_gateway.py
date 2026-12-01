@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import logging
+from importlib.metadata import version as package_version
 from logging.handlers import RotatingFileHandler
 import queue
 import re
@@ -207,6 +208,118 @@ def snapshot(account, positions, orders=None, fills=None):
             "fills": [fill_row(k, v) for k, v in (fills or {}).items() if v.instrument_id and v.volume > 0],
             "simulation_orders": True}
 
+# TqSdk 3.10.6 OTG pre_insert_order: read-only one-lot preview.
+# All SDK access stays on its existing owner thread; no nested wait_update.
+class FundingPreview:
+    TTL = 20.0
+    TIMEOUT = 5.0
+    INTEREST = 15.0
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.symbol = None
+        self.requested_at = 0.0
+        self.results = {}
+        self.pending = None
+        self.enabled = False
+
+    def configure(self, api, account):
+        try:
+            self.enabled = (package_version("tqsdk") == "3.10.6"
+                            and type(account).__name__ == "TqKq"
+                            and callable(getattr(api, "_send_pack", None)))
+        except Exception:
+            self.enabled = False
+
+    @staticmethod
+    def directions(symbol):
+        return ("SELL",) if re.search(r"[0-9](?:[CP]|-[CP]-)[0-9]", symbol) else ("BUY", "SELL")
+
+    def request(self, symbol):
+        with self.lock:
+            now = time.monotonic()
+            if self.symbol != symbol:
+                self.symbol = symbol
+                self.results = {}
+            self.requested_at = now
+            reply = {"symbol":symbol,"source":"otg_pre_margin","enabled":self.enabled}
+            for direction in ("BUY","SELL"):
+                amount, stamp = self.results.get(direction,(None,0.0))
+                fresh = self.enabled and amount is not None and 0 <= now-stamp < self.TTL
+                key = direction.lower()
+                reply[key+"_per_lot"] = amount if fresh else None
+                reply[key+"_age_ms"] = int((now-stamp)*1000) if fresh else None
+            return reply
+
+    @staticmethod
+    def response(api, pack):
+        obj = (api._data.get("trade",{}).get(pack["account_key"],{})
+               .get("pre_insert_orders",{}).get(pack["order_id"],{}))
+        if not obj or any(obj.get(k)!=pack[k] for k in ("exchange_id","instrument_id","direction")):
+            return None
+        raw = obj.get("pre_margin")
+        if isinstance(raw,bool):
+            return None
+        value = number(raw)
+        return value if value is not None and value > 0 else None
+
+    def finish(self, api, amount, now):
+        if self.pending is None:
+            return
+        pack,symbol,direction,_ = self.pending
+        self.pending = None
+        try:
+            api._send_pack(dict(pack,instrument_id=""))
+        except Exception:
+            audit("funding_preview_cleanup_failed")
+        with self.lock:
+            if self.symbol == symbol:
+                self.results[direction] = (amount,now)
+        audit("funding_preview_result",symbol=symbol,direction=direction,
+              status="returned" if amount is not None else "unavailable")
+
+    def step(self, api, account):
+        if not self.enabled:
+            return
+        now = time.monotonic()
+        if self.pending is not None:
+            pack,symbol,_,deadline = self.pending
+            with self.lock:
+                active = self.symbol == symbol and now-self.requested_at < self.INTEREST
+            amount = self.response(api,pack) if active and now < deadline else None
+            if amount is not None or now >= deadline or not active or MAINTENANCE.is_set():
+                self.finish(api,amount if active and not MAINTENANCE.is_set() else None,now)
+            return
+        if MAINTENANCE.is_set():
+            return
+        with self.lock:
+            symbol = self.symbol
+            if not symbol or now-self.requested_at >= self.INTEREST:
+                return
+            direction = next((d for d in self.directions(symbol)
+                              if d not in self.results or now-self.results[d][1]>=self.TTL),None)
+            if direction is None:
+                return
+        try:
+            key = api._account._get_account_key(account)
+            user = api._account._get_account_id(account)
+            exchange,instrument = symbol.split(".",1)
+            # Fresh preview IDs avoid confusing delayed responses with a new query.
+            pack = {"aid":"pre_insert_order","account_key":key,"user_id":user,
+                    "order_id":secrets.token_hex(16),"exchange_id":exchange,
+                    "instrument_id":instrument,"direction":direction,"offset":"OPEN",
+                    "limit_price":0.0,"volume":1,"price_type":"LIMIT",
+                    "volume_condition":"ANY","time_condition":"GFD",
+                    "hedge_flag":"SPECULATION","contingent_condition":"IMMEDIATELY"}
+            api._send_pack(pack.copy())
+            self.pending = (pack,symbol,direction,now+self.TIMEOUT)
+        except Exception as exc:
+            with self.lock:
+                if self.symbol == symbol:
+                    self.results[direction]=(None,now)
+            audit("funding_preview_failed",error_type=type(exc).__name__)
+
+
 class Session:
     def __init__(self, username, password, keepalive=False):
         self.keepalive = keepalive
@@ -221,6 +334,7 @@ class Session:
         self.data_lock = threading.Lock()
         self.data = None
         self.commands = queue.Queue(maxsize=16)
+        self.funding = FundingPreview()
         self.snapshot_monotonic = None
         self.sdk_update_monotonic = None
         self.last_access = time.monotonic()
@@ -237,7 +351,10 @@ class Session:
         api = None
         try:
             from tqsdk import TqApi, TqAuth
-            api = TqApi(make_account(self.mode), auth=TqAuth(username, password))
+            sdk_account = make_account(self.mode)
+            api = TqApi(sdk_account, auth=TqAuth(username, password))
+            if self.mode == "simulation":
+                self.funding.configure(api,sdk_account)
             password = None
             account = api.get_account()
             positions = api.get_position()
@@ -280,6 +397,12 @@ class Session:
                         with LOCK:
                             self.inflight -= 1
                         done.set()
+                try:
+                    self.funding.step(api,sdk_account)
+                except Exception as exc:
+                    self.funding.finish(api,None,time.monotonic())
+                    self.funding.enabled = False
+                    audit("funding_preview_disabled",error_type=type(exc).__name__)
                 updated = api.wait_update(deadline=time.time() + 0.5)
                 if updated:
                     with self.data_lock:
@@ -314,6 +437,7 @@ class Session:
             self.ready.set()
             if api is not None:
                 try:
+                    self.funding.finish(api,None,time.monotonic())
                     api.close()
                 except Exception:
                     pass

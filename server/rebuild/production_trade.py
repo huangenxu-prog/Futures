@@ -42,6 +42,10 @@ class Order(Body):
     price: float = Field(gt=0)
 
 
+class Funding(Body):
+    symbol: str = Field(min_length=1, max_length=64)
+
+
 class Cancel(Body):
     id: str = Field(min_length=1, max_length=128)
 
@@ -191,6 +195,23 @@ def create_app(access, *, audit_path=None, auto_login=False):
         if status != 200:
             raise HTTPException(status)
         return {"broker_acknowledged":False,"local_request_processed":True}
+
+    @app.post("/v1/trade/funding")
+    def funding(body: Funding, authorization: str = Header(default="")):
+        try:
+            sdk.validate_order({"id":"0"*32,"symbol":body.symbol,"direction":"BUY",
+                                "offset":"OPEN","quantity":1,"price":1.0})
+        except (ValueError,TypeError,OverflowError):
+            raise HTTPException(400)
+        with sdk.LOCK:
+            if sdk.MAINTENANCE.is_set():
+                raise HTTPException(503)
+            s = authenticated(authorization)
+            if s.mode != "simulation":
+                raise HTTPException(403)
+            current(s)
+            s.last_access = time.monotonic()
+            return {"funding":s.funding.request(body.symbol)}
 
     @app.post("/v1/trade/order")
     def order(body: Order, authorization: str = Header(default="")):

@@ -1,0 +1,23 @@
+name: Read-only trade funding contract
+on:
+  push:
+    branches: [rebuild/pinets-pilot]
+    paths:
+      - 'server/trade_gateway.py'
+      - 'server/rebuild/production_trade.py'
+      - 'server/rebuild/test_funding_preview.py'
+      - 'server/rebuild/test_production_trade.py'
+      - 'App/Models/TradeQuotePolicy.swift'
+      - 'App/Views/CloudTradingAccountView.swift'
+      - '.github/workflows/trade-funding.yml'
+  workflow_dispatch:
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install fastapi==0.135.1 httpx pytest
+      - run: python -m pytest -q server/rebuild/test_funding_preview.py server/rebuild/test_production_trade.py

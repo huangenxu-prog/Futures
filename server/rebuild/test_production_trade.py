@@ -28,6 +28,7 @@ def test_production_transport_without_sdk(tmp_path, monkeypatch):
             self.stop = threading.Event()
             self.commands = queue.Queue()
             self.calls = []
+            self.funding = NS(request=lambda symbol: {"symbol":symbol,"source":"otg_pre_margin","enabled":True,"buy_per_lot":None,"sell_per_lot":9888.0,"buy_age_ms":None,"sell_age_ms":10})
             self.worker = threading.Thread(target=self.run)
             self.worker.start()
             self.ready.set()
@@ -103,6 +104,10 @@ def test_production_transport_without_sdk(tmp_path, monkeypatch):
         for action in ("order","cancel"):
             for invalid in (None, [], 1, False, "invalid"):
                 assert c.post(base+action,headers=bearer,json=invalid).status_code==400
+        assert c.post(base+"funding",json={"symbol":"DCE.p2701-C-8000"}).status_code==401
+        assert c.post(base+"funding",headers=bearer,json={"symbol":"bad"}).status_code==400
+        preview=c.post(base+"funding",headers=bearer,json={"symbol":"DCE.p2701-C-8000"})
+        assert preview.status_code==200 and preview.json()["funding"]["sell_per_lot"]==9888.0
         assert sdk.SESSION.calls==[]
         assert c.post(base+"order",headers=bearer,json=dict(req,quantity=True)).status_code==400
         assert c.post(base+"order",headers=bearer,json=dict(req,price="2000")).status_code==400
