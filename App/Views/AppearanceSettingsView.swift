@@ -83,7 +83,7 @@ enum ThemePalette {
     static func key(_ role: ThemeColorRole, _ mode: AppAppearanceMode) -> String {
         "qihui.theme.color.v1." + mode.rawValue + "." + role.rawValue
     }
-    static func override(_ role: ThemeColorRole, _ mode: AppAppearanceMode) -> Int {
+    static func overrideRGB(_ role: ThemeColorRole, _ mode: AppAppearanceMode) -> Int {
         let value = UserDefaults.standard.object(forKey:key(role,mode)) as? Int ?? -1
         return (0...0xFFFFFF).contains(value) ? value : -1
     }
@@ -100,12 +100,22 @@ enum ThemePalette {
         }
         defaults.set(defaults.integer(forKey:revisionKey) &+ 1,forKey:revisionKey)
     }
+    static func effectiveRGB(_ role: ThemeColorRole, _ mode: AppAppearanceMode) -> Int {
+        let value=overrideRGB(role,mode)
+        if value >= 0 { return value }
+        if role == .chart || (role == .control && mode != .gray) {
+            return effectiveRGB(.surface,mode)
+        }
+        // The existing trade confirmation panel is intentionally dark by default.
+        if role == .dialog && mode != .gray { return 0x242838 }
+        return role.rgb(mode)
+    }
     static func color(_ role: ThemeColorRole, fallback: Color) -> Color {
         let raw=storedMode
         let darkMode=resolvedMode(raw,light:false)
         let lightMode=resolvedMode(raw,light:true)
-        let dark=override(role,darkMode)
-        let light=override(role,lightMode)
+        let dark=overrideRGB(role,darkMode)
+        let light=overrideRGB(role,lightMode)
         if dark == -1 && light == -1 { return fallback }
         return Color(uiColor: UIColor { traits in
             let rgb=traits.userInterfaceStyle == .light ? light : dark
@@ -120,13 +130,25 @@ private struct ThemeColorRow: View {
     @Binding var rgb: Int
     let fallback: Int
     let suggestions: [Int]
+    @State private var editingHex=false
+    @State private var hexDraft=""
     private var current: Int { (0...0xFFFFFF).contains(rgb) ? rgb : fallback }
+    private var parsedHex: Int? {
+        let value=hexDraft.trimmingCharacters(in:.whitespacesAndNewlines).uppercased()
+        let digits=value.hasPrefix("#") ? String(value.dropFirst()) : value
+        guard digits.count==6,digits.allSatisfy({ "0123456789ABCDEF".contains($0) }) else { return nil }
+        return Int(digits,radix:16)
+    }
     var body: some View {
         VStack(alignment:.leading,spacing:8) {
             HStack {
                 Text(title)
                 Spacer()
-                Text(String(format:"#%06X",current)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Button(String(format:"#%06X",current)) {
+                    hexDraft=String(format:"#%06X",current)
+                    editingHex=true
+                }.font(.caption.monospacedDigit()).buttonStyle(.borderless)
+                .accessibilityLabel(title+" HEX 色值")
                 Button("默认") { rgb = -1 }.buttonStyle(.borderless).font(.caption)
             }
             HStack(spacing:0) {
@@ -149,6 +171,11 @@ private struct ThemeColorRow: View {
                 }.frame(maxWidth:.infinity)
             }
         }.padding(.vertical,3)
+        .alert(title+" · HEX",isPresented:$editingHex) {
+            TextField("#RRGGBB",text:$hexDraft).textInputAutocapitalization(.characters).autocorrectionDisabled()
+            Button("应用") { if let value=parsedHex { rgb=value } }.disabled(parsedHex == nil)
+            Button("取消",role:.cancel) {}
+        }
     }
 }
 
@@ -177,13 +204,13 @@ struct UnifiedAppearanceFields: View {
                 Text("黑色").tag(AppAppearanceMode.black.rawValue)
                 Text("跟随系统").tag(AppAppearanceMode.system.rawValue)
             }.pickerStyle(.menu)
-        } footer: { Text("界面颜色按当前主题独立保存；建议色只改变所在项目。") }
+        } footer: { Text("界面颜色按当前主题独立保存；建议色只改变所在项目。行情仍按深浅分别保存，K线样式独立保存。") }
         Section("界面配色") {
             ForEach(ThemeColorRole.allCases) { role in
                 ThemeColorRow(title:role.title,rgb:Binding(get:{
                     _ = revision
-                    return ThemePalette.override(role,selected)
-                },set:{ThemePalette.set($0,role:role,mode:selected)}),fallback:role.rgb(selected),suggestions:[role.rgb(.light),role.rgb(.gray),role.rgb(.black)])
+                    return ThemePalette.overrideRGB(role,selected)
+                },set:{ThemePalette.set($0,role:role,mode:selected)}),fallback:ThemePalette.effectiveRGB(role,selected),suggestions:[role.rgb(.light),role.rgb(.gray),role.rgb(.black)])
             }
         }
         QuoteAppearanceFields()
@@ -445,11 +472,11 @@ struct MarketBackgroundStyle: DynamicProperty {
     private var selected: AppAppearanceMode { ThemePalette.resolvedMode(mode,light:scheme == .light) }
     var isCustom: Bool {
         _ = revision
-        return selected == .black || selected == .gray || ThemeColorRole.allCases.contains { ThemePalette.override($0,selected) >= 0 }
+        return selected == .black || selected == .gray || ThemeColorRole.allCases.contains { ThemePalette.overrideRGB($0,selected) >= 0 }
     }
     private func role(_ role: ThemeColorRole, fallback: Color) -> Color {
         _ = revision
-        return CandleAppearance.color(ThemePalette.override(role,selected),fallback:fallback)
+        return CandleAppearance.color(ThemePalette.overrideRGB(role,selected),fallback:fallback)
     }
     var surface: Color { role(.surface,fallback:CandleAppearance.color(ThemeColorRole.surface.rgb(selected),fallback:MarketPalette.surface)) }
     var raised: Color { role(.raised,fallback:CandleAppearance.color(ThemeColorRole.raised.rgb(selected),fallback:MarketPalette.raised)) }

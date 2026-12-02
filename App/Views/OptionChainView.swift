@@ -10,6 +10,7 @@ private func optionDays(_ value: Double?) -> String {
 }
 
 struct OptionChainView: View {
+    @Environment(\.qihuiThemeRevision) private var themeRevision
     let code: String
     let underlyingLast: Double?
     let underlyingName: String
@@ -80,6 +81,7 @@ struct OptionChainView: View {
         return [q.last,change,q.interest,q.volume,increase,q.bid,q.ask,q.bidVolume,q.askVolume,q.opening,q.highest,q.lowest,q.settlement]
     }
     var body: some View {
+        let _ = themeRevision
         NavigationStack {
             VStack(spacing: 10) {
                 HStack {
@@ -236,6 +238,7 @@ struct OptionChainView: View {
 }
 
 private struct OptionDetailView: View {
+    @Environment(\.qihuiThemeRevision) private var themeRevision
     let underlying: String
     let name: String
     let initial: MarketDataService.OptionQuote
@@ -255,6 +258,7 @@ private struct OptionDetailView: View {
     private var underlyingPrice: Double? { spot ?? initialSpot }
     private var intrinsic: Double? { underlyingPrice.map { max(0, put ? q.strike-$0 : $0-q.strike) } }
     var body: some View {
+        let _ = themeRevision
         ScrollView {
             VStack(spacing: 14) {
                 HStack {

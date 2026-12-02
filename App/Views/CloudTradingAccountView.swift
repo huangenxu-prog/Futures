@@ -476,6 +476,7 @@ private final class TradeRedirectGuard: NSObject, URLSessionTaskDelegate {
 
 struct TradingCenterView: View {
     @Environment(\.qihuiThemeRevision) private var themeRevision
+    @Environment(\.colorScheme) private var appearanceScheme
     @Environment(\.qihuiInPageStack) private var inPageStack
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -556,6 +557,7 @@ struct TradingCenterView: View {
     var quickOnly = false
 
     var body: some View {
+        let _ = themeRevision
         QihuiPageStack {
             Group {
                 if session.signedIn {
@@ -1053,7 +1055,13 @@ struct TradingCenterView: View {
     private let quickSell = Color(red: 79.0 / 255, green: 173.0 / 255, blue: 100.0 / 255)
     private let quickClose = Color(red: 78.0 / 255, green: 132.0 / 255, blue: 193.0 / 255)
     private let quickDialogRed = Color(red: 223.0 / 255, green: 31.0 / 255, blue: 23.0 / 255)
-    private let quickDialogText = Color(red: 0.80, green: 0.81, blue: 0.84)
+    private var quickDialogText: Color {
+        let mode=ThemePalette.resolvedMode(ThemePalette.storedMode,light:appearanceScheme == .light)
+        let rgb=ThemePalette.overrideRGB(.dialog,mode)
+        guard rgb >= 0 else { return Color(red:0.80,green:0.81,blue:0.84) }
+        let luminance=299*((rgb >> 16)&255)+587*((rgb >> 8)&255)+114*(rgb&255)
+        return luminance >= 150000 ? Color(red:0.12,green:0.15,blue:0.20) : Color(red:0.90,green:0.92,blue:0.95)
+    }
     private var tradeContractHeader: some View {
         Button { if !quickOnly { selecting = true } } label: {
             HStack(spacing: 7) {
@@ -1855,7 +1863,7 @@ struct TradingCenterView: View {
     }
     private func confirmationPanel<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 22) {
-            Text(title).font(.system(size: 18)).foregroundStyle(.white).frame(maxWidth: .infinity)
+            Text(title).font(.system(size: 18)).foregroundStyle(quickDialogText).frame(maxWidth: .infinity)
             Text("交易明细").font(.system(size: 13)).foregroundStyle(.gray)
             Text("当前交易账户：默认模拟账户").font(.system(size: 15))
             content()
