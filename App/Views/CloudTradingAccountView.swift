@@ -475,6 +475,7 @@ private final class TradeRedirectGuard: NSObject, URLSessionTaskDelegate {
 }
 
 struct TradingCenterView: View {
+    @Environment(\.qihuiThemeRevision) private var themeRevision
     @Environment(\.qihuiInPageStack) private var inPageStack
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase

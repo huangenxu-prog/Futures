@@ -51,7 +51,7 @@ struct VelaChartHost: View {
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:hollow,
             up:VelaColor.css(CandleAppearance.color(candleUp,fallback:MarketPalette.up),dark:dark),
             down:VelaColor.css(CandleAppearance.color(candleDown,fallback:MarketPalette.down),dark:dark),
-            background:VelaColor.css(backgroundStyle.surface,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),secondaryHistory:!isReplay && isInteractive && scene == .active,viewportProbe:viewportProbe,hostAttribution:true,drawingCommand:drawingCommand,compactDetail:!isReplay,downHollow:CandleAppearance.resolvedDownHollow(downHollowValue,rising:hollow))
+            background:VelaColor.css(backgroundStyle.chart,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),secondaryHistory:!isReplay && isInteractive && scene == .active,viewportProbe:viewportProbe,hostAttribution:true,drawingCommand:drawingCommand,compactDetail:!isReplay,downHollow:CandleAppearance.resolvedDownHollow(downHollowValue,rising:hollow))
     }
     var body:some View {
         VStack(spacing:0) {
@@ -70,7 +70,7 @@ struct VelaChartHost: View {
             #endif
             if let error {Text(error).font(.caption2).foregroundStyle(MarketPalette.muted).lineLimit(2)}
             toolbar.padding(.horizontal,6)
-        }.background(backgroundStyle.surface)
+        }.background(backgroundStyle.chart)
         .onAppear { if isInteractive || isReplay {attach()} else {accept(bars)} }
         .onChange(of:isInteractive){_,active in
             if active {settings=ChartDisplaySettings.load();attach()}
@@ -456,7 +456,7 @@ struct VelaIndicatorPreview: View {
             studies:studies,tick:market.tick,multiplier:market.multiplier,dark:dark,hollow:hollow,
             up:VelaColor.css(CandleAppearance.color(up,fallback:MarketPalette.up),dark:dark),
             down:VelaColor.css(CandleAppearance.color(down,fallback:MarketPalette.down),dark:dark),
-            background:VelaColor.css(backgroundStyle.surface,dark:dark),drawingToolbar:false,hostAttribution:true,downHollow:CandleAppearance.resolvedDownHollow(downHollowValue,rising:hollow))
+            background:VelaColor.css(backgroundStyle.chart,dark:dark),drawingToolbar:false,hostAttribution:true,downHollow:CandleAppearance.resolvedDownHollow(downHollowValue,rising:hollow))
     }
     var body:some View {
         VStack(spacing:4) {

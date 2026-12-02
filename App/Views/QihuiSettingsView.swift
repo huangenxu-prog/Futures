@@ -5,13 +5,12 @@ struct QihuiSettingsView: View {
     var backgroundStyle = MarketBackgroundStyle()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.qihuiInPageStack) private var inPageStack
-    @AppStorage("qihui.appearance.mode.v1") private var appearance = AppAppearanceMode.dark.rawValue
     @AppStorage("qihui.change.basis.v1") private var changeBasis = "settlement"
     @AppStorage(VelaAttributionPreference.personalKey) private var personalChart=false
     let instruments: [FuturesInstrument]
     let favoriteIDs: [String]
     let mainCodes: [String:String]
-    private enum SettingsGroup: String { case general, quote, candle, chart, trade, server }
+    private enum SettingsGroup: String { case general, appearance, chart, trade, server }
     @State private var expandedGroup: SettingsGroup?
     @State private var captureRunning = DevicePerformanceCapture.shared.running
     @State private var reportCopied = false
@@ -66,21 +65,10 @@ struct QihuiSettingsView: View {
                         Text("昨结").tag("settlement")
                         Text("今开").tag("open")
                     }.pickerStyle(.segmented)
-                    Text("界面主题").font(.caption).foregroundStyle(.secondary)
-                    Picker("主题", selection: $appearance) {
-                        Text("浅色").tag(AppAppearanceMode.light.rawValue)
-                        Text("深色").tag(AppAppearanceMode.dark.rawValue)
-                        Text("纯黑").tag(AppAppearanceMode.black.rawValue)
-                        Text(AppAppearanceMode.gray.title).tag(AppAppearanceMode.gray.rawValue)
-                        Text("跟随系统").tag(AppAppearanceMode.system.rawValue)
-                    }.pickerStyle(.menu)
-
                 }
                 }
-                groupHeader(.quote, "行情配色", icon: "paintpalette")
-                if expandedGroup == .quote { QuoteAppearanceFields() }
-                groupHeader(.candle, "K线样式", icon: "chart.bar.xaxis")
-                if expandedGroup == .candle { CandleAppearanceFields() }
+                groupHeader(.appearance, "外观与配色", icon: "paintpalette")
+                if expandedGroup == .appearance { UnifiedAppearanceFields() }
                 groupHeader(.chart, "图表与策略", icon: "chart.xyaxis.line")
                 if expandedGroup == .chart {
                 Section {

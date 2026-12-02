@@ -1,5 +1,13 @@
 import SwiftUI
 
+private struct QihuiThemeRevisionKey: EnvironmentKey { static let defaultValue=0 }
+extension EnvironmentValues {
+    var qihuiThemeRevision: Int {
+        get { self[QihuiThemeRevisionKey.self] }
+        set { self[QihuiThemeRevisionKey.self]=newValue }
+    }
+}
+
 private struct MainContractsKey: EnvironmentKey {
     static let defaultValue: [String: MarketDataService.MainContract] = [:]
 }
@@ -25,6 +33,7 @@ extension EnvironmentValues {
 struct ContentView: View {
     @StateObject private var favorites = Favorites()
     @AppStorage("qihui.appearance.mode.v1") private var appearanceMode = AppAppearanceMode.dark.rawValue
+    @AppStorage(ThemePalette.revisionKey) private var themeRevision=0
     @Environment(\.scenePhase) private var scenePhase
     @State private var contracts = savedIdentities()
     @State private var catalog = savedCatalog()
@@ -47,6 +56,7 @@ struct ContentView: View {
         // Read-only professional market terminal. No account or order screens.
         LightMarketView()
             .preferredColorScheme((AppAppearanceMode(rawValue: appearanceMode) ?? .dark).colorScheme)
+            .environment(\.qihuiThemeRevision,themeRevision)
             .environment(\.mainContracts, contracts)
             .environment(\.futuresCatalog, catalog)
             .environmentObject(favorites)
