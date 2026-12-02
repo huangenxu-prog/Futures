@@ -31,6 +31,18 @@ import Foundation
         P.resetAll(defaults:defaults)
         P.migrate(defaults:defaults)
         for mode in P.modes { for role in P.Role.allCases { assert(value(role,mode)==P.defaultValue(role,mode)) } }
+        assert(ThemeColorRole.surface.effectiveRGB("black",override:{_ in -1})==0x000000)
+        assert(ThemeColorRole.raised.effectiveRGB("black",override:{_ in -1})==0x101010)
+        assert(ThemeColorRole.dialog.effectiveRGB("light",override:{_ in -1})==0xE7EBF0)
+        assert(ThemeColorRole.dialog.effectiveRGB("dark",override:{_ in -1})==0x242838)
+        assert(ThemeColorRole.chart.effectiveRGB("gray",override:{$0 == .surface ? 0x123456 : -1})==0x123456)
+        assert(ThemeColorRole.control.effectiveRGB("dark",override:{$0 == .surface ? 0x123456 : -1})==0x123456)
+        assert(ThemeColorRole.control.effectiveRGB("gray",override:{$0 == .surface ? 0x123456 : -1})==0x303A48)
+        assert(ThemeColorRole.chart.effectiveRGB("gray",override:{$0 == .chart ? 0x222222 : 0x111111})==0x222222)
+        assert(P.suggestedIndex(current:1,suggestions:[0,1,1],mode:"black")==2)
+        assert(P.suggestedIndex(current:1,suggestions:[0,1,1],mode:"gray")==1)
+        assert(P.suggestedIndex(current:2,suggestions:[0,1,1],mode:"dark")==nil)
+        assert(P.prefersLightText(on:0x000000) && !P.prefersLightText(on:0xFFFFFF))
         print("THEME_APPEARANCE_TEST_OK")
     }
 }

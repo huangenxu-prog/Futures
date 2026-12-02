@@ -348,6 +348,7 @@ private struct OptionDetailView: View {
 
 private struct OptionCandles: View {
     var candleAppearance=CandleAppearanceStyle()
+    var backgroundStyle=MarketBackgroundStyle()
     let bars: [MarketBar]
     let axis: [Int64]
     @Binding var selectedTime: Int64?
@@ -371,14 +372,15 @@ private struct OptionCandles: View {
                     var wick = Path(); wick.move(to: CGPoint(x:x,y:y(b.high))); wick.addLine(to: CGPoint(x:x,y:y(b.low)))
                     ctx.stroke(wick, with:.color(color),lineWidth:0.8)
                     let rect = CGRect(x:x-step*0.3,y:min(y(b.open),y(b.close)),width:max(1,step*0.6),height:max(1,abs(y(b.open)-y(b.close))))
-                    if b.close >= b.open { ctx.stroke(Path(rect),with:.color(color),lineWidth:1) } else { ctx.fill(Path(rect),with:.color(color)) }
+                    let hollow = b.close >= b.open ? candleAppearance.hollow : candleAppearance.downHollow
+                    if hollow { ctx.stroke(Path(rect),with:.color(color),lineWidth:1) } else { ctx.fill(Path(rect),with:.color(color)) }
                 }
                 if let selectedTime, let index = axis.firstIndex(of:selectedTime) {
                     let x = (CGFloat(index)+0.5)*step
                     var line = Path(); line.move(to:CGPoint(x:x,y:0)); line.addLine(to:CGPoint(x:x,y:height))
                     ctx.stroke(line,with:.color(MarketPalette.muted),style:StrokeStyle(lineWidth:1,dash:[3,3]))
                 }
-            }.contentShape(Rectangle())
+            }.background(backgroundStyle.chart).contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { value in
                 guard !axis.isEmpty else { return }
                 let ratio = value.location.x / max(1,geo.size.width-42)

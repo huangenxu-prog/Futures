@@ -17,6 +17,11 @@ on:
       - 'scripts/**'
       - 'project.yml'
 
+# A newer commit supersedes older builds of the same branch and workflow.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-unsigned-ipa:
     runs-on: macos-26

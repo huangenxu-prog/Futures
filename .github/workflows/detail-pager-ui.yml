@@ -5,6 +5,11 @@ on:
     paths: ['App/Views/InstrumentDetailView.swift', 'App/Views/LightMarketView.swift', 'App/Views/VelaChartHost.swift', 'ChartAssets/Vela/**', 'Tests/DetailPagerUITests/**', 'project.yml', '.github/workflows/detail-pager-ui.yml']
   workflow_dispatch:
 
+# A newer commit supersedes older builds of the same branch and workflow.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   simulator:
     if: github.ref == 'refs/heads/rebuild/pinets-pilot'

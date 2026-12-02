@@ -955,7 +955,7 @@ struct TradingCenterView: View {
     private var priceInput: some View {
         HStack(spacing: 2) {
             Button { stepPrice(-1) } label: { Image(systemName: "minus").font(.system(size: 19, weight: .medium)).frame(width: 32, height: 36)
-                    .background(MarketPalette.blueGrayOverride(0x303A48, fallback: Color(red: 40.0 / 255, green: 43.0 / 255, blue: 56.0 / 255)), in: RoundedRectangle(cornerRadius: 6)) }
+                    .background(MarketPalette.tradeControl(Color(red: 40.0 / 255, green: 43.0 / 255, blue: 56.0 / 255)), in: RoundedRectangle(cornerRadius: 6)) }
                 .buttonStyle(.plain).disabled(selected?.tick == nil)
             if priceMode == .limit {
                 TextField("限价", text: $selectedPrice).keyboardType(.decimalPad).multilineTextAlignment(.center).font(.system(size: 13)).monospacedDigit()
@@ -972,7 +972,7 @@ struct TradingCenterView: View {
                     .accessibilityLabel("编辑委托价格")
             }
             Button { stepPrice(1) } label: { Image(systemName: "plus").font(.system(size: 19, weight: .medium)).frame(width: 32, height: 36)
-                    .background(MarketPalette.blueGrayOverride(0x303A48, fallback: Color(red: 40.0 / 255, green: 43.0 / 255, blue: 56.0 / 255)), in: RoundedRectangle(cornerRadius: 6)) }
+                    .background(MarketPalette.tradeControl(Color(red: 40.0 / 255, green: 43.0 / 255, blue: 56.0 / 255)), in: RoundedRectangle(cornerRadius: 6)) }
                 .buttonStyle(.plain).disabled(selected?.tick == nil)
         }.frame(height: 44).overlay(RoundedRectangle(cornerRadius: 6).stroke(MarketPalette.divider))
             .contextMenu {
@@ -989,7 +989,7 @@ struct TradingCenterView: View {
         HStack(spacing: 2) {
             Button { if selectedQuantity > 1 { selectedQuantity -= 1 } else { selectedQuantity = 1 } } label: {
                 Image(systemName: "minus").font(.system(size: 19, weight: .medium)).frame(width: 32, height: 36)
-                    .background(MarketPalette.blueGrayOverride(0x303A48, fallback: Color(red: 40.0 / 255, green: 43.0 / 255, blue: 56.0 / 255)), in: RoundedRectangle(cornerRadius: 6))
+                    .background(MarketPalette.tradeControl(Color(red: 40.0 / 255, green: 43.0 / 255, blue: 56.0 / 255)), in: RoundedRectangle(cornerRadius: 6))
             }.buttonStyle(.plain).accessibilityLabel("减少手数")
             TextField("手数", text: $selectedQuantityText)
                 .onChange(of: selectedQuantityText) { _, value in
@@ -999,7 +999,7 @@ struct TradingCenterView: View {
                 .keyboardType(.numberPad).multilineTextAlignment(.center).font(.system(size: 13)).monospacedDigit()
             Button { if selectedQuantity < Int.max { selectedQuantity += 1 } } label: {
                 Image(systemName: "plus").font(.system(size: 19, weight: .medium)).frame(width: 32, height: 36)
-                    .background(MarketPalette.blueGrayOverride(0x303A48, fallback: Color(red: 40.0 / 255, green: 43.0 / 255, blue: 56.0 / 255)), in: RoundedRectangle(cornerRadius: 6))
+                    .background(MarketPalette.tradeControl(Color(red: 40.0 / 255, green: 43.0 / 255, blue: 56.0 / 255)), in: RoundedRectangle(cornerRadius: 6))
             }.buttonStyle(.plain).accessibilityLabel("增加手数")
         }.frame(height: 44).overlay(RoundedRectangle(cornerRadius: 6).stroke(MarketPalette.divider))
     }
@@ -1055,12 +1055,22 @@ struct TradingCenterView: View {
     private let quickSell = Color(red: 79.0 / 255, green: 173.0 / 255, blue: 100.0 / 255)
     private let quickClose = Color(red: 78.0 / 255, green: 132.0 / 255, blue: 193.0 / 255)
     private let quickDialogRed = Color(red: 223.0 / 255, green: 31.0 / 255, blue: 23.0 / 255)
+    private var dialogMode: AppAppearanceMode {
+        ThemePalette.resolvedMode(ThemePalette.storedMode,light:appearanceScheme == .light)
+    }
+    private var dialogRGB: Int {ThemePalette.effectiveRGB(.dialog,dialogMode)}
+    private var dialogDark: Bool {ThemeAppearancePreferences.prefersLightText(on:dialogRGB)}
     private var quickDialogText: Color {
-        let mode=ThemePalette.resolvedMode(ThemePalette.storedMode,light:appearanceScheme == .light)
-        let rgb=ThemePalette.overrideRGB(.dialog,mode)
-        guard rgb >= 0 else { return Color(red:0.80,green:0.81,blue:0.84) }
-        let luminance=299*((rgb >> 16)&255)+587*((rgb >> 8)&255)+114*(rgb&255)
-        return luminance >= 150000 ? Color(red:0.12,green:0.15,blue:0.20) : Color(red:0.90,green:0.92,blue:0.95)
+        dialogDark ? Color(red:0.80,green:0.81,blue:0.84) : Color(red:0.12,green:0.15,blue:0.20)
+    }
+    private var dialogCancelRGB: Int {
+        let custom=ThemePalette.overrideRGB(.control,dialogMode)
+        if custom >= 0 {return custom}
+        if dialogMode == .gray || dialogMode == .black {return ThemePalette.effectiveRGB(.control,dialogMode)}
+        return dialogDark ? 0x515461 : 0xD9DFE7
+    }
+    private var dialogCancelText: Color {
+        ThemeAppearancePreferences.prefersLightText(on:dialogCancelRGB) ? Color.white : Color.black
     }
     private var tradeContractHeader: some View {
         Button { if !quickOnly { selecting = true } } label: {
@@ -1851,9 +1861,9 @@ struct TradingCenterView: View {
 
     private func confirmationRow<Content: View>(_ label: String, @ViewBuilder value: () -> Content) -> some View {
         HStack(spacing: 12) {
-            Text(label).foregroundStyle(MarketPalette.muted)
+            Text(label).foregroundStyle(quickDialogText.opacity(0.8))
             Spacer(minLength: 8)
-            value().foregroundStyle(MarketPalette.ink).monospacedDigit()
+            value().foregroundStyle(quickDialogText).monospacedDigit()
         }.font(.system(size: 15)).frame(minHeight: 32)
     }
 
@@ -1864,21 +1874,21 @@ struct TradingCenterView: View {
     private func confirmationPanel<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 22) {
             Text(title).font(.system(size: 18)).foregroundStyle(quickDialogText).frame(maxWidth: .infinity)
-            Text("交易明细").font(.system(size: 13)).foregroundStyle(.gray)
+            Text("交易明细").font(.system(size: 13)).foregroundStyle(quickDialogText.opacity(0.8))
             Text("当前交易账户：默认模拟账户").font(.system(size: 15))
             content()
         }.padding(20).frame(maxWidth: .infinity)
             .foregroundStyle(quickDialogText)
-            .background(MarketPalette.blueGrayOverride(0x242D3A, fallback: Color(red: 36.0 / 255, green: 40.0 / 255, blue: 56.0 / 255)), in: RoundedRectangle(cornerRadius: 7))
-            .environment(\.colorScheme, .dark)
+            .background(CandleAppearance.color(dialogRGB,fallback:MarketPalette.surface), in: RoundedRectangle(cornerRadius: 7))
+            .environment(\.colorScheme, dialogDark ? .dark : .light)
     }
     private func confirmationButtons(_ title: String, tint: Color, enabled: Bool,
                                      cancel: @escaping () -> Void, confirm: @escaping () -> Void) -> some View {
         HStack(spacing: 15) {
             Button(action: cancel) {
                 Text("取消").font(.system(size: 16)).frame(maxWidth: .infinity).frame(height: 38)
-                    .foregroundStyle(quickDialogText)
-                    .background(MarketPalette.blueGrayOverride(0x303A48, fallback: Color(red: 81.0 / 255, green: 84.0 / 255, blue: 97.0 / 255)), in: RoundedRectangle(cornerRadius: 5))
+                    .foregroundStyle(dialogCancelText)
+                    .background(CandleAppearance.color(dialogCancelRGB,fallback:MarketPalette.raised), in: RoundedRectangle(cornerRadius: 5))
             }.buttonStyle(.plain)
             Button(action: confirm) {
                 Text("确认").font(.system(size: 16)).frame(maxWidth: .infinity).frame(height: 38)

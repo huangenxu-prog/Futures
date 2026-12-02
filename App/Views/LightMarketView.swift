@@ -22,14 +22,14 @@ enum MarketPalette {
         })
     }
 
-    static var background: Color { ThemePalette.color(.surface,fallback:adaptive(light: 0xF1F3F6, dark: 0x111318, blueGray: 0x1E2632)) }
-    static var surface: Color { ThemePalette.color(.surface,fallback:adaptive(light: 0xF1F3F6, dark: 0x111318, blueGray: 0x1E2632)) }
-    static var raised: Color { ThemePalette.color(.raised,fallback:adaptive(light: 0xE7EBF0, dark: 0x191F29, blueGray: 0x242D3A)) }
-    static var ink: Color { ThemePalette.color(.ink,fallback:adaptive(light: 0x242D3B, dark: 0xE6EAF0, blueGray: 0xE6EAF0)) }
-    static var muted: Color { ThemePalette.color(.muted,fallback:adaptive(light: 0x758195, dark: 0x8994A6, blueGray: 0x9CAABA)) }
-    static var weak: Color { ThemePalette.color(.muted,fallback:adaptive(light: 0x758195, dark: 0x8994A6, blueGray: 0x9CAABA)) }
-    static var divider: Color { ThemePalette.color(.divider,fallback:adaptive(light: 0xD9DFE7, dark: 0x292F39, blueGray: 0x35404E)) }
-    static var accent: Color { ThemePalette.color(.accent,fallback:adaptive(light: 0x345C91, dark: 0x508FFF, blueGray: 0x649AFF)) }
+    static var background: Color { ThemePalette.color(.surface) }
+    static var surface: Color { ThemePalette.color(.surface) }
+    static var raised: Color { ThemePalette.color(.raised) }
+    static var ink: Color { ThemePalette.color(.ink) }
+    static var muted: Color { ThemePalette.color(.muted) }
+    static var weak: Color { ThemePalette.color(.muted) }
+    static var divider: Color { ThemePalette.color(.divider) }
+    static var accent: Color { ThemePalette.color(.accent) }
     static let countdown = adaptive(light: 0x996000, dark: 0xFFD34E)
     // Domestic futures convention: red = rising, cyan/green = falling.
     static var up: Color { quoteColor(.quoteUp) }
@@ -48,9 +48,26 @@ enum MarketPalette {
     static let sma = adaptive(light: 0x8657BE, dark: 0xB57CFF)
     static let wma = adaptive(light: 0x188B6F, dark: 0x4CD6A7)
 
-    static func blueGrayOverride(_ rgb: Int, fallback: Color) -> Color {
-        let base=ThemePalette.storedMode == AppAppearanceMode.gray.rawValue ? CandleAppearance.color(rgb,fallback:fallback) : fallback
-        return ThemePalette.color(rgb == 0x242D3A ? .dialog : .control,fallback:base)
+    static func tradeControl(_ fallback: Color) -> Color {
+        let raw=ThemePalette.storedMode
+        let dark=ThemePalette.resolvedMode(raw,light:false)
+        let light=ThemePalette.resolvedMode(raw,light:true)
+        // Preserve the original dark/light trade control defaults unless the role is customized.
+        func value(_ mode: AppAppearanceMode) -> Int? {
+            let rgb=ThemePalette.overrideRGB(.control,mode)
+            if rgb >= 0 {return rgb}
+            if mode == .gray || mode == .black || ThemePalette.overrideRGB(.surface,mode) >= 0 {
+                return ThemePalette.effectiveRGB(.control,mode)
+            }
+            return nil
+        }
+        let d=value(dark),l=value(light)
+        return Color(uiColor:UIColor { traits in
+            guard let rgb=traits.userInterfaceStyle == .light ? l : d else {
+                return UIColor(fallback).resolvedColor(with:traits)
+            }
+            return UIColor(red:CGFloat((rgb >> 16)&255)/255,green:CGFloat((rgb >> 8)&255)/255,blue:CGFloat(rgb&255)/255,alpha:1)
+        })
     }
 
     static func movement(_ change: Double?) -> Color {
@@ -76,15 +93,15 @@ private enum HomeMarketPalette {
         })
     }
 
-    static var background: Color { ThemePalette.color(.surface,fallback:adaptive(light: 0xF1F3F6, dark: 0x111318, blueGray: 0x1E2632)) }
+    static var background: Color { ThemePalette.color(.surface) }
     static var surface: Color { background }
-    static var header: Color { ThemePalette.color(.raised,fallback:adaptive(light: 0xE7EBF0, dark: 0x191F29, blueGray: 0x242D3A)) }
-    static var ink: Color { ThemePalette.color(.ink,fallback:adaptive(light: 0x242D3B, dark: 0xE6EAF0, blueGray: 0xE6EAF0)) }
-    static var muted: Color { ThemePalette.color(.muted,fallback:adaptive(light: 0x758195, dark: 0x8994A6, blueGray: 0x9CAABA)) }
-    static var divider: Color { ThemePalette.color(.divider,fallback:adaptive(light: 0xD9DFE7, dark: 0x292F39, blueGray: 0x35404E)) }
-    static var accent: Color { ThemePalette.color(.accent,fallback:adaptive(light: 0x345C91, dark: 0x508FFF, blueGray: 0x649AFF)) }
-    static var up: Color { adaptive(light: 0xC83A46, dark: 0xFF5159, blueGray: 0xFF6268) }
-    static var down: Color { adaptive(light: 0x008A68, dark: 0x20B5B8, blueGray: 0x29C9C3) }
+    static var header: Color { ThemePalette.color(.raised) }
+    static var ink: Color { ThemePalette.color(.ink) }
+    static var muted: Color { ThemePalette.color(.muted) }
+    static var divider: Color { ThemePalette.color(.divider) }
+    static var accent: Color { ThemePalette.color(.accent) }
+    static var up: Color { MarketPalette.up }
+    static var down: Color { MarketPalette.down }
 
     static func movement(_ change: Double?) -> Color {
         guard let change, change.isFinite else { return muted }

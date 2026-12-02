@@ -37,6 +37,7 @@ struct QihuiSettingsView: View {
             }
             .buttonStyle(.plain)
             .accessibilityValue(expandedGroup == group ? "已展开" : "已收起")
+            .listRowBackground(backgroundStyle.formRow)
         }
     }
 
@@ -55,7 +56,7 @@ struct QihuiSettingsView: View {
                     }.disabled(captureRunning)
                     if reportCopied { Text("已复制报告").font(.caption) }
                     Text("仅诊断版使用。开始后正常使用，结束时返回这里停止并复制。数据保存在内存，不上传。").font(.caption).foregroundStyle(.secondary)
-                }
+                }.listRowBackground(backgroundStyle.formRow)
                 groupHeader(.general, "常规设置", icon: "gearshape")
                 if expandedGroup == .general {
                 Section {
@@ -64,7 +65,7 @@ struct QihuiSettingsView: View {
                         Text("昨结").tag("settlement")
                         Text("今开").tag("open")
                     }.pickerStyle(.segmented)
-                }
+                }.listRowBackground(backgroundStyle.formRow)
                 }
                 groupHeader(.appearance, "外观与配色", icon: "paintpalette")
                 if expandedGroup == .appearance { UnifiedAppearanceFields() }
@@ -74,10 +75,10 @@ struct QihuiSettingsView: View {
                     Button { route = .strategy } label: {
                         HStack { Text("策略回测"); Spacer(); Image(systemName: "chevron.right") }
                     }
-                }
+                }.listRowBackground(backgroundStyle.formRow)
                 }
                 groupHeader(.trade, "交易连接", icon: "wallet.bifold")
-                if expandedGroup == .trade { TradeConnectionFields() }
+                if expandedGroup == .trade { TradeConnectionFields().listRowBackground(backgroundStyle.formRow) }
                 groupHeader(.server, "服务器配置", icon: "server.rack")
                 if expandedGroup == .server {
                 Section {
@@ -99,7 +100,7 @@ struct QihuiSettingsView: View {
                         }
                     }
 
-                }
+                }.listRowBackground(backgroundStyle.formRow)
 
                 }
             }

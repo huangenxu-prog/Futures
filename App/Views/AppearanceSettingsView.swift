@@ -34,41 +34,8 @@ enum AppAppearanceMode: String, CaseIterable, Identifiable {
 }
 
 
-enum ThemeColorRole: String, CaseIterable, Identifiable {
-    case surface, raised, control, dialog, ink, muted, divider, accent, chart
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .surface: return "页面背景"
-        case .raised: return "顶部与导航"
-        case .control: return "搜索与控件"
-        case .dialog: return "弹窗背景"
-        case .ink: return "主文字"
-        case .muted: return "次文字"
-        case .divider: return "分割线"
-        case .accent: return "强调色"
-        case .chart: return "K线背景"
-        }
-    }
-    func rgb(_ mode: AppAppearanceMode) -> Int {
-        let colors: (Int,Int,Int,Int)
-        switch self {
-        case .surface, .chart: colors=(0x111318,0xF1F3F6,0x1E2632,0x000000)
-        case .raised: colors=(0x191F29,0xE7EBF0,0x242D3A,0x101010)
-        case .control: colors=(0x111318,0xF1F3F6,0x303A48,0x000000)
-        case .dialog: colors=(0x242838,0xE7EBF0,0x242D3A,0x101010)
-        case .ink: colors=(0xE6EAF0,0x242D3B,0xE6EAF0,0xE6EAF0)
-        case .muted: colors=(0x8994A6,0x758195,0x9CAABA,0x8994A6)
-        case .divider: colors=(0x292F39,0xD9DFE7,0x35404E,0x242424)
-        case .accent: colors=(0x508FFF,0x345C91,0x649AFF,0x508FFF)
-        }
-        switch mode {
-        case .light: return colors.1
-        case .gray: return colors.2
-        case .black: return colors.3
-        case .dark, .system: return colors.0
-        }
-    }
+extension ThemeColorRole {
+    func rgb(_ mode: AppAppearanceMode) -> Int {rgb(mode.rawValue)}
 }
 
 enum ThemePalette {
@@ -101,28 +68,18 @@ enum ThemePalette {
         defaults.set(defaults.integer(forKey:revisionKey) &+ 1,forKey:revisionKey)
     }
     static func effectiveRGB(_ role: ThemeColorRole, _ mode: AppAppearanceMode) -> Int {
-        let value=overrideRGB(role,mode)
-        if value >= 0 { return value }
-        if role == .chart || (role == .control && mode != .gray) {
-            return effectiveRGB(.surface,mode)
-        }
-        // The existing trade confirmation panel is intentionally dark by default.
-        if role == .dialog && mode != .gray { return 0x242838 }
-        return role.rgb(mode)
+        role.effectiveRGB(mode.rawValue,override:{overrideRGB($0,mode)})
     }
-    static func color(_ role: ThemeColorRole, fallback: Color) -> Color {
+    static func color(_ role: ThemeColorRole) -> Color {
         let raw=storedMode
-        let darkMode=resolvedMode(raw,light:false)
-        let lightMode=resolvedMode(raw,light:true)
-        let dark=overrideRGB(role,darkMode)
-        let light=overrideRGB(role,lightMode)
-        if dark == -1 && light == -1 { return fallback }
+        let dark=effectiveRGB(role,resolvedMode(raw,light:false))
+        let light=effectiveRGB(role,resolvedMode(raw,light:true))
         return Color(uiColor: UIColor { traits in
             let rgb=traits.userInterfaceStyle == .light ? light : dark
-            guard rgb >= 0 else { return UIColor(fallback).resolvedColor(with:traits) }
             return UIColor(red:CGFloat((rgb >> 16)&255)/255,green:CGFloat((rgb >> 8)&255)/255,blue:CGFloat(rgb&255)/255,alpha:1)
         })
     }
+
 }
 
 private struct ThemeColorRow: View {
@@ -130,10 +87,13 @@ private struct ThemeColorRow: View {
     @Binding var rgb: Int
     let fallback: Int
     let suggestions: [Int]
+    @AppStorage("qihui.appearance.mode.v1") private var mode=AppAppearanceMode.dark.rawValue
+    @Environment(\.colorScheme) private var scheme
     @State private var editingHex=false
     @State private var editingColor=false
     @State private var hexDraft=""
     private var current: Int { (0...0xFFFFFF).contains(rgb) ? rgb : fallback }
+    private var selectedIndex: Int? { ThemeAppearancePreferences.suggestedIndex(current:current,suggestions:suggestions,mode:ThemeAppearancePreferences.resolve(mode,light:scheme == .light)) }
     private var parsedHex: Int? {
         let value=hexDraft.trimmingCharacters(in:.whitespacesAndNewlines).uppercased()
         let digits=value.hasPrefix("#") ? String(value.dropFirst()) : value
@@ -143,7 +103,7 @@ private struct ThemeColorRow: View {
     var body: some View {
         VStack(alignment:.leading,spacing:8) {
             HStack {
-                Text(title)
+                Text(title).foregroundStyle(MarketPalette.ink)
                 Spacer()
                 Button(String(format:"#%06X",current)) {
                     hexDraft=String(format:"#%06X",current)
@@ -158,13 +118,13 @@ private struct ThemeColorRow: View {
                         VStack(spacing:4) {
                             Circle().fill(CandleAppearance.color(suggestions[index],fallback:.clear))
                                 .frame(width:30,height:30)
-                                .overlay(Circle().strokeBorder(current==suggestions[index] ? MarketPalette.accent : Color.secondary.opacity(0.45),lineWidth:current==suggestions[index] ? 2 : 1))
+                                .overlay(Circle().strokeBorder(selectedIndex==index ? MarketPalette.accent : Color.secondary.opacity(0.45),lineWidth:selectedIndex==index ? 2 : 1))
                             Text(["浅色","灰蓝","黑色"][index]).font(.caption2).foregroundStyle(MarketPalette.ink)
                         }.frame(maxWidth:.infinity,minHeight:52)
                             .contentShape(Rectangle())
                     }.buttonStyle(.plain)
                     .accessibilityLabel(["浅色","灰蓝","黑色"][index] + title)
-                    .accessibilityAddTraits(current==suggestions[index] ? .isSelected : [])
+                    .accessibilityAddTraits(selectedIndex==index ? .isSelected : [])
                 }
                 Button { editingColor=true } label: {
                     VStack(spacing:4) {
@@ -198,20 +158,22 @@ struct UnifiedAppearanceFields: View {
     @AppStorage(ThemePalette.revisionKey) private var revision = 0
     @Environment(\.colorScheme) private var scheme
     @State private var confirmReset = false
+    private var backgroundStyle=MarketBackgroundStyle()
     private var selected: AppAppearanceMode { ThemePalette.resolvedMode(mode,light:scheme == .light) }
     private func themeButton(_ candidate: AppAppearanceMode) -> some View {
         let active=mode == candidate.rawValue
-        let ink=CandleAppearance.color(ThemeColorRole.ink.rgb(candidate),fallback:.primary)
+        let _ = revision
+        let ink=CandleAppearance.color(ThemePalette.effectiveRGB(.ink,candidate),fallback:.primary)
         return Button { mode=candidate.rawValue } label: {
             HStack(spacing:5) {
                 Text(candidate == .dark ? "深色（默认）" : candidate.title)
                     .font(.subheadline).foregroundStyle(ink)
                 Spacer(minLength:0)
                 Image(systemName:active ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(active ? CandleAppearance.color(ThemeColorRole.accent.rgb(candidate),fallback:ink) : ink.opacity(0.45))
+                    .foregroundStyle(active ? CandleAppearance.color(ThemePalette.effectiveRGB(.accent,candidate),fallback:ink) : ink.opacity(0.45))
             }.padding(.horizontal,10).frame(minHeight:48)
-                .background(CandleAppearance.color(ThemeColorRole.surface.rgb(candidate),fallback:.clear),in:RoundedRectangle(cornerRadius:9))
-                .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(active ? CandleAppearance.color(ThemeColorRole.accent.rgb(candidate),fallback:ink) : ink.opacity(0.25),lineWidth:active ? 2 : 1))
+                .background(CandleAppearance.color(ThemePalette.effectiveRGB(.surface,candidate),fallback:.clear),in:RoundedRectangle(cornerRadius:9))
+                .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(active ? CandleAppearance.color(ThemePalette.effectiveRGB(.accent,candidate),fallback:ink) : ink.opacity(0.25),lineWidth:active ? 2 : 1))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
     }
@@ -229,7 +191,7 @@ struct UnifiedAppearanceFields: View {
     var body: some View {
         Section {
             VStack(alignment:.leading,spacing:10) {
-                Text("主题").font(.subheadline)
+                Text("主题").font(.subheadline).foregroundStyle(MarketPalette.ink)
                 LazyVGrid(columns:[GridItem(.flexible(),spacing:10),GridItem(.flexible(),spacing:10)],spacing:10) {
                     ForEach([AppAppearanceMode.dark,.light,.gray,.black]) { candidate in
                         themeButton(candidate)
@@ -246,12 +208,14 @@ struct UnifiedAppearanceFields: View {
                     .accessibilityAddTraits(mode == AppAppearanceMode.system.rawValue ? .isSelected : [])
             }.padding(.vertical,4)
         } footer: { Text("所有配色与K线样式按当前主题独立保存；建议色只改变所在项目。") }
+        .listRowBackground(backgroundStyle.formRow)
         Section("界面配色") {
             ForEach(ThemeColorRole.allCases) { role in
                 ThemeColorRow(title:role.title,rgb:Binding(get:{
                     _ = revision
                     return ThemePalette.overrideRGB(role,selected)
                 },set:{ThemePalette.set($0,role:role,mode:selected)}),fallback:ThemePalette.effectiveRGB(role,selected),suggestions:[role.rgb(.light),role.rgb(.gray),role.rgb(.black)])
+                    .listRowBackground(backgroundStyle.formRow)
             }
         }
         QuoteAppearanceFields()
@@ -354,6 +318,7 @@ struct CandleAppearanceFields: View {
     private var fallingBinding: Binding<Bool> { shape(.fallingHollow) }
     private var hollow: Bool { risingBinding.wrappedValue }
     private var downHollow: Bool { fallingBinding.wrappedValue }
+    private var backgroundStyle=MarketBackgroundStyle()
     private func candleDefault(up: Bool) -> Int { ThemeAppearancePreferences.defaultValue(up ? .candleUp : .candleDown,selected) }
     var body: some View {
         Group {
@@ -376,7 +341,7 @@ struct CandleAppearanceFields: View {
                     }
                     ThemeColorRow(title:"上涨K线颜色",rgb:binding(.candleUp),fallback:candleDefault(up:true),suggestions:[0xD43B4A,0xFF6268,0xFF5B5B])
                     ThemeColorRow(title:"下跌K线颜色",rgb:binding(.candleDown),fallback:candleDefault(up:false),suggestions:[0x0F9166,0x29C9C3,0x23C6C8])
-                }
+                }.listRowBackground(backgroundStyle.formRow)
                 Section {
                     HStack(spacing: 22) {
                         sample("上涨", color: QuoteAppearance.color(binding(.candleUp).wrappedValue,fallback:candleDefault(up:true)), outlined: hollow)
@@ -388,7 +353,7 @@ struct CandleAppearanceFields: View {
                     }
                 } footer: {
                     Text("仅修改当前主题的K线样式。")
-                }
+                }.listRowBackground(backgroundStyle.formRow)
 
         }
     }
@@ -480,6 +445,7 @@ struct QuoteAppearanceFields: View {
         return Binding(get:{_ = revision;return ThemeAppearancePreferences.overrideValue(role,key)},
                        set:{ThemeAppearancePreferences.set($0,role:role,mode:key)})
     }
+    private var backgroundStyle=MarketBackgroundStyle()
     var body: some View {
         Section {
             ThemeColorRow(title:"上涨／资金流入",rgb:binding(.quoteUp),fallback:ThemeAppearancePreferences.defaultValue(.quoteUp,selected),suggestions:[QuoteAppearance.lightUp,QuoteAppearance.blueGrayUp,QuoteAppearance.darkUp])
@@ -488,6 +454,7 @@ struct QuoteAppearanceFields: View {
                 ThemeAppearancePreferences.reset([.quoteUp,.quoteDown],mode:selected)
             }
         } header: {Text("行情配色")} footer: {Text("只修改当前主题的行情颜色，不影响其他主题或K线样式。")}
+        .listRowBackground(backgroundStyle.formRow)
     }
 }
 
@@ -501,13 +468,14 @@ struct MarketBackgroundStyle: DynamicProperty {
         _ = revision
         return selected == .black || selected == .gray || ThemeColorRole.allCases.contains { ThemePalette.overrideRGB($0,selected) >= 0 }
     }
-    private func role(_ role: ThemeColorRole, fallback: Color) -> Color {
+    private func role(_ role: ThemeColorRole) -> Color {
         _ = revision
-        return CandleAppearance.color(ThemePalette.overrideRGB(role,selected),fallback:fallback)
+        return CandleAppearance.color(ThemePalette.effectiveRGB(role,selected),fallback:.primary)
     }
-    var surface: Color { role(.surface,fallback:CandleAppearance.color(ThemeColorRole.surface.rgb(selected),fallback:MarketPalette.surface)) }
-    var raised: Color { role(.raised,fallback:CandleAppearance.color(ThemeColorRole.raised.rgb(selected),fallback:MarketPalette.raised)) }
-    var divider: Color { role(.divider,fallback:CandleAppearance.color(ThemeColorRole.divider.rgb(selected),fallback:MarketPalette.divider)) }
-    var control: Color { role(.control,fallback:selected == .gray ? CandleAppearance.color(0x303A48,fallback:surface) : surface) }
-    var chart: Color { role(.chart,fallback:surface) }
+    var surface: Color { role(.surface) }
+    var raised: Color { role(.raised) }
+    var divider: Color { role(.divider) }
+    var control: Color { role(.control) }
+    var chart: Color { role(.chart) }
+    var formRow: Color? { isCustom ? raised : nil }
 }

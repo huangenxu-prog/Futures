@@ -83,3 +83,66 @@ enum ThemeAppearancePreferences {
         bump(defaults)
     }
 }
+
+enum ThemeColorRole: String, CaseIterable, Identifiable {
+    case surface, raised, control, dialog, ink, muted, divider, accent, chart
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .surface: return "页面背景"
+        case .raised: return "顶部与导航"
+        case .control: return "搜索与控件"
+        case .dialog: return "弹窗背景"
+        case .ink: return "主文字"
+        case .muted: return "次文字"
+        case .divider: return "分割线"
+        case .accent: return "强调色"
+        case .chart: return "K线背景"
+        }
+    }
+    func rgb(_ mode: String) -> Int {
+        let colors: (Int,Int,Int,Int)
+        switch self {
+        case .surface, .chart: colors=(0x111318,0xF1F3F6,0x1E2632,0x000000)
+        case .raised: colors=(0x191F29,0xE7EBF0,0x242D3A,0x101010)
+        case .control: colors=(0x111318,0xF1F3F6,0x303A48,0x000000)
+        case .dialog: colors=(0x242838,0xE7EBF0,0x242D3A,0x101010)
+        case .ink: colors=(0xE6EAF0,0x242D3B,0xE6EAF0,0xE6EAF0)
+        case .muted: colors=(0x8994A6,0x758195,0x9CAABA,0x8994A6)
+        case .divider: colors=(0x292F39,0xD9DFE7,0x35404E,0x242424)
+        case .accent: colors=(0x508FFF,0x345C91,0x649AFF,0x508FFF)
+        }
+        switch mode {
+        case "light": return colors.1
+        case "gray": return colors.2
+        case "black": return colors.3
+        default: return colors.0
+        }
+    }
+}
+
+extension ThemeColorRole {
+    func effectiveRGB(_ mode: String, override: (ThemeColorRole) -> Int) -> Int {
+        let stored=override(self)
+        if (0...0xFFFFFF).contains(stored) {return stored}
+        if self == .chart || (self == .control && mode != "gray") {
+            return ThemeColorRole.surface.effectiveRGB(mode,override:override)
+        }
+        return rgb(mode)
+    }
+}
+extension ThemeAppearancePreferences {
+    static func suggestedIndex(current: Int, suggestions: [Int], mode: String) -> Int? {
+        let preferred=["light","gray","black"].firstIndex(of:mode)
+        if let preferred, suggestions.indices.contains(preferred), suggestions[preferred]==current {return preferred}
+        return suggestions.firstIndex(of:current)
+    }
+    static func prefersLightText(on rgb: Int) -> Bool {
+        func channel(_ shift: Int) -> Double {
+            let v=Double((rgb >> shift)&255)/255
+            return v<=0.04045 ? v/12.92 : pow((v+0.055)/1.055,2.4)
+        }
+        let luminance=0.2126*channel(16)+0.7152*channel(8)+0.0722*channel(0)
+        return luminance < 0.179
+    }
+}
