@@ -138,7 +138,7 @@ struct VelaChartHost: View {
             if !isReplay { Rectangle().fill(backgroundStyle.divider.opacity(0.55)).frame(width:0.5,height:18) }
             Button{showingIndicatorSettings=true}label:{Image(systemName:"slider.horizontal.3").font(.system(size:15)).foregroundStyle(MarketPalette.ink).frame(width:34,height:32)}.buttonStyle(.plain).accessibilityLabel("指标参数设置")
             if !isReplay { drawingMenu }
-            VelaAttributionLink()
+            if VelaBuildAppearance.showAttribution { VelaAttributionLink() }
 
         }
     }
@@ -165,6 +165,15 @@ struct VelaChartHost: View {
                 .font(.system(size:16,weight:.medium)).foregroundStyle(MarketPalette.ink)
                 .frame(width:30,height:32).contentShape(Rectangle())
         }.accessibilityLabel("图表画线工具")
+    }
+}
+
+// Public artifacts retain the visible native attribution by default.
+// A locally customized, non-distributed personal IPA may explicitly select
+// its own display preference before signing. Keep all bundled notices intact.
+private enum VelaBuildAppearance {
+    static var showAttribution: Bool {
+        (Bundle.main.object(forInfoDictionaryKey:"QIHUI_PRIVATE_CHART_DISPLAY") as? Bool) != true
     }
 }
 
@@ -454,7 +463,7 @@ struct VelaIndicatorPreview: View {
         VStack(spacing:4) {
             VelaSurface(payload:payload,interactive:false,onCrosshair:{_ in},onError:{error=$0},
                 onHistory:{_,_ in []},onSwipe:{_ in},onApplied:{_,_ in})
-            HStack{Spacer();VelaAttributionLink()}
+            if VelaBuildAppearance.showAttribution { HStack{Spacer();VelaAttributionLink()} }
             if let error {Text(error).font(.caption2).foregroundStyle(MarketPalette.muted).lineLimit(2)}
         }
         .onChange(of:studies){_,_ in error=nil}
