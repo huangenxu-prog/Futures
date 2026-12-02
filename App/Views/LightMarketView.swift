@@ -31,6 +31,7 @@ enum MarketPalette {
     static var divider: Color { ThemePalette.color(.divider) }
     static var accent: Color { ThemePalette.color(.accent) }
     static var contractName: Color { ThemePalette.color(.contractName) }
+    static var detailContractName: Color { ThemePalette.color(.detailContractName) }
     static var periodFill: Color { ThemePalette.color(.periodFill) }
     static var periodInk: Color { ThemePalette.color(.periodInk) }
     static let countdown = adaptive(light: 0x996000, dark: 0xFFD34E)
@@ -513,7 +514,7 @@ struct LightMarketView: View {
         .font(.system(size: 10, weight: .medium))
         .foregroundStyle(HomeMarketPalette.muted)
         .padding(.horizontal, 12).frame(height: 33)
-        .background(backgroundStyle.raised)
+        .background(appearanceMode == "light" ? backgroundStyle.control : backgroundStyle.raised)
         .overlay(alignment: .bottom) { Rectangle().fill(backgroundStyle.divider).frame(height: 1) }
     }
     @ViewBuilder private func reorderableRow(_ item: FuturesInstrument) -> some View {

@@ -7,6 +7,8 @@ struct BuiltInIndicatorEditor:View {
     let market:PineChartSnapshot?
     let onSave:(ChartDisplaySettings)->Void
     private var backgroundStyle=MarketBackgroundStyle()
+    @Environment(\.colorScheme) private var scheme
+    private var appearanceMode:String { ThemeAppearancePreferences.resolve(ThemePalette.storedMode,light:scheme == .light) }
     init(settings:ChartDisplaySettings,type:MovingAverageType?,kind:ChartIndicatorKind?,market:PineChartSnapshot?=nil,onSave:@escaping(ChartDisplaySettings)->Void) {
         _draft=State(initialValue:settings);self.type=type;self.kind=kind;self.market=market;self.onSave=onSave
     }
@@ -46,7 +48,7 @@ struct BuiltInIndicatorEditor:View {
     }
     @ViewBuilder private var previewSection:some View {
         if let market, !market.bars.isEmpty, draft.isValid {
-            let studies:[VelaStudy]=previewSettings.velaStudies
+            let studies:[VelaStudy]=previewSettings.velaStudies(for:appearanceMode)
             let height:CGFloat=(type != nil || kind == .boll || kind == .sar) ? 170 : 250
             Text("效果预览").font(.subheadline.weight(.semibold)).foregroundStyle(MarketPalette.muted)
             VelaIndicatorPreview(market:market,studies:studies).frame(height:height)
@@ -83,7 +85,7 @@ struct BuiltInIndicatorEditor:View {
                 TextField("M",value:average.smoothingWeight,format:.number).keyboardType(.numberPad).multilineTextAlignment(.center).frame(width:30)
             }
             ColorPicker("颜色",selection:Binding(get:{
-                let c=draft.averageStyle(key:key,type:t,period:max(2,min(500,period))).color ?? ChartDisplaySettings.averageColor(type:t,period:20)
+                let c=draft.themedAverageColor(key:key,type:t,period:t == .dma ? 20 : max(2,min(500,period)),mode:appearanceMode)
                 return Color(red:c.red,green:c.green,blue:c.blue)
             },set:{if let n=CandleAppearance.rgb($0){draft.averageColors[key]=String(format:"%06X",n)}}),supportsOpacity:false).labelsHidden().frame(width:34)
             Menu {
@@ -133,7 +135,7 @@ struct BuiltInIndicatorEditor:View {
 
     private func macdBinding(_ role: MACDColorRole) -> Binding<Color> {
         Binding(get: {
-            let c = draft.macdColor(role)
+            let c = draft.themedMACDColor(role,mode:appearanceMode)
             return Color(red:c.red,green:c.green,blue:c.blue)
         }, set: {
             if let n = CandleAppearance.rgb($0) { draft.macdColors[role.rawValue] = String(format:"%06X",n) }

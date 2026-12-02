@@ -104,7 +104,7 @@ jobs:
           /tmp/kline-startup-merge-test
       - name: Verify Vela studies and Pine-only preference migration
         run: |
-          swiftc -O App/Models/FormulaEngine.swift App/Models/MovingAverageConfiguration.swift App/Models/IndicatorAppearance.swift App/Models/ChartDisplaySettings.swift App/Models/VelaStudy.swift scripts/VelaStudySelfTest.swift -o "$RUNNER_TEMP/vela-study-test"
+          swiftc -O App/Models/FormulaEngine.swift App/Models/MovingAverageConfiguration.swift App/Models/IndicatorAppearance.swift App/Models/ChartDisplaySettings.swift App/Models/ThemeAppearancePreferences.swift App/Models/VelaStudy.swift scripts/VelaStudySelfTest.swift -o "$RUNNER_TEMP/vela-study-test"
           "$RUNNER_TEMP/vela-study-test"
       - name: Verify bounded live window
         run: |

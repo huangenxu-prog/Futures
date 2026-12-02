@@ -494,7 +494,7 @@ private struct InstrumentDetailPage: View {
                 HStack(spacing: 6) {
                     Text(instrument.name + (selectedContract?.month ?? quote?.month ?? ""))
                         .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(MarketPalette.contractName)
+                        .foregroundStyle(MarketPalette.detailContractName)
                         .lineLimit(1)
                         .layoutPriority(1)
                     Text(selectedContract?.code ?? quote?.code ?? (instrument.id + " 主连"))

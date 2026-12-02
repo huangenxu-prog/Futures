@@ -304,8 +304,8 @@ struct CandleAppearanceFields: View {
                             Text("实心").tag(false)
                         }.pickerStyle(.segmented).labelsHidden().frame(width: 160)
                     }
-                    ThemeColorRow(title:"上涨K线颜色",rgb:binding(.candleUp),fallback:candleDefault(up:true),suggestions:[0xCF303D,0xFF0000,0xFF5B5B])
-                    ThemeColorRow(title:"下跌K线颜色",rgb:binding(.candleDown),fallback:candleDefault(up:false),suggestions:[0x008475,0x00FCFC,0x23C6C8])
+                    ThemeColorRow(title:"上涨K线颜色",rgb:binding(.candleUp),fallback:candleDefault(up:true),suggestions:[0xEA5458,0xFF0000,0xFF5B5B])
+                    ThemeColorRow(title:"下跌K线颜色",rgb:binding(.candleDown),fallback:candleDefault(up:false),suggestions:[0x0F9363,0x00FCFC,0x23C6C8])
                 }.listRowBackground(backgroundStyle.formRow)
                 Section {
                     HStack(spacing: 22) {

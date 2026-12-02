@@ -10,8 +10,34 @@ struct VelaStudy: Codable, Equatable {
     var nativeType:String? = nil
 }
 extension ChartDisplaySettings {
+    // Use the same effective candle colors for default histogram/volume colors.
+    // Explicit MACD and average color overrides always win.
+    func themedMACDColor(_ role:MACDColorRole,mode:String,defaults:UserDefaults = .standard)->FormulaLineColor {
+        if let custom=macdColors[role.rawValue].flatMap(FormulaLineColor.init(hex:)) { return custom }
+        switch role {
+        case .positive,.negative:
+            let candle:ThemeAppearancePreferences.Role = role == .positive ? .candleUp : .candleDown
+            return FormulaLineColor(hex:String(format:"%06X",ThemeAppearancePreferences.value(candle,mode,defaults:defaults)))!
+        case .diff:
+            return FormulaLineColor(hex:mode == "light" ? "303030" : mode == "wenhua" ? "F0F0F0" : role.defaultHex)!
+        case .dea:
+            return FormulaLineColor(hex:mode == "light" ? "F97503" : mode == "wenhua" ? "FFFF00" : role.defaultHex)!
+        }
+    }
+    func themedAverageColor(key:String,type:MovingAverageType,period:Int,mode:String)->FormulaLineColor {
+        if let custom=averageColors[key].flatMap(FormulaLineColor.init(hex:)) {return custom}
+        if period == 50 && (type == .sma || type == .ema) {
+            if mode == "wenhua" {return FormulaLineColor(hex:"FFFF00")!}
+            if mode == "light" {return FormulaLineColor(hex:"F97503")!}
+        }
+        if period == 20 && (type == .wma || type == .ema) {
+            if mode == "wenhua" {return FormulaLineColor(hex:"F0F0F0")!}
+            if mode == "light" {return FormulaLineColor(hex:"303030")!}
+        }
+        return Self.averageColor(type:type,period:period)
+    }
     var velaStudies:[VelaStudy] { velaStudies(for:"dark") }
-    func velaStudies(for mode:String)->[VelaStudy] {
+    func velaStudies(for mode:String,defaults:UserDefaults = .standard)->[VelaStudy] {
         var output=[VelaStudy]()
         func add(_ id:String,_ title:String,_ body:String,overlay:Bool) {
             output.append(.init(id:id,title:title,source:"//@version=6\nindicator(\""+title+"\",overlay="+String(overlay)+")\n"+body,placement:overlay ? "overlay":"pane"))
@@ -21,18 +47,7 @@ extension ChartDisplaySettings {
             // The editor persists appearance by row UUID. Algorithm keys are
             // only for duplicate detection, not for reading user appearance.
             let style=averageStyle(key:a.id.uuidString,type:a.type,period:a.type == .dma ? 20:n)
-            let customColor=averageColors[a.id.uuidString] != nil
-            var color=style.color?.pineLiteral ?? "#aaaaaa"
-            if !customColor {
-                if a.period == 50 && (a.type == .sma || a.type == .ema) {
-                    if mode == "wenhua" {color="#FFFF00"}
-                    if mode == "light" {color="#B57E23"}
-                }
-                if a.period == 20 && (a.type == .wma || a.type == .ema) {
-                    if mode == "wenhua" {color="#F0F0F0"}
-                    if mode == "light" {color="#3776BF"}
-                }
-            }
+            let color=themedAverageColor(key:a.id.uuidString,type:a.type,period:a.type == .dma ? 20:n,mode:mode).pineLiteral
             let lineStyle=style.dash==[5,3] ? "dashed":style.dash==[1,3] ? "dotted":"solid"
             // The pinned Vela Pine addon consumes plot.linestyle_* and numeric linewidth.
             let width=String(format:"%.2f",locale:Locale(identifier:"en_US_POSIX"),style.width)
@@ -55,19 +70,11 @@ extension ChartDisplaySettings {
             add("ma."+a.id.uuidString,a.label,prelude+"plot("+expr+",color="+color+",linewidth="+width+",linestyle=plot.linestyle_"+lineStyle+")",overlay:true)
         }
         func themedMACD(_ role:MACDColorRole)->String {
-            if macdColors[role.rawValue] != nil {return macdPineColor(role)}
-            switch (mode,role) {
-            case ("light",.diff):return "#141B24"
-            case ("light",.dea):return "#B48800"
-            case ("light",.positive):return "#DA3140"
-            case ("light",.negative):return "#009178"
-            case ("wenhua",.diff):return "#F0F0F0"
-            case ("wenhua",.dea):return "#FFFF00"
-            case ("wenhua",.positive):return "#FF0000"
-            case ("wenhua",.negative):return "#00FCFC"
-            default:return macdPineColor(role)
-            }
+            if mode == "dark" && (role == .diff || role == .dea) {return macdPineColor(role)}
+            return themedMACDColor(role,mode:mode,defaults:defaults).pineLiteral
         }
+        let volumeUp=FormulaLineColor(hex:String(format:"%06X",ThemeAppearancePreferences.value(.candleUp,mode,defaults:defaults)))!.pineLiteral
+        let volumeDown=FormulaLineColor(hex:String(format:"%06X",ThemeAppearancePreferences.value(.candleDown,mode,defaults:defaults)))!.pineLiteral
         for k in enabled.intersection(toolbarKinds).sorted(by:{$0.rawValue<$1.rawValue}) {
             switch k {
             case .boll: add(k.rawValue,"BOLL","b=ta.sma(close,\(bollPeriod))\nd=ta.stdev(close,\(bollPeriod))*\(bollMultiplier)\nplot(b,color=color.yellow)\nplot(b+d,color=color.white)\nplot(b-d,color=color.aqua)",overlay:true)
@@ -76,7 +83,7 @@ extension ChartDisplaySettings {
             case .atr:add(k.rawValue,"ATR","plot(ta.atr(\(atrPeriod)),color=color.yellow)",overlay:false)
             case .sar:add(k.rawValue,"SAR","plot(ta.sar(\(sarStep),\(sarStep),\(sarMaximum)),style=plot.style_circles,color=color.yellow)",overlay:true)
             case .kdj:add(k.rawValue,"KDJ","h=ta.highest(high,\(kdjPeriod))\nl=ta.lowest(low,\(kdjPeriod))\nr=bar_index<\(kdjPeriod-1)?na:(h==l?50:100*(close-l)/(h-l))\nvar float k=na\nvar float d=na\nk:=na(r)?na:nz(k[1],50)+(r-nz(k[1],50))/\(kdjK)\nd:=na(k)?na:nz(d[1],50)+(k-nz(d[1],50))/\(kdjD)\nplot(k,\"K\",color=color.white)\nplot(d,\"D\",color=color.yellow)\nplot(3*k-2*d,\"J\",color=color.purple)",overlay:false)
-            case .volume:add(k.rawValue,"VOL","plot(volume,style=plot.style_columns,color=close>=open?color.red:color.green)\nplot(ta.sma(volume,\(volumeMA)),color=color.yellow)",overlay:false)
+            case .volume:add(k.rawValue,"VOL","plot(volume,style=plot.style_columns,color=close>=open?\(volumeUp):\(volumeDown))\nplot(ta.sma(volume,\(volumeMA)),color=color.yellow)",overlay:false)
             case .sma:add(k.rawValue,k.title,"plot(ta.sma(close,\(sma)))",overlay:true)
             case .emaFast:add(k.rawValue,k.title,"plot(ta.ema(close,\(emaFast)))",overlay:true)
             case .emaSlow:add(k.rawValue,k.title,"plot(ta.ema(close,\(emaSlow)))",overlay:true)

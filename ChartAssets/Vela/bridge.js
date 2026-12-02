@@ -188,8 +188,8 @@ function detailTheme(p){
   if(!p.compactDetail)return p.dark?'dark':'light';
   const toward=p.dark?255:0;
   const wenhua=p.appearanceMode==='wenhua',light=p.appearanceMode==='light';
-  return {background:p.background,textColor:wenhua?'#aaaaaa':light?'#71757c':p.dark?'#aab4c3':'#526074',
-    gridColor:wenhua?'#431616':light?'#e7e7ea':mixSurface(p.background,toward,p.dark?0.035:0.06),
+  return {background:p.background,textColor:wenhua?'#aaaaaa':light?'#7d7d7d':p.dark?'#aab4c3':'#526074',
+    gridColor:wenhua?'#431616':light?'#d0d0d0':mixSurface(p.background,toward,p.dark?0.035:0.06),
     borderColor:mixSurface(p.background,toward,p.dark?0.025:0.045),
     upColor:p.up,downColor:p.down,fontFamily:'-apple-system, BlinkMacSystemFont, sans-serif'};
 }

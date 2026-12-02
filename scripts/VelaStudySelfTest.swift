@@ -26,6 +26,22 @@ struct VelaStudySelfTest {
         colors.macdColors=["diff":"12AB34","dea":"ABCDEF","positive":"BBAA11","negative":"1122CC"]
         let colorRoundTrip=try JSONDecoder().decode(ChartDisplaySettings.self,from:JSONEncoder().encode(colors))
         precondition(colorRoundTrip.macdColors==colors.macdColors)
+        let suite="qihui.vela.theme.test."+UUID().uuidString
+        let defaults=UserDefaults(suiteName:suite)!
+        defer {defaults.removePersistentDomain(forName:suite)}
+        let themePairs=[("dark","FF5B5B","23C6C8"),("light","EA5458","0F9363"),("wenhua","FF0000","00FCFC")]
+        for (mode,up,down) in themePairs {
+            var themed=upgraded
+            themed.enabled=[.macd,.volume];themed.toolbarKinds=themed.enabled
+            let studies=themed.velaStudies(for:mode,defaults:defaults)
+            precondition(studies.first{$0.id=="macd"}!.source.contains("h>=0?#"+up+"FF:#"+down+"FF"))
+            precondition(studies.first{$0.id=="volume"}!.source.contains("close>=open?#"+up+"FF:#"+down+"FF"))
+        }
+        ThemeAppearancePreferences.set(0xABCDEF,role:.candleDown,mode:"wenhua",defaults:defaults)
+        precondition(upgraded.velaStudies(for:"wenhua",defaults:defaults).first{$0.id=="macd"}!.source.contains("#ABCDEFFF"))
+        precondition(colorRoundTrip.velaStudies(for:"wenhua",defaults:defaults).first{$0.id=="macd"}!.source.contains("h>=0?#BBAA11FF:#1122CCFF"))
+        precondition(upgraded.themedMACDColor(.diff,mode:"light").pineLiteral=="#303030FF")
+        precondition(upgraded.themedMACDColor(.dea,mode:"light").pineLiteral=="#F97503FF")
         let macd=colorRoundTrip.velaStudies.first{$0.id=="macd"}!.source
         precondition(macd.contains("color=#12AB34FF") && macd.contains("color=#ABCDEFFF"))
         precondition(macd.contains("h>=0?#BBAA11FF:#1122CCFF") && macd.contains("ta.macd(close,10,26,9)"))

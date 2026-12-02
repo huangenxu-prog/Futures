@@ -26,13 +26,13 @@ enum ThemeAppearancePreferences {
         case .risingHollow: return 1
         case .fallingHollow: return 0
         case .quoteUp:
-            return mode == "light" ? 0xCF303D : mode == "wenhua" ? 0xE60000 : 0xFF5B5B
+            return mode == "light" ? 0xEA5458 : mode == "wenhua" ? 0xE60000 : 0xFF5B5B
         case .quoteDown:
-            return mode == "light" ? 0x008475 : mode == "wenhua" ? 0x00E600 : 0x23C6C8
+            return mode == "light" ? 0x0F9363 : mode == "wenhua" ? 0x00E600 : 0x23C6C8
         case .candleUp:
-            return mode == "light" ? 0xCF303D : mode == "wenhua" ? 0xFF0000 : 0xFF5B5B
+            return mode == "light" ? 0xEA5458 : mode == "wenhua" ? 0xFF0000 : 0xFF5B5B
         case .candleDown:
-            return mode == "light" ? 0x008475 : mode == "wenhua" ? 0x00FCFC : 0x23C6C8
+            return mode == "light" ? 0x0F9363 : mode == "wenhua" ? 0x00FCFC : 0x23C6C8
         }
     }
     static func valid(_ value: Int, _ role: Role) -> Bool {
@@ -97,7 +97,7 @@ enum ThemeAppearancePreferences {
 }
 
 enum ThemeColorRole: String, CaseIterable, Identifiable {
-    case surface, raised, control, dialog, ink, muted, divider, accent, chart, contractName, periodFill, periodInk
+    case surface, raised, control, dialog, ink, muted, divider, accent, chart, contractName, detailContractName, periodFill, periodInk
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -111,6 +111,7 @@ enum ThemeColorRole: String, CaseIterable, Identifiable {
         case .accent: return "强调色"
         case .chart: return "K线背景"
         case .contractName: return "品种名称"
+        case .detailContractName: return "详情合约名称"
         case .periodFill: return "选中周期背景"
         case .periodInk: return "选中周期文字"
         }
@@ -119,16 +120,17 @@ enum ThemeColorRole: String, CaseIterable, Identifiable {
         let colors: (Int,Int,Int)
         switch self {
         case .surface, .chart: colors=(0x111318,0xFFFFFF,0x151515)
-        case .raised: colors=(0x191F29,0xF8F8F9,0x202020)
-        case .control: colors=(0x111318,0xEFEFF1,0x3D3D3D)
-        case .dialog: colors=(0x242838,0xF8F8F9,0x202020)
-        case .ink: colors=(0xE6EAF0,0x21252B,0xF0F0F0)
-        case .muted: colors=(0x8994A6,0x71757C,0xAAAAAA)
-        case .divider: colors=(0x292F39,0xE7E7EA,0x2B2B2B)
-        case .accent: colors=(0x508FFF,0x42658F,0xE96300)
-        case .contractName: colors=(0xE6EAF0,0x21252B,0xF0C010)
-        case .periodFill: colors=(0x508FFF,0xE5EAF1,0xE96300)
-        case .periodInk: colors=(0xFFFFFF,0x42658F,0xFFFFFF)
+        case .raised: colors=(0x191F29,0xF8F8F8,0x202020)
+        case .control: colors=(0x111318,0xF0F0F0,0x3D3D3D)
+        case .dialog: colors=(0x242838,0xF8F8F8,0x202020)
+        case .ink: colors=(0xE6EAF0,0x414141,0xF0F0F0)
+        case .muted: colors=(0x8994A6,0x7D7D7D,0xAAAAAA)
+        case .divider: colors=(0x292F39,0xDCDCDC,0x2B2B2B)
+        case .accent: colors=(0x508FFF,0xC65325,0xE96300)
+        case .contractName: colors=(0xE6EAF0,0x414141,0xF0C010)
+        case .detailContractName: colors=(0xE6EAF0,0xD1981C,0xF0C010)
+        case .periodFill: colors=(0x508FFF,0xFC7F4D,0xE96300)
+        case .periodInk: colors=(0xFFFFFF,0xFFFFFF,0xFFFFFF)
         }
         switch mode {
         case "light": return colors.1
