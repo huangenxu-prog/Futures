@@ -1,0 +1,64 @@
+# 期汇当前唯一开发基准与全局审计
+
+更新时间：2026-12-02（北京时间，10:32 之后；以本记录 Git 提交时间为准）。
+
+## 当前基准（覆盖历史文档的分支指令）
+
+- 唯一日常开发、提交和 IPA 构建分支：`rebuild/pinets-pilot`。所有后续会话先读 `docs/DEVELOPMENT_LOG.md`、本文件与实际 HEAD。本文档更新后 HEAD 可为仅文档提交；不得把文档 SHA 当作已构建 IPA SHA。
+- 最近已成功构建的产品源码：`11ecf81b0290a50245ebc98a88363fd96c94c37e`；App 2.410，内部构建 509.1，IPA [46795354668](https://github.com/huangenxu-prog/Futures/actions/runs/46795354668)，归档日志 PACKAGED_IDENTITY，artifact ID 15563517081。主题配置测试通过；资金回归 [46795354778](https://github.com/huangenxu-prog/Futures/actions/runs/46795354778) 通过。
+- 最新分页回归 [46795354660](https://github.com/huangenxu-prog/Futures/actions/runs/46795354660)：记录时 in_progress。上一版 153ec05 的 [46793935508](https://github.com/huangenxu-prog/Futures/actions/runs/46793935508) 失败，testChartInputAndPaging 第101行，底部间隙9.6667pt超过7.3333pt容差；后续测试未执行。不得降低断言或重构冻结分页来掩盖问题。
+- main `0205ce05a09e0a23814ba18ff09c8cf4d76fe8fb` 是当前基准的祖先，非最新产品。正式 main 前移必须先解决回归、复核独有变更及真机确认。禁止以旧 PR #5 的 test 整体覆盖新代码。当前不直接合并未验收分支，不删除历史分支。所有已包含祖先无需再合并。
+- 现有 Vela 单引擎（上游 7ba0aaff958d25386c2f6fb5ebdcd6c247c43f66）、Vela-PineTS 0.3.5，PineTS 公式/信号；Backtrader OHLC 回测；UIKit 纵向分页；行情 HTTP/SSE、模拟交易独立网关。生产服务器与 Git 仓库不能等同。服务器不在本次文档审计中修改。实盘只读；不触发真实订单。
+
+## 23 分支实际关系（审计基准为上述产品 SHA）
+
+ahead 是当前产品超前于该分支的提交数；unique 是该分支相对当前产品独有提交数。祖先关系只证明 Git 历史包含，不能证明每个旧实现仍然启用。
+
+| 分支 | 精确 SHA | ahead / unique | 处置 |
+|---|---|---:|---|
+| `demo/native-chart-evaluation` | `f9d9e2177751791e7fcbf4b11fff258ceb635a3e` | 121 / 1 | 历史分叉，冻结；仅有明确需求和兼容性证据时择取 |
+| `experiment/pinets-integration` | `81bb0fb0f2a6ddd1ee1575b9daea84d636ea1362` | 381 / 18 | 历史分叉，冻结；仅有明确需求和兼容性证据时择取 |
+| `experiment/trade-sdk-first` | `fadbc28b0bff10a5dd4c11be59020a5e15548f86` | 338 / 2 | 历史分叉，冻结；仅有明确需求和兼容性证据时择取 |
+| `experiment/unified-sdk-kline` | `af5def82a05b3eb7991b477f4a28f3d902d2be9b` | 338 / 8 | 历史分叉，冻结；仅有明确需求和兼容性证据时择取 |
+| `feature/formula-platform-compatibility` | `69fd67c5b706b8b619044827692b621bd0d8bffe` | 383 / 3 | 历史分叉，冻结；仅有明确需求和兼容性证据时择取 |
+| `feature/indicator-compatibility` | `6a2f22f2a285575472202386ed99d5161fb901b5` | 306 / 0 | 祖先，逻辑冻结，无须合并 |
+| `feature/trade-data-completion` | `5a71b66ceb2d3b3df3daad030d39d39c69ae58b7` | 371 / 0 | 祖先，逻辑冻结，无须合并 |
+| `fix/detail-native-vertical-pager` | `001a0c47c3a2e83987890d0d9d0d4fc37f3b691e` | 457 / 0 | 祖先，逻辑冻结，无须合并 |
+| `fix/ios-trade-sdk-compat` | `092b58fdc13a78d926934df13bbe5c19454cbde9` | 337 / 0 | 祖先，逻辑冻结，无须合并 |
+| `fix/kline-first-frame-final` | `3fa15c230831e3a165facdfb2889130300b3d5f4` | 338 / 6 | 历史分叉，冻结；仅有明确需求和兼容性证据时择取 |
+| `fix/server-kline-first-frame` | `806964c5113031f341c5094f469204d3db4154b0` | 338 / 2 | 历史分叉，冻结；仅有明确需求和兼容性证据时择取 |
+| `fix/trade-quote-integrity-20261129` | `9a1a923ad387bacbb3a9269914a190acc0fc0a11` | 329 / 0 | 祖先，逻辑冻结，无须合并 |
+| `fix/verified-contract-paging` | `601349ee7cca58f9be539af1806f952fc541e0e8` | 474 / 14 | 历史分叉，冻结；仅有明确需求和兼容性证据时择取 |
+| `main` | `0205ce05a09e0a23814ba18ff09c8cf4d76fe8fb` | 328 / 0 | 历史正式；验收后快进 |
+| `quality/device-diagnostics` | `dd5074e796451fab29568da401e2c6fc844dfbc7` | 377 / 0 | 祖先，逻辑冻结，无须合并 |
+| `quality/performance-audit` | `43d6a192d2d869ba79ef62adb284c9b1ca46c4ac` | 378 / 1 | 历史分叉，冻结；仅有明确需求和兼容性证据时择取 |
+| `quality/performance-optimization` | `ce3d2f81541f9d7bb5087d25ab996fd45e2fe3c4` | 373 / 0 | 祖先，逻辑冻结，无须合并 |
+| `quality/polyline-tool` | `0c0b3527611ff0bb0e652078b77059b7e00ade24` | 378 / 0 | 祖先，逻辑冻结，无须合并 |
+| `rebuild/mature-stack` | `0320cb16655b85a36373a2abe80bc847cac90831` | 120 / 0 | 祖先，逻辑冻结，无须合并 |
+| `rebuild/native-chart-dual` | `bc61f7e283707ce8241fc11a6289304fcdd74cd4` | 100 / 0 | 祖先，逻辑冻结，无须合并 |
+| `rebuild/pinets-pilot` | `11ecf81b0290a50245ebc98a88363fd96c94c37e` | 0 / 0 | 唯一活动 |
+| `server/cache-4g-archive` | `b8832715f7b205a60983e7a3f324c1d9ff52c0dc` | 338 / 12 | 历史分叉，冻结；仅有明确需求和兼容性证据时择取 |
+| `test` | `4edf7105d7d39e68f9369f2a927f8112c7af1259` | 237 / 6 | 交易专案6个独有提交待迁移审计，禁止整树覆盖 |
+
+### test 特别处置
+独有提交 57fcec2、486f45f、bd5d257、ec6bc9f、cd2fe91、4edf710。旧 test 的交易接受文档以 SDK 3.10.4 /root/tq_test 为基础，涉及版本化完整快照、客户端长轮询、两段反手、模拟验收夹具和交易 UI。当前新架构和实际服务器不同，且用户此前暂停保证金/最大可开专项。先对照现版交易组件、当前服务指纹、SDK版本和接口兼容；仅迁入已验证、未被替代的成果。不直接执行旧部署脚本。旧 PR #5 暂不合并；不得声称 test 六个提交已完整迁入。
+quality/performance-audit 的独有提交仅早期基准脚本与工作流，现版已经存在相同路径的后继基准；demo/native-chart-evaluation 的独有提交仅旧演示工作流，不恢复多引擎。其余分叉全部保留历史，不盲目合并。
+
+## 全 App 首轮审计（代码路径、CI 和已有验收证据；非完整真机穷举）
+
+| 模块 | 检查结果 / 风险 | 下一步 |
+|---|---|---|
+| 首页/自选/分类/行情 | 当前主题配色读取路径和真实报价/SSE路径已检查；未重放所有主力、排名、搜索、收藏排序 | 真机核对四主题和全部入口、断网恢复、合约轮换 |
+| 合约详情/图表 | Vela 单入口、历史分页、周期共享、实时更新和当前配色有明确代码路径；已发现自动化底栏几何失败；未证明真机错位 | 核对测试夹具真实工具栏 frame/安全区及 UIHostingController 边界；保持冻结分页架构 |
+| 指标/编辑器 | PineTS 数值与 BRT 真实元数据专项曾通过 46651817754；尚未覆盖每个公式/周期 | 重放用户公式、多周期、实时末根、编辑保存与恢复 |
+| 外观 | 509.1 的主题独立配置、迁移、恢复、RGB解析/选择逻辑测试通过；系统原生控件及自定义颜色对比度需真机检查 | 逐主题设置、切换、重新启动和弹窗核对；保留原功能 |
+| 期权/期限结构 | 已审查期权小图配色与空心/实心、时间轴路径；真实合约及行情可用性未核实 | 认购/认沽、不同交易所、期限和权利金、长短轴真机测试 |
+| 回测 | 服务端 ohlc_backtest.py:182-184 明确止损/止盈从入场下一根K线才激活；入场K线可能穿越止损却未成交，回测风险可能低估 | 修复前不将回测收益视为真实可实现收益；专门验证入场同根双触及、跳空、滑点、手续费、期末仓位 |
+| 交易 | 当前只读资金回归通过；客户端 canTrade 禁止 live_readonly；旧 test 交易6提交待审核 | 不下真实订单；先做模拟账户生命周期、失败/重复回包、反手/平今昨专项；保证金专项维持暂停 |
+| 网络/服务器 | 客户端认证 HTTP/SSE、历史、回测接口已抽查；没有新SSH/SDK核验 | 对照真实服务版本、健康状态、生产指纹及当前网关；不自动部署 |
+| 构建/发布 | 最新 IPA 成功；新旧同分支 workflow 并发取消规则已加入 | 分页全量通过及真机验收前不标记正式稳定；每次实际构建绑定 SHA/版本/内部号 |
+
+当前首轮是静态与CI证据审查，不等于完整安全/性能/功能测试；未运行生产指令、真实账户测试或全 App 真机自动化。未核验用户手机安装版本。不存在可以无风险直接合并的独有分支。本次只更新记录、冻结分支指令；不动业务代码，不自动部署。
+
+## 后续记录规则
+每次开发在 `docs/DEVELOPMENT_LOG.md` 追加记录：北京时间、基准与最终完整 SHA、活动分支、用户授权、详细改动及未动边界、自动化结果/失败、实际 IPA 版本/内部构建号/run ID、真机结果、服务器部署及回滚点、未完成事项。文档-only 提交不触发 IPA。正式版本必须基于精确已验收产品提交，不能用最新文档 SHA 冒充构建产物。

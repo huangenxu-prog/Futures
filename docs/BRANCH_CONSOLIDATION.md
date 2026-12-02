@@ -1,4 +1,6 @@
-# 期汇双分支管理与迁移清单
+# 期汇双分支管理与迁移清单（历史）
+
+> 2026-12-02：本文件是旧 main/test 时代的历史记录，**现行唯一开发分支为 rebuild/pinets-pilot**。最新分支审计、精确 SHA 和合并条件见 [CURRENT_DEVELOPMENT.md](CURRENT_DEVELOPMENT.md)。不得依据下方旧规则重新使用旧分支。
 
 ## 固定规则
 

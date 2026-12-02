@@ -1,34 +1,17 @@
-# Qihuiapp
+# 期汇 Futures
 
-A native iOS futures trading application.
+个人使用的原生 iOS 期货行情、图表、指标、回测与交易客户端。
 
-## Project status
+## 当前开发入口
 
-This repository has been initialized. The application implementation has not started yet.
+- **唯一活动开发分支：`rebuild/pinets-pilot`**（[进入当前分支](https://github.com/huangenxu-prog/Futures/tree/rebuild/pinets-pilot)）。
+- [当前版本、分支与全局审计](https://github.com/huangenxu-prog/Futures/blob/rebuild/pinets-pilot/docs/CURRENT_DEVELOPMENT.md)。
+- [持续更新的开发日志](https://github.com/huangenxu-prog/Futures/blob/rebuild/pinets-pilot/docs/DEVELOPMENT_LOG.md)。
+- 最新已成功产品构建：2.410 / 509.1，[IPA 46795354668](https://github.com/huangenxu-prog/Futures/actions/runs/46795354668)，源码 `11ecf81b0290a50245ebc98a88363fd96c94c37e`。后续查看实际最新日志及 Actions；不使用旧分支重新构建。
+- main 为历史正式基准，旧 test 与其他实验分支冻结。不要将旧引擎或未验收交易实现整套合入。正式合并须通过回归与真机验收。
 
-## Product direction
+## 当前架构
 
-- Native iOS application built with Swift and SwiftUI.
-- Market quotes and futures contract watchlists.
-- Candlestick charts and technical indicators.
-- Account, positions, orders, and risk information.
-- Trading connectivity isolated behind a server-side gateway; brokerage credentials must not be embedded in the app.
+SwiftUI/UIKit，Vela/PineTS 单图表及公式引擎，Backtrader OHLC 回测，TqSdk 行情与模拟交易网关。服务器部署须核对真实运行指纹；实盘目前只读。账户密钥不得写入源码。
 
-## Development principles
-
-1. Separate market data, charting, account, and order-entry modules.
-2. Keep the UI responsive and suitable for iPhone screens.
-3. Make market-data and trading adapters replaceable.
-4. Start with read-only UI and simulated trading; real-money order entry requires a separate review and explicit approval.
-5. Never commit API keys, broker credentials, certificates, or personal account data.
-
-## Planned milestones
-
-1. Product structure and native UI foundation.
-2. Watchlists, quote detail, and charting.
-3. Technical indicators and chart interactions.
-4. Market-data gateway integration.
-5. Simulated trading, positions, and order management.
-6. Security review and optional live-trading integration.
-
-See [Architecture](docs/ARCHITECTURE.md) for the initial technical plan.
+历史 [Architecture](docs/ARCHITECTURE.md) 仅保留早期设计，不是当前交接指南。
