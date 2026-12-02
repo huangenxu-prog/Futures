@@ -71,7 +71,7 @@ struct QihuiSettingsView: View {
                         Text("浅色").tag(AppAppearanceMode.light.rawValue)
                         Text("深色").tag(AppAppearanceMode.dark.rawValue)
                         Text("纯黑").tag(AppAppearanceMode.black.rawValue)
-                        Text("纯灰").tag(AppAppearanceMode.gray.rawValue)
+                        Text(AppAppearanceMode.gray.title).tag(AppAppearanceMode.gray.rawValue)
                         Text("跟随系统").tag(AppAppearanceMode.system.rawValue)
                     }.pickerStyle(.menu)
 

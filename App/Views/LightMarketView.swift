@@ -8,9 +8,11 @@ enum MarketPalette {
     // UIColor dynamic providers follow the explicitly selected SwiftUI
     // preferredColorScheme AND the device appearance in system mode.
     // Centralize colors so sheets, lists and chart legends never mix themes.
-    private static func adaptive(light: UInt32, dark: UInt32) -> Color {
-        Color(uiColor: UIColor { traits in
-            let rgb = traits.userInterfaceStyle == .dark ? dark : light
+    private static func adaptive(light: UInt32, dark: UInt32, blueGray: UInt32? = nil) -> Color {
+        let isBlueGray = UserDefaults.standard.string(forKey: "qihui.appearance.mode.v1") == AppAppearanceMode.gray.rawValue
+        let darkRGB = isBlueGray ? (blueGray ?? dark) : dark
+        return Color(uiColor: UIColor { traits in
+            let rgb = traits.userInterfaceStyle == .dark ? darkRGB : light
             return UIColor(
                 red: CGFloat((rgb >> 16) & 0xFF) / 255,
                 green: CGFloat((rgb >> 8) & 0xFF) / 255,
@@ -20,22 +22,27 @@ enum MarketPalette {
         })
     }
 
-    static let background = adaptive(light: 0xF1F3F6, dark: 0x111318)
-    static let surface = adaptive(light: 0xF1F3F6, dark: 0x111318)
-    static let raised = adaptive(light: 0xE7EBF0, dark: 0x191F29)
-    static let ink = adaptive(light: 0x242D3B, dark: 0xE6EAF0)
-    static let muted = adaptive(light: 0x758195, dark: 0x8994A6)
-    static let weak = adaptive(light: 0x758195, dark: 0x8994A6)
-    static let divider = adaptive(light: 0xD9DFE7, dark: 0x292F39)
-    static let accent = adaptive(light: 0x345C91, dark: 0x508FFF)
+    static var background: Color { adaptive(light: 0xF1F3F6, dark: 0x111318, blueGray: 0x1E2632) }
+    static var surface: Color { adaptive(light: 0xF1F3F6, dark: 0x111318, blueGray: 0x1E2632) }
+    static var raised: Color { adaptive(light: 0xE7EBF0, dark: 0x191F29, blueGray: 0x242D3A) }
+    static var ink: Color { adaptive(light: 0x242D3B, dark: 0xE6EAF0, blueGray: 0xE6EAF0) }
+    static var muted: Color { adaptive(light: 0x758195, dark: 0x8994A6, blueGray: 0x9CAABA) }
+    static var weak: Color { adaptive(light: 0x758195, dark: 0x8994A6, blueGray: 0x9CAABA) }
+    static var divider: Color { adaptive(light: 0xD9DFE7, dark: 0x292F39, blueGray: 0x35404E) }
+    static var accent: Color { adaptive(light: 0x345C91, dark: 0x508FFF, blueGray: 0x649AFF) }
     static let countdown = adaptive(light: 0x996000, dark: 0xFFD34E)
     // Domestic futures convention: red = rising, cyan/green = falling.
-    static let up = adaptive(light: 0xD43B4A, dark: 0xFF5B5B)
-    static let down = adaptive(light: 0x0F9166, dark: 0x23C6C8)
+    static var up: Color { adaptive(light: 0xD43B4A, dark: 0xFF5B5B, blueGray: 0xFF6268) }
+    static var down: Color { adaptive(light: 0x0F9166, dark: 0x23C6C8, blueGray: 0x29C9C3) }
     static let ema20 = adaptive(light: 0x366EB8, dark: 0x4C8DFF)
     static let ema50 = adaptive(light: 0xDE812A, dark: 0xF5A623)
     static let sma = adaptive(light: 0x8657BE, dark: 0xB57CFF)
     static let wma = adaptive(light: 0x188B6F, dark: 0x4CD6A7)
+
+    static func blueGrayOverride(_ rgb: Int, fallback: Color) -> Color {
+        guard UserDefaults.standard.string(forKey: "qihui.appearance.mode.v1") == AppAppearanceMode.gray.rawValue else { return fallback }
+        return CandleAppearance.color(rgb, fallback: fallback)
+    }
 
     static func movement(_ change: Double?) -> Color {
         guard let change else { return muted }
@@ -46,9 +53,11 @@ enum MarketPalette {
 }
 // Home quote-list accents; candle and indicator colors remain independently configured.
 private enum HomeMarketPalette {
-    private static func adaptive(light: UInt32, dark: UInt32) -> Color {
-        Color(uiColor: UIColor { traits in
-            let rgb = traits.userInterfaceStyle == .dark ? dark : light
+    private static func adaptive(light: UInt32, dark: UInt32, blueGray: UInt32? = nil) -> Color {
+        let isBlueGray = UserDefaults.standard.string(forKey: "qihui.appearance.mode.v1") == AppAppearanceMode.gray.rawValue
+        let darkRGB = isBlueGray ? (blueGray ?? dark) : dark
+        return Color(uiColor: UIColor { traits in
+            let rgb = traits.userInterfaceStyle == .dark ? darkRGB : light
             return UIColor(
                 red: CGFloat((rgb >> 16) & 0xFF) / 255,
                 green: CGFloat((rgb >> 8) & 0xFF) / 255,
@@ -58,15 +67,15 @@ private enum HomeMarketPalette {
         })
     }
 
-    static let background = adaptive(light: 0xF1F3F6, dark: 0x111318)
-    static let surface = background
-    static let header = adaptive(light: 0xE7EBF0, dark: 0x191F29)
-    static let ink = adaptive(light: 0x242D3B, dark: 0xE6EAF0)
-    static let muted = adaptive(light: 0x758195, dark: 0x8994A6)
-    static let divider = adaptive(light: 0xD9DFE7, dark: 0x292F39)
-    static let accent = adaptive(light: 0x345C91, dark: 0x508FFF)
-    static let up = adaptive(light: 0xC83A46, dark: 0xFF5159)
-    static let down = adaptive(light: 0x008A68, dark: 0x20B5B8)
+    static var background: Color { adaptive(light: 0xF1F3F6, dark: 0x111318, blueGray: 0x1E2632) }
+    static var surface: Color { background }
+    static var header: Color { adaptive(light: 0xE7EBF0, dark: 0x191F29, blueGray: 0x242D3A) }
+    static var ink: Color { adaptive(light: 0x242D3B, dark: 0xE6EAF0, blueGray: 0xE6EAF0) }
+    static var muted: Color { adaptive(light: 0x758195, dark: 0x8994A6, blueGray: 0x9CAABA) }
+    static var divider: Color { adaptive(light: 0xD9DFE7, dark: 0x292F39, blueGray: 0x35404E) }
+    static var accent: Color { adaptive(light: 0x345C91, dark: 0x508FFF, blueGray: 0x649AFF) }
+    static var up: Color { adaptive(light: 0xC83A46, dark: 0xFF5159, blueGray: 0xFF6268) }
+    static var down: Color { adaptive(light: 0x008A68, dark: 0x20B5B8, blueGray: 0x29C9C3) }
 
     static func movement(_ change: Double?) -> Color {
         guard let change, change.isFinite else { return muted }
@@ -360,7 +369,7 @@ struct LightMarketView: View {
             }
             .padding(.horizontal, 11)
             .frame(height: 36)
-            .background(backgroundStyle.surface, in: RoundedRectangle(cornerRadius: 10))
+            .background(backgroundStyle.control, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(backgroundStyle.divider.opacity(0.7), lineWidth: 0.6))
             Button {
                 showingStrategyCenter = true

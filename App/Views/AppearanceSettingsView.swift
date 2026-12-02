@@ -11,7 +11,7 @@ enum AppAppearanceMode: String, CaseIterable, Identifiable {
         case .system: return "跟随系统"
         case .dark: return "深色"
         case .black: return "纯黑"
-        case .gray: return "纯灰"
+        case .gray: return "蓝灰"
         case .light: return "浅色"
         }
     }
@@ -227,6 +227,13 @@ enum QuoteAppearance {
     static let lightDown = 0x0F9166
     static let darkUp = 0xFF5B5B
     static let darkDown = 0x23C6C8
+    static let blueGrayUp = 0xFF6268
+    static let blueGrayDown = 0x29C9C3
+
+    static func darkDefault(up: Bool, mode: String) -> Int {
+        if mode == AppAppearanceMode.gray.rawValue { return up ? blueGrayUp : blueGrayDown }
+        return up ? darkUp : darkDown
+    }
 
     static func color(_ rgb: Int, fallback: Int) -> Color {
         CandleAppearance.color(rgb, fallback: CandleAppearance.color(fallback, fallback: .primary))
@@ -234,6 +241,7 @@ enum QuoteAppearance {
 }
 
 struct QuoteAppearanceStyle: DynamicProperty {
+    @AppStorage("qihui.appearance.mode.v1") private var mode = AppAppearanceMode.dark.rawValue
     @Environment(\.colorScheme) private var scheme
     @AppStorage(QuoteAppearance.lightUpKey) private var lightUp = CandleAppearance.automatic
     @AppStorage(QuoteAppearance.lightDownKey) private var lightDown = CandleAppearance.automatic
@@ -244,8 +252,8 @@ struct QuoteAppearanceStyle: DynamicProperty {
         guard let change, change.isFinite, change != 0 else { return neutral }
         if scheme == .dark {
             return change > 0
-                ? QuoteAppearance.color(darkUp, fallback: QuoteAppearance.darkUp)
-                : QuoteAppearance.color(darkDown, fallback: QuoteAppearance.darkDown)
+                ? QuoteAppearance.color(darkUp, fallback: QuoteAppearance.darkDefault(up: true, mode: mode))
+                : QuoteAppearance.color(darkDown, fallback: QuoteAppearance.darkDefault(up: false, mode: mode))
         }
         return change > 0
             ? QuoteAppearance.color(lightUp, fallback: QuoteAppearance.lightUp)
@@ -254,6 +262,7 @@ struct QuoteAppearanceStyle: DynamicProperty {
 }
 
 struct QuoteAppearanceFields: View {
+    @AppStorage("qihui.appearance.mode.v1") private var mode = AppAppearanceMode.dark.rawValue
     @AppStorage(QuoteAppearance.lightUpKey) private var lightUp = CandleAppearance.automatic
     @AppStorage(QuoteAppearance.lightDownKey) private var lightDown = CandleAppearance.automatic
     @AppStorage(QuoteAppearance.darkUpKey) private var darkUp = CandleAppearance.automatic
@@ -262,8 +271,8 @@ struct QuoteAppearanceFields: View {
     var body: some View {
         Group {
             Section("行情配色 · 深色") {
-                ColorPicker("上涨／资金流入", selection: binding($darkUp, fallback: QuoteAppearance.darkUp), supportsOpacity: false)
-                ColorPicker("下跌／资金流出", selection: binding($darkDown, fallback: QuoteAppearance.darkDown), supportsOpacity: false)
+                ColorPicker("上涨／资金流入", selection: binding($darkUp, fallback: QuoteAppearance.darkDefault(up: true, mode: mode)), supportsOpacity: false)
+                ColorPicker("下跌／资金流出", selection: binding($darkDown, fallback: QuoteAppearance.darkDefault(up: false, mode: mode)), supportsOpacity: false)
             }
             Section {
                 ColorPicker("上涨／资金流入", selection: binding($lightUp, fallback: QuoteAppearance.lightUp), supportsOpacity: false)
@@ -289,7 +298,7 @@ struct QuoteAppearanceFields: View {
 }
 
 
-/// Background roles only; never changes quote, candle or indicator colors.
+/// Background roles only. The stored gray identifier now selects blue-gray.
 struct MarketBackgroundStyle: DynamicProperty {
     @AppStorage("qihui.appearance.mode.v1") private var mode = AppAppearanceMode.dark.rawValue
     @Environment(\.colorScheme) private var scheme
@@ -300,7 +309,8 @@ struct MarketBackgroundStyle: DynamicProperty {
         guard isCustom else { return original }
         return CandleAppearance.color(mode == AppAppearanceMode.black.rawValue ? black : gray, fallback: original)
     }
-    var surface: Color { role(MarketPalette.surface, black: 0x000000, gray: 0x242424) }
-    var raised: Color { role(MarketPalette.raised, black: 0x101010, gray: 0x303030) }
-    var divider: Color { role(MarketPalette.divider, black: 0x242424, gray: 0x414141) }
+    var surface: Color { role(MarketPalette.surface, black: 0x000000, gray: 0x1E2632) }
+    var raised: Color { role(MarketPalette.raised, black: 0x101010, gray: 0x242D3A) }
+    var divider: Color { role(MarketPalette.divider, black: 0x242424, gray: 0x35404E) }
+    var control: Color { scheme == .dark && mode == AppAppearanceMode.gray.rawValue ? CandleAppearance.color(0x303A48, fallback: surface) : surface }
 }

@@ -952,7 +952,7 @@ struct TradingCenterView: View {
     private var priceInput: some View {
         HStack(spacing: 2) {
             Button { stepPrice(-1) } label: { Image(systemName: "minus").font(.system(size: 19, weight: .medium)).frame(width: 32, height: 36)
-                    .background(Color(red: 40.0 / 255, green: 43.0 / 255, blue: 56.0 / 255), in: RoundedRectangle(cornerRadius: 6)) }
+                    .background(MarketPalette.blueGrayOverride(0x303A48, fallback: Color(red: 40.0 / 255, green: 43.0 / 255, blue: 56.0 / 255)), in: RoundedRectangle(cornerRadius: 6)) }
                 .buttonStyle(.plain).disabled(selected?.tick == nil)
             if priceMode == .limit {
                 TextField("限价", text: $selectedPrice).keyboardType(.decimalPad).multilineTextAlignment(.center).font(.system(size: 13)).monospacedDigit()
@@ -969,7 +969,7 @@ struct TradingCenterView: View {
                     .accessibilityLabel("编辑委托价格")
             }
             Button { stepPrice(1) } label: { Image(systemName: "plus").font(.system(size: 19, weight: .medium)).frame(width: 32, height: 36)
-                    .background(Color(red: 40.0 / 255, green: 43.0 / 255, blue: 56.0 / 255), in: RoundedRectangle(cornerRadius: 6)) }
+                    .background(MarketPalette.blueGrayOverride(0x303A48, fallback: Color(red: 40.0 / 255, green: 43.0 / 255, blue: 56.0 / 255)), in: RoundedRectangle(cornerRadius: 6)) }
                 .buttonStyle(.plain).disabled(selected?.tick == nil)
         }.frame(height: 44).overlay(RoundedRectangle(cornerRadius: 6).stroke(MarketPalette.divider))
             .contextMenu {
@@ -986,7 +986,7 @@ struct TradingCenterView: View {
         HStack(spacing: 2) {
             Button { if selectedQuantity > 1 { selectedQuantity -= 1 } else { selectedQuantity = 1 } } label: {
                 Image(systemName: "minus").font(.system(size: 19, weight: .medium)).frame(width: 32, height: 36)
-                    .background(Color(red: 40.0 / 255, green: 43.0 / 255, blue: 56.0 / 255), in: RoundedRectangle(cornerRadius: 6))
+                    .background(MarketPalette.blueGrayOverride(0x303A48, fallback: Color(red: 40.0 / 255, green: 43.0 / 255, blue: 56.0 / 255)), in: RoundedRectangle(cornerRadius: 6))
             }.buttonStyle(.plain).accessibilityLabel("减少手数")
             TextField("手数", text: $selectedQuantityText)
                 .onChange(of: selectedQuantityText) { _, value in
@@ -996,7 +996,7 @@ struct TradingCenterView: View {
                 .keyboardType(.numberPad).multilineTextAlignment(.center).font(.system(size: 13)).monospacedDigit()
             Button { if selectedQuantity < Int.max { selectedQuantity += 1 } } label: {
                 Image(systemName: "plus").font(.system(size: 19, weight: .medium)).frame(width: 32, height: 36)
-                    .background(Color(red: 40.0 / 255, green: 43.0 / 255, blue: 56.0 / 255), in: RoundedRectangle(cornerRadius: 6))
+                    .background(MarketPalette.blueGrayOverride(0x303A48, fallback: Color(red: 40.0 / 255, green: 43.0 / 255, blue: 56.0 / 255)), in: RoundedRectangle(cornerRadius: 6))
             }.buttonStyle(.plain).accessibilityLabel("增加手数")
         }.frame(height: 44).overlay(RoundedRectangle(cornerRadius: 6).stroke(MarketPalette.divider))
     }
@@ -1860,7 +1860,7 @@ struct TradingCenterView: View {
             content()
         }.padding(20).frame(maxWidth: .infinity)
             .foregroundStyle(quickDialogText)
-            .background(Color(red: 36.0 / 255, green: 40.0 / 255, blue: 56.0 / 255), in: RoundedRectangle(cornerRadius: 7))
+            .background(MarketPalette.blueGrayOverride(0x242D3A, fallback: Color(red: 36.0 / 255, green: 40.0 / 255, blue: 56.0 / 255)), in: RoundedRectangle(cornerRadius: 7))
             .environment(\.colorScheme, .dark)
     }
     private func confirmationButtons(_ title: String, tint: Color, enabled: Bool,
@@ -1869,7 +1869,7 @@ struct TradingCenterView: View {
             Button(action: cancel) {
                 Text("取消").font(.system(size: 16)).frame(maxWidth: .infinity).frame(height: 38)
                     .foregroundStyle(quickDialogText)
-                    .background(Color(red: 81.0 / 255, green: 84.0 / 255, blue: 97.0 / 255), in: RoundedRectangle(cornerRadius: 5))
+                    .background(MarketPalette.blueGrayOverride(0x303A48, fallback: Color(red: 81.0 / 255, green: 84.0 / 255, blue: 97.0 / 255)), in: RoundedRectangle(cornerRadius: 5))
             }.buttonStyle(.plain)
             Button(action: confirm) {
                 Text("确认").font(.system(size: 16)).frame(maxWidth: .infinity).frame(height: 38)
