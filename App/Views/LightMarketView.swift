@@ -30,6 +30,9 @@ enum MarketPalette {
     static var weak: Color { ThemePalette.color(.muted) }
     static var divider: Color { ThemePalette.color(.divider) }
     static var accent: Color { ThemePalette.color(.accent) }
+    static var contractName: Color { ThemePalette.color(.contractName) }
+    static var periodFill: Color { ThemePalette.color(.periodFill) }
+    static var periodInk: Color { ThemePalette.color(.periodInk) }
     static let countdown = adaptive(light: 0x996000, dark: 0xFFD34E)
     // Domestic futures convention: red = rising, cyan/green = falling.
     static var up: Color { quoteColor(.quoteUp) }
@@ -54,9 +57,7 @@ enum MarketPalette {
         let light=ThemePalette.resolvedMode(raw,light:true)
         // Preserve the original dark/light trade control defaults unless the role is customized.
         func value(_ mode: AppAppearanceMode) -> Int? {
-            let rgb=ThemePalette.overrideRGB(.control,mode)
-            if rgb >= 0 {return rgb}
-            if mode == .gray || mode == .black || ThemePalette.overrideRGB(.surface,mode) >= 0 {
+            if mode == .light || mode == .wenhua {
                 return ThemePalette.effectiveRGB(.control,mode)
             }
             return nil
@@ -541,7 +542,7 @@ struct LightMarketView: View {
             HStack(spacing: 5) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.name + (q.map { " " + $0.month } ?? ""))
-                        .font(.system(size: 14, weight: .semibold)).foregroundStyle(HomeMarketPalette.ink)
+                        .font(.system(size: 14, weight: .semibold)).foregroundStyle(MarketPalette.contractName)
                         .lineLimit(1).minimumScaleFactor(0.68)
                     Text(q?.code ?? item.id)
                         .font(.system(size: 9, design: .monospaced)).foregroundStyle(HomeMarketPalette.muted)
@@ -550,7 +551,7 @@ struct LightMarketView: View {
                 ForEach(0..<3) { index in
                     Text(dataValue(index, q))
                         .font(.system(size: index == 0 ? 14 : 12, weight: .medium, design: .rounded))
-                        .foregroundStyle(index == 2 ? HomeMarketPalette.ink : quoteAppearance.movement(q?.change(basis: changeBasis), neutral: HomeMarketPalette.muted))
+                        .foregroundStyle(index == 2 ? (ThemePalette.storedMode == "wenhua" ? HomeMarketPalette.muted : HomeMarketPalette.ink) : quoteAppearance.movement(q?.change(basis: changeBasis), neutral: HomeMarketPalette.muted))
                         .monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }

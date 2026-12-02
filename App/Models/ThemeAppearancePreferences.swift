@@ -5,12 +5,18 @@ enum ThemeAppearancePreferences {
         case quoteUp, quoteDown, candleUp, candleDown, risingHollow, fallingHollow
         var isColor: Bool { self != .risingHollow && self != .fallingHollow }
     }
-    static let modes = ["dark","light","gray","black"]
+    static let modes = ["dark","light","wenhua"]
     static let revisionKey = "qihui.theme.revision.v1"
     static let migratedKey = "qihui.theme.market-style.migrated.v2"
     static func resolve(_ raw: String, light: Bool) -> String {
         if raw == "system" { return light ? "light" : "dark" }
         return modes.contains(raw) ? raw : "dark"
+    }
+    static func migrateSelection(defaults: UserDefaults = .standard) {
+        let key = "qihui.appearance.mode.v1"
+        if let raw = defaults.string(forKey:key), !modes.contains(raw) {
+            defaults.set("dark",forKey:key)
+        }
     }
     static func key(_ role: Role, _ mode: String) -> String {
         "qihui.theme.market-style.v2." + mode + "." + role.rawValue
@@ -19,10 +25,14 @@ enum ThemeAppearancePreferences {
         switch role {
         case .risingHollow: return 1
         case .fallingHollow: return 0
-        case .quoteUp, .candleUp:
-            return mode == "light" ? 0xD43B4A : mode == "gray" ? 0xFF6268 : 0xFF5B5B
-        case .quoteDown, .candleDown:
-            return mode == "light" ? 0x0F9166 : mode == "gray" ? 0x29C9C3 : 0x23C6C8
+        case .quoteUp:
+            return mode == "light" ? 0xCF303D : mode == "wenhua" ? 0xE60000 : 0xFF5B5B
+        case .quoteDown:
+            return mode == "light" ? 0x008475 : mode == "wenhua" ? 0x00E600 : 0x23C6C8
+        case .candleUp:
+            return mode == "light" ? 0xCF303D : mode == "wenhua" ? 0xFF0000 : 0xFF5B5B
+        case .candleDown:
+            return mode == "light" ? 0x008475 : mode == "wenhua" ? 0x00FCFC : 0x23C6C8
         }
     }
     static func valid(_ value: Int, _ role: Role) -> Bool {
@@ -33,6 +43,7 @@ enum ThemeAppearancePreferences {
         return value
     }
     static func value(_ role: Role, _ mode: String, defaults: UserDefaults = .standard) -> Int {
+        if role == .quoteUp || role == .quoteDown { return defaultValue(role,mode) }
         let stored=overrideValue(role,mode,defaults:defaults)
         return stored < 0 ? defaultValue(role,mode) : stored
     }
@@ -56,13 +67,14 @@ enum ThemeAppearancePreferences {
         bump(defaults)
     }
     static func migrate(defaults: UserDefaults = .standard) {
+        migrateSelection(defaults:defaults)
         guard !defaults.bool(forKey:migratedKey) else {return}
         let oldUp="qihui.klc.candle-up-rgb.v1",oldDown="qihui.klc.candle-down-rgb.v1"
         let oldRising="qihui.klc.rising-hollow.v1",oldFalling="qihui.klc.falling-hollow.v1"
         let hadShape=defaults.object(forKey:oldRising) != nil || defaults.object(forKey:oldFalling) != nil
         let rising=defaults.object(forKey:oldRising) as? Bool ?? true
         let falling=defaults.object(forKey:oldFalling) as? Int ?? -1
-        for mode in modes {
+        for mode in ["dark","light"] {
             let prefix=mode == "light" ? "light" : "dark"
             let keys: [(Role,String)] = [
                 (.quoteUp,"qihui.quote.\(prefix)-up-rgb.v1"),(.quoteDown,"qihui.quote.\(prefix)-down-rgb.v1"),
@@ -85,7 +97,7 @@ enum ThemeAppearancePreferences {
 }
 
 enum ThemeColorRole: String, CaseIterable, Identifiable {
-    case surface, raised, control, dialog, ink, muted, divider, accent, chart
+    case surface, raised, control, dialog, ink, muted, divider, accent, chart, contractName, periodFill, periodInk
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -98,24 +110,29 @@ enum ThemeColorRole: String, CaseIterable, Identifiable {
         case .divider: return "分割线"
         case .accent: return "强调色"
         case .chart: return "K线背景"
+        case .contractName: return "品种名称"
+        case .periodFill: return "选中周期背景"
+        case .periodInk: return "选中周期文字"
         }
     }
     func rgb(_ mode: String) -> Int {
-        let colors: (Int,Int,Int,Int)
+        let colors: (Int,Int,Int)
         switch self {
-        case .surface, .chart: colors=(0x111318,0xF1F3F6,0x1E2632,0x000000)
-        case .raised: colors=(0x191F29,0xE7EBF0,0x242D3A,0x101010)
-        case .control: colors=(0x111318,0xF1F3F6,0x303A48,0x000000)
-        case .dialog: colors=(0x242838,0xE7EBF0,0x242D3A,0x101010)
-        case .ink: colors=(0xE6EAF0,0x242D3B,0xE6EAF0,0xE6EAF0)
-        case .muted: colors=(0x8994A6,0x758195,0x9CAABA,0x8994A6)
-        case .divider: colors=(0x292F39,0xD9DFE7,0x35404E,0x242424)
-        case .accent: colors=(0x508FFF,0x345C91,0x649AFF,0x508FFF)
+        case .surface, .chart: colors=(0x111318,0xFFFFFF,0x151515)
+        case .raised: colors=(0x191F29,0xF8F8F9,0x202020)
+        case .control: colors=(0x111318,0xEFEFF1,0x3D3D3D)
+        case .dialog: colors=(0x242838,0xF8F8F9,0x202020)
+        case .ink: colors=(0xE6EAF0,0x21252B,0xF0F0F0)
+        case .muted: colors=(0x8994A6,0x71757C,0xAAAAAA)
+        case .divider: colors=(0x292F39,0xE7E7EA,0x2B2B2B)
+        case .accent: colors=(0x508FFF,0x42658F,0xE96300)
+        case .contractName: colors=(0xE6EAF0,0x21252B,0xF0C010)
+        case .periodFill: colors=(0x508FFF,0xE5EAF1,0xE96300)
+        case .periodInk: colors=(0xFFFFFF,0x42658F,0xFFFFFF)
         }
         switch mode {
         case "light": return colors.1
-        case "gray": return colors.2
-        case "black": return colors.3
+        case "wenhua": return colors.2
         default: return colors.0
         }
     }
@@ -125,7 +142,7 @@ extension ThemeColorRole {
     func effectiveRGB(_ mode: String, override: (ThemeColorRole) -> Int) -> Int {
         let stored=override(self)
         if (0...0xFFFFFF).contains(stored) {return stored}
-        if self == .chart || (self == .control && mode != "gray") {
+        if self == .chart || (self == .control && mode == "dark") {
             return ThemeColorRole.surface.effectiveRGB(mode,override:override)
         }
         return rgb(mode)

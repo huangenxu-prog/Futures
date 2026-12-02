@@ -10,7 +10,8 @@ struct VelaStudy: Codable, Equatable {
     var nativeType:String? = nil
 }
 extension ChartDisplaySettings {
-    var velaStudies:[VelaStudy] {
+    var velaStudies:[VelaStudy] { velaStudies(for:"dark") }
+    func velaStudies(for mode:String)->[VelaStudy] {
         var output=[VelaStudy]()
         func add(_ id:String,_ title:String,_ body:String,overlay:Bool) {
             output.append(.init(id:id,title:title,source:"//@version=6\nindicator(\""+title+"\",overlay="+String(overlay)+")\n"+body,placement:overlay ? "overlay":"pane"))
@@ -20,7 +21,18 @@ extension ChartDisplaySettings {
             // The editor persists appearance by row UUID. Algorithm keys are
             // only for duplicate detection, not for reading user appearance.
             let style=averageStyle(key:a.id.uuidString,type:a.type,period:a.type == .dma ? 20:n)
-            let color=style.color?.pineLiteral ?? "#aaaaaa"
+            let customColor=averageColors[a.id.uuidString] != nil
+            var color=style.color?.pineLiteral ?? "#aaaaaa"
+            if !customColor {
+                if a.period == 50 && (a.type == .sma || a.type == .ema) {
+                    if mode == "wenhua" {color="#FFFF00"}
+                    if mode == "light" {color="#B57E23"}
+                }
+                if a.period == 20 && (a.type == .wma || a.type == .ema) {
+                    if mode == "wenhua" {color="#F0F0F0"}
+                    if mode == "light" {color="#3776BF"}
+                }
+            }
             let lineStyle=style.dash==[5,3] ? "dashed":style.dash==[1,3] ? "dotted":"solid"
             // The pinned Vela Pine addon consumes plot.linestyle_* and numeric linewidth.
             let width=String(format:"%.2f",locale:Locale(identifier:"en_US_POSIX"),style.width)
@@ -42,10 +54,24 @@ extension ChartDisplaySettings {
             }
             add("ma."+a.id.uuidString,a.label,prelude+"plot("+expr+",color="+color+",linewidth="+width+",linestyle=plot.linestyle_"+lineStyle+")",overlay:true)
         }
+        func themedMACD(_ role:MACDColorRole)->String {
+            if macdColors[role.rawValue] != nil {return macdPineColor(role)}
+            switch (mode,role) {
+            case ("light",.diff):return "#141B24"
+            case ("light",.dea):return "#B48800"
+            case ("light",.positive):return "#DA3140"
+            case ("light",.negative):return "#009178"
+            case ("wenhua",.diff):return "#F0F0F0"
+            case ("wenhua",.dea):return "#FFFF00"
+            case ("wenhua",.positive):return "#FF0000"
+            case ("wenhua",.negative):return "#00FCFC"
+            default:return macdPineColor(role)
+            }
+        }
         for k in enabled.intersection(toolbarKinds).sorted(by:{$0.rawValue<$1.rawValue}) {
             switch k {
             case .boll: add(k.rawValue,"BOLL","b=ta.sma(close,\(bollPeriod))\nd=ta.stdev(close,\(bollPeriod))*\(bollMultiplier)\nplot(b,color=color.yellow)\nplot(b+d,color=color.white)\nplot(b-d,color=color.aqua)",overlay:true)
-            case .macd: add(k.rawValue,"MACD","[d,e,h]=ta.macd(close,\(macdFast),\(macdSlow),\(macdSignal))\nplot(d,\"DIFF\",color=\(macdPineColor(.diff)))\nplot(e,\"DEA\",color=\(macdPineColor(.dea)))\nplot(2*h,\"MACD柱\",color=h>=0?\(macdPineColor(.positive)):\(macdPineColor(.negative)),style=plot.style_histogram)",overlay:false)
+            case .macd: add(k.rawValue,"MACD","[d,e,h]=ta.macd(close,\(macdFast),\(macdSlow),\(macdSignal))\nplot(d,\"DIFF\",color=\(themedMACD(.diff)))\nplot(e,\"DEA\",color=\(themedMACD(.dea)))\nplot(2*h,\"MACD柱\",color=h>=0?\(themedMACD(.positive)):\(themedMACD(.negative)),style=plot.style_histogram)",overlay:false)
             case .rsi:add(k.rawValue,"RSI","plot(ta.rsi(close,\(rsi)),color=color.yellow)",overlay:false)
             case .atr:add(k.rawValue,"ATR","plot(ta.atr(\(atrPeriod)),color=color.yellow)",overlay:false)
             case .sar:add(k.rawValue,"SAR","plot(ta.sar(\(sarStep),\(sarStep),\(sarMaximum)),style=plot.style_circles,color=color.yellow)",overlay:true)

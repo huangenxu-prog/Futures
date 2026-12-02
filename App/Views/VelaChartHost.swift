@@ -43,11 +43,12 @@ struct VelaChartHost: View {
     private var market:PineChartSnapshot {.init(symbol:symbol,period:period,tick:priceTick,multiplier:contractMultiplier,bars:window)}
     private var payload:VelaPayload {
         let dark=scheme == .dark
-        return .init(symbol:symbol,timeframe:timeframe,bars:window.map(VelaBar.init),studies:settings.velaStudies,
+        let mode=ThemeAppearancePreferences.resolve(ThemePalette.storedMode,light:!dark)
+        return .init(symbol:symbol,timeframe:timeframe,bars:window.map(VelaBar.init),studies:settings.velaStudies(for:mode),
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:candleAppearance.hollow,
             up:VelaColor.css(candleAppearance.up,dark:dark),
             down:VelaColor.css(candleAppearance.down,dark:dark),
-            background:VelaColor.css(backgroundStyle.chart,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),secondaryHistory:!isReplay && isInteractive && scene == .active,viewportProbe:viewportProbe,hostAttribution:true,drawingCommand:drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow)
+            background:VelaColor.css(backgroundStyle.chart,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),secondaryHistory:!isReplay && isInteractive && scene == .active,viewportProbe:viewportProbe,hostAttribution:true,drawingCommand:drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode)
     }
     var body:some View {
         VStack(spacing:0) {
@@ -195,6 +196,7 @@ struct VelaPayload:Codable,Equatable {
     var drawingCommand:VelaDrawingCommand? = nil
     var compactDetail:Bool = false
     var downHollow:Bool? = nil
+    var appearanceMode:String? = nil
 }
 
 struct VelaSurface:UIViewRepresentable {

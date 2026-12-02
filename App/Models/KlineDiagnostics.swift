@@ -53,7 +53,7 @@ enum KlineDiagnostics {
 }
 
 
-/// Diagnostic branch only. Explicit opt-in, bounded memory, foreground sampling.
+/// Permanent, explicit opt-in diagnostics with bounded in-memory foreground sampling.
 /// Display-link intervals measure main-run-loop delivery, not GPU presentation.
 @MainActor
 final class DevicePerformanceCapture: NSObject {

@@ -44,19 +44,6 @@ struct QihuiSettingsView: View {
     var body: some View {
         QihuiPageStack {
             Form {
-                Section("临时性能诊断") {
-                    Button(captureRunning ? "停止采样" : "开始采样") {
-                        if captureRunning { DevicePerformanceCapture.shared.stop() }
-                        else { DevicePerformanceCapture.shared.start(); reportCopied = false }
-                        captureRunning = DevicePerformanceCapture.shared.running
-                    }
-                    Button("复制诊断报告") {
-                        UIPasteboard.general.string = DevicePerformanceCapture.shared.report()
-                        reportCopied = true
-                    }.disabled(captureRunning)
-                    if reportCopied { Text("已复制报告").font(.caption) }
-                    Text("仅诊断版使用。开始后正常使用，结束时返回这里停止并复制。数据保存在内存，不上传。").font(.caption).foregroundStyle(.secondary)
-                }.listRowBackground(backgroundStyle.formRow)
                 groupHeader(.general, "常规设置", icon: "gearshape")
                 if expandedGroup == .general {
                 Section {
@@ -65,6 +52,27 @@ struct QihuiSettingsView: View {
                         Text("昨结").tag("settlement")
                         Text("今开").tag("open")
                     }.pickerStyle(.segmented)
+                }.listRowBackground(backgroundStyle.formRow)
+                Section("性能诊断") {
+                    HStack(spacing:0) {
+                        Button(captureRunning ? "停止采样" : "开始采样") {
+                            if captureRunning { DevicePerformanceCapture.shared.stop() }
+                            else { DevicePerformanceCapture.shared.start(); reportCopied = false }
+                            captureRunning = DevicePerformanceCapture.shared.running
+                        }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(captureRunning ? Color.red : MarketPalette.accent)
+                        .frame(maxWidth:.infinity,minHeight:44)
+                        Divider().frame(height:24)
+                        Button("复制报告") {
+                            UIPasteboard.general.string = DevicePerformanceCapture.shared.report()
+                            reportCopied = true
+                        }.buttonStyle(.borderless).frame(maxWidth:.infinity,minHeight:44)
+                            .disabled(captureRunning)
+                    }
+                    if reportCopied { Text("已复制报告").font(.caption) }
+                    Text(captureRunning ? "正在采样，正常使用后返回这里停止并复制。" : "按需采样，数据保存在内存，不上传。")
+                        .font(.caption).foregroundStyle(.secondary)
                 }.listRowBackground(backgroundStyle.formRow)
                 }
                 groupHeader(.appearance, "外观与配色", icon: "paintpalette")

@@ -3,7 +3,9 @@ import UIKit
 
 /// User-selected appearance. Default is dark, with an explicit system option.
 enum AppAppearanceMode: String, CaseIterable, Identifiable {
-    case system, dark, light, black, gray
+    case system, dark, light, black, gray, wenhua
+
+    static var allCases: [Self] { [.dark,.light,.wenhua] }
 
     var id: String { rawValue }
     var title: String {
@@ -13,6 +15,7 @@ enum AppAppearanceMode: String, CaseIterable, Identifiable {
         case .black: return "纯黑"
         case .gray: return "灰蓝"
         case .light: return "浅色"
+        case .wenhua: return "文华经典"
         }
     }
     var icon: String {
@@ -22,12 +25,13 @@ enum AppAppearanceMode: String, CaseIterable, Identifiable {
         case .black: return "circle.fill"
         case .gray: return "circle.lefthalf.filled"
         case .light: return "sun.max.fill"
+        case .wenhua: return "chart.xyaxis.line"
         }
     }
     var colorScheme: ColorScheme? {
         switch self {
         case .system: return nil
-        case .dark, .black, .gray: return .dark
+        case .dark, .black, .gray, .wenhua: return .dark
         case .light: return .light
         }
     }
@@ -41,8 +45,7 @@ extension ThemeColorRole {
 enum ThemePalette {
     static let revisionKey = "qihui.theme.revision.v1"
     static func resolvedMode(_ raw: String, light: Bool) -> AppAppearanceMode {
-        let mode = AppAppearanceMode(rawValue: raw) ?? .dark
-        return mode == .system ? (light ? .light : .dark) : mode
+        AppAppearanceMode(rawValue: ThemeAppearancePreferences.resolve(raw,light:light)) ?? .dark
     }
     static var storedMode: String {
         UserDefaults.standard.string(forKey: "qihui.appearance.mode.v1") ?? AppAppearanceMode.dark.rawValue
@@ -68,7 +71,8 @@ enum ThemePalette {
         defaults.set(defaults.integer(forKey:revisionKey) &+ 1,forKey:revisionKey)
     }
     static func effectiveRGB(_ role: ThemeColorRole, _ mode: AppAppearanceMode) -> Int {
-        role.effectiveRGB(mode.rawValue,override:{overrideRGB($0,mode)})
+        // Fixed interface presets. Old override keys remain on disk but are inactive.
+        role.effectiveRGB(mode.rawValue,override:{_ in -1})
     }
     static func color(_ role: ThemeColorRole) -> Color {
         let raw=storedMode
@@ -119,11 +123,11 @@ private struct ThemeColorRow: View {
                             Circle().fill(CandleAppearance.color(suggestions[index],fallback:.clear))
                                 .frame(width:30,height:30)
                                 .overlay(Circle().strokeBorder(selectedIndex==index ? MarketPalette.accent : Color.secondary.opacity(0.45),lineWidth:selectedIndex==index ? 2 : 1))
-                            Text(["浅色","灰蓝","黑色"][index]).font(.caption2).foregroundStyle(MarketPalette.ink)
+                            Text(["浅色","文华","深色"][index]).font(.caption2).foregroundStyle(MarketPalette.ink)
                         }.frame(maxWidth:.infinity,minHeight:52)
                             .contentShape(Rectangle())
                     }.buttonStyle(.plain)
-                    .accessibilityLabel(["浅色","灰蓝","黑色"][index] + title)
+                    .accessibilityLabel(["浅色","文华","深色"][index] + title)
                     .accessibilityAddTraits(selectedIndex==index ? .isSelected : [])
                 }
                 Button { editingColor=true } label: {
@@ -157,9 +161,7 @@ struct UnifiedAppearanceFields: View {
     @AppStorage("qihui.appearance.mode.v1") private var mode = AppAppearanceMode.dark.rawValue
     @AppStorage(ThemePalette.revisionKey) private var revision = 0
     @Environment(\.colorScheme) private var scheme
-    @State private var confirmReset = false
     private var backgroundStyle=MarketBackgroundStyle()
-    private var selected: AppAppearanceMode { ThemePalette.resolvedMode(mode,light:scheme == .light) }
     private func themeButton(_ candidate: AppAppearanceMode) -> some View {
         let active=mode == candidate.rawValue
         let _ = revision
@@ -177,56 +179,19 @@ struct UnifiedAppearanceFields: View {
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
     }
-    private func resetAll() {
-        ThemePalette.resetInterface()
-        ThemeAppearancePreferences.resetAll()
-        let defaults=UserDefaults.standard
-        for key in [QuoteAppearance.lightUpKey,QuoteAppearance.lightDownKey,QuoteAppearance.darkUpKey,QuoteAppearance.darkDownKey,CandleAppearance.upKey,CandleAppearance.downKey,CandleAppearance.dojiKey] {
-            defaults.set(CandleAppearance.automatic,forKey:key)
-        }
-        defaults.set(true,forKey:CandleAppearance.hollowKey)
-        defaults.set(0,forKey:CandleAppearance.downHollowKey)
-        mode=AppAppearanceMode.dark.rawValue
-    }
     var body: some View {
         Section {
             VStack(alignment:.leading,spacing:10) {
                 Text("主题").font(.subheadline).foregroundStyle(MarketPalette.ink)
-                LazyVGrid(columns:[GridItem(.flexible(),spacing:10),GridItem(.flexible(),spacing:10)],spacing:10) {
-                    ForEach([AppAppearanceMode.dark,.light,.gray,.black]) { candidate in
+                LazyVGrid(columns:[GridItem(.flexible(),spacing:10)],spacing:8) {
+                    ForEach(AppAppearanceMode.allCases) { candidate in
                         themeButton(candidate)
                     }
                 }
-                Button { mode=AppAppearanceMode.system.rawValue } label: {
-                    HStack {
-                        Text("跟随系统").foregroundStyle(MarketPalette.ink)
-                        Spacer()
-                        Image(systemName:mode == AppAppearanceMode.system.rawValue ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(mode == AppAppearanceMode.system.rawValue ? MarketPalette.accent : MarketPalette.muted)
-                    }.frame(minHeight:44).contentShape(Rectangle())
-                }.buttonStyle(.plain)
-                    .accessibilityAddTraits(mode == AppAppearanceMode.system.rawValue ? .isSelected : [])
             }.padding(.vertical,4)
-        } footer: { Text("所有配色与K线样式按当前主题独立保存；建议色只改变所在项目。") }
+        } footer: { Text("三套固定主题；K线颜色与空心、实心样式仍按主题独立保存。") }
         .listRowBackground(backgroundStyle.formRow)
-        Section("界面配色") {
-            ForEach(ThemeColorRole.allCases) { role in
-                ThemeColorRow(title:role.title,rgb:Binding(get:{
-                    _ = revision
-                    return ThemePalette.overrideRGB(role,selected)
-                },set:{ThemePalette.set($0,role:role,mode:selected)}),fallback:ThemePalette.effectiveRGB(role,selected),suggestions:[role.rgb(.light),role.rgb(.gray),role.rgb(.black)])
-                    .listRowBackground(backgroundStyle.formRow)
-            }
-        }
-        QuoteAppearanceFields()
         CandleAppearanceFields()
-        Section {
-            Button("恢复全部默认配色与K线样式",role:.destructive) { confirmReset=true }
-                .confirmationDialog("恢复默认深色及全部外观设置？",isPresented:$confirmReset,titleVisibility:.visible) {
-                    Button("恢复默认",role:.destructive) { resetAll() }
-                    Button("取消",role:.cancel) {}
-                }
-        } footer: { Text("仅恢复外观，不影响自选、指标公式、策略或交易设置。自定义颜色需保持文字与背景的对比度。") }
     }
 }
 
@@ -339,8 +304,8 @@ struct CandleAppearanceFields: View {
                             Text("实心").tag(false)
                         }.pickerStyle(.segmented).labelsHidden().frame(width: 160)
                     }
-                    ThemeColorRow(title:"上涨K线颜色",rgb:binding(.candleUp),fallback:candleDefault(up:true),suggestions:[0xD43B4A,0xFF6268,0xFF5B5B])
-                    ThemeColorRow(title:"下跌K线颜色",rgb:binding(.candleDown),fallback:candleDefault(up:false),suggestions:[0x0F9166,0x29C9C3,0x23C6C8])
+                    ThemeColorRow(title:"上涨K线颜色",rgb:binding(.candleUp),fallback:candleDefault(up:true),suggestions:[0xCF303D,0xFF0000,0xFF5B5B])
+                    ThemeColorRow(title:"下跌K线颜色",rgb:binding(.candleDown),fallback:candleDefault(up:false),suggestions:[0x008475,0x00FCFC,0x23C6C8])
                 }.listRowBackground(backgroundStyle.formRow)
                 Section {
                     HStack(spacing: 22) {
@@ -458,7 +423,7 @@ struct QuoteAppearanceFields: View {
     }
 }
 
-/// Background roles only. The stored gray identifier now selects blue-gray.
+/// Fixed theme background roles; chart appearance remains independent.
 struct MarketBackgroundStyle: DynamicProperty {
     @AppStorage("qihui.appearance.mode.v1") private var mode = AppAppearanceMode.dark.rawValue
     @AppStorage(ThemePalette.revisionKey) private var revision = 0
@@ -466,7 +431,7 @@ struct MarketBackgroundStyle: DynamicProperty {
     private var selected: AppAppearanceMode { ThemePalette.resolvedMode(mode,light:scheme == .light) }
     var isCustom: Bool {
         _ = revision
-        return selected == .black || selected == .gray || ThemeColorRole.allCases.contains { ThemePalette.overrideRGB($0,selected) >= 0 }
+        return selected == .light || selected == .wenhua
     }
     private func role(_ role: ThemeColorRole) -> Color {
         _ = revision

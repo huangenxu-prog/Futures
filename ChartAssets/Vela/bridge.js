@@ -187,8 +187,9 @@ function mixSurface(hex, toward, amount){
 function detailTheme(p){
   if(!p.compactDetail)return p.dark?'dark':'light';
   const toward=p.dark?255:0;
-  return {background:p.background,textColor:p.dark?'#aab4c3':'#526074',
-    gridColor:mixSurface(p.background,toward,p.dark?0.035:0.06),
+  const wenhua=p.appearanceMode==='wenhua',light=p.appearanceMode==='light';
+  return {background:p.background,textColor:wenhua?'#aaaaaa':light?'#71757c':p.dark?'#aab4c3':'#526074',
+    gridColor:wenhua?'#431616':light?'#e7e7ea':mixSurface(p.background,toward,p.dark?0.035:0.06),
     borderColor:mixSurface(p.background,toward,p.dark?0.025:0.045),
     upColor:p.up,downColor:p.down,fontFamily:'-apple-system, BlinkMacSystemFont, sans-serif'};
 }
@@ -385,7 +386,7 @@ async function apply(p){
   // A correction may affect only open interest; OHLCV deduplication in
   // Vela must not prevent this field from repainting.
   for(const refresh of oiRefresh)refresh();
-  if(old.dark!==p.dark||old.hollow!==p.hollow||old.downHollow!==p.downHollow||old.up!==p.up||old.down!==p.down||old.background!==p.background||old.compactDetail!==p.compactDetail)settings(p);
+  if(old.dark!==p.dark||old.hollow!==p.hollow||old.downHollow!==p.downHollow||old.up!==p.up||old.down!==p.down||old.background!==p.background||old.appearanceMode!==p.appearanceMode||old.compactDetail!==p.compactDetail)settings(p);
   if(studyListKey(old.studies)!==studyListKey(p.studies))syncStudies(p.studies);
 }
 // One application at a time; native waits for the tagged completion message.

@@ -59,6 +59,8 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(chart.config.priceScale.borderColor,p.background);
  assert.equal(chart.config.grid.vertLines.color,chart.config.grid.horzLines.color);
  assert.equal(chart.config.grid.vertLines.color,'#191919');
+ assert.equal(vm.runInContext("detailTheme({compactDetail:true,dark:true,appearanceMode:'wenhua',background:'#151515'}).gridColor",ctx),'#431616');
+ assert.equal(vm.runInContext("detailTheme({compactDetail:true,dark:false,appearanceMode:'light',background:'#ffffff'}).gridColor",ctx),'#e7e7ea');
  assert.equal(chart.config.grid.vertLines.visible,false);
  assert.equal(chart.config.grid.horzLines.visible,true);
  assert.equal(chart.config.priceScale.indicatorValueLabels,false);

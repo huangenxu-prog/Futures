@@ -36,7 +36,7 @@ struct InstrumentDetailView: View {
                 .environmentObject(favorites))
         }
         .id(instrument.id)
-        .background(backgroundStyle.surface.ignoresSafeArea())
+        .background((ThemePalette.storedMode == "light" ? backgroundStyle.raised : backgroundStyle.surface).ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { NotificationCenter.default.post(name: .qihuiDetailVisibility, object: true) }
         .onDisappear { NotificationCenter.default.post(name: .qihuiDetailVisibility, object: false) }
@@ -336,7 +336,7 @@ private struct InstrumentDetailPage: View {
                 }
         }
         .padding(.horizontal, 3)
-        .background(backgroundStyle.surface)
+        .background(ThemePalette.storedMode == "light" ? backgroundStyle.raised : backgroundStyle.surface)
         .toolbar(.hidden, for: .navigationBar)
         .task(id: chartSymbol + (isActive ? "/active" : "/preview") + (scenePhase == .active ? "/foreground" : "/paused")) {
             guard isActive, scenePhase == .active else { return }
@@ -494,6 +494,7 @@ private struct InstrumentDetailPage: View {
                 HStack(spacing: 6) {
                     Text(instrument.name + (selectedContract?.month ?? quote?.month ?? ""))
                         .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(MarketPalette.contractName)
                         .lineLimit(1)
                         .layoutPriority(1)
                     Text(selectedContract?.code ?? quote?.code ?? (instrument.id + " 主连"))
@@ -610,10 +611,10 @@ private struct InstrumentDetailPage: View {
                 Button { period = item } label: {
                     Text(periodLabel(item))
                         .font(.system(size: 13, weight: period == item ? .semibold : .medium))
-                        .foregroundStyle(period == item ? Color.white : MarketPalette.muted)
+                        .foregroundStyle(period == item ? MarketPalette.periodInk : MarketPalette.muted)
                         .frame(minWidth: 44)
                         .frame(height: 29)
-                        .background(period == item ? MarketPalette.accent : Color.clear,
+                        .background(period == item ? MarketPalette.periodFill : Color.clear,
                                     in: RoundedRectangle(cornerRadius: 7))
                 }
                 .buttonStyle(.plain)

@@ -547,3 +547,11 @@ App 版本号 / 内部构建号：
 | 2026-12-01 01:41:13 | [`8ba5938ece800b222da2df5235b50679e7b59945`](https://github.com/huangenxu-prog/Futures/commit/8ba5938ece800b222da2df5235b50679e7b59945) | Keep trade layout stable during selected quote loading |
 | 2026-12-01 01:07:38 | [`dfa326ae02ada30fdde386beba681f34a2ac924f`](https://github.com/huangenxu-prog/Futures/commit/dfa326ae02ada30fdde386beba681f34a2ac924f) | Hide redundant legends and price markers in indicator preview only |
 | 2026-12-01 00:33:52 | [`3fed8695a3d34903ce5e92179184f47856affbdb`](https://github.com/huangenxu-prog/Futures/commit/3fed8695a3d34903ce5e92179184f47856affbdb) | Restore original trading record tables and append order time |
+
+
+## 60. 2026-12-03 01:01（北京时间）三套固定主题与性能诊断归位
+
+- 用户批准：原默认深色保留；柔白浅色（白底、近白灰顶部、低饱和蓝灰周期选中）；文华经典（暗灰底、金色品种、红涨绿跌报价、红/青K线、橙强调）。仅活动分支 `rebuild/pinets-pilot`，基准 `44b8481e216c378fed2060709ecc3b5f85a65671`。
+- 取消灰蓝、纯黑、跟随系统入口及全局界面/行情调色；旧自定义界面和行情键保留但不生效。旧主题选择迁移为原默认深色；现有深色和浅色K线覆盖值、空心/实心独立保存，文华使用新默认值。内置指标仅对未自定义的适用颜色做主题适配，用户公式与自定义指标颜色不改。
+- 首页、详情页仅颜色变更，不调整原有字号、行高、列宽、图表、分页或数据处理；常规设置展开区底部保留按需性能诊断，开始/停止采样与复制报告同一行。内存诊断逻辑不改，不自动启动、不上传。
+- 本次源码提交触发原有分支 IPA CI；主题测试、桥接测试已更新但尚未实际执行。构建号、运行 ID、真机结果待核验。未部署服务器、未修改实盘/模拟交易、未合并 main/test。回滚基准为上述 HEAD。产品提交号以本条所在 Git commit 为准，不提前宣称构建或验收成功。
