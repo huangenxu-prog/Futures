@@ -6,7 +6,6 @@ struct QihuiSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.qihuiInPageStack) private var inPageStack
     @AppStorage("qihui.change.basis.v1") private var changeBasis = "settlement"
-    @AppStorage(VelaAttributionPreference.personalKey) private var personalChart=false
     let instruments: [FuturesInstrument]
     let favoriteIDs: [String]
     let mainCodes: [String:String]
@@ -75,9 +74,6 @@ struct QihuiSettingsView: View {
                     Button { route = .strategy } label: {
                         HStack { Text("策略回测"); Spacer(); Image(systemName: "chevron.right") }
                     }
-                    Toggle("个人自用：隐藏图表署名",isOn:$personalChart)
-                    Text("仅用于本机私人使用。对外展示或分发前恢复可见署名；Vela NOTICE 要求图表页面显示署名及项目链接。").font(.caption).foregroundStyle(.secondary)
-                    Link("Vela 开源图表 · LuxAlgo",destination:URL(string:"https://velacharts.dev")!)
                 }
                 }
                 groupHeader(.trade, "交易连接", icon: "wallet.bifold")

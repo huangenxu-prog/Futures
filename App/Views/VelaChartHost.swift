@@ -26,7 +26,6 @@ struct VelaChartHost: View {
     @AppStorage(CandleAppearance.downKey) private var candleDown=CandleAppearance.automatic
     @AppStorage(CandleAppearance.hollowKey) private var hollow=true
     @AppStorage(CandleAppearance.downHollowKey) private var downHollowValue = -1
-    @AppStorage(VelaAttributionPreference.personalKey) private var personalChart=false
     @State private var owner=UUID()
     @State private var window:[MarketBar]=[]
     @State private var settings=ChartDisplaySettings.load()
@@ -139,7 +138,7 @@ struct VelaChartHost: View {
             if !isReplay { Rectangle().fill(backgroundStyle.divider.opacity(0.55)).frame(width:0.5,height:18) }
             Button{showingIndicatorSettings=true}label:{Image(systemName:"slider.horizontal.3").font(.system(size:15)).foregroundStyle(MarketPalette.ink).frame(width:34,height:32)}.buttonStyle(.plain).accessibilityLabel("指标参数设置")
             if !isReplay { drawingMenu }
-            if !personalChart { VelaAttributionLink() }
+            VelaAttributionLink()
 
         }
     }
@@ -167,12 +166,6 @@ struct VelaChartHost: View {
                 .frame(width:30,height:32).contentShape(Rectangle())
         }.accessibilityLabel("图表画线工具")
     }
-}
-
-enum VelaAttributionPreference {
-    // Public builds retain attribution by default. Only an explicit local
-    // personal-use preference suppresses the native link, never a CI flag.
-    static let personalKey="qihui.vela.personal.chart.v1"
 }
 
 private struct VelaAttributionLink:View {
@@ -438,7 +431,6 @@ struct VelaIndicatorPreview: View {
     @AppStorage(CandleAppearance.downKey) private var down=CandleAppearance.automatic
     @AppStorage(CandleAppearance.hollowKey) private var hollow=true
     @AppStorage(CandleAppearance.downHollowKey) private var downHollowValue = -1
-    @AppStorage(VelaAttributionPreference.personalKey) private var personalChart=false
     @State private var error:String?
     private var backgroundStyle=MarketBackgroundStyle()
     init(market:PineChartSnapshot,studies:[VelaStudy]){self.market=market;self.studies=studies}
@@ -462,7 +454,7 @@ struct VelaIndicatorPreview: View {
         VStack(spacing:4) {
             VelaSurface(payload:payload,interactive:false,onCrosshair:{_ in},onError:{error=$0},
                 onHistory:{_,_ in []},onSwipe:{_ in},onApplied:{_,_ in})
-            if !personalChart { HStack{Spacer();VelaAttributionLink()} }
+            HStack{Spacer();VelaAttributionLink()}
             if let error {Text(error).font(.caption2).foregroundStyle(MarketPalette.muted).lineLimit(2)}
         }
         .onChange(of:studies){_,_ in error=nil}

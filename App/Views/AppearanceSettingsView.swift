@@ -131,6 +131,7 @@ private struct ThemeColorRow: View {
     let fallback: Int
     let suggestions: [Int]
     @State private var editingHex=false
+    @State private var editingColor=false
     @State private var hexDraft=""
     private var current: Int { (0...0xFFFFFF).contains(rgb) ? rgb : fallback }
     private var parsedHex: Int? {
@@ -156,21 +157,34 @@ private struct ThemeColorRow: View {
                     Button { rgb=suggestions[index] } label: {
                         VStack(spacing:4) {
                             Circle().fill(CandleAppearance.color(suggestions[index],fallback:.clear))
-                                .frame(width:26,height:26)
+                                .frame(width:30,height:30)
                                 .overlay(Circle().strokeBorder(current==suggestions[index] ? MarketPalette.accent : Color.secondary.opacity(0.45),lineWidth:current==suggestions[index] ? 2 : 1))
-                            Text(["浅色","灰蓝","黑色"][index]).font(.caption2).foregroundStyle(.secondary)
-                        }.frame(maxWidth:.infinity)
-                    }.buttonStyle(.borderless)
+                            Text(["浅色","灰蓝","黑色"][index]).font(.caption2).foregroundStyle(MarketPalette.ink)
+                        }.frame(maxWidth:.infinity,minHeight:52)
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
                     .accessibilityLabel(["浅色","灰蓝","黑色"][index] + title)
                     .accessibilityAddTraits(current==suggestions[index] ? .isSelected : [])
                 }
-                VStack(spacing:4) {
-                    ColorPicker(title,selection:Binding(get:{CandleAppearance.color(current,fallback:.primary)},set:{if let value=CandleAppearance.rgb($0){rgb=value}}),supportsOpacity:false)
-                        .labelsHidden()
-                    Text("自定义").font(.caption2).foregroundStyle(.secondary)
-                }.frame(maxWidth:.infinity)
+                Button { editingColor=true } label: {
+                    VStack(spacing:4) {
+                        ZStack {
+                            Circle().strokeBorder(AngularGradient(colors:[.red,.yellow,.green,.cyan,.blue,.purple,.red],center:.center),lineWidth:3)
+                            Circle().fill(CandleAppearance.color(current,fallback:.primary)).padding(4)
+                        }.frame(width:30,height:30)
+                        Text("自定义").font(.caption2).foregroundStyle(MarketPalette.ink)
+                    }.frame(maxWidth:.infinity,minHeight:52).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel(title+" 自定义颜色")
             }
         }.padding(.vertical,3)
+        .sheet(isPresented:$editingColor) {
+            NavigationStack {
+                Form {
+                    ColorPicker(title,selection:Binding(get:{CandleAppearance.color(current,fallback:.primary)},set:{if let value=CandleAppearance.rgb($0){rgb=value}}),supportsOpacity:false)
+                }.navigationTitle("自定义颜色").navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement:.confirmationAction) { Button("完成") { editingColor=false } } }
+            }.presentationDetents([.medium,.large])
+        }
         .alert(title+" · HEX",isPresented:$editingHex) {
             TextField("#RRGGBB",text:$hexDraft).textInputAutocapitalization(.characters).autocorrectionDisabled()
             Button("应用") { if let value=parsedHex { rgb=value } }.disabled(parsedHex == nil)
@@ -185,6 +199,22 @@ struct UnifiedAppearanceFields: View {
     @Environment(\.colorScheme) private var scheme
     @State private var confirmReset = false
     private var selected: AppAppearanceMode { ThemePalette.resolvedMode(mode,light:scheme == .light) }
+    private func themeButton(_ candidate: AppAppearanceMode) -> some View {
+        let active=mode == candidate.rawValue
+        let ink=CandleAppearance.color(ThemeColorRole.ink.rgb(candidate),fallback:.primary)
+        return Button { mode=candidate.rawValue } label: {
+            HStack(spacing:5) {
+                Text(candidate == .dark ? "深色（默认）" : candidate.title)
+                    .font(.subheadline).foregroundStyle(ink)
+                Spacer(minLength:0)
+                Image(systemName:active ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(active ? CandleAppearance.color(ThemeColorRole.accent.rgb(candidate),fallback:ink) : ink.opacity(0.45))
+            }.padding(.horizontal,10).frame(minHeight:48)
+                .background(CandleAppearance.color(ThemeColorRole.surface.rgb(candidate),fallback:.clear),in:RoundedRectangle(cornerRadius:9))
+                .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(active ? CandleAppearance.color(ThemeColorRole.accent.rgb(candidate),fallback:ink) : ink.opacity(0.25),lineWidth:active ? 2 : 1))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+    }
     private func resetAll() {
         ThemePalette.resetInterface()
         let defaults=UserDefaults.standard
@@ -197,13 +227,23 @@ struct UnifiedAppearanceFields: View {
     }
     var body: some View {
         Section {
-            Picker("主题",selection:$mode) {
-                Text("深色（默认）").tag(AppAppearanceMode.dark.rawValue)
-                Text("浅色").tag(AppAppearanceMode.light.rawValue)
-                Text("灰蓝").tag(AppAppearanceMode.gray.rawValue)
-                Text("黑色").tag(AppAppearanceMode.black.rawValue)
-                Text("跟随系统").tag(AppAppearanceMode.system.rawValue)
-            }.pickerStyle(.menu)
+            VStack(alignment:.leading,spacing:10) {
+                Text("主题").font(.subheadline)
+                LazyVGrid(columns:[GridItem(.flexible(),spacing:10),GridItem(.flexible(),spacing:10)],spacing:10) {
+                    ForEach([AppAppearanceMode.dark,.light,.gray,.black]) { candidate in
+                        themeButton(candidate)
+                    }
+                }
+                Button { mode=AppAppearanceMode.system.rawValue } label: {
+                    HStack {
+                        Text("跟随系统").foregroundStyle(MarketPalette.ink)
+                        Spacer()
+                        Image(systemName:mode == AppAppearanceMode.system.rawValue ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(mode == AppAppearanceMode.system.rawValue ? MarketPalette.accent : MarketPalette.muted)
+                    }.frame(minHeight:44).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .accessibilityAddTraits(mode == AppAppearanceMode.system.rawValue ? .isSelected : [])
+            }.padding(.vertical,4)
         } footer: { Text("界面颜色按当前主题独立保存；建议色只改变所在项目。行情仍按深浅分别保存，K线样式独立保存。") }
         Section("界面配色") {
             ForEach(ThemeColorRole.allCases) { role in
