@@ -53,6 +53,11 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
+      - name: Verify independent theme appearance preferences
+        run: |
+          swiftc App/Models/ThemeAppearancePreferences.swift scripts/ThemeAppearanceSelfTest.swift -o "$RUNNER_TEMP/theme-appearance-test"
+          "$RUNNER_TEMP/theme-appearance-test"
+
       - name: Verify Backtrader strategy contract
         run: |
           swiftc -O App/Models/FormulaEngine.swift App/Models/FuturesBacktest.swift scripts/StrategySelfTest.swift -o /tmp/strategy-test

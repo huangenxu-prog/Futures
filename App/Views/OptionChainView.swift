@@ -347,6 +347,7 @@ private struct OptionDetailView: View {
 }
 
 private struct OptionCandles: View {
+    private var candleAppearance=CandleAppearanceStyle()
     let bars: [MarketBar]
     let axis: [Int64]
     @Binding var selectedTime: Int64?
@@ -366,7 +367,7 @@ private struct OptionCandles: View {
                 }
                 for (index,t) in axis.enumerated() {
                     guard let b = plotted.first(where: { $0.time == t }) else { continue }
-                    let x = (CGFloat(index)+0.5)*step, color = b.close >= b.open ? MarketPalette.up : MarketPalette.down
+                    let x = (CGFloat(index)+0.5)*step, color = b.close >= b.open ? candleAppearance.up : candleAppearance.down
                     var wick = Path(); wick.move(to: CGPoint(x:x,y:y(b.high))); wick.addLine(to: CGPoint(x:x,y:y(b.low)))
                     ctx.stroke(wick, with:.color(color),lineWidth:0.8)
                     let rect = CGRect(x:x-step*0.3,y:min(y(b.open),y(b.close)),width:max(1,step*0.6),height:max(1,abs(y(b.open)-y(b.close))))

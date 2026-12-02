@@ -217,6 +217,7 @@ struct UnifiedAppearanceFields: View {
     }
     private func resetAll() {
         ThemePalette.resetInterface()
+        ThemeAppearancePreferences.resetAll()
         let defaults=UserDefaults.standard
         for key in [QuoteAppearance.lightUpKey,QuoteAppearance.lightDownKey,QuoteAppearance.darkUpKey,QuoteAppearance.darkDownKey,CandleAppearance.upKey,CandleAppearance.downKey,CandleAppearance.dojiKey] {
             defaults.set(CandleAppearance.automatic,forKey:key)
@@ -244,7 +245,7 @@ struct UnifiedAppearanceFields: View {
                 }.buttonStyle(.plain)
                     .accessibilityAddTraits(mode == AppAppearanceMode.system.rawValue ? .isSelected : [])
             }.padding(.vertical,4)
-        } footer: { Text("界面颜色按当前主题独立保存；建议色只改变所在项目。行情仍按深浅分别保存，K线样式独立保存。") }
+        } footer: { Text("所有配色与K线样式按当前主题独立保存；建议色只改变所在项目。") }
         Section("界面配色") {
             ForEach(ThemeColorRole.allCases) { role in
                 ThemeColorRow(title:role.title,rgb:Binding(get:{
@@ -336,25 +337,24 @@ struct CandleAppearanceView: View {
 
 struct CandleAppearanceFields: View {
     @AppStorage("qihui.appearance.mode.v1") private var mode=AppAppearanceMode.dark.rawValue
+    @AppStorage(ThemePalette.revisionKey) private var revision=0
     @Environment(\.colorScheme) private var scheme
-    private func candleDefault(up: Bool) -> Int {
-        scheme == .light ? (up ? QuoteAppearance.lightUp : QuoteAppearance.lightDown) : QuoteAppearance.darkDefault(up:up,mode:mode)
+    private var selected: String { ThemeAppearancePreferences.resolve(mode,light:scheme == .light) }
+    private func binding(_ role: ThemeAppearancePreferences.Role) -> Binding<Int> {
+        let key=selected
+        return Binding(get:{ _ = revision; return ThemeAppearancePreferences.overrideValue(role,key) },
+                       set:{ThemeAppearancePreferences.set($0,role:role,mode:key)})
     }
-    @AppStorage(CandleAppearance.hollowKey) private var hollow = true
-    @AppStorage(CandleAppearance.downHollowKey) private var downHollowValue = -1
-    private var downHollow: Bool { CandleAppearance.resolvedDownHollow(downHollowValue, rising: hollow) }
-    private var risingBinding: Binding<Bool> {
-        Binding(get: { hollow }, set: { value in
-            if downHollowValue == -1 { downHollowValue = hollow ? 1 : 0 }
-            hollow = value
-        })
+    private func shape(_ role: ThemeAppearancePreferences.Role) -> Binding<Bool> {
+        let key=selected
+        return Binding(get:{ _ = revision; return ThemeAppearancePreferences.value(role,key)==1 },
+                       set:{ThemeAppearancePreferences.set($0 ? 1 : 0,role:role,mode:key)})
     }
-    private var fallingBinding: Binding<Bool> {
-        Binding(get: { downHollow }, set: { downHollowValue = $0 ? 1 : 0 })
-    }
-    @AppStorage(CandleAppearance.upKey) private var up = CandleAppearance.automatic
-    @AppStorage(CandleAppearance.downKey) private var down = CandleAppearance.automatic
-    @AppStorage(CandleAppearance.dojiKey) private var doji = CandleAppearance.automatic
+    private var risingBinding: Binding<Bool> { shape(.risingHollow) }
+    private var fallingBinding: Binding<Bool> { shape(.fallingHollow) }
+    private var hollow: Bool { risingBinding.wrappedValue }
+    private var downHollow: Bool { fallingBinding.wrappedValue }
+    private func candleDefault(up: Bool) -> Int { ThemeAppearancePreferences.defaultValue(up ? .candleUp : .candleDown,selected) }
     var body: some View {
         Group {
                 Section("K线样式") {
@@ -374,24 +374,20 @@ struct CandleAppearanceFields: View {
                             Text("实心").tag(false)
                         }.pickerStyle(.segmented).labelsHidden().frame(width: 160)
                     }
-                    ThemeColorRow(title:"上涨K线颜色",rgb:$up,fallback:candleDefault(up:true),suggestions:[0xD43B4A,0xFF6268,0xFF5B5B])
-                    ThemeColorRow(title:"下跌K线颜色",rgb:$down,fallback:candleDefault(up:false),suggestions:[0x0F9166,0x29C9C3,0x23C6C8])
+                    ThemeColorRow(title:"上涨K线颜色",rgb:binding(.candleUp),fallback:candleDefault(up:true),suggestions:[0xD43B4A,0xFF6268,0xFF5B5B])
+                    ThemeColorRow(title:"下跌K线颜色",rgb:binding(.candleDown),fallback:candleDefault(up:false),suggestions:[0x0F9166,0x29C9C3,0x23C6C8])
                 }
                 Section {
                     HStack(spacing: 22) {
-                        sample("上涨", color: CandleAppearance.color(up, fallback: MarketPalette.up), outlined: hollow)
-                        sample("下跌", color: CandleAppearance.color(down, fallback: MarketPalette.down), outlined: downHollow)
+                        sample("上涨", color: QuoteAppearance.color(binding(.candleUp).wrappedValue,fallback:candleDefault(up:true)), outlined: hollow)
+                        sample("下跌", color: QuoteAppearance.color(binding(.candleDown).wrappedValue,fallback:candleDefault(up:false)), outlined: downHollow)
                     }
                     .frame(maxWidth: .infinity)
-                    Button("恢复K线默认样式") {
-                        hollow = true
-                        downHollowValue = 0
-                        up = CandleAppearance.automatic
-                        down = CandleAppearance.automatic
-                        doji = CandleAppearance.automatic
+                    Button("恢复当前主题K线样式") {
+                        ThemeAppearancePreferences.reset([.candleUp,.candleDown,.risingHollow,.fallingHollow],mode:selected)
                     }
                 } footer: {
-                    Text("上涨、下跌的颜色和空心／实心分别设置，自动保存。")
+                    Text("仅修改当前主题的K线样式。")
                 }
 
         }
@@ -447,62 +443,53 @@ enum QuoteAppearance {
 }
 
 struct QuoteAppearanceStyle: DynamicProperty {
-    @AppStorage("qihui.appearance.mode.v1") private var mode = AppAppearanceMode.dark.rawValue
+    @AppStorage("qihui.appearance.mode.v1") private var mode=AppAppearanceMode.dark.rawValue
+    @AppStorage(ThemePalette.revisionKey) private var revision=0
     @Environment(\.colorScheme) private var scheme
-    @AppStorage(QuoteAppearance.lightUpKey) private var lightUp = CandleAppearance.automatic
-    @AppStorage(QuoteAppearance.lightDownKey) private var lightDown = CandleAppearance.automatic
-    @AppStorage(QuoteAppearance.darkUpKey) private var darkUp = CandleAppearance.automatic
-    @AppStorage(QuoteAppearance.darkDownKey) private var darkDown = CandleAppearance.automatic
-
+    private var selected: String {ThemeAppearancePreferences.resolve(mode,light:scheme == .light)}
     func movement(_ change: Double?, neutral: Color = MarketPalette.muted) -> Color {
-        guard let change, change.isFinite, change != 0 else { return neutral }
-        if scheme == .dark {
-            return change > 0
-                ? QuoteAppearance.color(darkUp, fallback: QuoteAppearance.darkDefault(up: true, mode: mode))
-                : QuoteAppearance.color(darkDown, fallback: QuoteAppearance.darkDefault(up: false, mode: mode))
-        }
-        return change > 0
-            ? QuoteAppearance.color(lightUp, fallback: QuoteAppearance.lightUp)
-            : QuoteAppearance.color(lightDown, fallback: QuoteAppearance.lightDown)
+        _ = revision
+        guard let change,change.isFinite,change != 0 else {return neutral}
+        let value=ThemeAppearancePreferences.value(change > 0 ? .quoteUp : .quoteDown,selected)
+        return CandleAppearance.color(value,fallback:neutral)
     }
+}
+
+struct CandleAppearanceStyle: DynamicProperty {
+    @AppStorage("qihui.appearance.mode.v1") private var mode=AppAppearanceMode.dark.rawValue
+    @AppStorage(ThemePalette.revisionKey) private var revision=0
+    @Environment(\.colorScheme) private var scheme
+    private var selected: String {ThemeAppearancePreferences.resolve(mode,light:scheme == .light)}
+    private func value(_ role: ThemeAppearancePreferences.Role) -> Int {
+        _ = revision
+        return ThemeAppearancePreferences.value(role,selected)
+    }
+    var up: Color { CandleAppearance.color(value(.candleUp),fallback:.red) }
+    var down: Color { CandleAppearance.color(value(.candleDown),fallback:.green) }
+    var hollow: Bool {value(.risingHollow)==1}
+    var downHollow: Bool {value(.fallingHollow)==1}
 }
 
 struct QuoteAppearanceFields: View {
-    @AppStorage("qihui.appearance.mode.v1") private var mode = AppAppearanceMode.dark.rawValue
-    @AppStorage(QuoteAppearance.lightUpKey) private var lightUp = CandleAppearance.automatic
-    @AppStorage(QuoteAppearance.lightDownKey) private var lightDown = CandleAppearance.automatic
-    @AppStorage(QuoteAppearance.darkUpKey) private var darkUp = CandleAppearance.automatic
-    @AppStorage(QuoteAppearance.darkDownKey) private var darkDown = CandleAppearance.automatic
-
-    var body: some View {
-        Group {
-            Section("行情配色 · 深色") {
-                ThemeColorRow(title:"上涨／资金流入",rgb:$darkUp,fallback:QuoteAppearance.darkDefault(up:true,mode:mode),suggestions:[QuoteAppearance.lightUp,QuoteAppearance.blueGrayUp,QuoteAppearance.darkUp])
-                ThemeColorRow(title:"下跌／资金流出",rgb:$darkDown,fallback:QuoteAppearance.darkDefault(up:false,mode:mode),suggestions:[QuoteAppearance.lightDown,QuoteAppearance.blueGrayDown,QuoteAppearance.darkDown])
-            }
-            Section {
-                ThemeColorRow(title:"上涨／资金流入",rgb:$lightUp,fallback:QuoteAppearance.lightUp,suggestions:[QuoteAppearance.lightUp,QuoteAppearance.blueGrayUp,QuoteAppearance.darkUp])
-                ThemeColorRow(title:"下跌／资金流出",rgb:$lightDown,fallback:QuoteAppearance.lightDown,suggestions:[QuoteAppearance.lightDown,QuoteAppearance.blueGrayDown,QuoteAppearance.darkDown])
-                Button("恢复行情默认配色") {
-                    lightUp = CandleAppearance.automatic
-                    lightDown = CandleAppearance.automatic
-                    darkUp = CandleAppearance.automatic
-                    darkDown = CandleAppearance.automatic
-                }
-            } header: {
-                Text("行情配色 · 浅色")
-            } footer: {
-                Text("首页与合约详情报价、资金流向统一配色。深浅主题分别保存，不影响K线和指标。")
-            }
-        }
+    @AppStorage("qihui.appearance.mode.v1") private var mode=AppAppearanceMode.dark.rawValue
+    @AppStorage(ThemePalette.revisionKey) private var revision=0
+    @Environment(\.colorScheme) private var scheme
+    private var selected: String {ThemeAppearancePreferences.resolve(mode,light:scheme == .light)}
+    private func binding(_ role: ThemeAppearancePreferences.Role) -> Binding<Int> {
+        let key=selected
+        return Binding(get:{_ = revision;return ThemeAppearancePreferences.overrideValue(role,key)},
+                       set:{ThemeAppearancePreferences.set($0,role:role,mode:key)})
     }
-
-    private func binding(_ value: Binding<Int>, fallback: Int) -> Binding<Color> {
-        Binding(get: { QuoteAppearance.color(value.wrappedValue, fallback: fallback) },
-                set: { if let rgb = CandleAppearance.rgb($0) { value.wrappedValue = rgb } })
+    var body: some View {
+        Section {
+            ThemeColorRow(title:"上涨／资金流入",rgb:binding(.quoteUp),fallback:ThemeAppearancePreferences.defaultValue(.quoteUp,selected),suggestions:[QuoteAppearance.lightUp,QuoteAppearance.blueGrayUp,QuoteAppearance.darkUp])
+            ThemeColorRow(title:"下跌／资金流出",rgb:binding(.quoteDown),fallback:ThemeAppearancePreferences.defaultValue(.quoteDown,selected),suggestions:[QuoteAppearance.lightDown,QuoteAppearance.blueGrayDown,QuoteAppearance.darkDown])
+            Button("恢复当前主题行情配色") {
+                ThemeAppearancePreferences.reset([.quoteUp,.quoteDown],mode:selected)
+            }
+        } header: {Text("行情配色")} footer: {Text("只修改当前主题的行情颜色，不影响其他主题或K线样式。")}
     }
 }
-
 
 /// Background roles only. The stored gray identifier now selects blue-gray.
 struct MarketBackgroundStyle: DynamicProperty {

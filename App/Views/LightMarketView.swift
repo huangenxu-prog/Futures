@@ -32,8 +32,17 @@ enum MarketPalette {
     static var accent: Color { ThemePalette.color(.accent,fallback:adaptive(light: 0x345C91, dark: 0x508FFF, blueGray: 0x649AFF)) }
     static let countdown = adaptive(light: 0x996000, dark: 0xFFD34E)
     // Domestic futures convention: red = rising, cyan/green = falling.
-    static var up: Color { adaptive(light: 0xD43B4A, dark: 0xFF5B5B, blueGray: 0xFF6268) }
-    static var down: Color { adaptive(light: 0x0F9166, dark: 0x23C6C8, blueGray: 0x29C9C3) }
+    static var up: Color { quoteColor(.quoteUp) }
+    static var down: Color { quoteColor(.quoteDown) }
+    private static func quoteColor(_ role: ThemeAppearancePreferences.Role) -> Color {
+        let raw=ThemePalette.storedMode
+        let dark=ThemeAppearancePreferences.value(role,ThemeAppearancePreferences.resolve(raw,light:false))
+        let light=ThemeAppearancePreferences.value(role,ThemeAppearancePreferences.resolve(raw,light:true))
+        return Color(uiColor:UIColor { traits in
+            let rgb=traits.userInterfaceStyle == .light ? light : dark
+            return UIColor(red:CGFloat((rgb >> 16)&255)/255,green:CGFloat((rgb >> 8)&255)/255,blue:CGFloat(rgb&255)/255,alpha:1)
+        })
+    }
     static let ema20 = adaptive(light: 0x366EB8, dark: 0x4C8DFF)
     static let ema50 = adaptive(light: 0xDE812A, dark: 0xF5A623)
     static let sma = adaptive(light: 0x8657BE, dark: 0xB57CFF)

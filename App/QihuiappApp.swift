@@ -14,6 +14,7 @@ struct QihuiappApp: App {
             }
             defaults.set(true,forKey:"qihui.klc.clean-start.v1")
         }
+        ThemeAppearancePreferences.migrate(defaults:defaults)
     }
     var body: some Scene {
         WindowGroup {
