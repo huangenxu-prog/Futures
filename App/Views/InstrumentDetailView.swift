@@ -621,10 +621,6 @@ private struct InstrumentDetailPage: View {
             }
             }
             }
-            if isActive && periodSeconds < 86400 {
-                CandleCountdownView(barStart: displayedKey == chartKey ? rawBars.last?.time : nil,
-                                    period: periodSeconds, running: scenePhase == .active)
-            }
             actions
         }
         .padding(.horizontal, 7)
