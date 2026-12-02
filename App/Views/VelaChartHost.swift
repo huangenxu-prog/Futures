@@ -22,7 +22,7 @@ struct VelaChartHost: View {
     var isInteractive=true
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var scene
-    private var candleAppearance=CandleAppearanceStyle()
+    var candleAppearance=CandleAppearanceStyle()
     @State private var owner=UUID()
     @State private var window:[MarketBar]=[]
     @State private var settings=ChartDisplaySettings.load()

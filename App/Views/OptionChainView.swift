@@ -347,7 +347,7 @@ private struct OptionDetailView: View {
 }
 
 private struct OptionCandles: View {
-    private var candleAppearance=CandleAppearanceStyle()
+    var candleAppearance=CandleAppearanceStyle()
     let bars: [MarketBar]
     let axis: [Int64]
     @Binding var selectedTime: Int64?
