@@ -188,7 +188,10 @@ final class DevicePerformanceCapture: NSObject {
             "display_link_samples=\(sorted.count) total_intervals=\(totalFrames) p50_ms=\(percentile(0.5, sorted)) p95_ms=\(percentile(0.95, sorted)) p99_ms=\(percentile(0.99, sorted)) max_ms=\(percentile(1, sorted))",
             phaseSummary("swipe", swipeFrames),
             phaseSummary("other", otherFrames),
-            "display-link timing is not actual rendered FPS; CPU percentage is relative to one core.",
+            "display_link_unretained_intervals=\(max(0, totalFrames - sorted.count)) frame_sample_policy=first_120000_foreground_intervals",
+            "display-link timing is not actual rendered FPS; percentiles cover retained intervals only.",
+            "resource_scope=app_process_only; separate WebKit WebContent/networking processes are not included; CPU percentage is relative to one core.",
+            "resource_sample_policy=first_2000_foreground_samples_at_approximately_5s; event_sample_policy=first_12000_events",
             "resource_samples=\(resources.count) dropped=\(droppedResources) events=\(events.count) dropped=\(droppedEvents)"
         ]
         return (header + ["RESOURCES"] + resources + ["EVENTS"] + events).joined(separator: "\n")

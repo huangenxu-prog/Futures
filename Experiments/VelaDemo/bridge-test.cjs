@@ -9,7 +9,17 @@ class FakeChart {
     if(readyGate)await readyGate;
     const ticker=this.options.symbol.slice(3);
     this.rows=await this.provider.getBars(ticker,this.options.timeframe,{limit:1200});
-    this.unsubscribe=this.provider.subscribe(ticker,this.options.timeframe,b=>received.push(b));
+    this.unsubscribe=this.provider.subscribe(ticker,this.options.timeframe,b=>{
+      received.push(b);
+      // Match pinned Vela applyBar/reviseClosedBar: tail/new bar calls native
+      // onBars synchronously; a closed-bar revision does not notify natives.
+      const index=this.rows.findIndex(row=>row.time===b.time);
+      if(index>=0&&index<this.rows.length-1){this.rows[index]=b;return}
+      if(index===this.rows.length-1&&index>=0)this.rows[index]=b;
+      else if(index<0&&b.time>(this.rows.at(-1)?.time??-Infinity))this.rows.push(b);
+      else return;
+      for(const h of this.handles)h.instance?.onBars();
+    });
   }
   addIndicator(source,opts){
     const h={id:opts.id,title:opts.title,language:'pine',on(){},remove:()=>{this.handles=this.handles.filter(x=>x!==h)}};
@@ -20,7 +30,7 @@ class FakeChart {
     const instance=spec.create();const id=type;
     const h={id,title:spec.title,on(){},instance,remove:()=>{instance.stop();this.handles=this.handles.filter(x=>x!==h)}};
     this.handles.push(h);
-    instance.start({id,bars:()=>this.rows,emit:out=>{h.output=out}});
+    instance.start({id,bars:()=>this.rows,emit:out=>{h.output=out;h.emissions=(h.emissions||0)+1}});
     return h;
   }
   indicators(){return this.handles}
@@ -121,6 +131,17 @@ const wait=()=>new Promise(r=>setImmediate(r));
  p={...p,bars:[{...p.bars[0],closeInterest:135},p.bars[1],p.bars[2]]};
  ctx.window.qihuiUpdate(p);await wait();
  assert.equal(native.output.series[0].points[0].value,135);assert.equal(builds,1);
+ assert.equal(native.emissions,2); // closed-bar/interest-only fallback remains
+ const beforeTick=native.emissions;
+ p={...p,bars:[...p.bars.slice(0,-1),{...p.bars.at(-1),close:3212,high:3212,closeInterest:210}]};
+ await ctx.window.qihuiUpdate(p);
+ assert.equal(native.emissions,beforeTick+1); // onBars, no duplicate fallback
+ assert.equal(native.output.series[0].points.at(-1).value,210);
+ const beforeAppend=native.emissions;
+ p={...p,bars:[...p.bars,{...bar(1700002700000,3213),closeInterest:230}]};
+ await ctx.window.qihuiUpdate(p);
+ assert.equal(native.emissions,beforeAppend+1);
+ assert.equal(native.output.series[0].points.at(-1).value,230);
  p={...p,studies:[]};ctx.window.qihuiUpdate(p);await wait();assert.equal(chart.handles.length,0);
  // Multiple scripts share a single native subscription per resolution.
  const a=[],b=[];

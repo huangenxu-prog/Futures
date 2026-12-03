@@ -15,7 +15,7 @@ function updateInterest(rows){
 Vela.registerNativeIndicator({
   type:'qihui.opi',title:'OPI',shortTitle:'OPI',paneHint:'new',overlay:false,
   inputsSchema:()=>[],defaultInputs:()=>({}),create:()=>{
-    let ctx=null;
+    let ctx=null,lastEmittedInterest=null;
     const compute=()=>{
       if(!ctx)return;
       ctx.emit({series:[{
@@ -24,10 +24,15 @@ Vela.registerNativeIndicator({
         points:ctx.bars().map(b=>({time:b.time,value:openInterestByTime.get(b.time)??null})),
         style:{color:'#F18B31',width:1.5,lineStyle:'solid'}
       }]});
+      lastEmittedInterest=openInterestByTime;
     };
-    return {start:c=>{ctx=c;oiRefresh.add(compute);compute()},onBars:compute,
-      onViewport(){},setInputs:compute,suspend:()=>oiRefresh.delete(compute),
-      resume:()=>{oiRefresh.add(compute);compute()},stop:()=>{oiRefresh.delete(compute);ctx=null}};
+    // Live onBars is synchronous in the pinned Vela. Keep the existing
+    // fallback for interest-only/closed-bar corrections; skip it when the
+    // native callback already emitted this snapshot. No new data cache.
+    const refresh=()=>{if(lastEmittedInterest!==openInterestByTime)compute()};
+    return {start:c=>{ctx=c;oiRefresh.add(refresh);compute()},onBars:compute,
+      onViewport(){},setInputs:compute,suspend:()=>oiRefresh.delete(refresh),
+      resume:()=>{oiRefresh.add(refresh);compute()},stop:()=>{oiRefresh.delete(refresh);ctx=null;lastEmittedInterest=null}};
   }
 });
 const tf=x=>({D:'1D',W:'1W',M:'1M','1d':'1D','1w':'1W','1h':'60','2h':'120'}[x]||(/^\d+m$/.test(x)?String(x).slice(0,-1):String(x)));

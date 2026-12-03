@@ -118,7 +118,9 @@ struct ContentView: View {
                 UserDefaults.standard.set(data, forKey: Self.identityKey)
             }
         }
-        contracts = merged
+        // Equal snapshots do not need to invalidate the shared SwiftUI state.
+        // Keep the existing notification path, including equal received rows.
+        if contracts != merged { contracts = merged }
         // Only actual received rows may drive live chart updates.
         let accepted = incoming.filter { merged[$0.key] == $0.value }
         NotificationCenter.default.post(name: .qihuiLiveQuotes, object: accepted)
