@@ -77,3 +77,11 @@ quality/performance-audit 的独有提交仅早期基准脚本与工作流，现
 ## 2026-12-03 期汇2.1轻量优化
 
 基准 `8eb215aba65620df9c9d66faec8061f3af79b13a`。仅 A02 OPI重复补发、A04等值状态赋值、A06诊断口径三处产品修改；其他六项仅检测/独立研究。详情：OPTIMIZATION_AUDIT_2026-12-03.md 和 BACKTRADER_ENTRY_BAR_AUDIT_2026-12-03.md。候选 CI、真机及生产验收未核实，严禁修改 main/test 或部署。开发日志第62节。
+
+
+
+## 63. 2026-12-06 五项指标及六项画线能力
+
+- 用户批准11项：主图 SuperTrend、Pivot Points、VPVR，副图 ADX、ROC；平行通道、价格区间、多空仓位测算、黄金分割、文字。多空使用 Vela 同一 position 工具，通过目标在入场价上/下选择方向。默认不启用新指标，不改现有公式、布局、交易、服务端、依赖版本；不引入 VWAP、倒计时、图表类型切换。
+- Vela 0.10.20 官方原生 SuperTrend/ADX/ROC/VPVR 及画线工具。枢轴点官方 UTC 日历桶与国内夜盘交易日不一致，故采用最小 qihui.pivot 适配，通过现有 Vela 数据口及 SDK 日线时间戳对齐上一实际日线 OHLC；未修改通用公式检查器。跨周期行情只在启用时请求；日周月图使用上一根真实 K 线。新交易日日线到达前可能暂留旧值，真实夜盘及节假日需验收。VPVR 为 K 线成交量分布估算；position 仅价差及盈亏比，不计算期货手数、保证金或实际账户风险，默认隐藏通用数量/金额标签。
+- 基准及回滚点 `f7efd8bf25a7dbc58e210acd5051b79d91f27868`，仅 `rebuild/pinets-pilot`。更新 Swift 偏好迁移测试、bridge 回归与实际 bundle 浏览器专项；正式 CI/IPA、真机及生产数据未核验，不提前标记成功。

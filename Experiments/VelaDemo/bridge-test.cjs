@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 let builds=0,received=[],messages=[],chart,nativeSpecs=new Map(),readyGate=null;
 class FakeChart {
-  constructor(_,options){builds++;this.options=options;this.handles=[];this.data={registerProvider:(_,p)=>{this.provider=p}};this.renderer={onCrosshairMove:fn=>{this.crosshair=fn;return ()=>{}},set:(k,v)=>{if(k==='scalePriceOnly')this.scale=v},applyConfig:c=>{this.config=c;this.configWrites=(this.configWrites||0)+1}};this.events={};this.document={version:1,drawings:[]};this.drawings={getTool:()=>this.tool??null,setTool:t=>{this.tool=t;this.toolWrites=(this.toolWrites||0)+1},setMode:m=>{this.mode=m},undo(){},redo(){},clear(){},toJSON:()=>this.document,fromJSON:d=>{this.document=d}};chart=this}
+  constructor(_,options){builds++;this.options=options;this.handles=[];this.data={registerProvider:(_,p)=>{this.provider=p}};this.renderer={onCrosshairMove:fn=>{this.crosshair=fn;return ()=>{}},set:(k,v)=>{if(k==='scalePriceOnly')this.scale=v},applyConfig:c=>{this.config=c;this.configWrites=(this.configWrites||0)+1}};this.events={};this.document={version:1,drawings:[]};this.drawings={getTool:()=>this.tool??null,toolDefaults:()=>this.defaults||{},setToolDefaults:d=>{this.defaults=d},setTool:t=>{this.tool=t;this.toolWrites=(this.toolWrites||0)+1},setMode:m=>{this.mode=m},undo(){},redo(){},clear(){},toJSON:()=>this.document,fromJSON:d=>{this.document=d}};chart=this}
   registerEngine(){}
   on(event,fn){this.events[event]=fn}
   emit(event){this.events[event]?.()}
@@ -25,10 +25,10 @@ class FakeChart {
     const h={id:opts.id,title:opts.title,language:'pine',on(){},remove:()=>{this.handles=this.handles.filter(x=>x!==h)}};
     this.handles.push(h);return h;
   }
-  addNativeIndicator(type){
+  addNativeIndicator(type,opts){
     const spec=nativeSpecs.get(type);assert.ok(spec);
-    const instance=spec.create();const id=type;
-    const h={id,title:spec.title,on(){},instance,remove:()=>{instance.stop();this.handles=this.handles.filter(x=>x!==h)}};
+    const instance=spec.create();const id=type==='vpvr'?'generated-vpvr-id':type;
+    const h={id,title:spec.title,nativeType:type,inputs:opts?.inputs,on(){},instance,remove:()=>{instance.stop();this.handles=this.handles.filter(x=>x!==h)}};
     this.handles.push(h);
     instance.start({id,bars:()=>this.rows,emit:out=>{h.output=out;h.emissions=(h.emissions||0)+1}});
     return h;
@@ -143,6 +143,52 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(native.emissions,beforeAppend+1);
  assert.equal(native.output.series[0].points.at(-1).value,230);
  p={...p,studies:[]};ctx.window.qihuiUpdate(p);await wait();assert.equal(chart.handles.length,0);
+ // VPVR's title and generated id must not cause removal as auto volume.
+ for(const type of ['supertrend','average-directional-index','rate-of-change','vpvr'])
+   nativeSpecs.set(type,{title:type==='vpvr'?'Visible Range Volume Profile':type,create:()=>({start(){},stop(){},onBars(){}})});
+ const newStudies=['supertrend','average-directional-index','rate-of-change','vpvr'].map(type=>({id:type,title:type,source:'',placement:'overlay',nativeType:type,inputJSON:'{"length":12,"rows":24}'}));
+ p={...p,studies:newStudies};await ctx.window.qihuiUpdate(p);
+ assert.equal(chart.handles.length,4);
+ assert.equal(chart.handles.find(h=>h.nativeType==='vpvr').inputs.rows,24);
+ assert.equal(chart.handles.find(h=>h.nativeType==='rate-of-change').inputs.length,12);
+ const stable=chart.handles.slice();await ctx.window.qihuiUpdate(p);
+ assert.ok(stable.every(h=>chart.handles.includes(h)));
+ p={...p,studies:[]};await ctx.window.qihuiUpdate(p);assert.equal(chart.handles.length,0);
+ for(const action of ['parallelchannel','datepricerange','position','fibretracement','text']){
+   p={...p,drawingCommand:{id:'new-'+action,action}};
+   await ctx.window.qihuiUpdate(p);assert.equal(chart.tool,action);
+ }
+ assert.equal(chart.defaults.position.props.showLossSize,false);
+ assert.equal(chart.defaults.position.props.showPrices,true);
+ p={...p,drawingCommand:{id:'new-cancel',action:'cancel'}};
+ await ctx.window.qihuiUpdate(p);assert.equal(chart.tool,null);
+ // Verify actual native pivot adapter against real-shaped independent daily
+ // and minute fixtures, including a Friday evening trading day spanning Monday.
+ const day=(stamp,h,l,c)=>({time:Date.parse(stamp),open:c,high:h,low:l,close:c,volume:100});
+ const days=[day('2026-12-02T13:00:00Z',110,90,105),day('2026-12-03T13:00:00Z',120,100,115),day('2026-12-04T13:00:00Z',150,110,145)];
+ const minRows=[days[0].time,days[1].time,days[2].time,Date.parse('2026-12-07T01:00:00Z')].map(t=>bar(t,115));
+ let output,fetches=0,unsubs=0,onDaily;
+ const piv=nativeSpecs.get('qihui.pivot').create();
+ piv.start({id:'pivot-test',symbol:'TQ:CZCE.MA701',timeframe:'15',live:true,bars:()=>minRows,
+   setStatus(){},emit:o=>{output=o},fetchSeries:async(s,tf,range)=>{
+     fetches++;assert.equal(s,'TQ:CZCE.MA701');assert.equal(tf,'1D');assert.ok(range.from<days[0].time);return days;
+   },subscribeSeries:(s,tf,cb)=>{onDaily=cb;return ()=>unsubs++}}, {});
+ await wait();
+ assert.equal(fetches,1);
+ const values=()=>output.series[0].points.map(x=>x.value);
+ assert.equal(values()[0],null);
+ assert.ok(Math.abs(values()[1]-(110+90+105)/3)<1e-8);
+ assert.ok(Math.abs(values()[2]-(120+100+115)/3)<1e-8);
+ assert.equal(values()[2],values()[3]); // no weekend/calendar reset
+ // Correction to the developing day cannot change its own pivot.
+ onDaily({...days[2],high:999,close:900});assert.equal(values()[2],values()[3]);
+ piv.onBars();await wait();assert.equal(fetches,1);
+ piv.stop();assert.equal(unsubs,1);
+ const dailyPivot=nativeSpecs.get('qihui.pivot').create();
+ dailyPivot.start({id:'pivot-daily',symbol:'TQ:CZCE.MA701',timeframe:'1D',live:true,bars:()=>days,
+   setStatus(){},emit:o=>{output=o},fetchSeries(){throw Error('daily chart must not fetch')},subscribeSeries(){throw Error('daily chart must not subscribe')}}, {});
+ assert.ok(Math.abs(values()[2]-(120+100+115)/3)<1e-8);
+ dailyPivot.stop();
  // Multiple scripts share a single native subscription per resolution.
  const a=[],b=[];
  const unsubA=chart.provider.subscribe(p.symbol,'60',row=>a.push(row));

@@ -36,11 +36,29 @@ extension ChartDisplaySettings {
         }
         return Self.averageColor(type:type,period:period)
     }
+    func nativeIndicatorColor(_ key:String,mode:String,defaults:UserDefaults = .standard)->FormulaLineColor {
+        if let custom=nativeIndicatorColors[key].flatMap(FormulaLineColor.init(hex:)) { return custom }
+        let upKeys = ["supertrend.upColor","adx.plusDiColor","roc.bullColor","vpvr.upColor","pivot.resistanceColor"]
+        let downKeys = ["supertrend.downColor","adx.minusDiColor","roc.bearColor","vpvr.downColor","pivot.supportColor"]
+        if upKeys.contains(key) || downKeys.contains(key) {
+            let role:ThemeAppearancePreferences.Role = upKeys.contains(key) ? .candleUp : .candleDown
+            return FormulaLineColor(hex:String(format:"%06X",ThemeAppearancePreferences.value(role,mode,defaults:defaults)))!
+        }
+        return FormulaLineColor(hex:mode == "light" ? "414141" : "FDD835")!
+    }
     var velaStudies:[VelaStudy] { velaStudies(for:"dark") }
     func velaStudies(for mode:String,defaults:UserDefaults = .standard)->[VelaStudy] {
         var output=[VelaStudy]()
         func add(_ id:String,_ title:String,_ body:String,overlay:Bool) {
             output.append(.init(id:id,title:title,source:"//@version=6\nindicator(\""+title+"\",overlay="+String(overlay)+")\n"+body,placement:overlay ? "overlay":"pane"))
+        }
+        func nativeColor(_ key:String)->String {
+            String(nativeIndicatorColor(key,mode:mode,defaults:defaults).pineLiteral.prefix(7))
+        }
+        func native(_ kind:ChartIndicatorKind,_ type:String,_ inputs:[String:Any],overlay:Bool) {
+            guard let data=try? JSONSerialization.data(withJSONObject:inputs,options:[.sortedKeys]) else {return}
+            output.append(.init(id:kind.rawValue,title:kind.title,source:"",placement:overlay ? "overlay":"pane",
+                inputJSON:String(decoding:data,as:UTF8.self),nativeType:type))
         }
         for a in additionalAverages where a.enabled && activeAverages.contains(a.type) && toolbarAverages.contains(a.type) {
             let n=a.period
@@ -90,6 +108,25 @@ extension ChartDisplaySettings {
             case .wma:add(k.rawValue,k.title,"plot(ta.wma(close,\(wma)))",overlay:true)
             case .opi:
                 output.append(.init(id:k.rawValue,title:"OPI",source:"",placement:"pane",nativeType:"qihui.opi"))
+            case .superTrend:
+                native(k,"supertrend",["atrLength":superTrendPeriod,"mult":superTrendFactor,
+                    "upColor":nativeColor("supertrend.upColor"),"downColor":nativeColor("supertrend.downColor")],overlay:true)
+            case .adx:
+                native(k,"average-directional-index",["diLength":adxDILength,"adxLength":adxSmoothing,"keyLevel":adxThreshold,
+                    "plusDiColor":nativeColor("adx.plusDiColor"),"minusDiColor":nativeColor("adx.minusDiColor"),
+                    "adxColor":nativeColor("adx.adxColor")],overlay:false)
+            case .roc:
+                native(k,"rate-of-change",["length":rocPeriod,"bullColor":nativeColor("roc.bullColor"),
+                    "bearColor":nativeColor("roc.bearColor"),"color":nativeColor("roc.color")],overlay:false)
+            case .vpvr:
+                native(k,"vpvr",["rows":vpvrRows,"widthPct":vpvrWidth,"valueAreaPct":vpvrValueArea,
+                    "showPoc":vpvrShowPOC,"upColor":nativeColor("vpvr.upColor"),"downColor":nativeColor("vpvr.downColor")],overlay:true)
+            case .pivotPoints:
+                // Native Vela's UTC calendar buckets and Pine's fixed-day fallback
+                // are not Chinese futures trading sessions. Use real SDK daily
+                // bars through the existing native indicator data port instead.
+                native(k,"qihui.pivot",["pivotColor":nativeColor("pivot.pivotColor"),
+                    "resistanceColor":nativeColor("pivot.resistanceColor"),"supportColor":nativeColor("pivot.supportColor")],overlay:true)
             }
         }
         for f in formulas where f.pine==true && f.enabled && toolbarFormulas.contains(f.id) {

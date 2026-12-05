@@ -37,6 +37,88 @@ Vela.registerNativeIndicator({
 });
 const tf=x=>({D:'1D',W:'1W',M:'1M','1d':'1D','1w':'1W','1h':'60','2h':'120'}[x]||(/^\d+m$/.test(x)?String(x).slice(0,-1):String(x)));
 const allowedTimeframes=new Set(['1','3','5','10','15','30','60','120','1D','1W','1M']);
+// Vela's stock calendar pivot is UTC-based. The small adapter below uses
+// only authoritative SDK bar opens and completed prior OHLC. It registers
+// through Vela's documented native indicator/data ports, not a new renderer
+// or market connection. In particular, Friday evening -> Monday is one
+// daily bar if that is what the SDK actually supplies.
+const pivotColors={pivotColor:'#FDD835',resistanceColor:'#FF5B5B',supportColor:'#23C6C8'};
+Vela.registerNativeIndicator({
+  type:'qihui.pivot',title:'Pivot Points',shortTitle:'Pivots',paneHint:'price',overlay:true,
+  inputsSchema:()=>Object.entries(pivotColors).map(([key,defval])=>({key,title:key,type:'color',defval})),
+  defaultInputs:()=>({...pivotColors}),
+  create:()=>{
+    let ctx=null,inputs={},daily=[],active=false,epoch=0,pending=false,requestedFirst=Infinity,off=null,liveRow=null;
+    const intraday=()=>!['1D','1W','1M'].includes(tf(ctx.timeframe));
+    const acceptRows=rows=>{
+      const all=new Map(daily.map(b=>[b.time,b]));
+      for(const b of rows){
+        if(['time','open','high','low','close'].every(k=>Number.isFinite(b[k]))&&b.high>=b.low)all.set(b.time,b);
+      }
+      if(liveRow)all.set(liveRow.time,liveRow);
+      daily=[...all.values()].sort((a,b)=>a.time-b.time).slice(-1200);
+    };
+    const compute=()=>{
+      if(!ctx||!active)return;
+      const bars=ctx.bars(),minute=intraday(),source=minute?daily:bars;
+      const names=['P','R1','R2','R3','S1','S2','S3'];
+      const points=names.map(()=>[]);
+      let j=-1;
+      for(let i=0;i<bars.length;i++){
+        const b=bars[i];
+        if(minute){while(j+1<source.length&&source[j+1].time<=b.time)j++}
+        else j=i;
+        const prior=j>0?source[j-1]:null;
+        let values=Array(7).fill(null);
+        if(prior){
+          const {high:h,low:l,close:c}=prior,p=(h+l+c)/3;
+          values=[p,2*p-l,p+h-l,h+2*(p-l),2*p-h,p-h+l,l-2*(h-p)];
+        }
+        for(let k=0;k<names.length;k++)points[k].push({time:b.time,value:Number.isFinite(values[k])?values[k]:null});
+      }
+      ctx.emit({series:names.map((title,k)=>({
+        id:Vela.stableSeriesId({instanceId:ctx.id,kind:'step',title,ordinal:k}),title,paneId:'',kind:'step',
+        points:points[k],style:{color:inputs[k===0?'pivotColor':k<4?'resistanceColor':'supportColor']||pivotColors[k===0?'pivotColor':k<4?'resistanceColor':'supportColor'],width:k===0?2:1,lineStyle:'solid'}
+      }))});
+    };
+    const fetchDays=async()=>{
+      if(!active||!ctx||!intraday()||pending)return;
+      const bars=ctx.bars(),first=bars[0]?.time,last=bars.at(-1)?.time;
+      if(!Number.isFinite(first)||!Number.isFinite(last)||first>=requestedFirst)return;
+      requestedFirst=first;pending=true;
+      const token=epoch,day=86400000,from=Math.max(1,first-35*day);
+      ctx.setStatus('loading');
+      try{
+        if(!ctx.fetchSeries)throw new Error('日线行情接口不可用');
+        const rows=await ctx.fetchSeries(ctx.symbol,'1D',{from,to:last,limit:Math.min(1200,Math.max(5,Math.ceil((last-from)/day)+2))});
+        if(!active||token!==epoch)return;
+        acceptRows(rows);compute();
+        ctx.setStatus(ctx.live?'live':'idle');
+      }catch(e){
+        if(active&&token===epoch){ctx.setStatus('idle');post('error',{message:'Pivot Points：'+String(e?.message||e)})}
+      }finally{
+        if(active&&token===epoch){pending=false;void fetchDays()}
+      }
+    };
+    const resume=()=>{
+      if(!ctx||active)return;
+      active=true;epoch++;requestedFirst=Infinity;
+      if(intraday()){
+        off=ctx.subscribeSeries?.(ctx.symbol,'1D',b=>{
+          if(!active)return;
+          liveRow=b;acceptRows([b]);compute();
+        })||null;
+      }
+      compute();void fetchDays();
+    };
+    const suspend=()=>{
+      active=false;epoch++;pending=false;off?.();off=null;daily=[];liveRow=null;requestedFirst=Infinity;
+    };
+    return {start:(c,i)=>{ctx=c;inputs=i||{};resume()},onBars:()=>{compute();void fetchDays()},onViewport(){},
+      setInputs:i=>{inputs=i||{};compute()},suspend,resume,stop:()=>{suspend();ctx=null}};
+  }
+});
+
 const secondary=new Map(),secondaryFlights=new Map();
 const liveSecondary=new Map(),liveByID=new Map();
 function startSecondaryStream(entry){
@@ -286,7 +368,7 @@ function syncStudies(list){
     if(studies.has(s.id))continue;
     try{
       const handle=s.nativeType
-        ?chart.addNativeIndicator(s.nativeType)
+        ?chart.addNativeIndicator(s.nativeType,s.inputJSON?{inputs:JSON.parse(s.inputJSON)}:undefined)
         :chart.addIndicator(s.source,{id:s.id,title:s.title,overlay:s.placement!=='pane',
           ...(s.placement==='pane'?{pane:'new'}:{}),...(s.inputJSON?{inputs:JSON.parse(s.inputJSON)}:{})});
       studies.set(s.id,{key:studyKey(s),handle});
@@ -296,7 +378,7 @@ function syncStudies(list){
   // Volume is explicitly managed by the existing bottom toolbar. Do not
   // allow an auto-added volume pane to duplicate the selected VOL study.
   for(const h of chart.indicators()){
-    if(!studies.has(h.id)&&h.language===undefined && /volume/i.test(h.title||''))h.remove();
+    if(h.nativeType==='volume'&&![...studies.values()].some(s=>s.handle.id===h.id))h.remove();
   }
 }
 async function build(p,restoreRange=null,restoreDrawings=null){
@@ -343,7 +425,12 @@ function applyDrawingCommand(p){
   if(!chart||!p.drawingPersistence||!cmd||cmd.id===lastDrawingCommand)return;
   lastDrawingCommand=cmd.id;
   const d=chart.drawings;
-  if(['hline','trendline','polyline','ray','vline','box'].includes(cmd.action))d.setTool(cmd.action);
+  if(cmd.action==='position'){
+    // Native position quantities are underlying units, not futures lots.
+    const defaults=d.toolDefaults(),prior=defaults.position||{};
+    d.setToolDefaults({...defaults,position:{...prior,props:{...prior.props,showLossSize:false,showPrices:true}}});
+    d.setTool('position'); // target above entry = long; below = short
+  }else if(['hline','trendline','polyline','ray','vline','box','parallelchannel','datepricerange','fibretracement','text'].includes(cmd.action))d.setTool(cmd.action);
   else if(cmd.action==='cancel'){d.setTool(null);d.setMode(null)}
   else if(cmd.action==='eraser')d.setMode('eraser');
   else if(cmd.action==='undo')d.undo();
@@ -416,7 +503,7 @@ const element=document.getElementById('chart');
 // Capture coordinates before Vela handles the same gesture. No interception.
 for(const type of ['pointerdown','pointermove'])element.addEventListener(type,e=>{detailPointerX=e.clientX},{passive:true,capture:true});
 for(const type of ['touchstart','touchmove'])element.addEventListener(type,e=>{if(e.touches.length===1)detailPointerX=e.touches[0].clientX},{passive:true,capture:true});
-element.addEventListener('touchstart',e=>{start=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY,t:performance.now()}:null},{passive:true});
+element.addEventListener('touchstart',e=>{start=e.touches.length===1&&!chart?.drawings.getTool()?{x:e.touches[0].clientX,y:e.touches[0].clientY,t:performance.now()}:null},{passive:true});
 element.addEventListener('touchmove',e=>{if(e.touches.length!==1)start=null},{passive:true});
 element.addEventListener('touchcancel',()=>start=null,{passive:true});
 element.addEventListener('touchend',e=>{

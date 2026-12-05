@@ -344,6 +344,54 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
     assert.deepEqual(paneProbe.errors,[],'WMA/MACD bridge errors');
     assert.equal(paneProbe.result.length,4);
     console.log('REAL_VELA_MAIN_SUB_PANE_OK',JSON.stringify(paneProbe.result));
+    // Exercise the newly exposed indicators and drawing actions against the real pinned Vela bundle.
+    const extensionProbe=await page.evaluate(async({bars,studies})=>{
+      const selected=studies.filter(s=>['superTrend','pivotPoints','vpvr','adx','roc'].includes(s.id));
+      if(selected.length!==5)throw new Error('Native study fixtures missing');
+      const DAY=86400000,first=bars[0].time;
+      const daily=Array.from({length:10},(_,i)=>({time:first+(i-2)*DAY,open:3200,high:3300+i,low:3100,close:3200+i,volume:1000}));
+      const bridge=window.webkit.messageHandlers.qihuiVela;
+      const original=bridge.postMessage;
+      let reads=0;
+      bridge.postMessage=m=>{
+        original(m);
+        if(m.type==='secondaryHistory'&&m.timeframe==='1D'){
+          reads++;
+          setTimeout(()=>window.qihuiSecondaryHistory(m.id,daily.filter(b=>b.time<=bars.at(-1).time),false),0);
+        }
+      };
+      const delay=ms=>new Promise(r=>setTimeout(r,ms));
+      const until=async(pred,label)=>{
+        const deadline=Date.now()+10000;
+        while(!pred()){if(Date.now()>deadline)throw new Error(label);await delay(30)}
+      };
+      try{
+        const p={...current,symbol:'SHFE.ag2702',timeframe:'15',bars,secondaryHistory:true,
+          studies:selected,drawingPersistence:true,drawingDocument:null,drawingCommand:null};
+        await window.qihuiUpdate(p);
+        await until(()=>selected.every(s=>chart.indicators().some(h=>h.nativeType===s.nativeType)),'Native handles missing');
+        const owner=chart;
+        const handles=owner.indicators();
+        const pivot=handles.find(h=>h.nativeType==='qihui.pivot');
+        await until(()=>reads>0&&owner.inspect().indicators.some(m=>m.id===pivot.id&&m.series>=7),'Real pivot model missing');
+        if(!handles.some(h=>h.nativeType==='vpvr'))throw new Error('VPVR removed by auto-volume cleanup');
+        for(const action of ['parallelchannel','datepricerange','position','fibretracement','text']){
+          await window.qihuiUpdate({...p,drawingCommand:{id:'extension-'+action,action}});
+          if(owner.drawings.getTool()!==action)throw new Error('Drawing tool unavailable: '+action);
+        }
+        if(owner.drawings.toolDefaults().position.props.showLossSize!==false)throw new Error('Generic quantity label exposed');
+        await window.qihuiUpdate({...p,drawingCommand:{id:'extension-cancel',action:'cancel'}});
+        if(owner.drawings.getTool()!=null)throw new Error('Drawing cancellation failed');
+        await window.qihuiUpdate({...p,studies:[]});
+        if(owner.indicators().some(h=>selected.some(s=>s.nativeType===h.nativeType)))throw new Error('Native study disable failed');
+        if(chart!==owner)throw new Error('Native feature toggle recreated chart');
+        return {reads,count:selected.length,errors:window.nativeEvents.filter(e=>e.type==='error')};
+      }finally{bridge.postMessage=original}
+    },{bars,studies});
+    assert.equal(extensionProbe.count,5);
+    assert.ok(extensionProbe.reads>0);
+    assert.deepEqual(extensionProbe.errors,[],'Native extension bridge errors');
+    console.log('REAL_VELA_NATIVE_EXTENSIONS_OK',extensionProbe);
     const models=await page.evaluate(async({studies,bars})=>{
       const output=[];
       for(const study of studies){

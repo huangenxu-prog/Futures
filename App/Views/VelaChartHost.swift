@@ -44,11 +44,15 @@ struct VelaChartHost: View {
     private var payload:VelaPayload {
         let dark=scheme == .dark
         let mode=ThemeAppearancePreferences.resolve(ThemePalette.storedMode,light:!dark)
-        return .init(symbol:symbol,timeframe:timeframe,bars:window.map(VelaBar.init),studies:settings.velaStudies(for:mode),
+        let allowSecondary = !isReplay && isInteractive && scene == .active
+        let studies=settings.velaStudies(for:mode).filter {
+            period >= 86400 || allowSecondary || $0.id != ChartIndicatorKind.pivotPoints.rawValue
+        }
+        return .init(symbol:symbol,timeframe:timeframe,bars:window.map(VelaBar.init),studies:studies,
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:candleAppearance.hollow,
             up:VelaColor.css(candleAppearance.up,dark:dark),
             down:VelaColor.css(candleAppearance.down,dark:dark),
-            background:VelaColor.css(backgroundStyle.chart,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),secondaryHistory:!isReplay && isInteractive && scene == .active,viewportProbe:viewportProbe,hostAttribution:true,drawingCommand:drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode)
+            background:VelaColor.css(backgroundStyle.chart,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),secondaryHistory:allowSecondary,viewportProbe:viewportProbe,hostAttribution:true,drawingCommand:drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode)
     }
     var body:some View {
         VStack(spacing:0) {
@@ -149,6 +153,13 @@ struct VelaChartHost: View {
                 Button("射线",systemImage:"arrow.up.right"){chooseDrawing("ray")}
                 Button("垂直线",systemImage:"line.vertical"){chooseDrawing("vline")}
                 Button("矩形",systemImage:"rectangle"){chooseDrawing("box")}
+                Button("平行通道",systemImage:"line.diagonal"){chooseDrawing("parallelchannel")}
+                Button("价格区间测量",systemImage:"ruler"){chooseDrawing("datepricerange")}
+                Button("黄金分割",systemImage:"line.horizontal.3"){chooseDrawing("fibretracement")}
+                Button("文字标注",systemImage:"textformat"){chooseDrawing("text")}
+            }
+            Section("多空测算 · 仅价差及盈亏比，不计算手数") {
+                Button("多空仓位测算（上多下空）",systemImage:"arrow.up.arrow.down"){chooseDrawing("position")}
             }
             Section {
                 Button("取消画线",systemImage:"cursorarrow"){chooseDrawing("cancel")}
@@ -410,15 +421,19 @@ struct VelaSurface:UIViewRepresentable {
 
 
 /// Both parameter editors use the same Vela renderer/worker and real exchange
-/// timestamps as the live chart. No market subscriptions or drawing toolbar in previews.
+/// timestamps as the live chart. Only the built-in Pivot preview opts into secondary history.
 struct VelaIndicatorPreview: View {
     let market:PineChartSnapshot
     let studies:[VelaStudy]
+    let allowSecondaryHistory:Bool
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var scene
     private var candleAppearance=CandleAppearanceStyle()
     @State private var error:String?
     private var backgroundStyle=MarketBackgroundStyle()
-    init(market:PineChartSnapshot,studies:[VelaStudy]){self.market=market;self.studies=studies}
+    init(market:PineChartSnapshot,studies:[VelaStudy],allowSecondaryHistory:Bool=false){
+        self.market=market;self.studies=studies;self.allowSecondaryHistory=allowSecondaryHistory
+    }
     private var timeframe:String {
         switch market.period {
         case 86400:return "1D"
@@ -429,11 +444,13 @@ struct VelaIndicatorPreview: View {
     }
     private var payload:VelaPayload {
         let dark=scheme == .dark
+        let secondary=allowSecondaryHistory && scene == .active
+        let visibleStudies=studies.filter { !allowSecondaryHistory || secondary || $0.id != ChartIndicatorKind.pivotPoints.rawValue }
         return .init(symbol:market.symbol,timeframe:timeframe,bars:market.bars.map(VelaBar.init),
-            studies:studies,tick:market.tick,multiplier:market.multiplier,dark:dark,hollow:candleAppearance.hollow,
+            studies:visibleStudies,tick:market.tick,multiplier:market.multiplier,dark:dark,hollow:candleAppearance.hollow,
             up:VelaColor.css(candleAppearance.up,dark:dark),
             down:VelaColor.css(candleAppearance.down,dark:dark),
-            background:VelaColor.css(backgroundStyle.chart,dark:dark),drawingToolbar:false,hostAttribution:true,downHollow:candleAppearance.downHollow)
+            background:VelaColor.css(backgroundStyle.chart,dark:dark),drawingToolbar:false,secondaryHistory:secondary,hostAttribution:true,downHollow:candleAppearance.downHollow)
     }
     var body:some View {
         VStack(spacing:4) {

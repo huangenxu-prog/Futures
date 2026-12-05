@@ -49,9 +49,9 @@ struct BuiltInIndicatorEditor:View {
     @ViewBuilder private var previewSection:some View {
         if let market, !market.bars.isEmpty, draft.isValid {
             let studies:[VelaStudy]=previewSettings.velaStudies(for:appearanceMode)
-            let height:CGFloat=(type != nil || kind == .boll || kind == .sar) ? 170 : 250
+            let height:CGFloat=(type != nil || kind.map{ChartDisplaySettings.mainKinds.contains($0)} == true) ? 170 : 250
             Text("效果预览").font(.subheadline.weight(.semibold)).foregroundStyle(MarketPalette.muted)
-            VelaIndicatorPreview(market:market,studies:studies).frame(height:height)
+            VelaIndicatorPreview(market:market,studies:studies,allowSecondaryHistory:kind == .pivotPoints && market.period < 86400).frame(height:height)
         }
     }
     private func add(_ type:MovingAverageType) {
@@ -129,8 +129,47 @@ struct BuiltInIndicatorEditor:View {
             Stepper("D：\(draft.kdjD)",value:$draft.kdjD,in:2...500)
         case .atr: Stepper("周期：\(draft.atrPeriod)",value:$draft.atrPeriod,in:2...500)
         case .volume: Stepper("成交量均线：\(draft.volumeMA)",value:$draft.volumeMA,in:2...500)
+        case .superTrend:
+            Stepper("ATR周期：\(draft.superTrendPeriod)",value:$draft.superTrendPeriod,in:1...500)
+            HStack { Text("ATR倍数"); Spacer(); TextField("倍数",value:$draft.superTrendFactor,format:.number).keyboardType(.decimalPad).frame(width:72) }
+            ColorPicker("多头线",selection:nativeColorBinding("supertrend.upColor"),supportsOpacity:false)
+            ColorPicker("空头线",selection:nativeColorBinding("supertrend.downColor"),supportsOpacity:false)
+        case .pivotPoints:
+            Text("经典枢轴点：分钟图使用上一交易日日线；日线及以上使用上一根已完成K线。").font(.caption).foregroundStyle(.secondary)
+            ColorPicker("中轴P",selection:nativeColorBinding("pivot.pivotColor"),supportsOpacity:false)
+            ColorPicker("压力线",selection:nativeColorBinding("pivot.resistanceColor"),supportsOpacity:false)
+            ColorPicker("支撑线",selection:nativeColorBinding("pivot.supportColor"),supportsOpacity:false)
+        case .vpvr:
+            Stepper("价格分层：\(draft.vpvrRows)",value:$draft.vpvrRows,in:2...400)
+            Stepper("宽度：\(draft.vpvrWidth)%",value:$draft.vpvrWidth,in:5...90)
+            Stepper("价值区域：\(draft.vpvrValueArea)%",value:$draft.vpvrValueArea,in:0...100)
+            Toggle("显示POC",isOn:$draft.vpvrShowPOC)
+            ColorPicker("上涨成交量",selection:nativeColorBinding("vpvr.upColor"),supportsOpacity:false)
+            ColorPicker("下跌成交量",selection:nativeColorBinding("vpvr.downColor"),supportsOpacity:false)
+            Text("根据可视K线估算成交量价格分布，非逐笔成交分布。").font(.caption).foregroundStyle(.secondary)
+        case .adx:
+            Stepper("DI周期：\(draft.adxDILength)",value:$draft.adxDILength,in:1...500)
+            Stepper("ADX平滑：\(draft.adxSmoothing)",value:$draft.adxSmoothing,in:1...500)
+            HStack { Text("趋势参考值"); Spacer(); TextField("数值",value:$draft.adxThreshold,format:.number).keyboardType(.decimalPad).frame(width:72) }
+            ColorPicker("+DI",selection:nativeColorBinding("adx.plusDiColor"),supportsOpacity:false)
+            ColorPicker("-DI",selection:nativeColorBinding("adx.minusDiColor"),supportsOpacity:false)
+            ColorPicker("ADX",selection:nativeColorBinding("adx.adxColor"),supportsOpacity:false)
+        case .roc:
+            Stepper("周期：\(draft.rocPeriod)",value:$draft.rocPeriod,in:1...500)
+            ColorPicker("正值",selection:nativeColorBinding("roc.bullColor"),supportsOpacity:false)
+            ColorPicker("负值",selection:nativeColorBinding("roc.bearColor"),supportsOpacity:false)
+            ColorPicker("零值",selection:nativeColorBinding("roc.color"),supportsOpacity:false)
         default: Text("无需额外参数").font(.caption).foregroundStyle(.secondary)
         }
+    }
+
+    private func nativeColorBinding(_ key:String)->Binding<Color> {
+        Binding(get:{
+            let c=draft.nativeIndicatorColor(key,mode:appearanceMode)
+            return Color(red:c.red,green:c.green,blue:c.blue)
+        },set:{
+            if let n=CandleAppearance.rgb($0){draft.nativeIndicatorColors[key]=String(format:"%06X",n)}
+        })
     }
 
     private func macdBinding(_ role: MACDColorRole) -> Binding<Color> {
