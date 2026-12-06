@@ -193,26 +193,23 @@ struct ImmersiveIndicatorMenu: View {
     var body: some View {
         Menu {
             Section("指标选择") {
-                ForEach(MovingAverageType.allCases) { type in
+                ForEach(MovingAverageType.allCases.filter { settings.toolbarAverages.contains($0) }) { type in
                     Button {
-                        settings.setToolbarAverage(type, true)
                         settings.toggleAverageGroup(type)
                     } label: {
                         selection(type.title, enabled: settings.activeAverages.contains(type))
                     }
                 }
-                ForEach(ChartDisplaySettings.mainKinds + ChartDisplaySettings.subKinds) { kind in
+                ForEach((ChartDisplaySettings.mainKinds + ChartDisplaySettings.subKinds).filter { settings.toolbarKinds.contains($0) }) { kind in
                     Button {
-                        settings.setToolbarKind(kind, true)
                         settings = settings.toggle(kind)
                     } label: {
                         selection(kind.title, enabled: settings.enabled.contains(kind))
                     }
                 }
-                ForEach(settings.formulas) { formula in
+                ForEach(settings.formulas.filter { settings.toolbarFormulas.contains($0.id) }) { formula in
                     Button {
                         guard let index = settings.formulas.firstIndex(where: { $0.id == formula.id }) else { return }
-                        settings.setToolbarFormula(formula.id, true)
                         settings.formulas[index].enabled.toggle()
                     } label: {
                         selection(formula.name, enabled: formula.enabled)

@@ -7,6 +7,7 @@ struct IndicatorSettingsView: View {
     @State private var route:Route?
     private var backgroundStyle=MarketBackgroundStyle()
     let pineMarket: PineChartSnapshot?
+    let toolbarVisibilityOnly: Bool
     let onSave:(ChartDisplaySettings)->Void
     var onExit:(()->Void)?=nil
     private enum Route:Hashable {
@@ -15,9 +16,10 @@ struct IndicatorSettingsView: View {
         case formula(UUID)
         case newFormula
     }
-    init(settings:ChartDisplaySettings,pineMarket:PineChartSnapshot?=nil,onExit:(()->Void)?=nil,onSave:@escaping(ChartDisplaySettings)->Void) {
+    init(settings:ChartDisplaySettings,pineMarket:PineChartSnapshot?=nil,toolbarVisibilityOnly:Bool=false,onExit:(()->Void)?=nil,onSave:@escaping(ChartDisplaySettings)->Void) {
         _draft=State(initialValue:settings)
         self.pineMarket=pineMarket
+        self.toolbarVisibilityOnly=toolbarVisibilityOnly
         self.onExit=onExit
         self.onSave=onSave
     }
@@ -31,19 +33,22 @@ struct IndicatorSettingsView: View {
             List {
                 Section {
                     ForEach(MovingAverageType.allCases) { type in
-                        row(type.title,detail:description(type)+" · 主图",visible:Binding(get:{draft.activeAverages.contains(type)},set:{ active in
+                        row(type.title,detail:description(type)+" · 主图",visible:Binding(get:{toolbarVisibilityOnly ? draft.toolbarAverages.contains(type) : draft.activeAverages.contains(type)},set:{ active in
+                            if toolbarVisibilityOnly { draft.setToolbarAverage(type,active);return }
                             if active { draft.setToolbarAverage(type,true);draft.activeAverages.insert(type) }
                             else { draft.activeAverages.remove(type) }
                         })) { route = .average(type) }
                     }
                     ForEach(ChartDisplaySettings.mainKinds+ChartDisplaySettings.subKinds) { kind in
-                        row(kind.title,detail:ChartDisplaySettings.mainKinds.contains(kind) ? "主图":"副图",visible:Binding(get:{draft.enabled.contains(kind)},set:{ active in
+                        row(kind.title,detail:ChartDisplaySettings.mainKinds.contains(kind) ? "主图":"副图",visible:Binding(get:{toolbarVisibilityOnly ? draft.toolbarKinds.contains(kind) : draft.enabled.contains(kind)},set:{ active in
+                            if toolbarVisibilityOnly { draft.setToolbarKind(kind,active);return }
                             if active { draft.setToolbarKind(kind,true);draft.enabled.insert(kind) }
                             else { draft.enabled.remove(kind) }
                         })) { route = .builtIn(kind) }
                     }
                     ForEach(draft.formulas) { formula in
-                        row(formula.name,detail:placementLabel(formula),visible:Binding(get:{draft.formulas.first(where:{$0.id==formula.id})?.enabled ?? false},set:{active in
+                        row(formula.name,detail:placementLabel(formula),visible:Binding(get:{toolbarVisibilityOnly ? draft.toolbarFormulas.contains(formula.id) : (draft.formulas.first(where:{$0.id==formula.id})?.enabled ?? false)},set:{active in
+                            if toolbarVisibilityOnly { draft.setToolbarFormula(formula.id,active);return }
                             if let index=draft.formulas.firstIndex(where:{$0.id==formula.id}) {
                                 if active { draft.setToolbarFormula(formula.id,true) }
                                 draft.formulas[index].enabled=active
@@ -51,7 +56,7 @@ struct IndicatorSettingsView: View {
                         })) { route = .formula(formula.id) }
                             .swipeActions { Button("删除",role:.destructive) { draft.formulas.removeAll{$0.id==formula.id};draft.toolbarFormulas.remove(formula.id) } }
                     }
-                } footer:{Text("开关控制绘制状态。启用时自动加入K线底栏，点击指标名称可修改参数。")}
+                } footer:{Text(toolbarVisibilityOnly ? "开关控制前台指标菜单；绘制状态在前台选择，点击指标名称可修改参数。" : "开关控制绘制状态。启用时自动加入K线底栏，点击指标名称可修改参数。")}
             }.listStyle(.plain).scrollContentBackground(.hidden)
                 .contentMargins(.top,0,for:.scrollContent)
                 .listSectionSpacing(0)

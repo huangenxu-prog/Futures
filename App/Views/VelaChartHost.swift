@@ -92,7 +92,7 @@ struct VelaChartHost: View {
         }
         .onChange(of:settings){_,s in s.save()}
         .sheet(isPresented:$showingIndicatorSettings){
-            IndicatorSettingsView(settings:settings,pineMarket:market){settings=$0}
+            IndicatorSettingsView(settings:settings,pineMarket:market,toolbarVisibilityOnly:immersiveControls != nil){settings=$0}
         }
         .onDisappear{feed.detach(owner:owner)}
         .confirmationDialog("清空当前合约画线？",isPresented:$confirmClearDrawings,titleVisibility:.visible){

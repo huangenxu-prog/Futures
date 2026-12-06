@@ -481,7 +481,7 @@ private struct InstrumentDetailPage: View {
                 .environment(\.qihuiInPageStack, false)
         }
         .sheet(isPresented: $showNoChartIndicators) {
-            IndicatorSettingsView(settings: ChartDisplaySettings.load()) { idleIndicatorSettings = $0 }
+            IndicatorSettingsView(settings: ChartDisplaySettings.load(), toolbarVisibilityOnly: true) { idleIndicatorSettings = $0 }
                 .environment(\.qihuiInPageStack, false)
         }
         .fullScreenCover(isPresented: $showTermStructure) {
