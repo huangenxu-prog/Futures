@@ -550,7 +550,10 @@ struct LightMarketView: View {
         let movement = quoteAppearance.movement(change, neutral: ImmersivePalette.ink)
         let label = ImmersivePalette.contractLabel(symbol: q?.code ?? item.id, month: q?.month)
         let changeLabel = change.map { ($0 > 0 ? "+" : "") + $0.formatted() } ?? "--"
-        return HStack(spacing: 14) {
+        return Button {
+            detailSelection = DetailSelection(instrument: item, sequence: immersiveSequence)
+        } label: {
+            HStack(spacing: 14) {
             ExchangeLetterBadge(instrument: item)
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.name + (q.map { " " + $0.month } ?? ""))
@@ -571,11 +574,10 @@ struct LightMarketView: View {
             }
             .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
         }
-        .frame(height: 62)
-        .contentShape(Rectangle())
-        .onTapGesture { detailSelection = DetailSelection(instrument: item, sequence: immersiveSequence) }
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { detailSelection = DetailSelection(instrument: item, sequence: immersiveSequence) }
+            .frame(height: 62)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
         .accessibilityIdentifier("immersive.home." + item.id)
     }
 

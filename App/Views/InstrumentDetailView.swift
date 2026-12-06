@@ -40,7 +40,6 @@ struct InstrumentDetailView: View {
         }
         .id(instrument.id)
         .padding(.top, immersive ? -8 : 0)
-        .ignoresSafeArea(.container, edges: immersive ? .bottom : [])
         .background((immersive ? ImmersivePalette.chart : (ThemePalette.storedMode == "light" ? backgroundStyle.raised : backgroundStyle.surface)).ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { NotificationCenter.default.post(name: .qihuiDetailVisibility, object: true) }
@@ -564,59 +563,66 @@ private struct InstrumentDetailPage: View {
     }
 
     private var immersiveHeader: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 11) {
-                Button { showTermStructure = true } label: {
-                    HStack(spacing: 8) {
-                        ExchangeLetterBadge(instrument: instrument, size: 23)
-                        Text(instrument.name + (selectedContract?.month ?? quote?.month ?? ""))
-                            .font(.system(size: 16, weight: .regular))
-                            .lineLimit(1).minimumScaleFactor(0.7)
-                        Image(systemName: "chevron.down").font(.system(size: 11, weight: .regular))
-                    }.frame(height: 28).contentShape(Rectangle())
-                }
-                .accessibilityLabel("期限结构")
-                .accessibilityIdentifier("detail.contract." + instrument.id)
-                Rectangle().fill(ImmersivePalette.divider).frame(width: 0.5, height: 18)
-                Menu {
-                    ForEach(QihuiPeriods.all, id: \.self) { item in
-                        Button { period = item } label: {
-                            if period == item { Label(immersivePeriodLabel(item), systemImage: "checkmark") }
-                            else { Text(immersivePeriodLabel(item)) }
-                        }
+        // The optional quote facts occupy the right side of the SAME fixed
+        // header. Toggling them must never move the plot or create a third row.
+        HStack(spacing: 4) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 7) {
+                    Button { showTermStructure = true } label: {
+                        HStack(spacing: 6) {
+                            ExchangeLetterBadge(instrument: instrument, size: 20)
+                            Text(instrument.name + (selectedContract?.month ?? quote?.month ?? ""))
+                                .font(.system(size: 15, weight: .regular))
+                                .lineLimit(1).minimumScaleFactor(0.7)
+                        }.frame(height: 22).contentShape(Rectangle())
                     }
-                } label: {
-                    HStack(spacing: 5) {
-                        Text(immersivePeriodLabel(period)).font(.system(size: 16, weight: .regular))
-                        Image(systemName: "chevron.down").font(.system(size: 11, weight: .regular))
-                    }.frame(height: 28)
-                }.accessibilityLabel("选择周期")
-                Spacer(minLength: 0)
-            }
-            .foregroundStyle(ImmersivePalette.ink)
-            .accessibilityAction(named: "返回") { goBack() }
-            HStack(spacing: 8) {
-                Text(currentLast?.formatted() ?? "--").font(.system(size: 18, weight: .regular))
-                Text(displayedChange.map { ($0 > 0 ? "+" : "") + $0.formatted() } ?? "--")
-                    .font(.system(size: 16, weight: .regular))
-                Text("(" + changeText + ")").font(.system(size: 16, weight: .regular))
-            }.foregroundStyle(changeColor).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
-            HStack(spacing: 8) {
-                Button {
-                    showStatistics.toggle()
-                } label: {
-                    Image(systemName: showStatistics ? "chevron.up" : "chevron.down")
+                    .accessibilityLabel("期限结构")
+                    .accessibilityIdentifier("detail.contract." + instrument.id)
+                    Rectangle().fill(ImmersivePalette.divider).frame(width: 0.5, height: 14)
+                    Menu {
+                        ForEach(QihuiPeriods.all, id: \.self) { item in
+                            Button { period = item } label: {
+                                if period == item { Label(immersivePeriodLabel(item), systemImage: "checkmark") }
+                                else { Text(immersivePeriodLabel(item)) }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(immersivePeriodLabel(period)).font(.system(size: 14, weight: .regular))
+                            Image(systemName: "chevron.down").font(.system(size: 9, weight: .regular))
+                        }.lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                        .frame(height: 22)
+                    }.accessibilityLabel("选择周期")
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(ImmersivePalette.ink)
+                .accessibilityAction(named: "返回") { goBack() }
+                HStack(spacing: 5) {
+                    Text(currentLast?.formatted() ?? "--").font(.system(size: 16, weight: .regular))
+                    Text(displayedChange.map { ($0 > 0 ? "+" : "") + $0.formatted() } ?? "--")
                         .font(.system(size: 14, weight: .regular))
-                        .foregroundStyle(ImmersivePalette.ink)
-                        .frame(width: 32, height: 28)
-                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(ImmersivePalette.muted.opacity(0.5), lineWidth: 0.7))
-                        .frame(minHeight: 28).contentShape(Rectangle())
-                }.accessibilityLabel(showStatistics ? "收起行情明细" : "展开行情明细")
-                if showStatistics { immersiveStatistics }
-                Spacer(minLength: 0)
+                    Text("(" + changeText + ")").font(.system(size: 14, weight: .regular))
+                }.foregroundStyle(changeColor).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.65)
             }
-        }.buttonStyle(.plain)
-            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 3) {
+                immersiveStatistics
+                    .opacity(showStatistics ? 1 : 0)
+                    .accessibilityHidden(!showStatistics)
+                Button { showStatistics.toggle() } label: {
+                    Image(systemName: showStatistics ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 10, weight: .regular))
+                        .foregroundStyle(ImmersivePalette.ink)
+                        .frame(width: 22, height: 44)
+                        .contentShape(Rectangle())
+                }.accessibilityLabel(showStatistics ? "收起行情明细" : "展开行情明细")
+            }.frame(width: 115)
+        }
+        .buttonStyle(.plain)
+        .frame(height: 46)
+        .padding(.horizontal, 12)
+        .accessibilityIdentifier("immersive.detail.header")
     }
 
     private var immersiveStatistics: some View {
@@ -625,10 +631,22 @@ private struct InstrumentDetailPage: View {
         let interest = selectedContract == nil ? current?.interest : exact?.interest ?? selectedContract?.interest
         let added = selectedContract == nil ? current?.interestChange : exact?.interestChange ?? selectedContract?.interestChange
         let volume = selectedContract == nil ? current?.volume : exact?.volume ?? selectedContract?.volume
-        return HStack(spacing: 9) {
-            smallQuote("持仓", CompactMarketQuantity.format(interest), ImmersivePalette.ink)
-            smallQuote("增仓", added?.formatted() ?? "--", ImmersivePalette.ink)
-            smallQuote("成交", CompactMarketQuantity.format(volume), ImmersivePalette.ink)
+        return VStack(spacing: 1) {
+            immersiveStatistic("持仓", CompactMarketQuantity.format(interest))
+            immersiveStatistic("成交", CompactMarketQuantity.format(volume))
+            immersiveStatistic("增仓", added?.formatted() ?? "--")
+        }
+        .font(.system(size: 10.5, weight: .regular))
+        .monospacedDigit()
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    private func immersiveStatistic(_ title: String, _ value: String) -> some View {
+        HStack(spacing: 4) {
+            Text(title).foregroundStyle(ImmersivePalette.muted).fixedSize()
+            Spacer(minLength: 0)
+            Text(value).foregroundStyle(ImmersivePalette.ink)
+                .lineLimit(1).minimumScaleFactor(0.75)
         }
     }
 

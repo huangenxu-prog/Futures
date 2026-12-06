@@ -176,8 +176,9 @@ struct ImmersiveDetailControls {
         }
         .frame(height: 42)
         .padding(.horizontal, 23)
-        .padding(.top, 3)
-        .padding(.bottom, 18)
+        .padding(.top, 4)
+        .padding(.bottom, 0)
+        .accessibilityIdentifier("immersive.detail.toolbar")
     }
 }
 

@@ -474,6 +474,7 @@ function installHistoryPaging(owner,initial){
 }
 async function build(p,restoreRange=null,restoreDrawings=null){
   hideDetailOHLC();detailPointerX=null;
+  paneContact=null;panePointers.clear();start=null;
   if(chart){chart.destroy();chart=null}
   drawingEditOwner=null;
   subscribers.clear();studies.clear();
@@ -496,6 +497,9 @@ async function build(p,restoreRange=null,restoreDrawings=null){
   // Verify actual chart data was accepted, not merely that ready() resolved.
   if(typeof chart.getVisibleRange==='function'&&!chart.getVisibleRange())throw new Error('Vela 未收到有效K线');
   settings(p);syncStudies(p.studies);
+  // Immersive touch resizing is direction- and hold-gated by the host.
+  // Disable immediate separator dragging only here, avoiding double ownership.
+  if(p.immersiveNavigation)chart.renderer.set('paneResize',false);
   installHistoryPaging(chart,p);
   // Restore the official document before listening for user edits. Every
   // closure is bound to its chart and symbol, never the mutable global symbol.
@@ -642,7 +646,114 @@ element.addEventListener('touchend',e=>{
      a.movedAt!==null&&a.movedAt<=200&&dx>=65&&dx>Math.abs(dy)*2.5){
     post('back',{});return;
   }
-  if(a.axis==='vertical'&&performance.now()-a.t<700&&Math.abs(dy)>=100&&Math.abs(dy)>a.maxX*2.5)
+  if(a.axis==='vertical'&&(!current?.immersiveNavigation||a.movedAt<250)&&performance.now()-a.t<700&&Math.abs(dy)>=100&&Math.abs(dy)>a.maxX*2.5)
     post('swipe',{direction:dy<0?1:-1});
 },{passive:true,capture:true});
+// Immersive held vertical drag. Use the public pane control surface; no
+// vendor patch, indicator rebuild, new chart, or data/price scale mutation.
+const paneHoldMS=250,paneMoveSlop=12,paneMinHeight=40;
+let paneContact=null,panePointers=new Set(),paneCancelling=false;
+function paneResizeSnapshot(owner,x,y,surface){
+  if(!owner?.panes?.supported)return null;
+  const rect=surface.getBoundingClientRect();
+  const hostStyle=getComputedStyle(element);
+  const gutter=parseFloat(hostStyle.getPropertyValue('--vela-scale-gutter'));
+  const height=rect.height-22;
+  if(!Number.isFinite(gutter)||height<=0||x<rect.left||x>=rect.right-gutter||
+     y<rect.top||y>=rect.top+height)return null;
+  const panes=owner.panes.list().slice().sort((a,b)=>a.order-b.order);
+  if(panes.length<2||panes.some(p=>p.maximized))return null;
+  const expanded=panes.filter(p=>!p.collapsed);
+  if(expanded.length<2||expanded.some(p=>!Number.isFinite(p.heightWeight)||p.heightWeight<=0))return null;
+  const flexible=height-(panes.length-expanded.length)*26;
+  const weight=expanded.reduce((sum,p)=>sum+p.heightWeight,0);
+  if(flexible<=0||weight<=0)return null;
+  const entries=[];let top=rect.top;
+  for(const p of panes){
+    const h=p.collapsed?26:flexible*p.heightWeight/weight;
+    entries.push({...p,top,height:h});top+=h;
+  }
+  const at=entries.findIndex(p=>y>=p.top&&y<p.top+p.height&&!p.collapsed);
+  if(at<0)return null;
+  // Touch the main pane to resize against the first expanded study.
+  // Touch a study to resize it against its preceding expanded neighbor.
+  let upper=entries.slice(0,at).reverse().find(p=>!p.collapsed);
+  let lower=entries[at];
+  if(!upper){upper=lower;lower=entries.slice(at+1).find(p=>!p.collapsed)}
+  if(!upper||!lower||upper.id===lower.id)return null;
+  const span=upper.height+lower.height,total=upper.heightWeight+lower.heightWeight;
+  if(span<2*paneMinHeight)return null;
+  return {upper:upper.id,lower:lower.id,span,total,initial:upper.height,
+    signature:panes.map(p=>[p.id,p.collapsed,p.maximized].join(':')).join('|')};
+}
+function movePaneContact(a,y){
+  if(chart!==a.owner||!a.split)return;
+  const s=a.split,signature=a.owner.panes.list().slice().sort((x,y)=>x.order-y.order)
+    .map(p=>[p.id,p.collapsed,p.maximized].join(':')).join('|');
+  if(signature!==s.signature)return;
+  const next=Math.max(paneMinHeight,Math.min(s.span-paneMinHeight,s.initial+y-a.y));
+  if(Math.abs(next-(a.lastHeight??s.initial))<1)return;
+  a.lastHeight=next;
+  const above=s.total*next/s.span;
+  a.owner.panes.setHeightWeight(s.upper,above);
+  a.owner.panes.setHeightWeight(s.lower,s.total-above);
+}
+function eatPanePointer(e){e.preventDefault();e.stopImmediatePropagation()}
+element.addEventListener('pointerdown',e=>{
+  if(!current?.immersiveNavigation||e.pointerType!=='touch')return;
+  // Menus, indicator legends and other DOM controls keep their own input.
+  if(paneContact?.locked){panePointers.add(e.pointerId);eatPanePointer(e);return}
+  if(e.target?.tagName!=='CANVAS'||e.target.style.touchAction!=='none')return;
+  panePointers.add(e.pointerId);
+  if(panePointers.size!==1||drawingOwnsGesture(chart)){paneContact=null;return}
+  const split=paneResizeSnapshot(chart,e.clientX,e.clientY,e.target);
+  paneContact=split?{owner:chart,surface:e.target,id:e.pointerId,x:e.clientX,y:e.clientY,
+    t:performance.now(),split,axis:null,locked:false}:null;
+},{capture:true});
+element.addEventListener('pointermove',e=>{
+  const a=paneContact;
+  if(!a)return;
+  if(a.locked&&e.pointerId!==a.id){eatPanePointer(e);return}
+  if(e.pointerId!==a.id||chart!==a.owner)return;
+  if(!a.locked){
+    if(panePointers.size!==1||drawingOwnsGesture(chart)){paneContact=null;return}
+    const dx=e.clientX-a.x,dy=e.clientY-a.y;
+    if(Math.max(Math.abs(dx),Math.abs(dy))<paneMoveSlop)return;
+    if(performance.now()-a.t<paneHoldMS||Math.abs(dy)<=Math.abs(dx)*2.5){
+      // First meaningful motion irrevocably belongs to the normal renderer.
+      paneContact=null;return;
+    }
+    a.locked=true;start=null;
+    // End the renderer's pending pan/crosshair once, then retain this pointer
+    // for the host resize. Real multi-touch before this decision stays native.
+    paneCancelling=true;
+    try{
+      a.surface.dispatchEvent(new PointerEvent('pointercancel',{pointerId:e.pointerId,
+        pointerType:'touch',isPrimary:e.isPrimary,clientX:e.clientX,clientY:e.clientY,bubbles:true}));
+      try{a.surface.setPointerCapture(e.pointerId)}catch{}
+    }finally{paneCancelling=false}
+    hideDetailOHLC();
+    post('crosshair',{time:null});
+  }
+  eatPanePointer(e);movePaneContact(a,e.clientY);
+},{capture:true});
+function finishPanePointer(e){
+  if(paneCancelling)return;
+  if(e.pointerType!=='touch')return;
+  panePointers.delete(e.pointerId);
+  const a=paneContact;
+  if(!a)return;
+  if(a.locked){
+    eatPanePointer(e);
+    if(e.type==='pointerup'&&e.pointerId===a.id)movePaneContact(a,e.clientY);
+    if(e.pointerId===a.id){
+      try{a.surface.releasePointerCapture(e.pointerId)}catch{}
+      a.finished=true;
+    }
+    if(panePointers.size===0)paneContact=null;
+  }else if(e.pointerId===a.id)paneContact=null;
+}
+element.addEventListener('pointerup',finishPanePointer,{capture:true});
+element.addEventListener('pointercancel',finishPanePointer,{capture:true});
+window.addEventListener('blur',()=>{paneContact=null;panePointers.clear();start=null});
 window.addEventListener('unhandledrejection',e=>post('error',{message:String(e.reason)}));

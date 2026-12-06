@@ -43,6 +43,39 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
     await page.evaluate(()=>{window.nativeEvents=[];window.webkit={messageHandlers:{qihuiVela:{postMessage:m=>window.nativeEvents.push(m)}}}});
     for(const file of ['vela.global.min.js','vela-pinets.global.min.js'])await page.addScriptTag({path:path.resolve('ChartAssets/Vela',file)});
     await page.addScriptTag({path:path.resolve('ChartAssets/Vela/bridge.js')});
+    const resizeProbe=await page.evaluate(async({bars,studies})=>{
+      const macd=studies.find(s=>s.title==='MACD');
+      if(!macd)throw new Error('MACD fixture missing');
+      const p={symbol:'CZCE.MA701',timeframe:'15',bars,studies:[macd],tick:1,dark:true,hollow:true,
+        up:'#ff0000',down:'#00ff00',background:'#000000',drawingToolbar:false,compactDetail:true,
+        drawingPersistence:true,immersiveNavigation:true};
+      await window.qihuiUpdate(p);
+      const owner=chart,delay=ms=>new Promise(r=>setTimeout(r,ms));
+      const deadline=Date.now()+10000;
+      while(owner.panes.list().length<2){if(Date.now()>deadline)throw new Error('Resize study pane missing');await delay(25)}
+      const surface=[...document.querySelectorAll('#chart canvas')].find(c=>c.style.touchAction==='none');
+      if(!surface)throw new Error('Native input canvas missing');
+      const box=surface.getBoundingClientRect(),x=box.left+box.width*.4,y=box.top+box.height*.35;
+      const weights=()=>owner.panes.list().map(p=>p.heightWeight);
+      const pointer=(type,id,x,y)=>surface.dispatchEvent(new PointerEvent(type,{pointerId:id,pointerType:'touch',
+        isPrimary:id===1,button:0,buttons:type==='pointerup'?0:1,clientX:x,clientY:y,bubbles:true,cancelable:true}));
+      const before=weights();
+      pointer('pointerdown',1,x,y);await delay(300);
+      pointer('pointermove',1,x,y-75);pointer('pointerup',1,x,y-75);await delay(50);
+      const after=weights();
+      if(!(after[0]<before[0]&&after[1]>before[1]))throw new Error('Held vertical drag did not resize '+JSON.stringify({before,after}));
+      if(Math.abs(before.reduce((a,b)=>a+b,0)-after.reduce((a,b)=>a+b,0))>1e-6||chart!==owner)
+        throw new Error('Pane total or chart identity changed');
+      pointer('pointerdown',1,x,y);pointer('pointermove',1,x,y+80);pointer('pointerup',1,x,y+80);
+      if(JSON.stringify(weights())!==JSON.stringify(after))throw new Error('Quick drag resized panes');
+      pointer('pointerdown',1,x,y);await delay(380);pointer('pointermove',1,x+50,y);
+      pointer('pointerup',1,x+50,y);
+      if(JSON.stringify(weights())!==JSON.stringify(after))throw new Error('Horizontal hold resized panes');
+      // Destroy through the production market-switch path before other tests.
+      await window.qihuiUpdate({...p,symbol:'CZCE.MA702',studies:[],immersiveNavigation:false});
+      return {before,after};
+    },{bars,studies});
+    console.log('REAL_VELA_HOLD_PANE_RESIZE_OK',JSON.stringify(resizeProbe));
     const firstFrame=await page.evaluate(async bars=>{
       const p={symbol:'CZCE.MA701',timeframe:'15',bars:[],studies:[],tick:1,dark:true,hollow:true,up:'#ff0000',down:'#00ff00',background:'#111111',drawingToolbar:false,compactDetail:true};
       await window.qihuiUpdate(p);
