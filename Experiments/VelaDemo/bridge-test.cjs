@@ -1,9 +1,9 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 let builds=0,received=[],messages=[],chart,nativeSpecs=new Map(),readyGate=null;
 class FakeChart {
-  constructor(_,options){builds++;this.options=options;this.handles=[];this.data={registerProvider:(_,p)=>{this.provider=p}};this.renderer={onCrosshairMove:fn=>{this.crosshair=fn;return ()=>{}},set:(k,v)=>{if(k==='scalePriceOnly')this.scale=v},applyConfig:c=>{this.config=c;this.configWrites=(this.configWrites||0)+1}};this.events={};this.document={version:1,drawings:[]};this.drawings={getTool:()=>this.tool??null,toolDefaults:()=>this.defaults||{},setToolDefaults:d=>{this.defaults=d},setTool:t=>{this.tool=t;this.toolWrites=(this.toolWrites||0)+1},setMode:m=>{this.mode=m},undo(){},redo(){},clear(){},toJSON:()=>this.document,fromJSON:d=>{this.document=d}};chart=this}
+  constructor(_,options){builds++;this.options=options;this.handles=[];this.data={registerProvider:(_,p)=>{this.provider=p}};this.renderer={onCrosshairMove:fn=>{this.crosshair=fn;return ()=>{}},set:(k,v)=>{if(k==='scalePriceOnly')this.scale=v;if(k==='drawingsInteractive')this.drawingsInteractive=v},applyConfig:c=>{this.config=c;this.configWrites=(this.configWrites||0)+1}};this.events={};this.document={version:1,drawings:[]};this.drawings={getTool:()=>this.tool??null,toolDefaults:()=>this.defaults||{},setToolDefaults:d=>{this.defaults=d},setTool:t=>{this.tool=t;this.toolWrites=(this.toolWrites||0)+1},setMode:m=>{this.mode=m},undo(){},redo(){},clear(){},toJSON:()=>this.document,fromJSON:d=>{this.document=d}};chart=this}
   registerEngine(){}
-  on(event,fn){this.events[event]=fn}
+  on(event,fn){const previous=this.events[event];this.events[event]=previous?(...args)=>{previous(...args);fn(...args)}:fn}
   emit(event){this.events[event]?.()}
   get market(){return {bars:this.requested??this.options.bars}}
   getVisibleRange(){return this.range||{from:this.rows[0].time,to:this.rows.at(-1).time}}
@@ -353,5 +353,34 @@ const wait=()=>new Promise(r=>setImmediate(r));
  pager.events['viewport:changed']({from:pager.rows.at(-20).time,to:pager.rows.at(-1).time});
  pager.events['viewport:changed']({from:pager.rows[0].time,to:pager.rows[50].time});
  await wait();assert.equal(messages.filter(m=>m.type==='history').length,responded);
- console.log('Native snapshot provider: tail, append, studies, history overlap, coalescing, stale contract and 5000 depth passed');
+ // Exercise the immersive bridge state and edge timing without replacing the chart.
+ const immersive={...pagePayload,symbol:'SHFE.rb2705',historyLimit:0,drawingPersistence:true,
+   immersiveNavigation:true,drawingDocument:null,drawingCommand:null};
+ await ctx.window.qihuiUpdate(immersive);
+ const owner=chart;
+ assert.equal(owner.drawingsInteractive,false);
+ const backs=()=>messages.filter(m=>m.type==='back').length;
+ const backCount=backs();
+ gesture([[5,200],[22,201],[100,201]]);
+ assert.equal(backs(),backCount+1);
+ gesture([[90,200],[120,201],[190,201]]);
+ assert.equal(backs(),backCount+1);
+ touch('touchstart',[finger(5,200)]);
+ await new Promise(r=>setTimeout(r,230));
+ touch('touchmove',[finger(30,200)]);touch('touchend',[],[finger(100,200)]);
+ assert.equal(backs(),backCount+1);
+ await ctx.window.qihuiUpdate({...immersive,drawingCommand:{id:'immersive-draw',action:'hline'}});
+ assert.equal(owner.drawingsInteractive,true);assert.equal(owner.tool,'hline');
+ gesture([[5,200],[30,200],[100,200]]);
+ assert.equal(backs(),backCount+1);
+ owner.document={version:1,drawings:[{id:'kept-line',type:'hline'}]};
+ owner.emit('drawing:created');await wait();
+ assert.equal(owner.drawingsInteractive,false);assert.equal(owner.tool,null);
+ assert.equal(owner.document.drawings[0].id,'kept-line');
+ assert.equal(JSON.parse(messages.filter(m=>m.type==='drawings').at(-1).document).drawings[0].id,'kept-line');
+ await ctx.window.qihuiUpdate({...immersive,drawingCommand:{id:'immersive-edit',action:'edit'}});
+ assert.equal(owner.drawingsInteractive,true);
+ await ctx.window.qihuiUpdate({...immersive,drawingCommand:{id:'immersive-browse',action:'cancel'}});
+ assert.equal(owner.drawingsInteractive,false);assert.equal(chart,owner);
+ console.log('Native snapshot provider: tail, append, studies, history overlap, coalescing, stale contract, 5000 depth and immersive gestures passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

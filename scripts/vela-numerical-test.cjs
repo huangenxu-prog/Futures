@@ -403,6 +403,44 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
     assert.equal(historyProbe.pages,16);
     assert.deepEqual(historyProbe.errors,[],'Real Vela paging errors');
     console.log('REAL_VELA_5000_PAGING_OK',JSON.stringify(historyProbe));
+    // Use the actual renderer input surface, not a fake chart or programmatic zoom.
+    const drawingPinch=await page.evaluate(async bars=>{
+      const p={...current,symbol:'SHFE.rb2705',timeframe:'15',bars,studies:[],
+        drawingPersistence:true,drawingDocument:null,drawingCommand:null,historyLimit:0,
+        secondaryHistory:false,immersiveNavigation:true};
+      await window.qihuiUpdate(p);
+      const owner=chart,delay=ms=>new Promise(r=>setTimeout(r,ms));
+      await delay(120);
+      const surface=[...document.querySelectorAll('#chart canvas')].find(c=>c.style.touchAction==='none');
+      if(!surface)throw new Error('Real Vela data input canvas missing');
+      const r=surface.getBoundingClientRect(),x=r.left+r.width*.45,y=r.top+r.height*.45;
+      const pointer=(type,id,x,y)=>surface.dispatchEvent(new PointerEvent(type,{
+        pointerId:id,pointerType:'touch',isPrimary:id===1,button:0,buttons:type==='pointerup'?0:1,
+        clientX:x,clientY:y,bubbles:true,cancelable:true
+      }));
+      await window.qihuiUpdate({...p,drawingCommand:{id:'pinch-line',action:'hline'}});
+      pointer('pointerdown',1,x,y);pointer('pointerup',1,x,y);await delay(120);
+      const doc=owner.drawings.toJSON();
+      if(doc.drawings.length!==1||owner.drawings.getTool()!=null)
+        throw new Error('Real line not completed / tool still armed');
+      const before=owner.getVisibleRange();
+      // First contact lands directly on the just-created drawing.
+      pointer('pointerdown',1,x,y);pointer('pointerdown',2,x+45,y);
+      pointer('pointermove',1,x-45,y);pointer('pointermove',2,x+90,y);
+      pointer('pointerup',2,x+90,y);pointer('pointerup',1,x-45,y);
+      await delay(180);
+      const after=owner.getVisibleRange();
+      if(!after||after.to-after.from>=before.to-before.from)
+        throw new Error('Real drawing blocks pinch: '+JSON.stringify({before,after}));
+      if(chart!==owner||owner.drawings.toJSON().drawings.length!==1)
+        throw new Error('Drawing lost or chart recreated during pinch');
+      await window.qihuiUpdate({...p,drawingCommand:{id:'pinch-edit',action:'edit'}});
+      if(owner.renderer.get('drawingsInteractive')!==true)throw new Error('Drawing edit not enabled');
+      await window.qihuiUpdate({...p,drawingCommand:{id:'pinch-browse',action:'cancel'}});
+      if(owner.renderer.get('drawingsInteractive')!==false)throw new Error('Browse state not restored');
+      return {before,after,drawings:doc.drawings.length};
+    },bars);
+    console.log('REAL_VELA_DRAWING_PINCH_OK',JSON.stringify(drawingPinch));
     // Exercise the newly exposed indicators and drawing actions against the real pinned Vela bundle.
     const extensionProbe=await page.evaluate(async({bars,studies})=>{
       const selected=studies.filter(s=>['pivotPoints','vpvr','adx','roc'].includes(s.id));

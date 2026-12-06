@@ -87,7 +87,9 @@ final class DetailPagerUITests: XCTestCase {
         app.buttons["期权"].tap()
         XCTAssertTrue(app.buttons["完成"].waitForExistence(timeout: 8))
         app.buttons["完成"].tap()
-        app.buttons["指标参数设置"].tap()
+        app.buttons["指标选择"].tap()
+        XCTAssertTrue(app.buttons["设置"].waitForExistence(timeout: 5))
+        app.buttons["设置"].tap()
         XCTAssertTrue(app.navigationBars["指标管理"].waitForExistence(timeout: 8))
         app.buttons["关闭"].tap()
         app.buttons["进入交易"].tap()
@@ -98,6 +100,44 @@ final class DetailPagerUITests: XCTestCase {
         // Only navigate, never log in or send an order.
         drag(0.01, 0.45, to: 0.65, 0.45)
         XCTAssertTrue(app.buttons["切换行情列表"].waitForExistence(timeout: 8))
+    }
+
+    func testImmersiveFavoriteReorder() {
+        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive"]
+        app.launch()
+        let first = app.cells.element(boundBy: 0)
+        let last = app.cells.element(boundBy: 2)
+        XCTAssertTrue(first.waitForExistence(timeout: 8))
+        XCTAssertTrue(last.exists)
+        let original = first.label
+        let originalLast = last.label
+        XCTAssertNotEqual(original, originalLast)
+        first.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
+            .press(forDuration: 0.7, thenDragTo: last.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.9)),
+                   withVelocity: .slow, thenHoldForDuration: 0.4)
+        let changed = NSPredicate { _, _ in first.label != original }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: changed, object: nil)], timeout: 5), .completed)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(first.waitForExistence(timeout: 8))
+        XCTAssertNotEqual(first.label, original, "Favorite order was not persisted")
+    }
+
+    func testImmersiveDrawingPinch() throws {
+        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive"]
+        app.launch()
+        app.buttons["切换行情列表"].tap()
+        app.buttons["全部商品"].tap()
+        element("immersive.home.CZCE.SR").tap()
+        let before = try visibleMinutes()
+        app.buttons["图表画线工具"].tap()
+        app.buttons["水平线"].tap()
+        point(0.45, 0.42).tap()
+        element("detail.viewport").pinch(withScale: 2.5, velocity: 1)
+        let after = try visibleMinutes()
+        XCTAssertGreaterThan(after, 0)
+        XCTAssertLessThan(after, before, "Completed drawing must not block chart pinch")
+        XCTAssertTrue(app.buttons["detail.contract.CZCE.SR"].exists)
     }
 
     func testHomeEntriesAndImmediateSheet() {
