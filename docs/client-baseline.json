@@ -90,7 +90,7 @@
     "App/Views/IndicatorSettingsView.swift": "d1362e59507f7600ba70840dae3faf811df1aa3d",
     "App/Views/InstrumentDetailView.swift": "5a41167bef7380c99333a7ccde1d37fa75b8f7ca",
     "App/Views/InstrumentRow.swift": "5f7761009c30e40ed7fc242a74893df4b62f531a",
-    "App/Views/LightMarketView.swift": "45e530d183c7117fb90c52429c20225cc1331de3",
+    "App/Views/LightMarketView.swift": "9d74f2334d9fa1ba95e3f532b63205c5889dbec2",
     "App/Views/MarketHomeView.swift": "50dd5e82331ac9c862bcfdcc4c219dfbdeafdd96",
     "App/Views/OptionChainView.swift": "28f3c8fd9377d3214ad2fde5d0c4ec04911a9a47",
     "App/Views/ProfessionalChartHost.swift": "607e184feed0bb5f9fe4f4af0fcf93f6749cd45c",
@@ -114,6 +114,6 @@
     "App/Views/VelaChartHost.swift": "484f53ae18890d17b18a2c2321feab4dde40910c",
     "App/Models/IndicatorAppearance.swift": "ed8af684198a56155faff60f91499d0de751d508",
     "App/Models/ThemeAppearancePreferences.swift": "e65b61e8086943c4e2bddac0c9d281da6a57b1b2",
-    "App/Views/ImmersiveInterface.swift": "c2e5327f5b256e492d47603970658860ec0ca5cd"
+    "App/Views/ImmersiveInterface.swift": "6178226b89a66ee5e0e0a1f83472be0ced0899c4"
   }
 }

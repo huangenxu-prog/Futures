@@ -4,7 +4,7 @@ import SwiftUI
 enum QihuiInterfaceStyle: String, CaseIterable {
     case classic, immersive
     static let key = "qihui.interface.style.v1"
-    static let defaultValue = Self.immersive.rawValue
+    static let defaultValue = QihuiInterfaceStyle.immersive.rawValue
     static func isImmersive(_ raw: String) -> Bool {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-detail-pager-ui-test") {

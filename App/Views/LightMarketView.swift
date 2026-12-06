@@ -348,6 +348,11 @@ struct LightMarketView: View {
             .background((immersive ? ImmersivePalette.surface : backgroundStyle.raised).ignoresSafeArea())
             .tint(HomeMarketPalette.accent)
             .toolbar(.hidden, for: .navigationBar)
+            .onChange(of: interfaceStyle) { _, _ in
+                selectedCategory = "全部"
+                editing = false
+                immersiveSearching = immersive && !search.isEmpty
+            }
             .navigationDestination(item: $detailSelection) { selection in
                 InstrumentDetailView(instrument: selection.instrument, sequence: selection.sequence)
                     .id(selection.instrument.id)
@@ -461,12 +466,19 @@ struct LightMarketView: View {
         .padding(.horizontal, 12).frame(height: 38)
         .background(backgroundStyle.control, in: Capsule())
         .padding(.horizontal, 17).padding(.bottom, 6)
+        .onAppear { immersiveSearchFocused = true }
     }
 
     private var immersiveGroups: [String] {
         let present = Set(instruments.map(\.exchange))
         return ImmersivePalette.exchangeOrder.filter { present.contains($0) }
             + present.subtracting(ImmersivePalette.exchangeOrder).sorted()
+    }
+
+    private var immersiveSequence: [FuturesInstrument] {
+        let rows = instruments
+        guard scope == .catalog else { return rows }
+        return immersiveGroups.flatMap { exchange in rows.filter { $0.exchange == exchange } }
     }
 
     private var immersiveList: some View {
@@ -547,9 +559,9 @@ struct LightMarketView: View {
         }
         .frame(height: 62)
         .contentShape(Rectangle())
-        .onTapGesture { detailSelection = DetailSelection(instrument: item, sequence: instruments) }
+        .onTapGesture { detailSelection = DetailSelection(instrument: item, sequence: immersiveSequence) }
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction { detailSelection = DetailSelection(instrument: item, sequence: instruments) }
+        .accessibilityAction { detailSelection = DetailSelection(instrument: item, sequence: immersiveSequence) }
         .accessibilityIdentifier("immersive.home." + item.id)
     }
 

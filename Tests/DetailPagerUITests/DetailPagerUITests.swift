@@ -55,6 +55,51 @@ final class DetailPagerUITests: XCTestCase {
         point(x, y).press(forDuration: 0.02, thenDragTo: point(endX, endY), withVelocity: .fast, thenHoldForDuration: 0)
     }
 
+    func testImmersiveSharedEntries() {
+        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive"]
+        app.launch()
+        app.buttons["切换行情列表"].tap()
+        app.buttons["全部商品"].tap()
+        XCTAssertTrue(app.staticTexts["郑商所"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["大商所"].exists)
+        XCTAssertTrue(app.staticTexts["上期所"].exists)
+        let first = app.cells.element(boundBy: 0)
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        // Use the explicit row identity; grouped sections may be represented as cells.
+        let row = element("immersive.home.CZCE.SR")
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        let title = app.buttons["detail.contract.CZCE.SR"]
+        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["展开行情明细"].exists)
+        app.buttons["展开行情明细"].tap()
+        XCTAssertTrue(app.buttons["收起行情明细"].exists)
+        app.buttons["收起行情明细"].tap()
+        title.tap()
+        XCTAssertTrue(app.buttons["实时"].waitForExistence(timeout: 8))
+        app.buttons["返回"].tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        app.buttons["选择周期"].tap()
+        app.buttons["5分"].tap()
+        app.buttons["切换合约月份"].tap()
+        XCTAssertTrue(app.navigationBars["白糖 · 交割月份"].waitForExistence(timeout: 8))
+        app.buttons["完成"].tap()
+        app.buttons["期权"].tap()
+        XCTAssertTrue(app.buttons["完成"].waitForExistence(timeout: 8))
+        app.buttons["完成"].tap()
+        app.buttons["指标参数设置"].tap()
+        XCTAssertTrue(app.navigationBars["指标管理"].waitForExistence(timeout: 8))
+        app.buttons["关闭"].tap()
+        app.buttons["进入交易"].tap()
+        XCTAssertTrue(app.buttons["关闭"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["快捷开仓"].exists)
+        app.buttons["关闭"].tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        // Only navigate, never log in or send an order.
+        drag(0.01, 0.45, to: 0.65, 0.45)
+        XCTAssertTrue(app.buttons["切换行情列表"].waitForExistence(timeout: 8))
+    }
+
     func testHomeEntriesAndImmediateSheet() {
         for light in [false, true] {
             launch(light: light)
