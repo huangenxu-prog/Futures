@@ -1,0 +1,182 @@
+import asyncio
+import json
+import sqlite3
+from datetime import datetime, timedelta
+
+import pandas as pd
+import pytest
+import tqsdk
+from fastapi.testclient import TestClient
+
+from market import Config, convert, create_app
+from serial_history import CHINA, VerifiedWindows, current_live_bars, identity_for, month_end_exclusive
+from test_market import ACCESS, HEADERS
+
+YEAR=datetime.now(CHINA).year+1
+SYMBOL=f"CZCE.MA{YEAR%10}01"
+MONTH=f"{YEAR%100:02d}01"
+DELIVERY=(YEAR,1)
+IDENTITY=f"{SYMBOL}@{YEAR}-01"
+
+def frame(times, start_id=0):
+    return pd.DataFrame([
+        dict(id=start_id+i,datetime=int(ts)*10**9,open=3200.,high=3204.,
+             low=3198.,close=3202.,volume=10)
+        for i,ts in enumerate(times)
+    ])
+
+def tape(period, current_count, old_count=0):
+    current_start=int(datetime(YEAR-1,1,19,tzinfo=CHINA).timestamp())
+    old_start=int(datetime(YEAR-11,1,19,tzinfo=CHINA).timestamp())
+    # These are synthetic SDK fixtures, not actual exchange sessions. The
+    # counts reproduce the real 2026-12-06 observation; timestamps stay in
+    # the proper decade and preserve ordering/identity.
+    recent=[current_start+i*period for i in range(current_count)]
+    old=[old_start+i*period for i in range(old_count)]
+    return frame(old+recent),recent
+
+def mock_sdk(monkeypatch, frames, *, wrong_year=False, fail=False):
+    calls=[]
+    class SDK:
+        def __init__(self, **kwargs):
+            calls.append(("open",))
+        def query_symbol_info(self, symbol):
+            return pd.DataFrame([dict(instrument_id=symbol,expired=False,
+                delivery_year=YEAR-10 if wrong_year else YEAR,delivery_month=1,
+                expire_datetime=month_end_exclusive(YEAR,1)-86400)])
+        def get_kline_serial(self,symbol,duration_seconds,data_length):
+            calls.append((symbol,duration_seconds,data_length))
+            if fail:
+                raise RuntimeError("fixture SDK unavailable")
+            return frames[duration_seconds].tail(data_length)
+        def is_serial_ready(self, frame):
+            return True
+        def close(self):
+            calls.append(("close",))
+    monkeypatch.setattr(tqsdk,"TqApi",SDK)
+    monkeypatch.setattr(tqsdk,"TqAuth",lambda *args:None)
+    return calls
+
+def config(tmp_path, periods):
+    auth=tmp_path/"auth.json"
+    auth.write_text(json.dumps(dict(username="fixture",password="fixture")))
+    return Config(tuple((SYMBOL,p) for p in periods),ACCESS,auth,tmp_path/"legacy.db",
+                  pilot_archive=tmp_path/"pilot.db",serial_history=True)
+
+def setup_client(app,client,frames):
+    app.state.catalog.replace({}, {SYMBOL:{"month":MONTH}})
+    for period,serial in frames.items():
+        bars=current_live_bars(SYMBOL,serial.tail(1200),convert)
+        client.portal.call(app.state.snapshots.publish,(SYMBOL,period),bars)
+
+def get(client,period,before,count=300,depth=5000):
+    return client.get("/v1/history",params=dict(symbol=SYMBOL,period=period,
+        before=before,count=count,depth=depth),headers=HEADERS)
+
+def test_reused_code_partial_daily_and_intraday_cache(tmp_path,monkeypatch):
+    day,days=tape(86400,214,244)
+    minute,minutes=tape(900,4859,141)
+    cfg=config(tmp_path,[86400,900])
+    calls=mock_sdk(monkeypatch,{86400:day,900:minute})
+    # Contaminate the old archive intentionally; it must neither be trusted
+    # nor rewritten by the new path.
+    with sqlite3.connect(cfg.archive) as conn:
+        conn.execute("CREATE TABLE candles(symbol,period,ts,o,h,l,c,v,open_oi,close_oi)")
+        conn.executemany("INSERT INTO candles VALUES(?,?,?,?,?,?,?,?,?,?)",
+            [(SYMBOL,86400,int(t)//10**9,1,2,1,2,10,None,None)
+             for t in day["datetime"].iloc[:244]])
+    app=create_app(cfg,start_feed=False)
+    with TestClient(app) as client:
+        setup_client(app,client,{86400:day,900:minute})
+        first=client.get("/v1/klines",params=dict(symbol=SYMBOL,period=86400,count=200),
+                         headers=HEADERS).json()
+        assert [b["time"] for b in first["bars"]]==days[-200:]
+        daily=get(client,86400,days[-200]).json()
+        assert [b["time"] for b in daily["bars"]]==days[:14]
+        assert daily["history_status"]=="source_window_start"
+        end=get(client,86400,days[0]).json()
+        assert end["bars"]==[] and end["history_status"]=="source_window_start"
+        # Full 4859 bars including startup; successive 300 pages followed by
+        # a 159-bar final page (200 + 15*300 + 159).
+        actual=minutes[-200:]
+        for _ in range(16):
+            response=get(client,900,actual[0])
+            assert response.status_code==200,response.text
+            body=response.json()
+            older=[b["time"] for b in body["bars"]]
+            assert older and older[-1]<actual[0]
+            actual=older+actual
+        assert actual==minutes and body["history_status"]=="source_window_start"
+        assert get(client,900,actual[0]).json()["bars"]==[]
+        assert calls.count((SYMBOL,86400,5000))==1
+        assert calls.count((SYMBOL,900,5000))==1
+        assert calls.count(("open",))==calls.count(("close",))==2
+    with sqlite3.connect(cfg.archive) as conn:
+        assert conn.execute("SELECT count(*) FROM candles").fetchone()[0]==244
+    with sqlite3.connect(str(cfg.pilot_archive)+".serial-v1.sqlite3") as conn:
+        assert conn.execute("SELECT count(*) FROM serial_bars WHERE identity=? AND period=86400",
+                            (IDENTITY,)).fetchone()[0]==213
+        assert conn.execute("SELECT min(ts) FROM serial_bars WHERE identity=? AND period=86400",
+                            (IDENTITY,)).fetchone()[0]==days[0]
+    # New process reads the durable verified archive, without opening SDK.
+    app=create_app(cfg,start_feed=False)
+    with TestClient(app) as client:
+        setup_client(app,client,{86400:day,900:minute})
+        assert [b["time"] for b in get(client,86400,days[-200]).json()["bars"]]==days[:14]
+    assert calls.count(("open",))==2
+
+def test_full_5000_and_rolling_boundary(tmp_path,monkeypatch):
+    serial,times=tape(300,5000)
+    cfg=config(tmp_path,[300])
+    calls=mock_sdk(monkeypatch,{300:serial})
+    app=create_app(cfg,start_feed=False)
+    with TestClient(app) as client:
+        setup_client(app,client,{300:serial})
+        actual=times[-200:]
+        for _ in range(16):
+            response=get(client,300,actual[0])
+            assert response.status_code==200,response.text
+            actual=[b["time"] for b in response.json()["bars"]]+actual
+        assert actual==times
+        end=get(client,300,times[0]).json()
+        assert end["bars"]==[] and end["history_status"]=="rolling_window_limit"
+    assert calls.count((SYMBOL,300,5000))==1
+
+@pytest.mark.parametrize("wrong_year,fail",[(True,False),(False,True)])
+def test_failure_is_not_end_or_unverified_archive(tmp_path,monkeypatch,wrong_year,fail):
+    serial,times=tape(86400,214,244)
+    cfg=config(tmp_path,[86400])
+    calls=mock_sdk(monkeypatch,{86400:serial},wrong_year=wrong_year,fail=fail)
+    app=create_app(cfg,start_feed=False)
+    with TestClient(app) as client:
+        setup_client(app,client,{86400:serial})
+        response=get(client,86400,times[-200])
+        assert response.status_code==503
+        assert response.json()["detail"] in ("serial_history_unverified","serial_history_unavailable")
+    assert calls.count(("open",))==calls.count(("close",))==1
+    with sqlite3.connect(str(cfg.pilot_archive)+".serial-v1.sqlite3") as conn:
+        assert conn.execute("SELECT count(*) FROM serial_bars").fetchone()[0]==0
+
+def test_old_epoch_is_removed_before_sdk_validation():
+    serial,times=tape(86400,214,244)
+    # An ID discontinuity at the decade boundary is irrelevant; one
+    # within the current contract must never be silently repaired.
+    serial.loc[:243,"id"]-=10000
+    assert [b["time"] for b in current_live_bars(SYMBOL,serial,convert)]==times
+    serial.loc[250,"id"]+=3
+    assert not current_live_bars(SYMBOL,serial,convert)
+    assert identity_for(SYMBOL,MONTH)[0]==IDENTITY
+    with pytest.raises(ValueError):
+        identity_for(SYMBOL,f"{(YEAR-10)%100:02d}01")
+
+
+@pytest.mark.parametrize("period,current_count,old_count",[
+    (300,5000,0),(900,4859,141),(1800,2536,2464),
+    (3600,1481,1931),(86400,214,244)
+])
+@pytest.mark.parametrize("product",["MA","SR"])
+def test_observed_two_contract_decade_counts(period,current_count,old_count,product):
+    serial,times=tape(period,current_count,old_count)
+    symbol=f"CZCE.{product}{YEAR%10}01"
+    result=current_live_bars(symbol,serial,convert)
+    assert [b["time"] for b in result]==times

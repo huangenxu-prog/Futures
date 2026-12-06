@@ -25,6 +25,7 @@ from catalog import Catalog, refresh_catalog, watch_exact
 from options import OptionBook, collect_chain, option_underlying
 from history import Archive
 from cold_history import ColdHistory
+from serial_history import SerialHistory, current_live_bars, exact_future
 
 PERIODS = frozenset((60, 180, 300, 600, 900, 1800, 3600, 7200, 86400, 604800))
 SYMBOL = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+[0-9]{3,4}")
@@ -60,6 +61,7 @@ class Config:
     history_auth: Path | None = None
     warm_limit: int | None = None
     warm_all_main: bool = False
+    serial_history: bool = False
 
     @classmethod
     def from_env(cls):
@@ -80,7 +82,8 @@ class Config:
                    warm_all_main=os.environ.get("QIHUI_MARKET_WARM_ALL_MAIN") == "1",
                    pilot_archive=Path(os.environ["QIHUI_REBUILD_PILOT_ARCHIVE"]),
                    history_auth=Path(os.environ["QIHUI_REBUILD_HISTORY_AUTH_FILE"])
-                   if os.environ.get("QIHUI_REBUILD_HISTORY_AUTH_FILE") else None)
+                   if os.environ.get("QIHUI_REBUILD_HISTORY_AUTH_FILE") else None,
+                   serial_history=os.environ.get("QIHUI_REBUILD_SERIAL_HISTORY") == "1")
 
 def convert(serial):
     """Reject interior gaps, duplicate times and incomplete SDK windows."""
@@ -232,7 +235,8 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                         if not api.is_serial_ready(serial):
                             send(store.invalidate, key)
                             return
-                        bars = convert(serial)
+                        bars = (current_live_bars(key[0], serial, convert)
+                                if config.serial_history else convert(serial))
                         send(store.publish, key, bars)
                         if len(bars)>1 and bars[-1]["time"]!=saved_tail:
                             try:
@@ -358,6 +362,10 @@ def create_app(config, *, start_feed=True):
     warm_ceiling = min(max(0, config.capacity - 2), config.warm_limit if config.warm_limit is not None else config.capacity)
     archive = Archive(config.archive,config.pilot_archive)
     cold = ColdHistory(config.history_auth, archive, convert) if config.history_auth else None
+    if config.serial_history and config.pilot_archive is None:
+        raise ValueError("serial history requires separate pilot archive")
+    serial_history = (SerialHistory(config.auth, Path(str(config.pilot_archive)+".serial-v1.sqlite3"), convert)
+                      if config.serial_history else None)
     store = Snapshots(config.keys)
     requests = queue.SimpleQueue()
     average_requests = queue.SimpleQueue()
@@ -378,6 +386,8 @@ def create_app(config, *, start_feed=True):
         stop = threading.Event()
         thread = None
         warmer = None
+        if serial_history:
+            await asyncio.to_thread(serial_history.cache.initialize)
         if start_feed:
             if config.pilot_archive is None:
                 raise ValueError('separate pilot archive required')
@@ -396,6 +406,8 @@ def create_app(config, *, start_feed=True):
             stop.set()
             if cold:
                 await cold.close()
+            if serial_history:
+                await serial_history.close()
             if thread:
                 await asyncio.to_thread(thread.join, 5)
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -497,7 +509,8 @@ def create_app(config, *, start_feed=True):
                 "tracked": len(store.keys), "ready": len(store.rows),
                 "max_live_series": config.capacity, "warm_ceiling": warm_ceiling,
                 "warm_all_main": config.warm_all_main, "main_warmed": len(main_warmed),
-                "sdk_sessions": store.sessions, "errors": len(store.errors)},
+                "sdk_sessions": store.sessions, "errors": len(store.errors),
+                "serial_history_enabled": serial_history is not None},
                 "quote_feed": {"products": len(board.rows), "expected_products": len(board.products)},
                 "catalog": {"products": len(catalog.products), "contracts": len(catalog.contracts),
                             "exact_quotes": len(catalog.quotes), "error": catalog.error}}
@@ -639,6 +652,33 @@ def create_app(config, *, start_feed=True):
         live_page = [row for row in rows if row["time"] < before][-count:]
         if len(live_page) == count and any(row["time"] == before for row in rows):
             return payload(symbol, period, live_page)
+        # Preserve already complete legacy pages for exact non-CZCE futures
+        # (their four-digit delivery codes do not recur every ten years).
+        # Reused three-digit CZCE futures must use the verified identity
+        # window instead, even if a legacy page appears full.
+        if serial_history and exact_future(key[0]) and not key[0].startswith("CZCE."):
+            try:
+                existing = await asyncio.to_thread(archive.read,key,count,before)
+            except sqlite3.Error:
+                raise HTTPException(503, "archive_unavailable")
+            if len(existing)==count:
+                return payload(symbol,period,existing)
+        # Never splice unverified legacy rows into a verified SDK window.
+        if serial_history and exact_future(key[0]):
+            meta = catalog.contracts.get(key[0])
+            if not meta or not meta.get("month"):
+                raise HTTPException(503, "history_identity_unverified")
+            try:
+                bars, status = await serial_history.page(key[0],period,meta["month"],before,count,depth)
+            except (ValueError, TypeError):
+                raise HTTPException(503, "serial_history_unverified")
+            except sqlite3.Error:
+                raise HTTPException(503, "serial_archive_unavailable")
+            except Exception:
+                raise HTTPException(503, "serial_history_unavailable")
+            return dict(payload(symbol,period,bars), history_status=status)
+        # Legacy and optional professional history paths remain unchanged
+        # for continuous series, options, and feature-off deployments.
         # Never combine SDK rows with an archived page.
         try:
             bars = await asyncio.to_thread(archive.read, key, count, before)
