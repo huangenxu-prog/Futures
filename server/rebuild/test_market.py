@@ -370,23 +370,40 @@ def test_options_api(tmp_path):
     asyncio.run(run())
 
 def test_option_chain_capacity(monkeypatch):
-    from options import OptionBook, OPTION_CAPACITY_ENV
+    import options
+    from options import OptionBook, OPTION_CAPACITY_ENV, OPTION_MEMORY_ENV
     monkeypatch.delenv(OPTION_CAPACITY_ENV, raising=False)
+    monkeypatch.delenv(OPTION_MEMORY_ENV, raising=False)
+    monkeypatch.setattr(options, "available_memory_kib", lambda: 2*1024*1024)
     book = OptionBook()
-    assert book.capacity == 24
-    for i in range(24):
-        assert book.begin(f"CZCE.MA{i:03}")
-    assert book.begin("CZCE.MA000")  # already admitted, even when full
-    assert not book.begin("CZCE.MA999")
+    assert book.capacity == 1024
+    for i in range(1024):
+        assert book.begin(f"chain-{i}")
+    assert book.begin("chain-0")  # already admitted, even when full
+    assert not book.begin("overflow")
     book.reset()
-    assert book.begin("CZCE.MA999")
-    monkeypatch.setenv(OPTION_CAPACITY_ENV, "64")
-    assert OptionBook().capacity == 64
+    assert book.begin("new")
+    monkeypatch.setenv(OPTION_CAPACITY_ENV, "4096")
+    assert OptionBook().capacity == 4096
     assert OptionBook(capacity=2).capacity == 2
-    for invalid in ("0", "65", "bad"):
+    for invalid in ("0", "4097", "bad"):
         monkeypatch.setenv(OPTION_CAPACITY_ENV, invalid)
         with pytest.raises(ValueError):
             OptionBook()
+
+def test_option_memory_pressure(monkeypatch):
+    import options
+    from options import OptionBook, OPTION_MEMORY_ENV
+    monkeypatch.setenv(OPTION_MEMORY_ENV, "512")
+    monkeypatch.setattr(options,"available_memory_kib",lambda: 1024*1024)
+    book=OptionBook(capacity=20)
+    assert book.begin("existing")
+    monkeypatch.setattr(options,"available_memory_kib",lambda: 256*1024)
+    assert book.begin("existing")
+    assert not book.begin("new")
+    assert book.pending == {"existing"}
+    monkeypatch.setattr(options,"available_memory_kib",lambda: 1024*1024)
+    assert book.begin("new")
 
 def test_option_chain_third_underlying_api(tmp_path, monkeypatch):
     import httpx
@@ -440,6 +457,29 @@ def test_option_sdk_discovery():
         with pytest.raises(asyncio.CancelledError):
             await collect_chain(SDK(),book,KEY[0],lambda fn,*args:fn(*args))
         assert book.rows[KEY[0]][0]["last"]==30.
+    asyncio.run(run())
+
+def test_large_option_chain_not_truncated(monkeypatch):
+    import options
+    from options import OptionBook, collect_chain
+    monkeypatch.setattr(options,"available_memory_kib",lambda: 2*1024*1024)
+    class Changes:
+        async def __aenter__(self): return self
+        async def __aexit__(self,*args): return False
+        async def recv(self): raise asyncio.CancelledError()
+    class SDK:
+        async def query_options(self,underlying,expired):
+            return [f"{underlying}P{i}" for i in range(1000,1600)]
+        async def get_quote_list(self,codes):
+            return [SimpleNamespace(underlying_symbol=KEY[0],expired=False,
+                        option_class="PUT",strike_price=float(c.split("P")[-1])) for c in codes]
+        def register_update_notify(self,quotes): return Changes()
+    async def run():
+        book=OptionBook()
+        assert book.begin(KEY[0])
+        with pytest.raises(asyncio.CancelledError):
+            await collect_chain(SDK(),book,KEY[0],lambda fn,*args:fn(*args))
+        assert len(book.rows[KEY[0]])==600
     asyncio.run(run())
 
 def test_archive_isolated_upsert_and_restart(tmp_path):
