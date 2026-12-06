@@ -588,3 +588,10 @@ App 版本号 / 内部构建号：
 - 审计服务端：当前仓库 server/rebuild/market.py 的实时 SDK 1200根、HTTP/SSE 单次5–500根、history 单页5–300根、SDK深度500–8964及SQLite逐页按时间查询，与5000总量兼容，故不扩大服务端实时缓存或取消单页安全边界。历史归档缺页可能503，独立SDK冷查最长366日且受真实合约可用数据限制；服务端仓库月线period白名单未见2592000，不能承诺月线实际支持。生产现场仅验证过首帧，尚未验证16页、真实部署代码/归档深度；未部署或重启服务。跨周期公式请求1200及离线回测8964属于独立用途，未改。
 - 新增 Swift 预算/滚动窗口测试、真实桥接边界/16页/5000上限回归、实际 Vela bundle 历史分页测试和服务端 SQLite+HTTP 5000根分页测试。候选真实桥接在隔离 V8 Node API 适配环境已通过，正式 Node/Swift/浏览器/服务端 CI 及真机待核验。上版新增指标浏览器测试 Real pivot model missing 仍为独立未解决事项；底栏既有UI测试失败未改。
 - 唯一分支 rebuild/pinets-pilot，基准及回滚点 7674f59d940e21e253207c7865ce33a079c489e1。不改其他分支、UI布局、行情首屏、回测、交易、Vela/PineTS版本或服务端生产逻辑。详见 HISTORY_PAGING_AUDIT_2026-12-06.md。
+
+
+## 65. 2026-12-06 合约误切换抑制及移除内置 SuperTrend
+
+- 用户批准纵向100pt、纵横位移比2.5、起始方向锁定，保护横向拖动与双指缩放。UIKit原生无阈值交互分页停用（dataSource=nil及内层pan禁用），保持 UIPageViewController 容器、相邻页缓存及 setViewControllers 动画。WKWebView 独占图表区域触摸，原生辅助识别器只负责非WebView区域；避免两条路径重复切页。JS在首次12px有效位移锁定方向，拒绝横/斜向起步、短滑、多指、取消、画线工具及最大横向偏移超限；纵向≥100且严格大于最大横向偏移2.5倍。原生起步判方向，记录最大横向位移。不得宣称未经真机验证的交互效果。变更不调整页面几何、交易、行情传输或依赖。
+- 用户追加要求仅删除本次内置SuperTrend：删除原生枚举、内置参数入口和study生成，旧版enabled/toolbarKinds采用已有rawValue过滤，丢弃仅两项内置色值。自定义Pine定义按UUID保留，不根据名称或source过滤、不清空公式设置、不换偏好存储key。新增同名SuperTrend自定义公式迁移测试，检查旧内置标识与自定义并存时只移除内置，自定义source/UUID/启用/toolbar/placement及参数模型保留。其他四项新增指标不动；上游Vela内置实现及PineTS ta.supertrend不删除。
+- 514构建失败于锁定Vela GitHub源码抓取：fatal could not read Username / expected flush after ref listing（非已证实Swift编译失败）。真实浏览器同样准备阶段失败。Gateway Streaming Tests #177 已通过（含新增5000根分页测试）；隔离V8适配完整桥接测试含5000根和本次手势事件测试通过，真实Node、Swift、浏览器及iOS模拟器待CI。上次独立Pivot渲染问题仍未解决。新提交不升级依赖，不用未补丁的npm bundle冒充生产构建，不改生产服务器。

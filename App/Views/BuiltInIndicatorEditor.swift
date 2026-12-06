@@ -129,11 +129,6 @@ struct BuiltInIndicatorEditor:View {
             Stepper("D：\(draft.kdjD)",value:$draft.kdjD,in:2...500)
         case .atr: Stepper("周期：\(draft.atrPeriod)",value:$draft.atrPeriod,in:2...500)
         case .volume: Stepper("成交量均线：\(draft.volumeMA)",value:$draft.volumeMA,in:2...500)
-        case .superTrend:
-            Stepper("ATR周期：\(draft.superTrendPeriod)",value:$draft.superTrendPeriod,in:1...500)
-            HStack { Text("ATR倍数"); Spacer(); TextField("倍数",value:$draft.superTrendFactor,format:.number).keyboardType(.decimalPad).frame(width:72) }
-            ColorPicker("多头线",selection:nativeColorBinding("supertrend.upColor"),supportsOpacity:false)
-            ColorPicker("空头线",selection:nativeColorBinding("supertrend.downColor"),supportsOpacity:false)
         case .pivotPoints:
             Text("经典枢轴点：分钟图使用上一交易日日线；日线及以上使用上一根已完成K线。").font(.caption).foregroundStyle(.secondary)
             ColorPicker("中轴P",selection:nativeColorBinding("pivot.pivotColor"),supportsOpacity:false)

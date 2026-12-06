@@ -38,8 +38,8 @@ extension ChartDisplaySettings {
     }
     func nativeIndicatorColor(_ key:String,mode:String,defaults:UserDefaults = .standard)->FormulaLineColor {
         if let custom=nativeIndicatorColors[key].flatMap(FormulaLineColor.init(hex:)) { return custom }
-        let upKeys = ["supertrend.upColor","adx.plusDiColor","roc.bullColor","vpvr.upColor","pivot.resistanceColor"]
-        let downKeys = ["supertrend.downColor","adx.minusDiColor","roc.bearColor","vpvr.downColor","pivot.supportColor"]
+        let upKeys = ["adx.plusDiColor","roc.bullColor","vpvr.upColor","pivot.resistanceColor"]
+        let downKeys = ["adx.minusDiColor","roc.bearColor","vpvr.downColor","pivot.supportColor"]
         if upKeys.contains(key) || downKeys.contains(key) {
             let role:ThemeAppearancePreferences.Role = upKeys.contains(key) ? .candleUp : .candleDown
             return FormulaLineColor(hex:String(format:"%06X",ThemeAppearancePreferences.value(role,mode,defaults:defaults)))!
@@ -108,9 +108,6 @@ extension ChartDisplaySettings {
             case .wma:add(k.rawValue,k.title,"plot(ta.wma(close,\(wma)))",overlay:true)
             case .opi:
                 output.append(.init(id:k.rawValue,title:"OPI",source:"",placement:"pane",nativeType:"qihui.opi"))
-            case .superTrend:
-                native(k,"supertrend",["atrLength":superTrendPeriod,"mult":superTrendFactor,
-                    "upColor":nativeColor("supertrend.upColor"),"downColor":nativeColor("supertrend.downColor")],overlay:true)
             case .adx:
                 native(k,"average-directional-index",["diLength":adxDILength,"adxLength":adxSmoothing,"keyLevel":adxThreshold,
                     "plusDiColor":nativeColor("adx.plusDiColor"),"minusDiColor":nativeColor("adx.minusDiColor"),

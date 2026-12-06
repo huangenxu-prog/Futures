@@ -52,31 +52,48 @@ struct VelaStudySelfTest {
         let cleanedData=try JSONEncoder().encode(upgraded)
         precondition(!String(decoding:cleanedData,as:UTF8.self).contains("intraday"))
         // New native indicators are opt-in and never replace existing formulas.
-        let newKinds:Set<ChartIndicatorKind>=[.superTrend,.pivotPoints,.vpvr,.adx,.roc]
+        let newKinds:Set<ChartIndicatorKind>=[.pivotPoints,.vpvr,.adx,.roc]
         precondition(upgraded.enabled.isDisjoint(with:newKinds))
         precondition(upgraded.toolbarKinds.isDisjoint(with:newKinds))
         precondition(ChartDisplaySettings().enabled.isDisjoint(with:newKinds))
         var nativeSettings=upgraded
         nativeSettings.enabled=newKinds;nativeSettings.toolbarKinds=newKinds
         nativeSettings.activeAverages=[];nativeSettings.toolbarAverages=[]
-        nativeSettings.superTrendPeriod=17;nativeSettings.superTrendFactor=2.5
         nativeSettings.vpvrRows=32;nativeSettings.rocPeriod=9
-        nativeSettings.nativeIndicatorColors=["supertrend.upColor":"12AB34"]
+        nativeSettings.nativeIndicatorColors=["adx.adxColor":"12AB34"]
         let nativeRoundTrip=try JSONDecoder().decode(ChartDisplaySettings.self,from:JSONEncoder().encode(nativeSettings))
-        precondition(nativeRoundTrip.superTrendPeriod==17 && nativeRoundTrip.superTrendFactor==2.5)
         precondition(nativeRoundTrip.vpvrRows==32 && nativeRoundTrip.rocPeriod==9)
         let additions=nativeRoundTrip.velaStudies
-        let types=["superTrend":"supertrend","pivotPoints":"qihui.pivot","vpvr":"vpvr","adx":"average-directional-index","roc":"rate-of-change"]
+        let types=["pivotPoints":"qihui.pivot","vpvr":"vpvr","adx":"average-directional-index","roc":"rate-of-change"]
         for (id,type) in types {
             let study=additions.first{$0.id==id}!
             precondition(study.nativeType==type && study.source.isEmpty)
             precondition(study.placement==(["adx","roc"].contains(id) ? "pane":"overlay"))
             precondition(study.inputJSON != nil)
         }
-        let superInputs=try JSONSerialization.jsonObject(with:Data(additions.first{$0.id=="superTrend"}!.inputJSON!.utf8)) as! [String:Any]
-        precondition(superInputs["atrLength"] as? Int == 17)
-        precondition(superInputs["upColor"] as? String == "#12AB34")
-        precondition(superInputs["mult"] as? Double == 2.5)
+        // Retire only the built-in enum key. A user's identically named Pine
+        // formula keeps its UUID, source, parameters, placement and visibility.
+        var custom=FormulaDefinition()
+        custom.name="SuperTrend";custom.pine=true;custom.enabled=true
+        custom.source="//@version=6\nindicator(\"SuperTrend\",overlay=true)\n[st,dir]=ta.supertrend(3,10)\nplot(st)"
+        custom.selectPlacement(.overlay)
+        var former=nativeSettings
+        former.formulas=[custom];former.toolbarFormulas=[custom.id]
+        var saved=try JSONSerialization.jsonObject(with:JSONEncoder().encode(former)) as! [String:Any]
+        saved["enabled"]=(saved["enabled"] as! [String])+["superTrend"]
+        saved["toolbarKinds"]=(saved["toolbarKinds"] as! [String])+["superTrend"]
+        saved["superTrendPeriod"]=17;saved["superTrendFactor"]=2.5
+        saved["nativeIndicatorColors"]=["supertrend.upColor":"12AB34","adx.adxColor":"ABCDEF"]
+        let retired=try JSONDecoder().decode(ChartDisplaySettings.self,from:JSONSerialization.data(withJSONObject:saved))
+        precondition(ChartIndicatorKind(rawValue:"superTrend")==nil)
+        precondition(retired.enabled==former.enabled && retired.toolbarKinds==former.toolbarKinds)
+        precondition(retired.formulas==[custom] && retired.toolbarFormulas==[custom.id])
+        precondition(retired.nativeIndicatorColors==["adx.adxColor":"ABCDEF"])
+        let preserved=retired.velaStudies.first{$0.id==custom.id.uuidString}
+        precondition(preserved?.source==custom.source && preserved?.nativeType==nil)
+        precondition(!retired.velaStudies.contains{$0.nativeType=="supertrend"})
+        let resaved=try JSONDecoder().decode(ChartDisplaySettings.self,from:JSONEncoder().encode(retired))
+        precondition(resaved.formulas==[custom] && resaved.toolbarFormulas==[custom.id])
         let encodedPreferences=try JSONEncoder().encode(settings)
         let decoded=try JSONDecoder().decode(ChartDisplaySettings.self,from:encodedPreferences)
         precondition(decoded.withoutLegacyFormulas()==migrated)
@@ -120,7 +137,7 @@ struct VelaStudySelfTest {
         // Export the actual app-generated source, never a duplicate fixture.
         if CommandLine.arguments.count==2 {
             var probe=ChartDisplaySettings()
-            probe.enabled=[.macd,.boll,.kdj,.rsi,.atr,.sar,.volume,.superTrend,.pivotPoints,.vpvr,.adx,.roc]
+            probe.enabled=[.macd,.boll,.kdj,.rsi,.atr,.sar,.volume,.pivotPoints,.vpvr,.adx,.roc]
             probe.toolbarKinds=probe.enabled
             probe.activeAverages=[.sma,.ema,.wma,.hma]
             probe.toolbarAverages=probe.activeAverages

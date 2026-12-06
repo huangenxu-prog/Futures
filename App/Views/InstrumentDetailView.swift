@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import WebKit
 import Combine
 
 struct InstrumentDetailView: View {
@@ -60,7 +61,10 @@ private struct DetailPager: UIViewControllerRepresentable {
             scroll.contentInsetAdjustmentBehavior = .never
             scroll.panGestureRecognizer.maximumNumberOfTouches = 1
             scroll.isDirectionalLockEnabled = true
-            scroll.alwaysBounceVertical = pages.count > 1
+            // Disable the ungated system scroll pan; programmatic animated
+            // page turns still use the existing UIPageViewController.
+            scroll.alwaysBounceVertical = false
+            scroll.panGestureRecognizer.isEnabled = false
         }
         let coordinator = context.coordinator
         if pages.count > 1 {
@@ -71,15 +75,14 @@ private struct DetailPager: UIViewControllerRepresentable {
             pager.view.addGestureRecognizer(drag)
         }
         coordinator.pager = pager
-        pager.dataSource = pages.count > 1 ? coordinator : nil
+        // nil dataSource disables UIKit's uncontrolled interactive paging.
+        // The coordinator still owns adjacent pages and animated turns.
+        pager.dataSource = nil
         pager.delegate = coordinator
         pager.setViewControllers([coordinator.host(for: initial)], direction: .forward, animated: false)
         coordinator.keepNeighbors()
         #if DEBUG
         pager.view.accessibilityValue = "pages=" + String(pages.count)
-        if let scroll = pager.view.subviews.compactMap({ $0 as? UIScrollView }).first {
-            scroll.panGestureRecognizer.addTarget(coordinator, action: #selector(Coordinator.tracePan(_:)))
-        }
         #endif
         return pager
     }
@@ -96,7 +99,7 @@ private struct DetailPager: UIViewControllerRepresentable {
         private let diagnosticDrag = UUID()
         private let diagnosticTransition = UUID()
         private var dragOrigin: String?
-        private var pendingDrag: (id: String, offset: Int)?
+        private var dragMaxHorizontal: CGFloat = 0
         var activeID: String
         private var hosts: [String: UIHostingController<AnyView>] = [:]
 
@@ -123,8 +126,8 @@ private struct DetailPager: UIViewControllerRepresentable {
             }
         }
 
-        // The chart can own a vertical pan when its UIKit ancestor does not yet
-        // advertise a scrollable extent. Use the chart's existing direction callback.
+        // Chart gestures are owned by the WebKit bridge; the native
+        // recognizer handles the rest of the page, never the same touch.
         private func turnPage(from id: String, offset: Int) {
             guard !transitioning, id == activeID, let pager, let visible = pager.viewControllers?.first,
                   let next = neighbor(of: visible, offset: offset) else { return }
@@ -135,13 +138,24 @@ private struct DetailPager: UIViewControllerRepresentable {
             }
         }
 
-        // Track deliberate one-finger drags alongside the system pager. If UIKit
-        // settles back on the origin, complete the requested adjacent-page turn.
-        // A completed native turn invalidates the request by changing activeID.
+        // Only one recognizer owns a touch. WKWebView retains horizontal
+        // pan, pinch, crosshair and drawing interactions without native
+        // paging competing with them.
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            var hit = touch.view
+            while let view = hit {
+                if view is WKWebView { return false }
+                hit = view.superview
+            }
+            return !transitioning
+        }
+
         func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
-            guard let pan = gesture as? UIPanGestureRecognizer else { return false }
+            guard !transitioning, let pan = gesture as? UIPanGestureRecognizer else { return false }
+            let delta = pan.translation(in: pan.view)
             let v = pan.velocity(in: pan.view)
-            return abs(v.y) > abs(v.x) * 1.4
+            let direction = max(abs(delta.x),abs(delta.y)) >= 12 ? delta : v
+            return abs(direction.y) > abs(direction.x) * 2.5
         }
 
         func gestureRecognizer(_ gesture: UIGestureRecognizer,
@@ -150,31 +164,27 @@ private struct DetailPager: UIViewControllerRepresentable {
         }
 
         @objc func trackPageDrag(_ pan: UIPanGestureRecognizer) {
+            let delta = pan.translation(in: pan.view)
             switch pan.state {
             case .began:
                 DevicePerformanceCapture.shared.beginSwipe(diagnosticDrag, kind: "drag")
                 dragOrigin = activeID
-                pendingDrag = nil
+                dragMaxHorizontal = abs(delta.x)
+            case .changed:
+                dragMaxHorizontal = max(dragMaxHorizontal, abs(delta.x))
             case .ended:
                 DevicePerformanceCapture.shared.endSwipe(diagnosticDrag, kind: "drag")
-                defer { dragOrigin = nil }
-                let delta = pan.translation(in: pan.view)
-                guard let id = dragOrigin, let view = pan.view,
-                      abs(delta.y) > max(60, view.bounds.height * 0.22),
-                      abs(delta.y) > abs(delta.x) * 1.4 else { return }
-                pendingDrag = (id, delta.y < 0 ? 1 : -1)
-                DispatchQueue.main.async { [weak self] in self?.completePendingDrag() }
+                defer { dragOrigin = nil; dragMaxHorizontal = 0 }
+                let horizontal = max(dragMaxHorizontal, abs(delta.x))
+                guard let id = dragOrigin, abs(delta.y) >= 100,
+                      abs(delta.y) > horizontal * 2.5 else { return }
+                turnPage(from: id, offset: delta.y < 0 ? 1 : -1)
             case .failed, .cancelled:
                 DevicePerformanceCapture.shared.endSwipe(diagnosticDrag, kind: "drag_cancelled")
                 dragOrigin = nil
+                dragMaxHorizontal = 0
             default: break
             }
-        }
-
-        private func completePendingDrag() {
-            guard !transitioning, let drag = pendingDrag else { return }
-            pendingDrag = nil
-            turnPage(from: drag.id, offset: drag.offset)
         }
 
         private func finishTransition() {
@@ -188,15 +198,7 @@ private struct DetailPager: UIViewControllerRepresentable {
             refresh()
             keepNeighbors()
             DevicePerformanceCapture.shared.endSwipe(diagnosticTransition, kind: "transition")
-            completePendingDrag()
         }
-
-        #if DEBUG
-        @objc func tracePan(_ gesture: UIPanGestureRecognizer) {
-            guard let scroll = gesture.view as? UIScrollView else { return }
-            pager?.view.accessibilityValue = "pages=\(parent.pages.count) pan=\(gesture.state.rawValue) offset=\(scroll.contentOffset.y) size=\(scroll.contentSize.height) active=\(activeID)"
-        }
-        #endif
 
         func keepNeighbors() {
             guard let center = parent.pages.firstIndex(where: { $0.id == activeID }) else { return }

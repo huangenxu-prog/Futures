@@ -573,12 +573,33 @@ const element=document.getElementById('chart');
 // Capture coordinates before Vela handles the same gesture. No interception.
 for(const type of ['pointerdown','pointermove'])element.addEventListener(type,e=>{detailPointerX=e.clientX},{passive:true,capture:true});
 for(const type of ['touchstart','touchmove'])element.addEventListener(type,e=>{if(e.touches.length===1)detailPointerX=e.touches[0].clientX},{passive:true,capture:true});
-element.addEventListener('touchstart',e=>{start=e.touches.length===1&&!chart?.drawings.getTool()?{x:e.touches[0].clientX,y:e.touches[0].clientY,t:performance.now()}:null},{passive:true});
-element.addEventListener('touchmove',e=>{if(e.touches.length!==1)start=null},{passive:true});
-element.addEventListener('touchcancel',()=>start=null,{passive:true});
+// A single touch locks direction at the first meaningful movement.
+// A diagonal/horizontal start can never become a page turn on release.
+function trackPageTouch(a,touch){
+  const dx=touch.clientX-a.x,dy=touch.clientY-a.y;
+  a.maxX=Math.max(a.maxX,Math.abs(dx));
+  if(a.axis===null&&Math.max(Math.abs(dx),Math.abs(dy))>=12)
+    a.axis=Math.abs(dy)>Math.abs(dx)*2.5?'vertical':'rejected';
+  return dy;
+}
+element.addEventListener('touchstart',e=>{
+  const t=e.touches[0];
+  start=e.touches.length===1&&chart&&!chart.drawings.getTool()
+    ?{id:t.identifier,x:t.clientX,y:t.clientY,t:performance.now(),axis:null,maxX:0}:null;
+},{passive:true,capture:true});
+element.addEventListener('touchmove',e=>{
+  if(!start)return;
+  if(e.touches.length!==1||e.touches[0].identifier!==start.id||chart?.drawings.getTool()){start=null;return}
+  trackPageTouch(start,e.touches[0]);
+},{passive:true,capture:true});
+element.addEventListener('touchcancel',()=>start=null,{passive:true,capture:true});
 element.addEventListener('touchend',e=>{
-  const a=start;start=null;if(!a||!e.changedTouches.length||chart?.drawings.getTool())return;
-  const dx=e.changedTouches[0].clientX-a.x,dy=e.changedTouches[0].clientY-a.y;
-  if(performance.now()-a.t<700&&Math.abs(dy)>65&&Math.abs(dy)>Math.abs(dx)*1.6)post('swipe',{direction:dy<0?1:-1});
-},{passive:true});
+  const a=start;start=null;
+  if(!a||e.touches.length||!chart||chart.drawings.getTool())return;
+  const touch=Array.from(e.changedTouches).find(t=>t.identifier===a.id);
+  if(!touch)return;
+  const dy=trackPageTouch(a,touch);
+  if(a.axis==='vertical'&&performance.now()-a.t<700&&Math.abs(dy)>=100&&Math.abs(dy)>a.maxX*2.5)
+    post('swipe',{direction:dy<0?1:-1});
+},{passive:true,capture:true});
 window.addEventListener('unhandledrejection',e=>post('error',{message:String(e.reason)}));

@@ -95,6 +95,30 @@ final class DetailPagerUITests: XCTestCase {
         return (range.1-range.0)/60000
     }
 
+    // Isolate gesture arbitration from the existing bottom-toolbar geometry
+    // check. These are actual touch drags on the production chart and pager.
+    func testDeliberateVerticalPagingOnly() {
+        launch(light: false)
+        enter(0)
+        func onPage(_ index: Int) {
+            let title=app.buttons["detail.contract."+ids[index]]
+            XCTAssertTrue(title.waitForExistence(timeout: 5))
+            XCTAssertTrue(title.isHittable)
+        }
+        onPage(0)
+        drag(0.22,0.45,to:0.77,0.56)
+        onPage(0)
+        drag(0.32,0.67,to:0.62,0.45)
+        onPage(0)
+        // Less than 100pt on a phone-sized display.
+        drag(0.50,0.55,to:0.50,0.48)
+        onPage(0)
+        drag(0.50,0.79,to:0.50,0.40)
+        onPage(1)
+        drag(0.50,0.30,to:0.50,0.75)
+        onPage(0)
+    }
+
     func testChartInputAndPaging() throws {
         launch(light: false)
         enter(0)

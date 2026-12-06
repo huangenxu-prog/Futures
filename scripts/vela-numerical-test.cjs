@@ -405,8 +405,8 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
     console.log('REAL_VELA_5000_PAGING_OK',JSON.stringify(historyProbe));
     // Exercise the newly exposed indicators and drawing actions against the real pinned Vela bundle.
     const extensionProbe=await page.evaluate(async({bars,studies})=>{
-      const selected=studies.filter(s=>['superTrend','pivotPoints','vpvr','adx','roc'].includes(s.id));
-      if(selected.length!==5)throw new Error('Native study fixtures missing');
+      const selected=studies.filter(s=>['pivotPoints','vpvr','adx','roc'].includes(s.id));
+      if(selected.length!==4)throw new Error('Native study fixtures missing');
       const DAY=86400000,first=bars[0].time;
       const daily=Array.from({length:10},(_,i)=>({time:first+(i-2)*DAY,open:3200,high:3300+i,low:3100,close:3200+i,volume:1000}));
       const bridge=window.webkit.messageHandlers.qihuiVela;
@@ -447,7 +447,7 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
         return {reads,count:selected.length,errors:window.nativeEvents.filter(e=>e.type==='error')};
       }finally{bridge.postMessage=original}
     },{bars,studies});
-    assert.equal(extensionProbe.count,5);
+    assert.equal(extensionProbe.count,4);
     assert.ok(extensionProbe.reads>0);
     assert.deepEqual(extensionProbe.errors,[],'Native extension bridge errors');
     console.log('REAL_VELA_NATIVE_EXTENSIONS_OK',extensionProbe);

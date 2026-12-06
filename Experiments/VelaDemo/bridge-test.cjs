@@ -53,7 +53,8 @@ class FakeChart {
   destroy(){this.unsubscribe?.();for(const h of [...this.handles])h.remove()}
 }
 const fields=new Map(),panel={hidden:true,style:{setProperty(){}},querySelector(key){if(!fields.has(key))fields.set(key,{});return fields.get(key)}};
-const plot={addEventListener(){},querySelector(){return null},getBoundingClientRect(){return {left:0,right:390,top:0,width:390}}};
+const touchHandlers=new Map();
+const plot={addEventListener(type,fn){if(!touchHandlers.has(type))touchHandlers.set(type,[]);touchHandlers.get(type).push(fn)},querySelector(){return null},getBoundingClientRect(){return {left:0,right:390,top:0,width:390}}};
 const ctx=vm.createContext({window:{webkit:{messageHandlers:{qihuiVela:{postMessage:m=>messages.push(m)}}},addEventListener(){}},
   document:{body:{style:{}},getElementById:id=>id==='qihui-ohlc'?panel:plot},Vela:{Vela:FakeChart,registerNativeIndicator:s=>nativeSpecs.set(s.type,s),stableSeriesId:o=>o.instanceId+'.'+o.title},VelaPinets:{PineWorkerEngine:class{}},setTimeout,clearTimeout,performance});
 vm.runInContext(fs.readFileSync('ChartAssets/Vela/bridge.js','utf8'),ctx);
@@ -71,6 +72,33 @@ const wait=()=>new Promise(r=>setImmediate(r));
  release();await application;readyGate=null;
  assert.equal(applied,true);
  assert.equal(builds,1);assert.equal(chart.rows.length,2);assert.equal(chart.options.drawings.toolbar,true);
+ // Real bridge listeners: horizontal-first bends, diagonal, short vertical,
+ // and pinch are rejected; deliberate vertical motion emits exactly one turn.
+ const finger=(x,y,identifier=1)=>({clientX:x,clientY:y,identifier});
+ const touch=(type,touches,changedTouches=[])=>{for(const handler of touchHandlers.get(type)||[])handler({touches,changedTouches})};
+ const countSwipes=()=>messages.filter(m=>m.type==='swipe').length;
+ const initialSwipes=countSwipes();
+ function gesture(points){
+   touch('touchstart',[finger(...points[0])]);
+   for(const point of points.slice(1,-1))touch('touchmove',[finger(...point)]);
+   touch('touchend',[],[finger(...points.at(-1))]);
+ }
+ gesture([[100,200],[130,202],[135,80],[120,20]]);
+ gesture([[100,200],[125,160],[175,70]]);
+ gesture([[100,200],[101,170],[100,135]]);
+ touch('touchstart',[finger(100,200)]);
+ touch('touchstart',[finger(100,200),finger(150,200,2)]);
+ touch('touchmove',[finger(100,20)]);
+ touch('touchend',[],[finger(100,20)]);
+ assert.equal(countSwipes(),initialSwipes);
+ gesture([[100,220],[102,200],[108,140],[112,80]]);
+ gesture([[100,80],[102,100],[108,150],[112,220]]);
+ assert.equal(countSwipes(),initialSwipes+2);
+ assert.deepEqual(messages.filter(m=>m.type==='swipe').slice(-2).map(m=>m.direction),[1,-1]);
+ chart.drawings.setTool('trendline');
+ gesture([[100,220],[100,200],[100,80]]);
+ assert.equal(countSwipes(),initialSwipes+2);
+ chart.drawings.setTool(null);chart.toolWrites=0;vm.runInContext('detailPointerX=null',ctx);
  assert.equal(chart.config.candles.bodyVisible,true);
  assert.equal(chart.config.candles.bodyUpVisible,true);
  assert.equal(chart.config.candles.bodyDownVisible,true);

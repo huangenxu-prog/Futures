@@ -2,7 +2,7 @@ import Foundation
 
 enum ChartIndicatorKind: String, Codable, CaseIterable, Hashable, Identifiable {
     case sma, emaFast, emaSlow, wma, boll, volume, macd, rsi, kdj, atr, sar, opi
-    case superTrend, pivotPoints, vpvr, adx, roc
+    case pivotPoints, vpvr, adx, roc
     var id: String { rawValue }
     static var available: [Self] { allCases }
 
@@ -20,7 +20,6 @@ enum ChartIndicatorKind: String, Codable, CaseIterable, Hashable, Identifiable {
         case .atr: return "ATR"
         case .sar: return "SAR"
         case .opi: return "OPI"
-        case .superTrend: return "SuperTrend"
         case .pivotPoints: return "Pivot Points"
         case .vpvr: return "VPVR"
         case .adx: return "ADX"
@@ -88,8 +87,6 @@ struct ChartDisplaySettings: Codable, Equatable {
     var sarStep = 0.02
     var sarMaximum = 0.2
     // Opt-in additions; existing settings and formulas retain their identities.
-    var superTrendPeriod: Int = 10
-    var superTrendFactor: Double = 3.0
     var adxDILength: Int = 14
     var adxSmoothing: Int = 14
     var adxThreshold: Double = 25.0
@@ -137,8 +134,6 @@ struct ChartDisplaySettings: Codable, Equatable {
         atrPeriod = try c.decodeIfPresent(Int.self, forKey: .atrPeriod) ?? atrPeriod
         sarStep = try c.decodeIfPresent(Double.self, forKey: .sarStep) ?? sarStep
         sarMaximum = try c.decodeIfPresent(Double.self, forKey: .sarMaximum) ?? sarMaximum
-        superTrendPeriod = try c.decodeIfPresent(Int.self, forKey: .superTrendPeriod) ?? superTrendPeriod
-        superTrendFactor = try c.decodeIfPresent(Double.self, forKey: .superTrendFactor) ?? superTrendFactor
         adxDILength = try c.decodeIfPresent(Int.self, forKey: .adxDILength) ?? adxDILength
         adxSmoothing = try c.decodeIfPresent(Int.self, forKey: .adxSmoothing) ?? adxSmoothing
         adxThreshold = try c.decodeIfPresent(Double.self, forKey: .adxThreshold) ?? adxThreshold
@@ -147,7 +142,8 @@ struct ChartDisplaySettings: Codable, Equatable {
         vpvrWidth = try c.decodeIfPresent(Int.self, forKey: .vpvrWidth) ?? vpvrWidth
         vpvrValueArea = try c.decodeIfPresent(Int.self, forKey: .vpvrValueArea) ?? vpvrValueArea
         vpvrShowPOC = try c.decodeIfPresent(Bool.self, forKey: .vpvrShowPOC) ?? vpvrShowPOC
-        nativeIndicatorColors = try c.decodeIfPresent([String:String].self, forKey: .nativeIndicatorColors) ?? [:]
+        nativeIndicatorColors = (try c.decodeIfPresent([String:String].self, forKey: .nativeIndicatorColors) ?? [:])
+            .filter { !["supertrend.upColor", "supertrend.downColor"].contains($0.key) }
     }
 
     func macdColor(_ role: MACDColorRole) -> FormulaLineColor {
@@ -205,9 +201,8 @@ struct ChartDisplaySettings: Codable, Equatable {
     var isValid: Bool {
         let periods = [sma, emaFast, emaSlow, wma, bollPeriod, volumeMA,
                        macdFast, macdSlow, macdSignal, rsi, kdjPeriod, kdjK, kdjD, atrPeriod]
-        let extraPeriods = [superTrendPeriod, adxDILength, adxSmoothing, rocPeriod]
+        let extraPeriods = [adxDILength, adxSmoothing, rocPeriod]
         let extraValid = extraPeriods.allSatisfy { (1...500).contains($0) }
-            && superTrendFactor.isFinite && (0.1...50).contains(superTrendFactor)
             && adxThreshold.isFinite && (0...100).contains(adxThreshold)
             && (2...400).contains(vpvrRows) && (5...90).contains(vpvrWidth)
             && (0...100).contains(vpvrValueArea)
@@ -221,7 +216,7 @@ struct ChartDisplaySettings: Codable, Equatable {
             && bollMultiplier.isFinite && bollMultiplier >= 0.1 && bollMultiplier <= 10
     }
 
-    static let mainKinds: [ChartIndicatorKind] = [.boll,.sar,.superTrend,.pivotPoints,.vpvr]
+    static let mainKinds: [ChartIndicatorKind] = [.boll,.sar,.pivotPoints,.vpvr]
     static let subKinds: [ChartIndicatorKind] = [.macd,.rsi,.kdj,.atr,.volume,.opi,.adx,.roc]
     mutating func setToolbarKind(_ kind:ChartIndicatorKind,_ visible:Bool) {
         if visible { toolbarKinds.insert(kind) } else { toolbarKinds.remove(kind); enabled.remove(kind) }
@@ -273,7 +268,6 @@ struct ChartDisplaySettings: Codable, Equatable {
         case .atr: return "ATR"
         case .sar: return "SAR"
         case .opi: return "OPI"
-        case .superTrend: return "SuperTrend"
         case .pivotPoints: return "Pivot Points"
         case .vpvr: return "VPVR"
         case .adx: return "ADX"
