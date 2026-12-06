@@ -17,16 +17,16 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 REPO="huangenxu-prog/Futures"
-COMMIT="938297b38dcd1cba20a28ec91d81fb7fe037ca8b"
-RUN=47597576900
-BASE="2a13cac90dddbbe884a099f84f1e73d954cbd52b"
-TARGET={"market.py":"935781d1a7593c84bcedf77675ec61baab31b27d",
+COMMIT="6c4fe85cbe57c3fbd33a83cdb418f23c1a320726"
+RUN=47600010384
+BASE="a2fd4d5d0f727fd3bb2adb103c3ecca5439a838a"
+TARGET={"market.py":"5fd0fcb433245bf6c91c80517d9334e27bc16c86",
         "serial_history.py":"96dc945eb27106b2a94f7636ae6274c8bcbd8818"}
 UNIT="qihui-rebuild-market.service"
 TRADE="qihui-trade.service"
 DROP=Path("/etc/systemd/system/qihui-rebuild-market.service.d/99-serial-history.conf")
 DROP_BYTES=b"[Service]\nEnvironment=QIHUI_REBUILD_SERIAL_HISTORY=1\n"
-BACKUP=Path("/var/backups/qihui-serial-history-938297b")
+BACKUP=Path("/var/backups/qihui-serial-history-6c4fe85")
 CHINA=timezone(timedelta(hours=8))
 
 def digest(data):
@@ -227,7 +227,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="qihui-serial-preflight-") as tmp:
         tmp=Path(tmp)
         for name,sha in TARGET.items():
-            data=fetch(f"https://raw.githubusercontent.com/{REPO}/{COMMIT}/server/rebuild/{name}")
+            source=("docs/ops/market_serial_history_candidate.py" if name=="market.py" else "server/rebuild/"+name)
+            data=fetch(f"https://raw.githubusercontent.com/{REPO}/{COMMIT}/{source}")
             require(digest(data)==sha,"candidate_hash_mismatch:"+name)
             files[name]=data
             (tmp/name).write_bytes(data)
