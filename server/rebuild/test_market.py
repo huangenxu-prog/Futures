@@ -101,6 +101,37 @@ def test_api_and_archive(tmp_path):
         assert status["ready"] == 1 and status["sdk_sessions"] == 0
         assert client.get("/v1/stream/klines?symbol=GFEX.lc2701&period=900",headers=HEADERS).status_code == 503
 
+def test_interactive_5000_paged_history(tmp_path):
+    # The live SDK serial remains 1200; 16 bounded pages can reach 5000
+    # using the existing archive. Neither startup nor API query caps change.
+    db = tmp_path / "history.db"
+    times = [1700000000 + i * 900 + (i // 20) * 3600 for i in range(5300)]
+    with sqlite3.connect(db) as conn:
+        conn.execute("CREATE TABLE candles(symbol,period,ts,o,h,l,c,v,open_oi,close_oi)")
+        conn.executemany("INSERT INTO candles VALUES(?,?,?,?,?,?,?,?,?,?)",
+                         [(KEY[0], KEY[1], n, 1, 2, 1, 2, 10, None, None) for n in times])
+    app = create_app(Config((KEY,), ACCESS, Path("unused"), db), start_feed=False)
+    with TestClient(app) as client:
+        client.portal.call(app.state.snapshots.publish, KEY, tuple(bar(t) for t in times[-1200:]))
+        live = client.get("/v1/klines", params=dict(symbol=KEY[0], period=KEY[1], count=200), headers=HEADERS)
+        assert live.status_code == 200
+        actual = [b["time"] for b in live.json()["bars"]]
+        assert actual == times[-200:]
+        for target in range(500, 5001, 300):
+            response = client.get("/v1/history", params=dict(symbol=KEY[0], period=KEY[1],
+                before=actual[0], count=300, depth=max(500, target)), headers=HEADERS)
+            assert response.status_code == 200, response.text
+            body = response.json()
+            assert body["symbol"] == KEY[0] and body["period"] == KEY[1]
+            older = [b["time"] for b in body["bars"]]
+            assert len(older) == 300 and older[-1] < actual[0]
+            actual = older + actual
+            assert actual == times[-target:]
+        assert len(actual) == 5000 and len(set(actual)) == 5000
+        assert client.get("/v1/history", params=dict(symbol=KEY[0], period=KEY[1],
+            before=actual[0], count=301, depth=5000), headers=HEADERS).status_code == 422
+
+
 def test_native_sse_wire_format(tmp_path):
     import json
     import httpx

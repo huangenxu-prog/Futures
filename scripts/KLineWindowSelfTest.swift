@@ -13,6 +13,11 @@ struct KLineWindowSelfTest {
         precondition(KLineWindow.update(next,incoming:[bar(99)],limit:4)==next)
         precondition(KLineWindow.update(next,incoming:[bar(101),bar(101)],limit:4)==next)
         var rolling:[MarketBar]=[]
+        // Rolling live model must retain up to 5000 bars, not the old period cap.
+        let history=(1...5000).map{bar(Int64($0))}
+        let next=(4802...5001).map{bar(Int64($0))}
+        let capped=KLineWindow.update(history,incoming:next,limit:ChartHistoryBudget.interactiveLimit)
+        precondition(capped.count==5000 && capped.first?.time==2 && capped.last?.time==5001)
         for i in 0..<2000 {
             let incoming=(0..<200).map{bar(Int64(i+$0+1))}
             rolling=KLineWindow.update(rolling,incoming:incoming,limit:500)

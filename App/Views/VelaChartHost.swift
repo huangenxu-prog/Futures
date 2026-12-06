@@ -28,7 +28,6 @@ struct VelaChartHost: View {
     @State private var settings=ChartDisplaySettings.load()
     @State private var error:String?
     @State private var fetching=false
-    @State private var exhausted=false
     @State private var testViewport=""
     @State private var drawingCommand:VelaDrawingCommand?
     @State private var confirmClearDrawings=false
@@ -52,7 +51,7 @@ struct VelaChartHost: View {
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:candleAppearance.hollow,
             up:VelaColor.css(candleAppearance.up,dark:dark),
             down:VelaColor.css(candleAppearance.down,dark:dark),
-            background:VelaColor.css(backgroundStyle.chart,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),secondaryHistory:allowSecondary,viewportProbe:viewportProbe,hostAttribution:true,drawingCommand:drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode)
+            background:VelaColor.css(backgroundStyle.chart,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),secondaryHistory:allowSecondary,viewportProbe:viewportProbe,historyLimit:allowSecondary ? ChartHistoryBudget.interactiveLimit : 0,hostAttribution:true,drawingCommand:drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode)
     }
     var body:some View {
         VStack(spacing:0) {
@@ -96,25 +95,25 @@ struct VelaChartHost: View {
     }
     @MainActor private func accept(_ incoming:[MarketBar]){
         guard !incoming.isEmpty,zip(incoming,incoming.dropFirst()).allSatisfy({$0.0.time<$0.1.time}) else{return}
-        window=KLineWindow.update(window,incoming:incoming,limit:ChartHistoryBudget.limit(period:period).bars)
+        window=KLineWindow.update(window,incoming:incoming,limit:ChartHistoryBudget.interactiveLimit)
     }
     @MainActor private func older(before:Int64,count:Int) async throws -> [VelaBar] {
-        guard isInteractive,!isReplay,!fetching,!exhausted,
-              let first=window.first?.time,before<=first else{return []}
-        let remaining=ChartHistoryBudget.remaining(period:period,loaded:window.count)
+        guard isInteractive,!isReplay,scene == .active,
+              let first=window.first?.time,before==first else{throw CancellationError()}
+        guard !fetching else{throw CancellationError()}
+        let remaining=ChartHistoryBudget.remainingInteractive(loaded:window.count)
         guard remaining>0 else{return []}
-        let cutoff=ChartHistoryBudget.cutoff(period:period,now:Int64(Date().timeIntervalSince1970))
-        guard before>cutoff else{return []}
         fetching=true;defer{fetching=false}
         let requested=min(300,min(max(5,count),remaining))
         let depth=min(8964,max(500,window.count+requested))
         let page=try await MarketDataService.fetchOlder(symbol:symbol,period:period,before:before,count:max(5,requested),depth:depth)
         try Task.checkCancellation()
-        guard isInteractive,window.first?.time==first else{return []}
-        let valid=Array(page.filter{$0.time>=cutoff && $0.time<before}.suffix(remaining))
-        guard zip(valid,valid.dropFirst()).allSatisfy({$0.0.time<$0.1.time}) else{return []}
-        exhausted=valid.count<requested
+        guard isInteractive,scene == .active,window.first?.time==first else{throw CancellationError()}
+        let available=ChartHistoryBudget.remainingInteractive(loaded:window.count)
+        let valid=Array(page.filter{$0.time<before}.suffix(min(requested,available)))
+        guard !valid.isEmpty,zip(valid,valid.dropFirst()).allSatisfy({$0.0.time<$0.1.time}) else{throw MarketDataError.invalidResponse}
         window=valid+window
+        DevicePerformanceCapture.shared.record("KLINE_HISTORY symbol=\(symbol) period=\(period) before=\(before) added=\(valid.count) total=\(window.count)")
         return valid.map(VelaBar.init)
     }
     private func label(_ title:String,active:Bool)->some View {
@@ -203,6 +202,7 @@ struct VelaPayload:Codable,Equatable {
     var drawingDocument:String? = nil
     var secondaryHistory:Bool = false
     var viewportProbe:Bool = false
+    var historyLimit:Int = 0
     var hostAttribution:Bool = false
     var drawingCommand:VelaDrawingCommand? = nil
     var compactDetail:Bool = false
@@ -404,6 +404,10 @@ struct VelaSurface:UIViewRepresentable {
                 }
             case "history":
                 guard let id=event["id"] as? Int,let before=event["before"] as? NSNumber else{return}
+                guard parent.payload.historyLimit>0,parent.interactive else{
+                    web?.evaluateJavaScript("window.qihuiHistory(\(id),[],true)",completionHandler:nil)
+                    return
+                }
                 let count=max(5,min(300,event["count"] as? Int ?? 300))
                 Task { @MainActor [weak self] in
                     guard let self,!closed else{return}

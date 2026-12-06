@@ -5,6 +5,21 @@ class FakeChart {
   registerEngine(){}
   on(event,fn){this.events[event]=fn}
   emit(event){this.events[event]?.()}
+  get market(){return {bars:this.requested??this.options.bars}}
+  getVisibleRange(){return this.range||{from:this.rows[0].time,to:this.rows.at(-1).time}}
+  async setMarket({bars}){
+    this.requested=bars;
+    if(bars<this.rows.length)this.rows=this.rows.slice(-bars);
+    while(this.rows.length<bars){
+      const ticker=this.options.symbol.slice(3),first=this.rows[0].time;
+      const page=await this.provider.getBars(ticker,this.options.timeframe,{to:first,limit:Math.min(300,bars-this.rows.length)+1});
+      const older=page.filter(b=>b.time<first);
+      if(!older.length)break;
+      this.rows=[...older,...this.rows];
+    }
+    this.events['history:complete']?.({barsLoaded:this.rows.length,oldestTime:this.rows[0].time,reason:this.rows.length===bars?'depth':'genesis'});
+  }
+  historyComplete(){return Promise.resolve()}
   async ready(){
     if(readyGate)await readyGate;
     const ticker=this.options.symbol.slice(3);
@@ -232,22 +247,31 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(requests.length,1);assert.equal(requests[0].before,oldest);
  ctx.window.qihuiHistory(requests[0].id,[bar(earlier,3199)],false);
  for(const result of await Promise.all([overlapping,concurrent]))assert.equal(result.map(b=>b.time).join(','),[earlier,oldest].join(','));
- // Requests wholly before the cached window still start at its boundary.
- const older=chart.provider.getBars(p.symbol,p.timeframe,{to:earlier-900000,limit:1});
+ // A count-limited request ending EXACTLY on the first candle must
+ // ask native for more, rather than returning the overlap candle alone.
+ const boundary=currentFirstForTest();
+ function currentFirstForTest(){return vm.runInContext('current.bars[0].time',ctx)}
+ const atBoundary=chart.provider.getBars(p.symbol,p.timeframe,{to:boundary,limit:2});
  await wait();requests=messages.filter(m=>m.type==='history');
- assert.equal(requests.length,2);assert.equal(requests[1].before,earlier);
- ctx.window.qihuiHistory(requests[1].id,[bar(earlier-900000,3198)],false);
- assert.equal((await older)[0].close,3198);
+ assert.equal(requests.length,2);assert.equal(requests[1].before,boundary);
+ ctx.window.qihuiHistory(requests[1].id,[bar(boundary-900000,3198)],false);
+ assert.equal((await atBoundary).length,2);
+ // Requests wholly before the cached window still start at its boundary.
+ const older=chart.provider.getBars(p.symbol,p.timeframe,{to:earlier-1800000,limit:1});
+ await wait();requests=messages.filter(m=>m.type==='history');
+ assert.equal(requests.length,3);assert.equal(requests[2].before,earlier-900000);
+ ctx.window.qihuiHistory(requests[2].id,[bar(earlier-1800000,3197)],false);
+ assert.equal((await older)[0].close,3197);
  // A response from the old contract must not populate a new chart, including
  // an intermediate empty snapshot while the new contract loads.
- const stale=chart.provider.getBars(p.symbol,p.timeframe,{to:earlier-1800000,limit:1});
+ const stale=chart.provider.getBars(p.symbol,p.timeframe,{to:earlier-2700000,limit:1});
  const rejected=assert.rejects(stale,/已失效/);
  await wait();requests=messages.filter(m=>m.type==='history');
  const q={...p,symbol:'SHFE.ag2702',bars:[],drawingToolbar:false,drawingPersistence:false};
  ctx.window.qihuiUpdate(q);await wait();
  ctx.window.qihuiUpdate({...q,bars:[bar(oldest,5000)]});await wait();
  assert.equal(builds,2);assert.equal(chart.rows[0].close,5000);assert.equal(chart.options.drawings.toolbar,false);
- ctx.window.qihuiHistory(requests[2].id,[bar(earlier-1800000,3197)],false);
+ ctx.window.qihuiHistory(requests[3].id,[bar(earlier-2700000,3196)],false);
  await rejected;await cancelledSecondary;
  ctx.window.qihuiSecondaryBars(staleStream.id,[bar(oldest,9999)]);assert.equal(staleLive.length,0);staleUnsubscribe();
  assert.equal((await chart.provider.getBars(q.symbol,q.timeframe,{limit:100})).length,1);
@@ -271,5 +295,35 @@ const wait=()=>new Promise(r=>setImmediate(r));
  ctx.window.qihuiAccept({...q,bars:[bar(oldest,5010)]},'probe-ack');await wait();
  assert.equal(messages.filter(x=>x.type==='applied').at(-1).id,'probe-ack');
  assert.equal(messages.filter(x=>x.type==='applied').at(-1).ok,true);
- console.log('Native snapshot provider: tail, append, studies, history overlap, coalescing and stale contract passed');
+ // Native automatic-depth policy: 200 -> 500 -> 800 ... -> 5000.
+ // This mock tests bridge lifecycle and requests; the browser suite tests
+ // the actual official Vela setMarket/backfill implementation separately.
+ const tape=Array.from({length:5300},(_,i)=>bar(1700000000000+i*300000,3200+i%20));
+ const pagePayload={...q,symbol:'CZCE.MA701',timeframe:'5',bars:tape.slice(-200),historyLimit:5000,drawingPersistence:false};
+ await ctx.window.qihuiUpdate(pagePayload);
+ const pager=chart,baseRequests=messages.filter(m=>m.type==='history').length;
+ assert.equal(pager.rows.length,200);
+ let responded=baseRequests;
+ for(let expected=500;expected<=5000;expected+=300){
+   const left=pager.rows[0].time;
+   // Previous viewport must actually move toward the older edge.
+   pager.events['viewport:changed']({from:pager.rows.at(-20).time,to:pager.rows.at(-1).time});
+   pager.events['viewport:changed']({from:left,to:pager.rows[50].time});
+   for(let spins=0;spins<20&&pager.rows.length<expected;spins++){
+     await wait();
+     const pending=messages.filter(m=>m.type==='history');
+     for(;responded<pending.length;responded++){
+       const m=pending[responded];
+       assert.equal(m.before,left);
+       ctx.window.qihuiHistory(m.id,tape.filter(b=>b.time<m.before).slice(-300),false);
+     }
+   }
+   await wait();
+   assert.equal(pager.rows.length,expected);assert.equal(chart,pager);
+ }
+ assert.equal(responded-baseRequests,16);
+ pager.events['viewport:changed']({from:pager.rows.at(-20).time,to:pager.rows.at(-1).time});
+ pager.events['viewport:changed']({from:pager.rows[0].time,to:pager.rows[50].time});
+ await wait();assert.equal(messages.filter(m=>m.type==='history').length,responded);
+ console.log('Native snapshot provider: tail, append, studies, history overlap, coalescing, stale contract and 5000 depth passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

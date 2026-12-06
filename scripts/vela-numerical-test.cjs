@@ -344,6 +344,65 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
     assert.deepEqual(paneProbe.errors,[],'WMA/MACD bridge errors');
     assert.equal(paneProbe.result.length,4);
     console.log('REAL_VELA_MAIN_SUB_PANE_OK',JSON.stringify(paneProbe.result));
+    // Actual pinned renderer: 200-bar first frame, 16 on-demand pages,
+    // no chart recreation, no head loss, no additional load beyond 5000.
+    const historyProbe=await page.evaluate(async()=>{
+      const tape=Array.from({length:5300},(_,i)=>{
+        // Real-shaped session gaps, not a continuous wall-clock timeline.
+        const time=1700000000000+i*300000+Math.floor(i/20)*3600000;
+        const close=3200+i%37;
+        return {time,open:close-1,high:close+1,low:close-2,close,volume:100+i%9};
+      });
+      const delay=ms=>new Promise(r=>setTimeout(r,ms));
+      const until=async(pred,label)=>{
+        const end=Date.now()+15000;
+        while(!pred()){if(Date.now()>end)throw new Error(label);await delay(20)}
+      };
+      const port=window.webkit.messageHandlers.qihuiVela,original=port.postMessage;
+      const requests=[],completions=[];
+      port.postMessage=m=>{
+        original(m);
+        if(m.type==='historyStatus')completions.push(m);
+        if(m.type==='history'){
+          requests.push(m);
+          const rows=tape.filter(b=>b.time<m.before).slice(-m.count);
+          setTimeout(()=>window.qihuiHistory(m.id,rows,false),0);
+        }
+      };
+      try{
+        const p={...current,symbol:'CZCE.MA709',timeframe:'5',bars:tape.slice(-200),studies:[],
+          historyLimit:5000,secondaryHistory:true,drawingPersistence:true,drawingDocument:null,drawingCommand:null};
+        await window.qihuiUpdate(p);
+        const owner=chart;
+        await delay(200);
+        if(requests.length!==0)throw new Error('First frame requested history without pan');
+        const initial=owner.getVisibleRange();
+        if(initial.to!==tape.at(-1).time)throw new Error('Latest candle not framed '+JSON.stringify(initial));
+        const levels=[];
+        for(let target=500;target<=5000;target+=300){
+          const loaded=target-300,start=tape.length-loaded;
+          owner.setVisibleRange({from:tape.at(-80).time,to:tape.at(-1).time});
+          await until(()=>owner.getVisibleRange()?.from>=tape.at(-100).time,'Pan to recent bars failed');
+          owner.setVisibleRange({from:tape[start].time,to:tape[start+60].time});
+          await until(()=>completions.some(x=>x.barsLoaded===target&&x.reason==='depth'),'Vela depth '+target+' not reached; '+JSON.stringify(completions.slice(-2)));
+          const last=completions.findLast(x=>x.barsLoaded===target);
+          if(last.oldestTime!==tape[tape.length-target].time)throw new Error('Wrong oldest candle at '+target);
+          if(chart!==owner)throw new Error('Chart rebuilt during history extension');
+          if(requests.at(-1)?.before!==tape[start].time)throw new Error('Wrong native boundary');
+          levels.push(target);
+          await delay(80);
+        }
+        const total=requests.length;
+        owner.setVisibleRange({from:tape.at(-80).time,to:tape.at(-1).time});await delay(120);
+        owner.setVisibleRange({from:tape[tape.length-5000].time,to:tape[tape.length-4940].time});await delay(250);
+        if(requests.length!==total)throw new Error('Exceeded 5000 cap');
+        return {levels,pages:total,initial,errors:window.nativeEvents.filter(e=>e.type==='error')};
+      }finally{port.postMessage=original}
+    });
+    assert.equal(historyProbe.levels.length,16);
+    assert.equal(historyProbe.pages,16);
+    assert.deepEqual(historyProbe.errors,[],'Real Vela paging errors');
+    console.log('REAL_VELA_5000_PAGING_OK',JSON.stringify(historyProbe));
     // Exercise the newly exposed indicators and drawing actions against the real pinned Vela bundle.
     const extensionProbe=await page.evaluate(async({bars,studies})=>{
       const selected=studies.filter(s=>['superTrend','pivotPoints','vpvr','adx','roc'].includes(s.id));
@@ -367,7 +426,7 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
       };
       try{
         const p={...current,symbol:'SHFE.ag2702',timeframe:'15',bars,secondaryHistory:true,
-          studies:selected,drawingPersistence:true,drawingDocument:null,drawingCommand:null};
+          studies:selected,historyLimit:0,drawingPersistence:true,drawingDocument:null,drawingCommand:null};
         await window.qihuiUpdate(p);
         await until(()=>selected.every(s=>chart.indicators().some(h=>h.nativeType===s.nativeType)),'Native handles missing');
         const owner=chart;

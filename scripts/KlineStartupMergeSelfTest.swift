@@ -31,19 +31,12 @@ struct KlineStartupMergeSelfTest {
         precondition(ChartHistoryBudget.remainingInteractive(loaded: 4800) == 200)
         precondition(ChartHistoryBudget.remainingInteractive(loaded: 5000) == 0)
         precondition(ChartHistoryBudget.remainingInteractive(loaded: 5100) == 0)
-        // Restore the Friday per-period discretionary history budgets.
-        for (period, expectedDays, expectedBars) in [
-            (60, 7, 1500), (180, 7, 800), (300, 15, 800),
-            (600, 15, 500), (900, 30, 500), (1800, 30, 500),
-            (3600, 60, 500), (7200, 90, 300), (86400, 365, 300),
-            (604800, 1826, 300), (2592000, 36525, 300)
-        ] {
-            let limit = ChartHistoryBudget.limit(period: period)
-            precondition(limit.days == expectedDays && limit.bars == expectedBars)
-            precondition(ChartHistoryBudget.remaining(period: period, loaded: 200) == expectedBars - 200)
-            precondition(ChartHistoryBudget.remaining(period: period, loaded: expectedBars) == 0)
-            precondition(ChartHistoryBudget.remaining(period: period, loaded: expectedBars + 1) == 0)
-            precondition(ChartHistoryBudget.cutoff(period: period, now: 2_000_000_000) == 2_000_000_000 - Int64(expectedDays) * 86400)
+        // All supported chart periods share the same 5,000 bar budget.
+        for period in [60,180,300,600,900,1800,3600,7200,86400,604800,2592000] {
+            precondition(ChartHistoryBudget.remaining(period:period,loaded:200)==4800)
+            precondition(ChartHistoryBudget.remaining(period:period,loaded:4900)==100)
+            precondition(ChartHistoryBudget.remaining(period:period,loaded:5000)==0)
+            precondition(ChartHistoryBudget.remaining(period:period,loaded:5100)==0)
         }
         // Response identity is checked before merging into a contract/period cache.
         for strict in [false, true] {

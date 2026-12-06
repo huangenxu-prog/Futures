@@ -55,26 +55,10 @@ enum ChartHistoryBudget {
     static func remainingInteractive(loaded: Int) -> Int {
         max(0, interactiveLimit - max(0, loaded))
     }
-    static func limit(period: Int) -> (days: Int, bars: Int) {
-        switch period {
-        case 60: return (7,1500)
-        case 180: return (7,800)
-        case 300: return (15,800)
-        case 600: return (15,500)
-        case 900,1800: return (30,500)
-        case 3600: return (60,500)
-        case 7200: return (90,300)
-        case 86400: return (365,300)
-        case 604800: return (1826,300)
-        case 2592000: return (36525,300)
-        default: return (30,500)
-        }
-    }
-    static func cutoff(period: Int, now: Int64) -> Int64 {
-        now - Int64(limit(period: period).days) * 86400
-    }
+    // One discretionary chart budget for every timeframe. Do not use a
+    // calendar-day cutoff: exchange holidays and illiquid contracts differ.
     static func remaining(period: Int, loaded: Int) -> Int {
-        max(0, limit(period: period).bars - loaded)
+        remainingInteractive(loaded: loaded)
     }
 }
 
