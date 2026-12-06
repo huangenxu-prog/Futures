@@ -53,7 +53,7 @@
     "App/Views/LightMarketView.swift": " Owner approved replacement of gray appearance with Blue Gray colors only; keep stored gray identifier, all other modes, custom quote/candle colors, geometry and behavior. Owner approved unified appearance settings, per-role suggested swatches and custom colors, existing quote/candle storage, reset to current dark defaults; no trading/market/chart calculation changes. Owner requested current-theme-only quote and candle appearance; independent storage and one-time migration; no business logic changes. Owner authorized consolidated appearance audit corrections: single effective palette, active-theme dialog readability, option candle style and swatch selection, preserve layout and trading logic. Owner 2026-12-03 approved fixed dark/light/Wenhua theme colors, preserve K-line settings and geometry; relocate diagnostics only where applicable. Owner 2026-12-03 approved Wenhua light screenshot palette and default MACD/volume candle-color consistency; no layout, calculation or trading changes.; Owner-approved 2026-12-06 dual classic/immersive UI only; preserve shared chart, trade, quote and user state.",
     "App/ContentView.swift": " Owner approved unified appearance settings, per-role suggested swatches and custom colors, existing quote/candle storage, reset to current dark defaults; no trading/market/chart calculation changes. Owner-approved 2026-12-03 minimal audit A04/A06: suppress only equal quote-state assignment (preserve all notifications), or clarify diagnostic coverage; no UI, trading, paging, or network behavior changes.",
     "App/Models/ThemeAppearancePreferences.swift": " Owner requested current-theme-only quote and candle appearance; independent storage and one-time migration; no business logic changes. Owner authorized consolidated appearance audit corrections: single effective palette, active-theme dialog readability, option candle style and swatch selection, preserve layout and trading logic. Owner 2026-12-03 approved fixed dark/light/Wenhua theme colors, preserve K-line settings and geometry; relocate diagnostics only where applicable. Owner 2026-12-03 approved Wenhua light screenshot palette and default MACD/volume candle-color consistency; no layout, calculation or trading changes.",
-    "App/Views/ImmersiveInterface.swift": "; Owner-approved 2026-12-06 dual classic/immersive UI only; preserve shared chart, trade, quote and user state."
+    "App/Views/ImmersiveInterface.swift": "; Owner-approved 2026-12-06 dual classic/immersive UI only; preserve shared chart, trade, quote and user state.; Correct escaping closure annotations for SwiftUI GeometryReader; no visual or business changes."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "f85401069563a97b68e573ff065a191be109e79a",
@@ -114,6 +114,6 @@
     "App/Views/VelaChartHost.swift": "484f53ae18890d17b18a2c2321feab4dde40910c",
     "App/Models/IndicatorAppearance.swift": "ed8af684198a56155faff60f91499d0de751d508",
     "App/Models/ThemeAppearancePreferences.swift": "e65b61e8086943c4e2bddac0c9d281da6a57b1b2",
-    "App/Views/ImmersiveInterface.swift": "6178226b89a66ee5e0e0a1f83472be0ced0899c4"
+    "App/Views/ImmersiveInterface.swift": "8cc2a7685cec1df738b457877ba5f232362ff734"
   }
 }

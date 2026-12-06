@@ -129,8 +129,8 @@ struct ImmersiveDetailControls {
     }
 
     // The existing Vela host supplies the actual indicator and drawing controls.
-    func toolbar<Indicator: View, Drawing: View>(@ViewBuilder indicator: () -> Indicator,
-                                                 @ViewBuilder drawing: () -> Drawing) -> some View {
+    func toolbar<Indicator: View, Drawing: View>(@ViewBuilder indicator: @escaping () -> Indicator,
+                                                 @ViewBuilder drawing: @escaping () -> Drawing) -> some View {
         GeometryReader { geo in
             HStack(spacing: 16) {
                 HStack(spacing: 0) {
