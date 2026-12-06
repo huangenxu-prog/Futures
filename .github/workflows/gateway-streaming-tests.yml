@@ -2,7 +2,7 @@ name: Gateway Streaming Tests
 on:
   push:
     branches: [main, test, rebuild/pinets-pilot]
-    paths: ['server/**', '.github/workflows/gateway-streaming-tests.yml']
+    paths: ['server/**', 'docs/ops/market_serial_history_candidate.py', '.github/workflows/gateway-streaming-tests.yml']
   workflow_dispatch:
 jobs:
   test:
@@ -20,3 +20,13 @@ jobs:
           python -m unittest discover -s server -p 'test_legacy_deployment_guard.py'
           python -m unittest discover -s server -p 'test_inspect_market_baseline.py'
           python -m unittest discover -s server -p 'test_audit_kline_samples.py'
+      - name: Verify exact production-merged historical gateway
+        if: github.ref == 'refs/heads/rebuild/pinets-pilot'
+        run: |
+          test "$(git hash-object docs/ops/market_serial_history_candidate.py)" = "5fd0fcb433245bf6c91c80517d9334e27bc16c86"
+          tmp="$(mktemp -d)"
+          cp -a server/rebuild "$tmp/rebuild"
+          cp docs/ops/market_serial_history_candidate.py "$tmp/rebuild/market.py"
+          python -m py_compile "$tmp/rebuild/market.py" "$tmp/rebuild/serial_history.py"
+          python -m pytest -q "$tmp/rebuild/test_serial_history.py"
+          rm -rf "$tmp"
