@@ -3,7 +3,7 @@
 // No gateway credentials, arbitrary URLs or trade commands cross this bridge.
 const post=(type,extra={})=>window.webkit.messageHandlers.qihuiVela.postMessage({type,...extra});
 let current=null,chart=null,subscribers=new Set(),studies=new Map(),sequence=0,history=new Map();
-let generation=0,olderFlight=null,lastDrawingCommand=null;
+let generation=0,olderFlight=null,lastDrawingCommand=null,drawingEditOwner=null;
 let openInterestByTime=new Map();
 const oiRefresh=new Set();
 function updateInterest(rows){
@@ -387,6 +387,28 @@ function syncStudies(list){
 // Host policy only: ask the official Vela depth-only API for one more page
 // when the user pans near the oldest loaded candles. No duplicate renderer,
 // manual series splice, extra initial request or dependency change.
+function drawingOwnsGesture(owner){
+  return !!owner&&(!!owner.drawings.getTool()||!!owner.drawings.getMode?.()||drawingEditOwner===owner);
+}
+function browseDrawings(owner){
+  if(owner!==chart)return;
+  drawingEditOwner=null;
+  const d=owner.drawings;
+  if(d.getTool())d.setTool(null);
+  d.setMode(null);
+  // The official native renderer lets drawings remain visible but stops them
+  // claiming the first touch of a pinch. No document mutation or rebuild.
+  owner.renderer.set('drawingsInteractive',false);
+}
+function installImmersiveDrawingPolicy(owner){
+  browseDrawings(owner);
+  owner.on('drawing:created',()=>{
+    // Let Vela finish the current pointer-up/placement transaction first.
+    Promise.resolve().then(()=>{
+      if(owner===chart&&current?.immersiveNavigation)browseDrawings(owner);
+    });
+  });
+}
 function installHistoryPaging(owner,initial){
   if(typeof owner.setMarket!=='function'||typeof owner.historyComplete!=='function')return;
   let loaded=initial.bars.length,oldest=initial.bars[0]?.time,
@@ -423,7 +445,7 @@ function installHistoryPaging(owner,initial){
     const cap=budget();
     if(!cap||busy||loaded>=cap||!Number.isFinite(from)||!Number.isFinite(to)||
        from>=to||!Number.isFinite(oldest)||!Number.isFinite(previous)||from>=previous||
-       performance.now()<retryAfter||owner.drawings.getTool())return;
+       performance.now()<retryAfter||drawingOwnsGesture(owner))return;
     // Use actual candle slots, not elapsed wall time (night/weekend gaps).
     const rows=current.bars,index=rows.findIndex(b=>b.time>=oldest);
     if(index<0||from>rows[Math.min(index+19,rows.length-1)].time)return;
@@ -453,6 +475,7 @@ function installHistoryPaging(owner,initial){
 async function build(p,restoreRange=null,restoreDrawings=null){
   hideDetailOHLC();detailPointerX=null;
   if(chart){chart.destroy();chart=null}
+  drawingEditOwner=null;
   subscribers.clear();studies.clear();
   // Establish the host geometry before Vela mounts, so hiding the time strip
   // does not cause a second resize or viewport jump after initial paint.
@@ -488,6 +511,7 @@ async function build(p,restoreRange=null,restoreDrawings=null){
       catch(e){post('error',{message:'画线保存失败：'+String(e?.message||e)})}
     };
     for(const event of ['drawing:created','drawing:edited','drawing:removed','drawing:history','drawing:replaced'])owner.on(event,save);
+    if(p.immersiveNavigation)installImmersiveDrawingPolicy(owner);
   }
 }
 function applyDrawingCommand(p){
@@ -495,7 +519,17 @@ function applyDrawingCommand(p){
   if(!chart||!p.drawingPersistence||!cmd||cmd.id===lastDrawingCommand)return;
   lastDrawingCommand=cmd.id;
   const d=chart.drawings;
-  if(cmd.action==='position'){
+  const immersive=!!p.immersiveNavigation;
+  if(immersive){
+    if(['cancel','undo','redo','clear'].includes(cmd.action))browseDrawings(chart);
+    else {
+      chart.renderer.set('drawingsInteractive',true);
+      d.setStayMode?.(false);
+      drawingEditOwner=chart;
+    }
+  }
+  if(cmd.action==='edit'){d.setTool(null);d.setMode(null)}
+  else if(cmd.action==='position'){
     // Native position quantities are underlying units, not futures lots.
     const defaults=d.toolDefaults(),prior=defaults.position||{};
     d.setToolDefaults({...defaults,position:{...prior,props:{...prior.props,showLossSize:false,showPrices:true}}});
@@ -578,27 +612,36 @@ for(const type of ['touchstart','touchmove'])element.addEventListener(type,e=>{i
 function trackPageTouch(a,touch){
   const dx=touch.clientX-a.x,dy=touch.clientY-a.y;
   a.maxX=Math.max(a.maxX,Math.abs(dx));
-  if(a.axis===null&&Math.max(Math.abs(dx),Math.abs(dy))>=12)
+  if(a.axis===null&&Math.max(Math.abs(dx),Math.abs(dy))>=12){
+    a.movedAt=performance.now()-a.t;
     a.axis=Math.abs(dy)>Math.abs(dx)*2.5?'vertical':'rejected';
+  }
   return dy;
 }
 element.addEventListener('touchstart',e=>{
   const t=e.touches[0];
-  start=e.touches.length===1&&chart&&!chart.drawings.getTool()
-    ?{id:t.identifier,x:t.clientX,y:t.clientY,t:performance.now(),axis:null,maxX:0}:null;
+  start=e.touches.length===1&&chart&&!drawingOwnsGesture(chart)
+    ?{id:t.identifier,x:t.clientX,y:t.clientY,t:performance.now(),axis:null,maxX:0,movedAt:null}:null;
 },{passive:true,capture:true});
 element.addEventListener('touchmove',e=>{
   if(!start)return;
-  if(e.touches.length!==1||e.touches[0].identifier!==start.id||chart?.drawings.getTool()){start=null;return}
+  if(e.touches.length!==1||e.touches[0].identifier!==start.id||drawingOwnsGesture(chart)){start=null;return}
   trackPageTouch(start,e.touches[0]);
 },{passive:true,capture:true});
 element.addEventListener('touchcancel',()=>start=null,{passive:true,capture:true});
 element.addEventListener('touchend',e=>{
   const a=start;start=null;
-  if(!a||e.touches.length||!chart||chart.drawings.getTool())return;
+  if(!a||e.touches.length||!chart||drawingOwnsGesture(chart))return;
   const touch=Array.from(e.changedTouches).find(t=>t.identifier===a.id);
   if(!touch)return;
-  const dy=trackPageTouch(a,touch);
+  const dy=trackPageTouch(a,touch),dx=touch.clientX-a.x;
+  // Only a deliberate, quick-start RIGHT swipe from the left edge exits
+  // immersive detail. A held contact, leftward pan or multi-touch stays
+  // with the existing chart. Do not intercept or synthesize chart input.
+  if(current?.immersiveNavigation&&a.x-element.getBoundingClientRect().left<=28&&
+     a.movedAt!==null&&a.movedAt<=200&&dx>=65&&dx>Math.abs(dy)*2.5){
+    post('back',{});return;
+  }
   if(a.axis==='vertical'&&performance.now()-a.t<700&&Math.abs(dy)>=100&&Math.abs(dy)>a.maxX*2.5)
     post('swipe',{direction:dy<0?1:-1});
 },{passive:true,capture:true});

@@ -39,6 +39,8 @@ struct InstrumentDetailView: View {
                 .environmentObject(favorites))
         }
         .id(instrument.id)
+        .padding(.top, immersive ? -8 : 0)
+        .ignoresSafeArea(.container, edges: immersive ? .bottom : [])
         .background((immersive ? ImmersivePalette.chart : (ThemePalette.storedMode == "light" ? backgroundStyle.raised : backgroundStyle.surface)).ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { NotificationCenter.default.post(name: .qihuiDetailVisibility, object: true) }
@@ -81,6 +83,8 @@ private struct DetailPager: UIViewControllerRepresentable {
             let back = UIScreenEdgePanGestureRecognizer(target: coordinator, action: #selector(Coordinator.edgeBack(_:)))
             back.edges = .left
             back.maximumNumberOfTouches = 1
+            back.cancelsTouchesInView = false
+            back.delegate = coordinator
             pager.view.addGestureRecognizer(back)
         }
         coordinator.pager = pager
@@ -109,6 +113,7 @@ private struct DetailPager: UIViewControllerRepresentable {
         private let diagnosticTransition = UUID()
         private var dragOrigin: String?
         private var dragMaxHorizontal: CGFloat = 0
+        private var edgeTouchStarted: TimeInterval = 0
         var activeID: String
         private var hosts: [String: UIHostingController<AnyView>] = [:]
 
@@ -163,6 +168,7 @@ private struct DetailPager: UIViewControllerRepresentable {
                 if view is WKWebView { return false }
                 hit = view.superview
             }
+            if gesture is UIScreenEdgePanGestureRecognizer { edgeTouchStarted = touch.timestamp }
             return !transitioning
         }
 
@@ -171,6 +177,10 @@ private struct DetailPager: UIViewControllerRepresentable {
             let delta = pan.translation(in: pan.view)
             let v = pan.velocity(in: pan.view)
             let direction = max(abs(delta.x),abs(delta.y)) >= 12 ? delta : v
+            if gesture is UIScreenEdgePanGestureRecognizer {
+                return ProcessInfo.processInfo.systemUptime - edgeTouchStarted <= 0.20 &&
+                    direction.x > abs(direction.y) * 2.5
+            }
             return abs(direction.y) > abs(direction.x) * 2.5
         }
 
@@ -271,6 +281,7 @@ private struct InstrumentDetailPage: View {
     @State private var fullTradeContract: PaperContract?
     @State private var showStatistics = false
     @State private var showNoChartIndicators = false
+    @State private var idleIndicatorSettings = ChartDisplaySettings.load()
     private let immersive: Bool
     @State private var showContracts = false
     @State private var showChartIndicatorSettings = false
@@ -328,7 +339,7 @@ private struct InstrumentDetailPage: View {
     }
     private var periodSeconds: Int { QihuiPeriods.seconds[period] ?? 900 }
     var body: some View {
-        VStack(spacing: 2) {
+        VStack(spacing: immersive ? 0 : 2) {
                 if immersive {
                     immersiveHeader
                 } else {
@@ -364,8 +375,12 @@ private struct InstrumentDetailPage: View {
                 }
                 if immersive && (rawBars.isEmpty || displayedKey != chartKey) {
                     immersiveControls.toolbar {
-                        Button { showNoChartIndicators = true } label: { immersiveControls.icon("waveform.path") }
-                            .accessibilityLabel("指标参数设置")
+                        ImmersiveIndicatorMenu(settings: $idleIndicatorSettings, controls: immersiveControls) {
+                            idleIndicatorSettings = ChartDisplaySettings.load()
+                            showNoChartIndicators = true
+                        }
+                        .onAppear { idleIndicatorSettings = ChartDisplaySettings.load() }
+                        .onChange(of: idleIndicatorSettings) { _, value in if value.isValid { value.save() } }
                     } drawing: {
                         Button {} label: { immersiveControls.icon("pencil") }
                             .disabled(true).accessibilityLabel("图表画线工具（等待行情）")
@@ -467,7 +482,7 @@ private struct InstrumentDetailPage: View {
                 .environment(\.qihuiInPageStack, false)
         }
         .sheet(isPresented: $showNoChartIndicators) {
-            IndicatorSettingsView(settings: ChartDisplaySettings.load()) { _ in }
+            IndicatorSettingsView(settings: ChartDisplaySettings.load()) { idleIndicatorSettings = $0 }
                 .environment(\.qihuiInPageStack, false)
         }
         .fullScreenCover(isPresented: $showTermStructure) {
@@ -534,7 +549,8 @@ private struct InstrumentDetailPage: View {
             onFavorite: { favorites.toggle(instrument.id) },
             onContracts: { showContracts = true },
             onOptions: { showOptions = true },
-            onTrade: { openTrade() })
+            onTrade: { openTrade() },
+            onBack: { goBack() })
     }
 
     private func immersivePeriodLabel(_ item: String) -> String {
@@ -548,7 +564,7 @@ private struct InstrumentDetailPage: View {
     }
 
     private var immersiveHeader: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 11) {
                 Button { showTermStructure = true } label: {
                     HStack(spacing: 8) {
@@ -557,7 +573,7 @@ private struct InstrumentDetailPage: View {
                             .font(.system(size: 16, weight: .regular))
                             .lineLimit(1).minimumScaleFactor(0.7)
                         Image(systemName: "chevron.down").font(.system(size: 11, weight: .regular))
-                    }.frame(height: 32).contentShape(Rectangle())
+                    }.frame(height: 28).contentShape(Rectangle())
                 }
                 .accessibilityLabel("期限结构")
                 .accessibilityIdentifier("detail.contract." + instrument.id)
@@ -573,7 +589,7 @@ private struct InstrumentDetailPage: View {
                     HStack(spacing: 5) {
                         Text(immersivePeriodLabel(period)).font(.system(size: 16, weight: .regular))
                         Image(systemName: "chevron.down").font(.system(size: 11, weight: .regular))
-                    }.frame(height: 32)
+                    }.frame(height: 28)
                 }.accessibilityLabel("选择周期")
                 Spacer(minLength: 0)
             }
@@ -594,13 +610,13 @@ private struct InstrumentDetailPage: View {
                         .foregroundStyle(ImmersivePalette.ink)
                         .frame(width: 32, height: 28)
                         .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(ImmersivePalette.muted.opacity(0.5), lineWidth: 0.7))
-                        .frame(minHeight: 30).contentShape(Rectangle())
+                        .frame(minHeight: 28).contentShape(Rectangle())
                 }.accessibilityLabel(showStatistics ? "收起行情明细" : "展开行情明细")
                 if showStatistics { immersiveStatistics }
                 Spacer(minLength: 0)
             }
         }.buttonStyle(.plain)
-            .padding(.horizontal, 12).padding(.top, 4)
+            .padding(.horizontal, 12)
     }
 
     private var immersiveStatistics: some View {

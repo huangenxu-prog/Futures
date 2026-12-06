@@ -53,7 +53,7 @@ struct VelaChartHost: View {
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:candleAppearance.hollow,
             up:VelaColor.css(candleAppearance.up,dark:dark),
             down:VelaColor.css(candleAppearance.down,dark:dark),
-            background:VelaColor.css(chartBackground,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),secondaryHistory:allowSecondary,viewportProbe:viewportProbe,historyLimit:allowSecondary ? ChartHistoryBudget.interactiveLimit : 0,hostAttribution:true,drawingCommand:drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode)
+            background:VelaColor.css(chartBackground,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),secondaryHistory:allowSecondary,viewportProbe:viewportProbe,historyLimit:allowSecondary ? ChartHistoryBudget.interactiveLimit : 0,hostAttribution:true,drawingCommand:drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode,immersiveNavigation:immersiveControls != nil)
     }
     var body:some View {
         VStack(spacing:0) {
@@ -65,7 +65,7 @@ struct VelaChartHost: View {
                     if let newest=window.last,newest.time==bar {
                         if isReplay {onReplayApplied?(newest,ms)}
                     }
-                },onViewport:{from,to in testViewport="\(from),\(to)"}).frame(maxHeight:.infinity)
+                },onViewport:{from,to in testViewport="\(from),\(to)"},onBack:immersiveControls?.onBack).frame(maxHeight:.infinity)
             #if DEBUG
             // Expose the real Vela viewport to XCTest, not a second chart model.
             if viewportProbe {Text(testViewport).font(.system(size:8)).accessibilityIdentifier("vela.viewport")}
@@ -73,8 +73,7 @@ struct VelaChartHost: View {
             if let error {Text(error).font(.caption2).foregroundStyle(MarketPalette.muted).lineLimit(2)}
             if let controls = immersiveControls {
                 controls.toolbar {
-                    Button { showingIndicatorSettings = true } label: { controls.icon("waveform.path") }
-                        .accessibilityLabel("指标参数设置")
+                    ImmersiveIndicatorMenu(settings: $settings, controls: controls) { showingIndicatorSettings = true }
                 } drawing: {
                     drawingMenu
                 }
@@ -172,7 +171,12 @@ struct VelaChartHost: View {
                 Button("多空仓位测算（上多下空）",systemImage:"arrow.up.arrow.down"){chooseDrawing("position")}
             }
             Section {
-                Button("取消画线",systemImage:"cursorarrow"){chooseDrawing("cancel")}
+                if immersiveControls != nil {
+                    Button("编辑已有画线",systemImage:"cursorarrow.rays"){chooseDrawing("edit")}
+                    Button("返回浏览",systemImage:"cursorarrow"){chooseDrawing("cancel")}
+                } else {
+                    Button("取消画线",systemImage:"cursorarrow"){chooseDrawing("cancel")}
+                }
                 Button("橡皮擦",systemImage:"eraser"){chooseDrawing("eraser")}
                 Button("撤销",systemImage:"arrow.uturn.backward"){chooseDrawing("undo")}
                 Button("重做",systemImage:"arrow.uturn.forward"){chooseDrawing("redo")}
@@ -222,6 +226,7 @@ struct VelaPayload:Codable,Equatable {
     var compactDetail:Bool = false
     var downHollow:Bool? = nil
     var appearanceMode:String? = nil
+    var immersiveNavigation:Bool = false
 }
 
 struct VelaSurface:UIViewRepresentable {
@@ -233,6 +238,7 @@ struct VelaSurface:UIViewRepresentable {
     let onSwipe:(Int)->Void
     let onApplied:(Int64,Double)->Void
     var onViewport:((Int64,Int64)->Void)? = nil
+    var onBack:(()->Void)? = nil
     func makeCoordinator()->Coordinator{Coordinator(self)}
     func makeUIView(context:Context)->WKWebView{
         let c=WKWebViewConfiguration()
@@ -347,6 +353,7 @@ struct VelaSurface:UIViewRepresentable {
                 parent.onViewport?(from.int64Value,to.int64Value)
             case "error":parent.onError(event["message"] as? String)
             case "swipe":if parent.interactive,let n=event["direction"] as? Int {parent.onSwipe(n)}
+            case "back":if parent.interactive,parent.payload.immersiveNavigation {parent.onBack?()}
             case "drawings":
                 guard parent.interactive,parent.payload.drawingPersistence,
                       let symbol=event["symbol"] as? String,symbol==parent.payload.symbol,

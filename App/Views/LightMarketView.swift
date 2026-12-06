@@ -499,6 +499,7 @@ struct LightMarketView: View {
                 }
             } else {
                 ForEach(instruments) { item in immersiveListRow(item) }
+                    .onMove(perform: scope == .favorites && search.isEmpty && sortBy == "默认" ? moveImmersiveFavorites : nil)
             }
             if instruments.isEmpty {
                 Text(search.isEmpty ? "还没有自选品种，可在全部商品中添加。" : "没有找到匹配的品种")
@@ -516,8 +517,21 @@ struct LightMarketView: View {
         .accessibilityIdentifier("immersive.home.list")
     }
 
+    private func moveImmersiveFavorites(from source: IndexSet, to destination: Int) {
+        guard scope == .favorites, search.isEmpty, sortBy == "默认",
+              let from = source.first, source.count == 1 else { return }
+        let visible = instruments.map(\.id)
+        guard visible.indices.contains(from), (0...visible.count).contains(destination) else { return }
+        let target = destination > from ? destination - 1 : destination
+        guard visible.indices.contains(target), target != from,
+              let savedTarget = favorites.ids.firstIndex(of: visible[target]) else { return }
+        favorites.move(visible[from], to: savedTarget)
+    }
+
     private func immersiveListRow(_ item: FuturesInstrument) -> some View {
-        reorderableRow(item)
+        // Native List reorder owns the entire drag. Do not nest a competing
+        // NSItemProvider drop target inside a swipe-enabled List row.
+        immersiveMarketRow(item)
             .listRowBackground(ImmersivePalette.surface)
             .listRowSeparatorTint(ImmersivePalette.divider)
             .listRowInsets(EdgeInsets(top: 0, leading: 17, bottom: 0, trailing: 17))

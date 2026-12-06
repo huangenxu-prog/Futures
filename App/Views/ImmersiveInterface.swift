@@ -114,6 +114,7 @@ struct ImmersiveDetailControls {
     let onContracts: () -> Void
     let onOptions: () -> Void
     let onTrade: () -> Void
+    let onBack: () -> Void
 
     func icon(_ name: String) -> some View {
         Image(systemName: name)
@@ -175,7 +176,56 @@ struct ImmersiveDetailControls {
         }
         .frame(height: 42)
         .padding(.horizontal, 23)
-        .padding(.top, 9)
-        .padding(.bottom, 5)
+        .padding(.top, 3)
+        .padding(.bottom, 18)
+    }
+}
+
+    
+// One quick-selection menu shared by the real chart and its loading state.
+// A separate Settings entry opens the existing full editor.
+struct ImmersiveIndicatorMenu: View {
+    @Binding var settings: ChartDisplaySettings
+    let controls: ImmersiveDetailControls
+    let openSettings: () -> Void
+
+    var body: some View {
+        Menu {
+            Section("指标选择") {
+                ForEach(MovingAverageType.allCases) { type in
+                    Button {
+                        settings.setToolbarAverage(type, true)
+                        settings.toggleAverageGroup(type)
+                    } label: {
+                        selection(type.title, enabled: settings.activeAverages.contains(type))
+                    }
+                }
+                ForEach(ChartDisplaySettings.mainKinds + ChartDisplaySettings.subKinds) { kind in
+                    Button {
+                        settings.setToolbarKind(kind, true)
+                        settings = settings.toggle(kind)
+                    } label: {
+                        selection(kind.title, enabled: settings.enabled.contains(kind))
+                    }
+                }
+                ForEach(settings.formulas) { formula in
+                    Button {
+                        guard let index = settings.formulas.firstIndex(where: { $0.id == formula.id }) else { return }
+                        settings.setToolbarFormula(formula.id, true)
+                        settings.formulas[index].enabled.toggle()
+                    } label: {
+                        selection(formula.name, enabled: formula.enabled)
+                    }
+                }
+            }
+            Button("设置", systemImage: "slider.horizontal.3", action: openSettings)
+        } label: {
+            controls.icon("waveform.path")
+        }.accessibilityLabel("指标选择")
+    }
+
+    @ViewBuilder private func selection(_ title: String, enabled: Bool) -> some View {
+        if enabled { Label(title, systemImage: "checkmark") }
+        else { Text(title) }
     }
 }
