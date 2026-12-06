@@ -1,0 +1,181 @@
+import SwiftUI
+
+// A layout preference only. Existing theme, watchlist and market state are shared.
+enum QihuiInterfaceStyle: String, CaseIterable {
+    case classic, immersive
+    static let key = "qihui.interface.style.v1"
+    static let defaultValue = Self.immersive.rawValue
+    static func isImmersive(_ raw: String) -> Bool {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-detail-pager-ui-test") {
+            return ProcessInfo.processInfo.arguments.contains("-test-immersive")
+        }
+        #endif
+        return (Self(rawValue: raw) ?? .immersive) == .immersive
+    }
+}
+
+enum ImmersivePalette {
+    static var surface: Color {
+        ThemePalette.storedMode == "dark" ? .black : MarketPalette.surface
+    }
+    static var chart: Color {
+        ThemePalette.storedMode == "dark" ? .black : ThemePalette.color(.chart)
+    }
+    static var ink: Color {
+        ThemePalette.storedMode == "dark" ? Color.white : MarketPalette.ink
+    }
+    static var muted: Color {
+        ThemePalette.storedMode == "dark" ? Color(white: 0.62) : MarketPalette.muted
+    }
+    static var divider: Color {
+        ThemePalette.storedMode == "dark" ? Color(white: 0.18) : MarketPalette.divider
+    }
+    static let exchangeOrder = ["CZCE", "DCE", "SHFE", "GFEX", "CFFEX", "INE"]
+    static func exchangeName(_ code: String) -> String {
+        switch code.uppercased() {
+        case "CZCE": return "郑商所"
+        case "DCE": return "大商所"
+        case "SHFE": return "上期所"
+        case "GFEX": return "广期所"
+        case "CFFEX": return "中金所"
+        case "INE": return "上海能源"
+        default: return code
+        }
+    }
+    static func exchangeRGB(_ code: String) -> UInt32 {
+        switch code.uppercased() {
+        case "CZCE": return 0x345DA8
+        case "DCE": return 0x287E70
+        case "SHFE": return 0xB84045
+        case "GFEX": return 0x7654AD
+        case "CFFEX": return 0xBA8935
+        case "INE": return 0x287D94
+        default: return 0x666A72
+        }
+    }
+    static func productLetters(_ id: String) -> String {
+        let part = id.split(separator: ".").last.map(String.init) ?? id
+        return String(part.prefix { $0.isASCII && $0.isLetter }).uppercased()
+    }
+    // Display aliases only. The full, exact server symbol remains the route key.
+    static func contractLabel(symbol: String, month: String?) -> String {
+        let part = symbol.split(separator: ".").last.map(String.init) ?? symbol
+        let letters = productLetters(symbol)
+        if let month, month.count == 4, month.allSatisfy({ $0.isASCII && $0.isNumber }),
+           !letters.isEmpty {
+            let suffix = part.dropFirst(letters.count)
+            if (3...4).contains(suffix.count), suffix.allSatisfy({ $0.isASCII && $0.isNumber }),
+               month.hasSuffix(String(suffix)) { return letters + month }
+        }
+        return part.uppercased()
+    }
+}
+
+struct ExchangeLetterBadge: View {
+    let instrument: FuturesInstrument
+    var size: CGFloat = 36
+    var body: some View {
+        let rgb = ImmersivePalette.exchangeRGB(instrument.exchange)
+        let letter = ImmersivePalette.productLetters(instrument.id).first.map(String.init) ?? "?"
+        Circle()
+            .fill(Color(red: Double((rgb >> 16) & 255) / 255,
+                        green: Double((rgb >> 8) & 255) / 255,
+                        blue: Double(rgb & 255) / 255))
+            .overlay {
+                Text(letter).font(.system(size: size * 0.55, weight: .medium))
+                    .foregroundStyle(.white)
+            }
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct ImmersiveGlassModifier: ViewModifier {
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular.interactive(), in: Capsule())
+        } else {
+            content.background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(ImmersivePalette.divider, lineWidth: 0.7))
+        }
+    }
+}
+
+extension View {
+    func immersiveGlass() -> some View { modifier(ImmersiveGlassModifier()) }
+}
+
+struct ImmersiveDetailControls {
+    let contractLabel: String
+    let isFavorite: Bool
+    let contractReady: Bool
+    let onFavorite: () -> Void
+    let onContracts: () -> Void
+    let onOptions: () -> Void
+    let onTrade: () -> Void
+
+    func icon(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 19, weight: .regular))
+            .foregroundStyle(ImmersivePalette.ink)
+            .frame(maxWidth: .infinity)
+            .frame(height: 42)
+            .contentShape(Rectangle())
+    }
+    private var separator: some View {
+        Rectangle().fill(ImmersivePalette.muted.opacity(0.45))
+            .frame(width: 0.5, height: 19)
+    }
+
+    // The existing Vela host supplies the actual indicator and drawing controls.
+    func toolbar<Indicator: View, Drawing: View>(@ViewBuilder indicator: () -> Indicator,
+                                                 @ViewBuilder drawing: () -> Drawing) -> some View {
+        GeometryReader { geo in
+            HStack(spacing: 16) {
+                HStack(spacing: 0) {
+                    Button(action: onFavorite) { icon(isFavorite ? "star.fill" : "star") }
+                        .accessibilityLabel(isFavorite ? "移出自选" : "加入自选")
+                    separator
+                    Button(action: onContracts) {
+                        Text(contractLabel).font(.system(size: 13, weight: .regular))
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                            .frame(maxWidth: .infinity).frame(height: 42)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("切换合约月份")
+                    separator
+                    Button(action: onOptions) {
+                        HStack(spacing: 4) {
+                            Text("期权").font(.system(size: 13))
+                            Image(systemName: "chevron.down").font(.system(size: 10))
+                        }.frame(maxWidth: .infinity).frame(height: 42)
+                            .contentShape(Rectangle())
+                    }.disabled(!contractReady).accessibilityLabel("期权")
+                }
+                .foregroundStyle(ImmersivePalette.ink)
+                .buttonStyle(.plain)
+                .padding(.horizontal, 5)
+                .frame(maxWidth: .infinity)
+                .immersiveGlass()
+                HStack(spacing: 0) {
+                    indicator()
+                    separator
+                    Button(action: onTrade) { icon("arrow.left.arrow.right") }
+                        .disabled(!contractReady)
+                        .accessibilityLabel("进入交易")
+                    separator
+                    drawing()
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 5)
+                .frame(width: max(0, (geo.size.width - 16) * 0.46))
+                .immersiveGlass()
+            }
+        }
+        .frame(height: 42)
+        .padding(.horizontal, 23)
+        .padding(.top, 9)
+        .padding(.bottom, 5)
+    }
+}

@@ -126,6 +126,10 @@ struct LightMarketView: View {
     @EnvironmentObject private var favorites: Favorites
     @State private var scope: Scope = .favorites
     @State private var search = ""
+    @State private var immersiveSearching = false
+    @FocusState private var immersiveSearchFocused: Bool
+    @AppStorage(QihuiInterfaceStyle.key) private var interfaceStyle = QihuiInterfaceStyle.defaultValue
+    private var immersive: Bool { QihuiInterfaceStyle.isImmersive(interfaceStyle) }
     @State private var editing = false
     @AppStorage("qihui.appearance.mode.v1") private var appearanceMode = AppAppearanceMode.dark.rawValue
     @Environment(\.colorScheme) private var colorScheme
@@ -298,6 +302,11 @@ struct LightMarketView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                if immersive {
+                    immersiveHeader
+                    if immersiveSearching { immersiveSearchField }
+                    immersiveList
+                } else {
                 searchField
                 scopeSelector
                 if scope != .favorites { categorySelector }
@@ -334,8 +343,9 @@ struct LightMarketView: View {
                 .scrollContentBackground(.hidden)
                 .background(backgroundStyle.surface)
                 .environment(\.editMode, .constant(editing ? .active : .inactive))
+                }
             }
-            .background(backgroundStyle.raised.ignoresSafeArea())
+            .background((immersive ? ImmersivePalette.surface : backgroundStyle.raised).ignoresSafeArea())
             .tint(HomeMarketPalette.accent)
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(item: $detailSelection) { selection in
@@ -374,6 +384,173 @@ struct LightMarketView: View {
         }
         .tint(MarketPalette.accent)
 
+    }
+
+    private func selectImmersiveScope(_ option: Scope) {
+        scope = option
+        selectedCategory = "全部"
+        editing = false
+        sortBy = "默认"
+    }
+
+    private var immersiveHeader: some View {
+        HStack {
+            Menu {
+                Button("交易", systemImage: "arrow.left.arrow.right") {
+                    IndicatorKeyboard.dismiss()
+                    showingTradingCenter = true
+                }
+                Button("设置", systemImage: "gearshape") { showingStrategyCenter = true }
+                Button("行情排行", systemImage: "chart.bar") { selectImmersiveScope(.rankings) }
+                Picker("排序", selection: $sortBy) {
+                    Text("默认").tag("默认")
+                    Text("涨幅").tag("涨幅")
+                    Text("成交量").tag("成交量")
+                    Text("日增仓").tag("日增仓")
+                }
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 20, weight: .medium))
+                    .frame(width: 42, height: 42)
+                    .immersiveGlass()
+            }.accessibilityLabel("更多")
+            Spacer()
+            Menu {
+                Button { selectImmersiveScope(.favorites) } label: {
+                    if scope == .favorites { Label("自选", systemImage: "checkmark") } else { Text("自选") }
+                }
+                Button { selectImmersiveScope(.catalog) } label: {
+                    if scope == .catalog { Label("全部商品", systemImage: "checkmark") } else { Text("全部商品") }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(scope == .catalog ? "全部商品" : scope.rawValue)
+                        .font(.system(size: 18, weight: .regular))
+                    Image(systemName: "chevron.down").font(.system(size: 13, weight: .regular))
+                }.frame(height: 42)
+            }.accessibilityLabel("切换行情列表")
+            Spacer()
+            Button {
+                immersiveSearching.toggle()
+                if immersiveSearching { immersiveSearchFocused = true }
+                else { search = ""; immersiveSearchFocused = false; IndicatorKeyboard.dismiss() }
+            } label: {
+                Image(systemName: "magnifyingglass").font(.system(size: 21, weight: .regular))
+                    .frame(width: 42, height: 42)
+                    .immersiveGlass()
+            }.accessibilityLabel("搜索")
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(ImmersivePalette.ink)
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
+        .padding(.bottom, 16)
+    }
+
+    private var immersiveSearchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(ImmersivePalette.muted)
+            TextField("搜索品种、代码", text: $search)
+                .font(.system(size: 15))
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .focused($immersiveSearchFocused)
+                .accessibilityLabel("搜索期货品种")
+            Button { search = ""; immersiveSearching = false; immersiveSearchFocused = false } label: {
+                Image(systemName: "xmark.circle.fill").foregroundStyle(ImmersivePalette.muted)
+            }.accessibilityLabel("关闭搜索")
+        }
+        .padding(.horizontal, 12).frame(height: 38)
+        .background(backgroundStyle.control, in: Capsule())
+        .padding(.horizontal, 17).padding(.bottom, 6)
+    }
+
+    private var immersiveGroups: [String] {
+        let present = Set(instruments.map(\.exchange))
+        return ImmersivePalette.exchangeOrder.filter { present.contains($0) }
+            + present.subtracting(ImmersivePalette.exchangeOrder).sorted()
+    }
+
+    private var immersiveList: some View {
+        List {
+            if scope == .catalog {
+                ForEach(immersiveGroups, id: \.self) { exchange in
+                    Section {
+                        ForEach(instruments.filter { $0.exchange == exchange }) { item in
+                            immersiveListRow(item)
+                        }
+                    } header: {
+                        Text(ImmersivePalette.exchangeName(exchange))
+                            .font(.system(size: 13, weight: .regular))
+                            .foregroundStyle(ImmersivePalette.muted)
+                            .textCase(nil)
+                            .padding(.vertical, 5)
+                    }
+                }
+            } else {
+                ForEach(instruments) { item in immersiveListRow(item) }
+            }
+            if instruments.isEmpty {
+                Text(search.isEmpty ? "还没有自选品种，可在全部商品中添加。" : "没有找到匹配的品种")
+                    .font(.subheadline).foregroundStyle(ImmersivePalette.muted)
+                    .frame(maxWidth: .infinity).padding(.vertical, 50)
+                    .listRowBackground(Color.clear)
+            }
+        }
+        .listStyle(.plain)
+        .listSectionSpacing(0)
+        .contentMargins(.top, 0, for: .scrollContent)
+        .scrollContentBackground(.hidden)
+        .background(ImmersivePalette.surface)
+        .scrollDismissesKeyboard(.interactively)
+        .accessibilityIdentifier("immersive.home.list")
+    }
+
+    private func immersiveListRow(_ item: FuturesInstrument) -> some View {
+        reorderableRow(item)
+            .listRowBackground(ImmersivePalette.surface)
+            .listRowSeparatorTint(ImmersivePalette.divider)
+            .listRowInsets(EdgeInsets(top: 0, leading: 17, bottom: 0, trailing: 17))
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                if favorites.ids.contains(item.id) {
+                    Button("移出自选", role: .destructive) { favorites.toggle(item.id) }
+                } else {
+                    Button("加入自选") { favorites.toggle(item.id) }.tint(HomeMarketPalette.accent)
+                }
+            }
+    }
+
+    private func immersiveMarketRow(_ item: FuturesInstrument) -> some View {
+        let q = quote(for: item.id)
+        let change = q?.change(basis: changeBasis)
+        let movement = quoteAppearance.movement(change, neutral: ImmersivePalette.ink)
+        let label = ImmersivePalette.contractLabel(symbol: q?.code ?? item.id, month: q?.month)
+        let changeLabel = change.map { ($0 > 0 ? "+" : "") + $0.formatted() } ?? "--"
+        return HStack(spacing: 14) {
+            ExchangeLetterBadge(instrument: item)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.name + (q.map { " " + $0.month } ?? ""))
+                    .font(.system(size: 16, weight: .regular)).foregroundStyle(ImmersivePalette.ink)
+                    .lineLimit(1).minimumScaleFactor(0.75)
+                Text(label + " · " + ImmersivePalette.exchangeName(item.exchange))
+                    .font(.system(size: 13, weight: .regular)).foregroundStyle(ImmersivePalette.muted)
+                    .lineLimit(1).minimumScaleFactor(0.75)
+            }
+            Spacer(minLength: 4)
+            VStack(alignment: .trailing, spacing: 4) {
+                Text(dataValue(0, q))
+                    .font(.system(size: 17, weight: .regular)).foregroundStyle(movement)
+                HStack(spacing: 7) {
+                    Text(changeLabel)
+                    Text(q?.changePercent(basis: changeBasis) ?? "--")
+                }.font(.system(size: 13, weight: .regular)).foregroundStyle(movement)
+            }
+            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+        }
+        .frame(height: 62)
+        .contentShape(Rectangle())
+        .onTapGesture { detailSelection = DetailSelection(instrument: item, sequence: instruments) }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { detailSelection = DetailSelection(instrument: item, sequence: instruments) }
+        .accessibilityIdentifier("immersive.home." + item.id)
     }
 
     private var searchField: some View {
@@ -536,7 +713,12 @@ struct LightMarketView: View {
             marketRow(item)
         }
     }
-    private func marketRow(_ item: FuturesInstrument) -> some View {
+    @ViewBuilder private func marketRow(_ item: FuturesInstrument) -> some View {
+        if immersive { immersiveMarketRow(item) }
+        else { classicMarketRow(item) }
+    }
+
+    private func classicMarketRow(_ item: FuturesInstrument) -> some View {
         let q = quote(for: item.id)
         let isFavorite = favorites.ids.contains(item.id)
         return HStack(spacing: 5) {

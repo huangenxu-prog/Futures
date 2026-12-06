@@ -18,11 +18,12 @@ struct ProfessionalChartHost: View {
     var onReplayApplied: ((MarketBar, Double) -> Void)? = nil
     var onVerticalSwipe: ((Int) -> Void)? = nil
     var isInteractive = true
+    var immersiveControls: ImmersiveDetailControls? = nil
     var body:some View {
         VelaChartHost(backgroundStyle:backgroundStyle,symbol:symbol,period:period,bars:bars,feed:feed,
             feedKey:feedKey,priceTick:priceTick,contractMultiplier:contractMultiplier,
             showingIndicatorSettings:$showingIndicatorSettings,selectedCandleTime:$selectedCandleTime,
-            isReplay:isReplay,onReplayApplied:onReplayApplied,onVerticalSwipe:onVerticalSwipe,isInteractive:isInteractive)
+            isReplay:isReplay,onReplayApplied:onReplayApplied,onVerticalSwipe:onVerticalSwipe,isInteractive:isInteractive,immersiveControls: immersiveControls)
     }
 }
 

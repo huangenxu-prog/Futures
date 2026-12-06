@@ -164,7 +164,7 @@ jobs:
           data = plistlib.loads(path.read_bytes())
           data["QIHUI_API_BASE_URL"] = origin
           # Distinguish every signed installation, even when filenames were reused.
-          data["CFBundleShortVersionString"] = "2.410"
+          data["CFBundleShortVersionString"] = "3.0"
           data["CFBundleVersion"] = os.environ["GITHUB_RUN_NUMBER"] + "." + os.environ["GITHUB_RUN_ATTEMPT"]
           data["QIHUI_SOURCE_COMMIT"] = os.environ["GITHUB_SHA"]
           path.write_bytes(plistlib.dumps(data, fmt=plistlib.FMT_BINARY))

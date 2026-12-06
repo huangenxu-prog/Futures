@@ -6,6 +6,7 @@ struct QihuiSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.qihuiInPageStack) private var inPageStack
     @AppStorage("qihui.change.basis.v1") private var changeBasis = "settlement"
+    @AppStorage(QihuiInterfaceStyle.key) private var interfaceStyle = QihuiInterfaceStyle.defaultValue
     let instruments: [FuturesInstrument]
     let favoriteIDs: [String]
     let mainCodes: [String:String]
@@ -76,7 +77,15 @@ struct QihuiSettingsView: View {
                 }.listRowBackground(backgroundStyle.formRow)
                 }
                 groupHeader(.appearance, "外观与配色", icon: "paintpalette")
-                if expandedGroup == .appearance { UnifiedAppearanceFields() }
+                if expandedGroup == .appearance {
+                    Section("界面风格") {
+                        Picker("界面风格", selection: $interfaceStyle) {
+                            Text("经典版").tag(QihuiInterfaceStyle.classic.rawValue)
+                            Text("沉浸版").tag(QihuiInterfaceStyle.immersive.rawValue)
+                        }.pickerStyle(.segmented)
+                    }.listRowBackground(backgroundStyle.formRow)
+                    UnifiedAppearanceFields()
+                }
                 groupHeader(.chart, "图表与策略", icon: "chart.xyaxis.line")
                 if expandedGroup == .chart {
                 Section {

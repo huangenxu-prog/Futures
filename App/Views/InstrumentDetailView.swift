@@ -9,6 +9,8 @@ struct InstrumentDetailView: View {
     let selectedContract: MarketDataService.ContractQuote?
     private let pages: [FuturesInstrument]
     @State private var period = "15分"
+    @AppStorage(QihuiInterfaceStyle.key) private var interfaceStyle = QihuiInterfaceStyle.defaultValue
+    private var immersive: Bool { QihuiInterfaceStyle.isImmersive(interfaceStyle) }
     @Environment(\.dismiss) private var dismiss
     @Environment(\.mainContracts) private var contracts
     @Environment(\.futuresCatalog) private var catalog
@@ -24,10 +26,10 @@ struct InstrumentDetailView: View {
     }
 
     var body: some View {
-        DetailPager(pages: pages, initial: instrument, period: period) { item, active, turnPage in
+        DetailPager(pages: pages, initial: instrument, period: period, backAction: immersive ? { dismiss() } : nil) { item, active, turnPage in
             AnyView(InstrumentDetailPage(instrument: item,
                 selectedContract: item.id == instrument.id ? selectedContract : nil,
-                period: $period, isActive: active, turnPage: turnPage, goBack: { dismiss() })
+                period: $period, isActive: active, turnPage: turnPage, goBack: { dismiss() }, immersive: immersive)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("detail.page." + item.id)
@@ -37,7 +39,7 @@ struct InstrumentDetailView: View {
                 .environmentObject(favorites))
         }
         .id(instrument.id)
-        .background((ThemePalette.storedMode == "light" ? backgroundStyle.raised : backgroundStyle.surface).ignoresSafeArea())
+        .background((immersive ? ImmersivePalette.chart : (ThemePalette.storedMode == "light" ? backgroundStyle.raised : backgroundStyle.surface)).ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { NotificationCenter.default.post(name: .qihuiDetailVisibility, object: true) }
         .onDisappear { NotificationCenter.default.post(name: .qihuiDetailVisibility, object: false) }
@@ -49,6 +51,7 @@ private struct DetailPager: UIViewControllerRepresentable {
     let initial: FuturesInstrument
     // Invalidate hosted roots when the shared selection changes.
     let period: String
+    let backAction: (() -> Void)?
     let content: (FuturesInstrument, Bool, @escaping (Int) -> Void) -> AnyView
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -73,6 +76,12 @@ private struct DetailPager: UIViewControllerRepresentable {
             drag.cancelsTouchesInView = false
             drag.delegate = coordinator
             pager.view.addGestureRecognizer(drag)
+        }
+        if backAction != nil {
+            let back = UIScreenEdgePanGestureRecognizer(target: coordinator, action: #selector(Coordinator.edgeBack(_:)))
+            back.edges = .left
+            back.maximumNumberOfTouches = 1
+            pager.view.addGestureRecognizer(back)
         }
         coordinator.pager = pager
         // nil dataSource disables UIKit's uncontrolled interactive paging.
@@ -106,6 +115,13 @@ private struct DetailPager: UIViewControllerRepresentable {
         init(_ parent: DetailPager) {
             self.parent = parent
             activeID = parent.initial.id
+        }
+
+        @objc func edgeBack(_ gesture: UIScreenEdgePanGestureRecognizer) {
+            let movement = gesture.translation(in: gesture.view)
+            if gesture.state == .ended, movement.x > 55, movement.x > abs(movement.y) * 1.5 {
+                parent.backAction?()
+            }
         }
 
         func host(for item: FuturesInstrument) -> UIHostingController<AnyView> {
@@ -252,6 +268,10 @@ private struct InstrumentDetailPage: View {
     @State private var showOptions = false
     @State private var showTermStructure = false
     @State private var tradeContract: PaperContract?
+    @State private var fullTradeContract: PaperContract?
+    @State private var showStatistics = false
+    @State private var showNoChartIndicators = false
+    private let immersive: Bool
     @State private var showContracts = false
     @State private var showChartIndicatorSettings = false
     private let instrument: FuturesInstrument
@@ -261,10 +281,11 @@ private struct InstrumentDetailPage: View {
     @Binding private var period: String
     @State private var selectedContract: MarketDataService.ContractQuote?
 
-    init(instrument: FuturesInstrument, selectedContract: MarketDataService.ContractQuote?, period: Binding<String>, isActive: Bool, turnPage: @escaping (Int) -> Void, goBack: @escaping () -> Void) {
+    init(instrument: FuturesInstrument, selectedContract: MarketDataService.ContractQuote?, period: Binding<String>, isActive: Bool, turnPage: @escaping (Int) -> Void, goBack: @escaping () -> Void, immersive: Bool) {
         self.instrument = instrument
         self.turnPage = turnPage
         self.goBack = goBack
+        self.immersive = immersive
         self.isActive = isActive
         _period = period
         _selectedContract = State(initialValue: selectedContract)
@@ -308,10 +329,14 @@ private struct InstrumentDetailPage: View {
     private var periodSeconds: Int { QihuiPeriods.seconds[period] ?? 900 }
     var body: some View {
         VStack(spacing: 2) {
-                topBar
-                priceSummary
-                marketStatistics
-                periodRow
+                if immersive {
+                    immersiveHeader
+                } else {
+                    topBar
+                    priceSummary
+                    marketStatistics
+                    periodRow
+                }
                 if loading && rawBars.isEmpty {
                     Spacer()
                     ProgressView("正在获取行情")
@@ -329,16 +354,26 @@ private struct InstrumentDetailPage: View {
                         previousSettlement: selectedContract == nil ? quote?.settlement : selectedContract?.settlement,
                         showingIndicatorSettings: $showChartIndicatorSettings,
                         selectedCandleTime: $selectedCandleTime,
-                        onVerticalSwipe: turnPage, isInteractive: isActive
+                        onVerticalSwipe: turnPage, isInteractive: isActive,
+                        immersiveControls: immersive ? immersiveControls : nil
                     )
                     .id(chartKey)
                     .frame(maxHeight: .infinity)
                 } else {
                     Spacer()
                 }
+                if immersive && (rawBars.isEmpty || displayedKey != chartKey) {
+                    immersiveControls.toolbar {
+                        Button { showNoChartIndicators = true } label: { immersiveControls.icon("waveform.path") }
+                            .accessibilityLabel("指标参数设置")
+                    } drawing: {
+                        Button {} label: { immersiveControls.icon("pencil") }
+                            .disabled(true).accessibilityLabel("图表画线工具（等待行情）")
+                    }
+                }
         }
-        .padding(.horizontal, 3)
-        .background(ThemePalette.storedMode == "light" ? backgroundStyle.raised : backgroundStyle.surface)
+        .padding(.horizontal, immersive ? 0 : 3)
+        .background(immersive ? ImmersivePalette.chart : (ThemePalette.storedMode == "light" ? backgroundStyle.raised : backgroundStyle.surface))
         .toolbar(.hidden, for: .navigationBar)
         .task(id: chartSymbol + (isActive ? "/active" : "/preview") + (scenePhase == .active ? "/foreground" : "/paused")) {
             guard isActive, scenePhase == .active else { return }
@@ -426,6 +461,15 @@ private struct InstrumentDetailPage: View {
                 .presentationDetents([.height(390), .large])
                 .presentationDragIndicator(.visible)
         }
+        .fullScreenCover(item: $fullTradeContract) { contract in
+            TradingCenterView(favoriteIDs: favorites.ids, mainCodes: contracts.mapValues(\.code),
+                              initialContract: contract, quickOnly: false)
+                .environment(\.qihuiInPageStack, false)
+        }
+        .sheet(isPresented: $showNoChartIndicators) {
+            IndicatorSettingsView(settings: ChartDisplaySettings.load()) { _ in }
+                .environment(\.qihuiInPageStack, false)
+        }
         .fullScreenCover(isPresented: $showTermStructure) {
             TermStructureView(symbol: chartSymbol, name: instrument.name, product: instrument.id)
         }
@@ -480,6 +524,96 @@ private struct InstrumentDetailPage: View {
               selectedContract==nil,let q=quote,q.code==chartSymbol,
               let last=q.last,let bar=rawBars.last else{return}
         DevicePerformanceCapture.shared.record("QUOTE_KLINE source=\(source) symbol=\(chartSymbol) period=\(periodSeconds) quote_time=\(q.time ?? "unknown") quote_last=\(last) bar_start=\(bar.time) candle_close=\(bar.close)")
+    }
+
+    private var immersiveControls: ImmersiveDetailControls {
+        ImmersiveDetailControls(
+            contractLabel: ImmersivePalette.contractLabel(symbol: chartSymbol, month: selectedContract?.month ?? quote?.month),
+            isFavorite: favorites.ids.contains(instrument.id),
+            contractReady: selectedContract != nil || quote != nil,
+            onFavorite: { favorites.toggle(instrument.id) },
+            onContracts: { showContracts = true },
+            onOptions: { showOptions = true },
+            onTrade: { openTrade() })
+    }
+
+    private func immersivePeriodLabel(_ item: String) -> String {
+        switch item {
+        case "60分": return "1小时"
+        case "120分": return "2小时"
+        case "日线": return "日"
+        case "周线": return "周"
+        default: return item
+        }
+    }
+
+    private var immersiveHeader: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 11) {
+                Button { showTermStructure = true } label: {
+                    HStack(spacing: 8) {
+                        ExchangeLetterBadge(instrument: instrument, size: 23)
+                        Text(instrument.name + (selectedContract?.month ?? quote?.month ?? ""))
+                            .font(.system(size: 16, weight: .regular))
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                        Image(systemName: "chevron.down").font(.system(size: 11, weight: .regular))
+                    }.frame(height: 32).contentShape(Rectangle())
+                }
+                .accessibilityLabel("期限结构")
+                .accessibilityIdentifier("detail.contract." + instrument.id)
+                Rectangle().fill(ImmersivePalette.divider).frame(width: 0.5, height: 18)
+                Menu {
+                    ForEach(QihuiPeriods.all, id: \.self) { item in
+                        Button { period = item } label: {
+                            if period == item { Label(immersivePeriodLabel(item), systemImage: "checkmark") }
+                            else { Text(immersivePeriodLabel(item)) }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(immersivePeriodLabel(period)).font(.system(size: 16, weight: .regular))
+                        Image(systemName: "chevron.down").font(.system(size: 11, weight: .regular))
+                    }.frame(height: 32)
+                }.accessibilityLabel("选择周期")
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(ImmersivePalette.ink)
+            .accessibilityAction(named: "返回") { goBack() }
+            HStack(spacing: 8) {
+                Text(currentLast?.formatted() ?? "--").font(.system(size: 18, weight: .regular))
+                Text(displayedChange.map { ($0 > 0 ? "+" : "") + $0.formatted() } ?? "--")
+                    .font(.system(size: 16, weight: .regular))
+                Text("(" + changeText + ")").font(.system(size: 16, weight: .regular))
+            }.foregroundStyle(changeColor).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
+            HStack(spacing: 8) {
+                Button {
+                    showStatistics.toggle()
+                } label: {
+                    Image(systemName: showStatistics ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 14, weight: .regular))
+                        .foregroundStyle(ImmersivePalette.ink)
+                        .frame(width: 32, height: 28)
+                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(ImmersivePalette.muted.opacity(0.5), lineWidth: 0.7))
+                        .frame(minHeight: 30).contentShape(Rectangle())
+                }.accessibilityLabel(showStatistics ? "收起行情明细" : "展开行情明细")
+                if showStatistics { immersiveStatistics }
+                Spacer(minLength: 0)
+            }
+        }.buttonStyle(.plain)
+            .padding(.horizontal, 12).padding(.top, 4)
+    }
+
+    private var immersiveStatistics: some View {
+        let exact = statisticsQuote?.code == chartSymbol ? statisticsQuote : nil
+        let current = quote?.code == chartSymbol ? quote : nil
+        let interest = selectedContract == nil ? current?.interest : exact?.interest ?? selectedContract?.interest
+        let added = selectedContract == nil ? current?.interestChange : exact?.interestChange ?? selectedContract?.interestChange
+        let volume = selectedContract == nil ? current?.volume : exact?.volume ?? selectedContract?.volume
+        return HStack(spacing: 9) {
+            smallQuote("持仓", CompactMarketQuantity.format(interest), ImmersivePalette.ink)
+            smallQuote("增仓", added?.formatted() ?? "--", ImmersivePalette.ink)
+            smallQuote("成交", CompactMarketQuantity.format(volume), ImmersivePalette.ink)
+        }
     }
 
     private var topBar: some View {
@@ -635,13 +769,17 @@ private struct InstrumentDetailPage: View {
     private func openTrade() {
         let snapshot = selectedContract == nil ? quote : nil
         let chartLast = displayedKey == chartKey ? rawBars.last?.close : nil
-        tradeContract = PaperContract(
+        let contract = PaperContract(
             symbol:chartSymbol,name:instrument.name,
             tick:selectedContract?.priceTick ?? currentPriceTick,
             multiplier:selectedContract?.volumeMultiple ?? currentVolumeMultiple,
             last:selectedContract?.last ?? snapshot?.last ?? chartLast,
             bid:selectedContract?.bid ?? snapshot?.bid,
             ask:selectedContract?.ask ?? snapshot?.ask)
+        if immersive {
+            guard contract.isConcreteFuture else { return }
+            fullTradeContract = contract
+        } else { tradeContract = contract }
     }
 
     private var actions: some View {

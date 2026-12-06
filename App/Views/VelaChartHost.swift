@@ -20,6 +20,8 @@ struct VelaChartHost: View {
     var onReplayApplied:((MarketBar,Double)->Void)?
     var onVerticalSwipe:((Int)->Void)?
     var isInteractive=true
+    var immersiveControls: ImmersiveDetailControls? = nil
+    private var chartBackground: Color { immersiveControls == nil ? backgroundStyle.chart : ImmersivePalette.chart }
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var scene
     var candleAppearance=CandleAppearanceStyle()
@@ -51,7 +53,7 @@ struct VelaChartHost: View {
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:candleAppearance.hollow,
             up:VelaColor.css(candleAppearance.up,dark:dark),
             down:VelaColor.css(candleAppearance.down,dark:dark),
-            background:VelaColor.css(backgroundStyle.chart,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),secondaryHistory:allowSecondary,viewportProbe:viewportProbe,historyLimit:allowSecondary ? ChartHistoryBudget.interactiveLimit : 0,hostAttribution:true,drawingCommand:drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode)
+            background:VelaColor.css(chartBackground,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),secondaryHistory:allowSecondary,viewportProbe:viewportProbe,historyLimit:allowSecondary ? ChartHistoryBudget.interactiveLimit : 0,hostAttribution:true,drawingCommand:drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode)
     }
     var body:some View {
         VStack(spacing:0) {
@@ -69,8 +71,17 @@ struct VelaChartHost: View {
             if viewportProbe {Text(testViewport).font(.system(size:8)).accessibilityIdentifier("vela.viewport")}
             #endif
             if let error {Text(error).font(.caption2).foregroundStyle(MarketPalette.muted).lineLimit(2)}
-            toolbar.padding(.horizontal,6)
-        }.background(backgroundStyle.chart)
+            if let controls = immersiveControls {
+                controls.toolbar {
+                    Button { showingIndicatorSettings = true } label: { controls.icon("waveform.path") }
+                        .accessibilityLabel("指标参数设置")
+                } drawing: {
+                    drawingMenu
+                }
+            } else {
+                toolbar.padding(.horizontal,6)
+            }
+        }.background(chartBackground)
         .onAppear { if isInteractive || isReplay {attach()} else {accept(bars)} }
         .onChange(of:isInteractive){_,active in
             if active {settings=ChartDisplaySettings.load();attach()}
@@ -168,9 +179,12 @@ struct VelaChartHost: View {
                 Button("清空当前合约画线",systemImage:"trash.slash",role:.destructive){confirmClearDrawings=true}
             }
         } label:{
-            Image(systemName:"pencil")
-                .font(.system(size:16,weight:.medium)).foregroundStyle(MarketPalette.ink)
-                .frame(width:30,height:32).contentShape(Rectangle())
+            if let controls = immersiveControls { controls.icon("pencil") }
+            else {
+                Image(systemName:"pencil")
+                    .font(.system(size:16,weight:.medium)).foregroundStyle(MarketPalette.ink)
+                    .frame(width:30,height:32).contentShape(Rectangle())
+            }
         }.accessibilityLabel("图表画线工具")
     }
 }
