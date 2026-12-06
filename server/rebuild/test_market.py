@@ -369,6 +369,52 @@ def test_options_api(tmp_path):
             assert not book.rows and not book.pending
     asyncio.run(run())
 
+def test_option_chain_capacity(monkeypatch):
+    from options import OptionBook, OPTION_CAPACITY_ENV
+    monkeypatch.delenv(OPTION_CAPACITY_ENV, raising=False)
+    book = OptionBook()
+    assert book.capacity == 24
+    for i in range(24):
+        assert book.begin(f"CZCE.MA{i:03}")
+    assert book.begin("CZCE.MA000")  # already admitted, even when full
+    assert not book.begin("CZCE.MA999")
+    book.reset()
+    assert book.begin("CZCE.MA999")
+    monkeypatch.setenv(OPTION_CAPACITY_ENV, "64")
+    assert OptionBook().capacity == 64
+    assert OptionBook(capacity=2).capacity == 2
+    for invalid in ("0", "65", "bad"):
+        monkeypatch.setenv(OPTION_CAPACITY_ENV, invalid)
+        with pytest.raises(ValueError):
+            OptionBook()
+
+def test_option_chain_third_underlying_api(tmp_path, monkeypatch):
+    import httpx
+    from options import OPTION_CAPACITY_ENV
+    monkeypatch.delenv(OPTION_CAPACITY_ENV, raising=False)
+    async def run():
+        app = create_app(Config((KEY,), ACCESS, Path("unused"), tmp_path/"unused"), start_feed=False)
+        roots = ("CZCE.MA701", "CZCE.MA705", "CZCE.MA709")
+        app.state.catalog.replace(
+            {"CZCE.MA":{"id":"CZCE.MA","name":"甲醇","exchange":"CZCE"}},
+            {root:{"code":root,"month":"27"+root[-2:]} for root in roots})
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                     base_url="http://test", headers=HEADERS) as client:
+            for root in roots:
+                task = asyncio.create_task(client.get("/v1/options", params={"symbol":root}))
+                for _ in range(100):
+                    if not app.state.option_requests.empty():
+                        break
+                    await asyncio.sleep(.005)
+                assert app.state.option_requests.get_nowait() == root
+                row = dict(code=root+"P2500", side="PUT", strike=2500.)
+                app.state.option_book.publish(root, [row])
+                response = await task
+                assert response.status_code == 200
+                assert response.json() == [row]
+            assert len(app.state.option_book.pending) == 3
+    asyncio.run(run())
+
 def test_option_sdk_discovery():
     from options import OptionBook,collect_chain
     class Changes:

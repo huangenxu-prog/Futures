@@ -1,12 +1,17 @@
 """Official TqSdk option discovery and asynchronous quote adapter.
 
-Pilot only: at most two option chains per SDK session. This bound prevents
-unverified quote subscription growth; no orders or production access.
+Session-scoped, configurable option chain capacity. Keep the per-chain
+contract guard and existing quote adapter; no order operations.
 """
 import asyncio
+import os
 import re
 
 from quotes import finite
+
+DEFAULT_OPTION_CHAIN_CAPACITY = 24
+MAX_OPTION_CHAIN_CAPACITY = 64
+OPTION_CAPACITY_ENV = "QIHUI_MARKET_MAX_OPTION_CHAINS"
 
 def option_underlying(symbol):
     match = re.fullmatch(r"((?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+[0-9]{3,4})-?[CP]-?[0-9]+(?:\.[0-9]+)?",symbol)
@@ -46,7 +51,11 @@ def option_row(code, underlying, q):
 
 class OptionBook:
     # Only mutated on ASGI event loop.
-    def __init__(self, capacity=2):
+    def __init__(self, capacity=None):
+        if capacity is None:
+            capacity = int(os.environ.get(OPTION_CAPACITY_ENV, str(DEFAULT_OPTION_CHAIN_CAPACITY)))
+        if not isinstance(capacity, int) or not 1 <= capacity <= MAX_OPTION_CHAIN_CAPACITY:
+            raise ValueError("invalid option chain capacity")
         self.capacity=capacity
         self.pending=set()
         self.rows={}
