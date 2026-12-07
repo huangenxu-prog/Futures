@@ -672,7 +672,8 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
     @app.get("/v1/quote", dependencies=[Depends(authorize)])
     async def exact_quote(symbol: str, request: Request):
         canonical=subscribe_exact(symbol)
-        row = await until_disconnect(request,catalog.await_quote(canonical,timeout=None if sdk_authoritative else 2))
+        await until_disconnect(request,catalog.await_quote(canonical,timeout=None if sdk_authoritative else 2))
+        row = catalog.quotes.get(canonical)
         meta = catalog.contracts.get(canonical)
         if meta is None:
             raise HTTPException(503, "contract_quote_unavailable")
@@ -807,13 +808,13 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
         key = key_for(symbol, period)
         # Legacy query flags remain read-only aliases for diagnostics.
         # The current SDK serial is the only market snapshot source.
-        if local or ready_only:
+        rows = store.rows.get(key)
+        if not rows and not (local or ready_only):
+            await until_disconnect(request, require_live(key, count))
+            # SDK reset may run while the disconnect watcher is being joined.
             rows = store.rows.get(key)
-            if not rows:
-                raise HTTPException(503, "kline_not_ready")
-        else:
-            await until_disconnect(request,require_live(key,count))
-            rows = store.rows[key]
+        if not rows:
+            raise HTTPException(503, "kline_not_ready")
         return dict(payload(symbol, period, rows[-count:]), source="live")
 
     @app.get("/v1/history", dependencies=[Depends(authorize)])

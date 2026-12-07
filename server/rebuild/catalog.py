@@ -77,9 +77,17 @@ class Catalog:
         old.set()
 
     def replace(self, products, contracts):
+        retained = {symbol for symbol, meta in contracts.items()
+                    if symbol not in self.contracts or self.contracts[symbol].get("month") == meta.get("month")}
+        self.quote_seen.intersection_update(retained)
         self.products = products
         self.contracts = contracts
-        self.quotes = {s:q for s,q in self.quotes.items() if s in contracts}
+        self.quotes = {
+            code: row for code, row in self.quotes.items()
+            if code in contracts and row.get("month") == contracts[code].get("month")
+        }
+        for symbol in self.quote_events.keys() - contracts.keys():
+            self.quote_events.pop(symbol).set()
         self.error = None
         self.notify()
         if self.on_replace is not None:
@@ -89,6 +97,9 @@ class Catalog:
         self.error = name
 
     def quote(self, symbol, row):
+        meta = self.contracts.get(symbol)
+        if row is not None and meta is not None and row.get("month", meta.get("month")) != meta.get("month"):
+            return
         previous=self.quotes.get(symbol)
         if row is None:
             self.quotes.pop(symbol,None)
