@@ -135,7 +135,60 @@ def quote_is_option(q, symbol):
         return True
     return bool(re.search(r"[0-9](?:[CP]|-[CP]-)[0-9]",symbol))
 
-def ticket(data, q, fields):
+def funding_projection(data, q, symbol, opt, n, buy_price, sell_price, margins):
+    """Display-only gross opening estimates; never admission rules.
+    OTG one-lot futures margin is based on previous settlement (SDK 3.10.6).
+    Retain full precision rather than the SDK's two-decimal rate rounding.
+    """
+    available = finite(data["account"].get("available"))
+    mult = positive(getattr(q,"volume_multiple",None))
+    settle = positive(getattr(q,"pre_settlement",None))
+    broker_buy,broker_sell = positive(margins.get("BUY")),positive(margins.get("SELL"))
+    def scaled(raw, price):
+        if raw is None or price is None or settle is None or mult is None:
+            return None
+        # Same price-dependent formula as TqScenario, without direction loss.
+        return positive(raw/settle*price)
+    def total(per_lot):
+        if per_lot is None or n is None:
+            return None
+        try:
+            return positive(per_lot*n)
+        except OverflowError:
+            return None
+    def capacity(per_lot):
+        if available is None or per_lot is None:
+            return "—"
+        try:
+            # Gross estimate before commissions, offsets, broker limits.
+            return "约"+str(int(Decimal(str(max(0.,available)))//Decimal(str(per_lot))))
+        except (InvalidOperation,ValueError,OverflowError):
+            return "—"
+    def amount(v):
+        return f"{v:.2f}" if v is not None else "--"
+    if opt:
+        premium_per = positive(mult*buy_price) if mult is not None and buy_price is not None else None
+        buy_total = total(premium_per)
+        sell_total = total(broker_sell)
+        # Option seller OTG support and price sensitivity are not established.
+        # Raw returned pre-margin is a reference, not a validated capacity.
+        parts = []
+        if buy_total is not None:
+            parts.append("权利金 "+amount(buy_total))
+        if sell_total is not None:
+            parts.append("卖参考 "+amount(sell_total))
+        return (" / ".join(parts) if parts else "--",capacity(premium_per),"—")
+    per_buy,per_sell = scaled(broker_buy,buy_price),scaled(broker_sell,sell_price)
+    buy_total,sell_total = total(per_buy),total(per_sell)
+    if buy_total is None and sell_total is None:
+        funding = "--"
+    elif buy_total is not None and sell_total is not None and round(buy_total,2)==round(sell_total,2):
+        funding = "约"+amount(buy_total)+"元"
+    else:
+        funding = "约多"+amount(buy_total)+"/空"+amount(sell_total)
+    return funding,capacity(per_buy),capacity(per_sell)
+
+def ticket(data, q, fields, margins=None):
     symbol, mode = fields["symbol"],fields["price_mode"]
     n = qty(fields["quantity"])
     pos = next((p for p in data["positions"] if p["symbol"]==symbol),{})
@@ -149,14 +202,7 @@ def ticket(data, q, fields):
         return {"title":title,"price":price,"enabled":bool(valid and enabled and price is not None)}
     buy = button("BUY","加多" if preferred=="long" else "锁仓" if preferred=="short" else "买开" if opt else "买多")
     sell = button("SELL","加空" if preferred=="short" else "锁仓" if preferred=="long" else "卖开" if opt else "卖空")
-    premium = None
-    if opt and n and buy["price"] is not None:
-        mult = positive(getattr(q,"volume_multiple",None))
-        if mult is not None:
-            premium = finite(mult * buy["price"] * n)
-    # No simulated or generic exchange-margin value is a live broker rate.
-    # The buyer premium excludes commissions and offsets.
-    funding = f"权利金 {premium:.2f}元" if premium is not None and preferred!="short" else "--"
+    funding,buy_capacity,sell_capacity = funding_projection(data,q,symbol,opt,n,buy["price"],sell["price"],margins or {})
     ref = positive(getattr(q,"open" if fields["change_basis"]=="open" else "pre_settlement",None))
     last = positive(getattr(q,"last_price",None))
     change = finite(last-ref) if last is not None and ref is not None else None
@@ -169,7 +215,7 @@ def ticket(data, q, fields):
             limit_notices.append(f"{label} {int(v)}手")
     return {"symbol":symbol,"buy":buy,"sell":sell,
             "close_long":button("SELL","平多","long" in sides),"close_short":button("BUY","平空","short" in sides),
-            "close_sides":sides,"preferred_close_side":preferred,"buy_capacity_text":"—","sell_capacity_text":"—",
+            "close_sides":sides,"preferred_close_side":preferred,"buy_capacity_text":buy_capacity,"sell_capacity_text":sell_capacity,
             "funding_text":funding,"quote_warning":notices[0] if notices else None,
             "notices":notices,"limit_notices":limit_notices,"can_step_price":positive(getattr(q,"price_tick",None)) is not None,
             "quote_change":change,"quote_change_text":f"{pct:+.2f}%" if pct is not None else "--"}

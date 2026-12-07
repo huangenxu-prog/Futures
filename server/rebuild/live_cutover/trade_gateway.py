@@ -2,6 +2,7 @@
 """Single-owner Galaxy live trading gateway; official SDK is the account and order authority."""
 import hmac
 from . import client_v1
+from .margin_preview import MarginPreview
 import hashlib
 import json
 import math
@@ -412,6 +413,7 @@ class Session:
         self.quotes = {}
         self.quote_tasks = {}
         self.drafts = {}
+        self.margin_preview = MarginPreview(audit)
         self.seen = {}
         self.submitted = set()
         self.snapshot_monotonic = None
@@ -460,6 +462,7 @@ class Session:
             password = None
             phase = progress("create_api")
             api = TqApi(sdk_account, auth=auth)
+            self.margin_preview.configure(api,sdk_account)
             phase = progress("get_account")
             account = api.get_account()
             phase = progress("get_position")
@@ -499,7 +502,8 @@ class Session:
                             else:
                                 quote = self.watch_quote(api, payload["symbol"])
                                 if action == "ticket":
-                                    result["reply"] = {"ticket":client_v1.ticket(data, quote, payload)}
+                                    margins = self.margin_preview.request(payload["symbol"],quote)
+                                    result["reply"] = {"ticket":client_v1.ticket(data, quote, payload,margins)}
                                     result["status"] = 200
                                 elif action == "price_step":
                                     price = client_v1.step(quote, payload)
@@ -538,6 +542,14 @@ class Session:
                 if updated:
                     with self.data_lock:
                         self.sdk_update_monotonic = time.monotonic()
+                # Preview has its own deadline and flow control, never blocks
+                # the normal wait_update or the live order command queue.
+                try:
+                    self.margin_preview.step(api,sdk_account,updated=updated)
+                except Exception as exc:
+                    self.margin_preview.enabled = False
+                    self.margin_preview.finish(api,None,time.monotonic())
+                    audit("margin_preview_disabled",error_type=type(exc).__name__)
                 phase = "build_snapshot"
                 data = snapshot(account, positions, orders, fills)
                 if profit_tracker is not None:
@@ -589,6 +601,7 @@ class Session:
             self.ready.set()
             if api is not None:
                 try:
+                    self.margin_preview.step(api,sdk_account,stopping=True)
                     api.close()
                 except Exception:
                     pass

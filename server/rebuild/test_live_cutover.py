@@ -219,3 +219,72 @@ def test_missing_fields_do_not_become_fake_values():
     assert out["state_text"]=="待确认" and out["potentiallyOpen"] and not out["feedback_notice"]
     row.update(status="FINISHED",display_state="FINISHED")
     assert client_v1.project_order(row)["canceled_quantity"] is None
+
+
+def test_margin_preview_is_read_only_and_directional():
+    from server.rebuild.live_cutover.margin_preview import MarginPreview
+    events,packets=[],[]
+    p=MarginPreview(lambda event,**kw:events.append((event,kw)))
+    p.enabled=True
+    q=NS(instrument_id="DCE.m2701",ins_class="FUTURE",expired=False,pre_settlement=2000.,volume_multiple=10)
+    response={}
+    api=NS(_account=NS(_get_account_key=lambda a:"account-key",_get_account_id=lambda a:"user"),
+           _data={"trade":{"account-key":{"pre_insert_orders":{"account-key_user":response}}}},
+           _send_pack=lambda pack:packets.append(pack.copy()),is_changing=lambda *args:False)
+    account=object()
+    assert p.request("DCE.m2701",q,now=0)=={}
+    p.step(api,account,now=0)
+    assert packets[0]["aid"]=="pre_insert_order"
+    assert packets[0]["direction"]=="BUY" and packets[0]["volume"]==1 and packets[0]["limit_price"]==0
+    response.update(exchange_id="DCE",instrument_id="wrong",direction="BUY",pre_margin=3000)
+    p.step(api,account,updated=True,now=.5)
+    assert p.request("DCE.m2701",q,now=.5)=={}
+    response.update(instrument_id="m2701",pre_margin=2370.9)
+    p.step(api,account,updated=True,now=1)
+    assert packets[-1]["instrument_id"]==""
+    assert p.request("DCE.m2701",q,now=1)=={"BUY":2370.9}
+    p.step(api,account,now=1.5)
+    assert len(packets)==2
+    p.step(api,account,now=2.2)
+    assert packets[-1]["direction"]=="SELL"
+    p.step(api,account,updated=True,now=2.5)
+    assert p.request("DCE.m2701",q,now=2.5)=={"BUY":2370.9}
+    response.update(direction="SELL",pre_margin=2500.)
+    p.step(api,account,updated=True,now=3)
+    assert p.request("DCE.m2701",q,now=3)=={"BUY":2370.9,"SELL":2500.}
+    # Expired cached results and stale matching replies are never accepted.
+    p.request("DCE.m2701",q,now=125)
+    p.step(api,account,now=125)
+    p.step(api,account,now=130.1,updated=False)
+    p.request("DCE.m2701",q,now=131)
+    p.step(api,account,now=131.3)
+    p.step(api,account,updated=True,now=131.5)
+    assert p.request("DCE.m2701",q,now=131.5)=={}
+    p.step(api,account,stopping=True,now=132)
+    assert all(x["aid"]=="pre_insert_order" for x in packets)
+    assert packets[-1]["instrument_id"]==""
+    # No actual SDK insert_order method exists on this fixture.
+    assert not hasattr(api,"insert_order")
+
+def test_margin_projection_preserves_client_contract():
+    data={"account":{"available":4000},"positions":[],"order_submission_enabled":True}
+    q=NS(instrument_id="DCE.m2701",ins_class="FUTURE",expired=False,
+         ask_price1=2001.,bid_price1=1999.,last_price=2000.,pre_settlement=2000.,
+         volume_multiple=10,price_tick=1)
+    f=dict(symbol="DCE.m2701",price_mode="opponent",limit_price="",quantity="2",holding_side="",change_basis="settlement")
+    t=client_v1.ticket(data,q,f,{"BUY":2000.,"SELL":3000.})
+    assert t["funding_text"]=="约多4002.00/空5997.00"
+    assert t["buy_capacity_text"]=="约1" and t["sell_capacity_text"]=="约1"
+    # Estimates do not gate order admission.
+    assert t["buy"]["enabled"] and t["sell"]["enabled"]
+    t=client_v1.ticket(data,q,dict(f,price_mode="limit",limit_price="1800",quantity="1"),{"BUY":2000.,"SELL":3000.})
+    assert t["funding_text"]=="约多1800.00/空2700.00"
+    assert t["buy_capacity_text"]=="约2"
+    t=client_v1.ticket(data,q,f)
+    assert t["funding_text"]=="--" and t["buy_capacity_text"]=="—"
+    option=NS(instrument_id="DCE.m2701-C-2000",ins_class="FUTURE_OPTION",expired=False,
+              ask_price1=25.,bid_price1=24.,last_price=25.,pre_settlement=20.,volume_multiple=10,price_tick=.5)
+    opt=dict(f,symbol=option.instrument_id)
+    t=client_v1.ticket(data,option,opt,{"SELL":1200.})
+    assert t["funding_text"]=="权利金 500.00 / 卖参考 2400.00"
+    assert t["buy_capacity_text"]=="约16" and t["sell_capacity_text"]=="—"
