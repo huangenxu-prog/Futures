@@ -95,7 +95,12 @@ def project_snapshot(data):
         p = dict(p)
         for side, other in (("long","short"),("short","long")):
             held, frozen = p[side], p.get("frozen_"+side)
-            capacity = max(0,held-frozen) if frozen is not None else (0 if held==0 else None)
+            # Contradictory frozen counts are unknown, not a confirmed zero.
+            capacity = (held-frozen if 0 <= frozen <= held else None) if frozen is not None else (0 if held==0 else None)
+            if p.get("split_close_capacity_supported") and held > 0:
+                today, his = p.get("close_"+side+"_today"), p.get("close_"+side+"_his")
+                if capacity is None or today is None or his is None or today+his != capacity:
+                    capacity = None
             profit = p.get("float_profit_"+side)
             if profit is None and p[other]==0 and held>0:
                 profit = p.get("float_profit")

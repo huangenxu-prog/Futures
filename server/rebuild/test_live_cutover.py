@@ -187,6 +187,17 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
                 assert len(owner_reads)==2
         assert not sdk.SESSION.drafts
         assert not [x for x in calls if x[0]=="insert"]
+        # Invalidation after HTTP admission but before SDK execution must
+        # not transmit or reserve an order intent.
+        invalidated = prepare(fields,"open_long")
+        with monkeypatch.context() as patch:
+            def invalid_owner_snapshot(self):
+                return None if threading.get_ident()==self.worker.ident else original_read(self)
+            patch.setattr(sdk.Session,"read",invalid_owner_snapshot)
+            assert confirm(invalidated).status_code==503
+        assert not [x for x in calls if x[0]=="insert"]
+        assert sdk.ORDER_LEDGER.lookup(sdk.SESSION.ledger_namespace(),invalidated["order_id"]) is None
+        assert confirm(invalidated).status_code==503
         step=c.post(base+"price_step",headers=auth,json=dict(fields,delta="1"))
         assert float(step.json()["limit_price"])==2001
         d=prepare(fields,"open_long")
@@ -345,6 +356,36 @@ def test_live_order_state_contradictions_and_exchange_close_labels():
                   offset="CLOSE", quantity=2, time_ns=1)]
     snapshot = client_v1.project_snapshot(dict(account={}, positions=[], fills=fills))
     assert snapshot["fills"][0]["action_text"] == "卖平昨"
+
+
+def test_close_capacity_inconsistent_counts_are_unknown():
+    symbol = "SHFE.rb2701"
+    p = NS(pos_long=4,pos_short=0,volume_long_frozen=1,volume_short_frozen=0,
+           pos_long_today=3,pos_long_his=1,volume_long_frozen_today=0,
+           volume_long_frozen_his=1,pos_short_today=0,pos_short_his=0,
+           volume_short_frozen_today=0,volume_short_frozen_his=0)
+    positions = {symbol:p}
+    assert sdk.close_capacity(positions,symbol,"SELL","CLOSETODAY")==3
+    assert sdk.close_capacity(positions,symbol,"SELL","CLOSE")==0
+    account = NS(balance=10000.,available=5000.)
+    def projected():
+        return client_v1.project_snapshot(sdk.snapshot(account,positions))["positions"][0]
+    assert projected()["closable_long"]==3
+    p.volume_long_frozen=5
+    assert sdk.close_capacity(positions,symbol,"SELL","CLOSE") is None
+    assert projected()["closable_long"] is None
+    p.volume_long_frozen=1
+    p.pos_long_his=2
+    assert sdk.close_capacity(positions,symbol,"SELL","CLOSETODAY") is None
+    assert projected()["closable_long"] is None
+    p.pos_long_his=1
+    p.volume_long_frozen_today=1
+    assert sdk.close_capacity(positions,symbol,"SELL","CLOSE") is None
+    assert projected()["closable_long"] is None
+    p.volume_long_frozen_today=0
+    assert projected()["closable_long"]==3
+    raw = dict(account={},positions=[dict(symbol="DCE.m2701",long=2,short=0,frozen_long=3)])
+    assert client_v1.project_snapshot(raw)["position_totals"]["closable"] is None
 
 
 def test_margin_preview_is_read_only_and_directional():

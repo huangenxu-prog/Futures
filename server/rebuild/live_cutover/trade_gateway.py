@@ -248,16 +248,23 @@ def close_capacity(positions, symbol, direction, offset):
 
     total = count("pos_" + side)
     frozen = count("volume_" + side + "_frozen")
-    if total is None or frozen is None:
+    if total is None or frozen is None or frozen > total:
         return None
-    capacity = max(0, total - frozen)
+    capacity = total - frozen
     if symbol.split(".")[0] in ("SHFE", "INE"):
         bucket = "today" if offset == "CLOSETODAY" else "his"
         held = count("pos_" + side + "_" + bucket)
         locked = count("volume_" + side + "_frozen_" + bucket)
-        if held is None or locked is None:
+        if held is None or locked is None or held > total or locked > held or locked > frozen:
             return None
-        capacity = min(capacity, max(0, held - locked))
+        other = "his" if bucket == "today" else "today"
+        other_held = count("pos_" + side + "_" + other)
+        other_locked = count("volume_" + side + "_frozen_" + other)
+        if other_held is not None and held + other_held != total:
+            return None
+        if other_locked is not None and locked + other_locked != frozen:
+            return None
+        capacity = min(capacity, held - locked)
     return capacity
 
 
@@ -590,6 +597,13 @@ class Session:
                         oid, symbol, direction, offset, qty, price = payload
                         audit("order_attempt", id=oid, symbol=symbol, direction=direction,
                               offset=offset, quantity=qty, price=price)
+                        # Admission and SDK execution are separated by a queue.
+                        # Do not send a new intent if the account snapshot was
+                        # invalidated in between. Already admitted logout drain
+                        # is unchanged; no arbitrary age cutoff is introduced.
+                        if self.read() is None:
+                            result["status"] = 503
+                            return
                         result["status"] = self.submit_order(api, orders, payload, positions)
                     elif action in ("ticket", "prepare", "price_step"):
                         data = client_v1.project_snapshot(self.read())
