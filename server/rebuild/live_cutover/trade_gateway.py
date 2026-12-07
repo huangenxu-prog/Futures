@@ -770,10 +770,12 @@ def close_session(s, timeout=None):
     deadline = None if timeout is None else time.monotonic() + timeout
     with IDLE:
         s.closing = True
+        IDLE.notify_all()  # publish the lifecycle transition, not just command completion
         s.notify_updates()
         if not IDLE.wait_for(lambda: not s.inflight,timeout=timeout):
             return False
         s.stop.set()
+        IDLE.notify_all()
     s.notify_updates()
     remaining = None if deadline is None else max(0.,deadline-time.monotonic())
     s.worker.join(remaining)
