@@ -8,6 +8,21 @@ import asyncio
 import math
 import re
 
+class RecoveryBackoff:
+    """Immediate first recovery; pace only consecutive failures, never normal requests."""
+    def __init__(self):
+        self.failures = 0
+
+    def reset(self):
+        self.failures = 0
+
+    def next_delay(self):
+        self.failures += 1
+        if self.failures == 1:
+            return 0.0
+        return min(8.0, 0.25 * 2 ** min(self.failures - 2, 5))
+
+
 def product_for(symbol):
     match = re.fullmatch(r"((?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+)[0-9]{3,4}", symbol)
     return match.group(1) if match else None
@@ -78,6 +93,7 @@ async def watch_main(api, product, board, send):
     A slow/failed new underlying cannot keep an old contract advertised as
     current. Never publish a quote after the official main symbol changes.
     """
+    recovery = RecoveryBackoff()
     while True:
         try:
             main = await api.get_quote("KQ.m@" + product)
@@ -94,9 +110,10 @@ async def watch_main(api, product, board, send):
                         while main.underlying_symbol == code:
                             send(board.publish, product, board_row(code, quote))
                             await changes.recv()
+                            recovery.reset()
         except asyncio.CancelledError:
             raise
         except Exception:
             send(board.publish, product, None)
             # TqSdk keeps the other product tasks running.
-            await asyncio.sleep(3)
+            await asyncio.sleep(recovery.next_delay())
