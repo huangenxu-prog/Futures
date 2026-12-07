@@ -15,6 +15,7 @@ import signal
 import sqlite3
 import threading
 import time
+import traceback
 from datetime import datetime, timezone, timedelta
 
 PREFIX = "/v1/trade/"
@@ -443,16 +444,31 @@ class Session:
 
     def run(self, username, password, broker_password):
         api = None
+        started = time.monotonic()
+        phase = "import_sdk"
+        def progress(name):
+            audit("login_phase", phase=name, elapsed_ms=int((time.monotonic()-started)*1000))
+            return name
         try:
+            phase = progress("import_sdk")
             from tqsdk import TqApi, TqAuth
+            phase = progress("create_account")
             sdk_account = make_account(self.mode, self.broker_account, broker_password)
             broker_password = None
-            api = TqApi(sdk_account, auth=TqAuth(username, password))
+            phase = progress("create_auth")
+            auth = TqAuth(username, password)
             password = None
+            phase = progress("create_api")
+            api = TqApi(sdk_account, auth=auth)
+            phase = progress("get_account")
             account = api.get_account()
+            phase = progress("get_position")
             positions = api.get_position()
+            phase = progress("get_order")
             orders = api.get_order()
+            phase = progress("get_trade")
             fills = api.get_trade()
+            phase = progress("wait_update")
             profit_tracker = None  # live account profit comes from the SDK; inferred per-fill profit not validated
             reconciliation = None
             next_reconcile = 0.0
@@ -517,10 +533,12 @@ class Session:
                         with LOCK:
                             self.inflight -= 1
                         done.set()
+                phase = "wait_update"
                 updated = api.wait_update(deadline=time.time() + 0.5)
                 if updated:
                     with self.data_lock:
                         self.sdk_update_monotonic = time.monotonic()
+                phase = "build_snapshot"
                 data = snapshot(account, positions, orders, fills)
                 if profit_tracker is not None:
                     try:
@@ -544,9 +562,15 @@ class Session:
                     self.data = data
                     self.snapshot_monotonic = time.monotonic() if data is not None else None
                 if data is not None:
+                    if not self.ready.is_set():
+                        progress("initial_snapshot_ready")
                     self.ready.set()
         except Exception as exc:
-            audit("session_exception", error_type=type(exc).__name__)
+            # No exception text, source lines, locals or credential values.
+            frames = [{"file":os.path.basename(f.filename),"line":f.lineno,"function":f.name}
+                      for f in traceback.extract_tb(exc.__traceback__)[-8:]]
+            audit("session_exception", phase=phase, error_type=type(exc).__name__,
+                  elapsed_ms=int((time.monotonic()-started)*1000), frames=frames)
         finally:
             audit("session_end")
             with LOCK:
