@@ -28,4 +28,18 @@ for required in ('session.followSnapshots()', 'session.followTicket(ticketInput)
 for retired in ('shouldPoll(', 'reconcileSoon(', 'mutationRefreshTask', 'lastPollStarted',
                 'session.refresh()', 'warmHoldingQuotes(', 'refreshQuote('):
     assert retired not in view and retired not in policy, retired
+# Static regressions: asynchronous result ownership and recovery gates.
+# These complement compilation, not a simulated device network test.
+recovery = view.split("func recoverAutomatically(address:",1)[1].split("@Published",1)[0]
+assert "if busy || recovering {" in recovery and "continue" in recovery
+assert "guard !busy, !recovering" not in recovery
+assert "signedIn && snapshotUsable && snapshot?.order_submission_enabled" in view
+for method, next_method in (("func confirm(_ draft:", "func cancel(_ id:"),
+                            ("func cancel(_ id:", "private let http:")):
+    body = view.split(method,1)[1].split(next_method,1)[0]
+    assert "let current = generation" in body
+    assert body.count("guard generation == current, signedIn else { return }") == 2
+step = view.split("private func stepPrice(",1)[1].split("private func choose(",1)[0]
+assert "prepareGeneration = request" in step
+assert step.index("guard prepareGeneration == request") < step.index("preparing = false")
 print("TRADE_CLIENT_EVENT_ONLY_OK")
