@@ -681,6 +681,48 @@ def test_margin_reply_for_invalidated_settlement_is_not_cached():
     assert not preview.wanted and not preview.cache
 
 
+def test_margin_cache_invalidates_same_price_on_delivery_and_quote_date():
+    from server.rebuild.live_cutover.margin_preview import MarginPreview
+    p = MarginPreview(lambda *a,**kw:None)
+    p.enabled = True
+    q = NS(instrument_id="CZCE.MA701",ins_class="FUTURE",expired=False,
+           pre_settlement=2500.,volume_multiple=10,delivery_year=2027,
+           delivery_month=1,datetime="2026-12-07 21:00:00")
+    first = p.context(q,q.instrument_id)
+    p.cache[(first,"BUY")] = (2500.,0.)
+    assert p.request(q.instrument_id,q)=={"BUY":2500.}
+    q.datetime = "2026-12-07 21:01:00"
+    assert p.request(q.instrument_id,q)=={"BUY":2500.}
+    q.datetime = "2026-12-08 09:00:00"
+    assert p.request(q.instrument_id,q)=={}
+    assert (first,"BUY") not in p.cache
+    second = p.context(q,q.instrument_id)
+    p.cache[(second,"SELL")] = (2600.,1.)
+    assert p.request(q.instrument_id,q)=={"SELL":2600.}
+    q.delivery_year=2037
+    assert p.request(q.instrument_id,q)=={}
+    assert (second,"SELL") not in p.cache
+
+
+def test_trade_quote_identity_mismatch_never_drives_price_or_funding():
+    data=dict(account={"available":10000.},positions=[],order_submission_enabled=True)
+    fields=dict(symbol="DCE.m2701",price_mode="opponent",limit_price="",quantity="1",
+                holding_side="",change_basis="settlement")
+    wrong=NS(instrument_id="DCE.m2705",ins_class="FUTURE",ask_price1=2100.,
+             bid_price1=2099.,last_price=2100.,price_tick=1.,
+             pre_settlement=2000.,volume_multiple=10,expired=False)
+    t=client_v1.ticket(data,wrong,fields,{"BUY":3000.,"SELL":3000.})
+    assert not t["buy"]["enabled"] and not t["sell"]["enabled"]
+    assert t["buy"]["price"] is None and t["funding_text"]=="--"
+    assert client_v1.step(wrong,dict(fields,delta="1")) is None
+    draft,payload=client_v1.prepare(data,wrong,dict(fields,action="open_long",close_type=""))
+    assert not draft["can_confirm"] and payload is None
+    manual=dict(fields,price_mode="limit",limit_price="1900")
+    t=client_v1.ticket(data,wrong,manual,{"BUY":3000.,"SELL":3000.})
+    assert t["buy"]["enabled"] and t["buy"]["price"]==1900.
+    assert t["funding_text"]=="--" and t["quote_warning"]=="行情暂不可用"
+
+
 def test_expired_quote_is_notice_not_local_limit_order_veto():
     data=dict(account={"available":1000.},positions=[],order_submission_enabled=True)
     fields=dict(symbol="DCE.m2701",price_mode="limit",limit_price="1950",quantity="1",

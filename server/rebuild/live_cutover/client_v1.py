@@ -128,6 +128,13 @@ def project_snapshot(data):
     out["snapshot_ready"] = age is not None and 0 <= age and not data.get("maintenance",False)
     return out
 
+def matching_quote(q, symbol):
+    # Preserve the explicit-limit policy when live data is unavailable, but
+    # never derive a price or margin from a quote reporting another identity.
+    identity = getattr(q,"instrument_id",None)
+    return None if isinstance(identity,str) and identity and identity != symbol else q
+
+
 def quote_price(q, mode, direction, limit):
     if mode == "limit":
         return finite(limit)
@@ -211,6 +218,10 @@ def funding_projection(data, q, symbol, opt, n, buy_price, sell_price, margins):
 
 def ticket(data, q, fields, margins=None):
     symbol, mode = fields["symbol"],fields["price_mode"]
+    matched = matching_quote(q,symbol)
+    if q is not None and matched is None:
+        margins = {}
+    q = matched
     n = qty(fields["quantity"])
     pos = next((p for p in data["positions"] if p["symbol"]==symbol),{})
     sides = [s for s in ("long","short") if pos.get(s,0)>0]
@@ -242,6 +253,7 @@ def ticket(data, q, fields, margins=None):
             "quote_change":change,"quote_change_text":f"{pct:+.2f}%" if pct is not None else "--"}
 
 def step(q, fields):
+    q = matching_quote(q,fields.get("symbol",""))
     tick = positive(getattr(q,"price_tick",None))
     base = positive(fields["limit_price"]) if fields["price_mode"]=="limit" else positive(getattr(q,"last_price",None))
     if tick is None or base is None:

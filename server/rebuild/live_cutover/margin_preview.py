@@ -6,6 +6,7 @@ Only the documented futures rate conversion is used for price-dependent estimate
 Option SELL preview is a raw settlement-based reference, not a validated rate.
 """
 import time
+from datetime import date
 from importlib.metadata import version
 from .client_v1 import positive, quote_is_option
 
@@ -45,14 +46,31 @@ class MarginPreview:
         settle, mult = positive(getattr(q,"pre_settlement",None)),positive(getattr(q,"volume_multiple",None))
         if settle is None or mult is None:
             return None
-        return (symbol,option,settle,mult)
+        # A reused exchange code or a new quote date can carry a new broker
+        # margin schedule even when settlement and multiplier are unchanged.
+        # Use only SDK-reported identity/date; no guessed trading-day calendar.
+        year = getattr(q,"delivery_year",None)
+        month = getattr(q,"delivery_month",None)
+        delivery = None
+        if (positive(year) is not None and positive(month) is not None
+                and float(year).is_integer() and float(month).is_integer()
+                and 2000 <= float(year) <= 2099 and 1 <= float(month) <= 12):
+            delivery = (int(float(year)),int(float(month)))
+        stamp = getattr(q,"datetime",None)
+        quote_date = None
+        if isinstance(stamp,str):
+            try:
+                quote_date = date.fromisoformat(stamp[:10]).isoformat()
+            except ValueError:
+                pass
+        return (symbol,option,settle,mult,delivery,quote_date)
 
     def request(self, symbol, q, now=None):
         ctx = self.context(q,symbol)
         if not self.enabled:
             return {}
         self.contexts[symbol] = ctx
-        # Session cache, invalidated when settlement or multiplier changes.
+        # Session cache, invalidated on reported delivery/date or price context changes.
         for key in list(self.cache):
             if key[0][0] == symbol and key[0] != ctx:
                 self.cache.pop(key)
