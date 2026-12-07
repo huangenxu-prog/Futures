@@ -1,0 +1,70 @@
+{
+  "kind": "offline-staging-manifest-not-deployment-authorization",
+  "source_commit": "24b801d9d28a2a2dfa66a3c9354beaf38629311b",
+  "branch": "rebuild/pinets-pilot",
+  "previous_deployment_record": "a5f42257a1902e30eb9d5bd595aca88c3fbfeacd",
+  "ci": {
+    "gateway": {
+      "commit": "24b801d9d28a2a2dfa66a3c9354beaf38629311b",
+      "run": 47856415949,
+      "conclusion": "success"
+    },
+    "market": {
+      "commit": "24b801d9d28a2a2dfa66a3c9354beaf38629311b",
+      "run": 47856416139,
+      "conclusion": "success"
+    },
+    "trade": {
+      "commit": "16629c902c824fb61512a2a8e30610e5213dd964",
+      "run": 47846410727,
+      "conclusion": "success"
+    },
+    "pine": {
+      "commit": "4d9ada2e37a93750bf54981e5626875d9cdded22",
+      "run": 47854719828,
+      "conclusion": "success"
+    }
+  },
+  "groups": {
+    "market": {
+      "server/rebuild/market.py": "c2bebd848103d0601dd5aacaf5720c1d5be9a9e6",
+      "server/rebuild/quotes.py": "1db7d321518b5c1507be01d3d797a821473814c8",
+      "server/rebuild/catalog.py": "d22c3204127e096bee9c58a4683d9aa2fbd7515e",
+      "server/rebuild/options.py": "e21d49a4ad314f5d80b90101aa18deea31b4fcb3",
+      "server/rebuild/history.py": "74d8d0c44bd20b011de7cee1e003d895ce01e7c8",
+      "server/rebuild/cold_history.py": "7dcacb5848ed22cd8d93344a1a24566529832732",
+      "server/rebuild/serial_history.py": "736a092b7ba8c306d1af5a5ef58f6b2f084d0418",
+      "server/rebuild/backtest_http.py": "dc10273007b13d3ba132c360a01223683bcedb82",
+      "server/rebuild/backtest_worker.py": "ef5fae80febf8998f50679834a4b989410ae79d0",
+      "server/rebuild/ohlc_backtest.py": "f466e9c9628b808459c78974fba1b32d127c38c9"
+    },
+    "trade": {
+      "server/rebuild/live_cutover/__init__.py": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "server/rebuild/live_cutover/client_v1.py": "cff3ed3f97451a8ee5327bfed616475e45787069",
+      "server/rebuild/live_cutover/margin_preview.py": "f978f20a1e72dae727190d44cdc7c76d8455bc82",
+      "server/rebuild/live_cutover/trade_gateway.py": "2e22ee67dd59c062aeb8bb6e161310d6576f8114",
+      "server/rebuild/live_cutover/production_trade.py": "6f430fda538710e40f2ec47e4102db3e7bd4c449"
+    }
+  },
+  "requirements": {
+    "server/rebuild/requirements.txt": "94e5eeff5db8c9daf9cb73b48002c246349b24d6",
+    "server/rebuild/requirements-backtest.txt": "532be4f4def95e4e031dc4c78419591456bf87a4"
+  },
+  "changed_from_previous_manifest": [
+    "server/rebuild/market.py",
+    "server/rebuild/quotes.py",
+    "server/rebuild/catalog.py",
+    "server/rebuild/ohlc_backtest.py",
+    "server/rebuild/live_cutover/client_v1.py",
+    "server/rebuild/live_cutover/margin_preview.py",
+    "server/rebuild/live_cutover/trade_gateway.py",
+    "server/rebuild/live_cutover/production_trade.py"
+  ],
+  "notes": [
+    "All 17 files verified against the exact successful server revision; current branch runtime group matches that revision.",
+    "Pine contract evidence relates to its own listed commit, not a full app compilation or field test.",
+    "No production runtime hashes have been independently observed for this release. Read-only preflight is required before a deployment plan.",
+    "No server restart, archive or intent-ledger modification, credentials change, real order, bank transfer or IPA authorized by this manifest.",
+    "Do not overwrite the historical phase19 manifest or run old single-file deployment scripts against the new release."
+  ]
+}

@@ -23,6 +23,17 @@ jobs:
           trap 'rm -rf "$stage"' EXIT
           git archive "$source" server/rebuild | tar -x -C "$stage"
           python server/rebuild/ops/verify_staging.py "$stage" "$manifest"
+      - name: Verify quality release staged dependency group
+        if: github.ref == 'refs/heads/rebuild/pinets-pilot'
+        run: |
+          manifest=server/rebuild/ops/quality-staging-manifest.json
+          source=$(python -c 'import json; print(json.load(open("server/rebuild/ops/quality-staging-manifest.json"))["source_commit"])')
+          git fetch --no-tags --depth=1 origin "$source"
+          stage=$(mktemp -d)
+          trap 'rm -rf "$stage"' EXIT
+          git archive "$source" server/rebuild | tar -x -C "$stage"
+          python server/rebuild/ops/verify_staging.py "$stage" "$manifest"
+          python server/rebuild/ops/verify_staging.py . "$manifest"
       - name: Verify current gateway contracts and retired entrypoints
         run: |
           python -m pytest -q server/rebuild
