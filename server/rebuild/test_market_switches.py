@@ -45,6 +45,7 @@ class Feed:
         self.disconnect = threading.Event()
         self.allow_reconnect = threading.Event()
         self.registrations = []
+        self.depths = []
         self.connections = 0
         self.tasks = set()
 
@@ -93,6 +94,7 @@ class Feed:
 
     async def get_kline_serial(self, symbol, duration_seconds, data_length):
         self.registrations.append((symbol, duration_seconds))
+        self.depths.append(((symbol,duration_seconds),data_length))
         price = 2000 + SYMBOLS.index(symbol) * 10 + PERIODS.index(duration_seconds)
         return pd.DataFrame(dict(id=range(data_length), datetime=[
             (1600000000 + i * duration_seconds) * 10**9 for i in range(data_length)],
@@ -138,6 +140,9 @@ def test_100_switches_over_http(tmp_path, monkeypatch):
                     assert len(data["bars"]) == 200
                     assert data["bars"][-1]["close"] == 2000 + SYMBOLS.index(s)*10 + PERIODS.index(p)
                     return data["bars"][-1]
+                deep=keys[-1]
+                reply=client.get('/v1/klines',params=dict(symbol=deep[0],period=deep[1],count=1500))
+                assert reply.status_code==200 and len(reply.json()['bars'])==1500
                 tails = {key: fetch(*key) for key in keys}
                 durations = []
                 for i in range(100):
@@ -149,6 +154,8 @@ def test_100_switches_over_http(tmp_path, monkeypatch):
                 assert health["ready"] == len(keys)
                 assert health["sdk_sessions"] == sdk.connections == 1
                 assert sorted(sdk.registrations) == sorted(keys)
+                expected_depths=sorted((key,1500 if key==deep else 1200) for key in keys)
+                assert sorted(sdk.depths)==expected_depths
                 print(f"loopback fixture, 100 warm switches, p50={sorted(durations)[49]:.2f} "
                       f"p95={sorted(durations)[94]:.2f} max={max(durations):.2f} ms")
                 sdk.disconnect.set()
@@ -167,6 +174,7 @@ def test_100_switches_over_http(tmp_path, monkeypatch):
                     assert time.monotonic() < deadline
                     time.sleep(.03)
                 assert sorted(sdk.registrations) == sorted(keys * 2)
+                assert sorted(sdk.depths)==sorted(expected_depths*2)
                 assert all(fetch(*key) == tails[key] for key in keys)
         finally:
             sdk.allow_reconnect.set()
