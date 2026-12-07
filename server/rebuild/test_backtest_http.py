@@ -57,3 +57,44 @@ def test_independent_backtests_run_without_busy_gate():
             assert a.status_code==b.status_code==200,(a.text,b.text)
             assert a.json()==b.json()
     asyncio.run(run())
+
+
+def test_worker_and_http_accept_input_above_old_eight_mib_limit():
+    import json
+    from backtest_http import MAX_BODY
+    from backtest_worker import MAX_BODY as WORKER_MAX
+    assert MAX_BODY==WORKER_MAX==32*1024*1024
+    app=FastAPI()
+    register_backtest(app,lambda:None)
+    payload=json.dumps(fixture().model_dump()).encode()+b" "*(8*1024*1024)
+    with TestClient(app) as client:
+        r=client.post("/v1/backtest/run",content=payload,headers={"Content-Type":"application/json"})
+        assert r.status_code==200,r.text
+        assert r.json()["final"]==10056
+
+
+def test_oversize_and_cancelled_worker_is_killed_and_reaped():
+    import asyncio
+    import sys
+    import pytest
+    from backtest_http import bounded_exchange,reap_worker
+    async def run():
+        for oversize in (True,False):
+            code=("import sys,time; sys.stdout.buffer.write(b'x'*200000); "
+                  "sys.stdout.flush(); time.sleep(60)") if oversize else "import time; time.sleep(60)"
+            proc=await asyncio.create_subprocess_exec(sys.executable,"-c",code,
+                stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL)
+            operation=asyncio.create_task(bounded_exchange(proc,bytearray(b"fixture"),1024))
+            try:
+                if oversize:
+                    with pytest.raises(HTTPException) as exc:
+                        await asyncio.wait_for(asyncio.shield(operation),3)
+                    assert exc.value.detail=="backtest_output_too_large"
+                else:
+                    await asyncio.sleep(0)
+                    operation.cancel()
+            finally:
+                await asyncio.wait_for(reap_worker(proc,operation),3)
+            assert proc.returncode is not None and operation.done()
+    asyncio.run(run())
