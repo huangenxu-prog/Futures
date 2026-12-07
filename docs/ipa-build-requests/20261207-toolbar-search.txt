@@ -2,3 +2,5 @@
 Branch: rebuild/pinets-pilot
 Reviewed client source baseline: c8cc18f9b08019bda3ae9d41db00910a6ed1468e
 No production server deployment. Default HTTPS gateway. Existing build checks required.
+
+Retry after #528 archive failed on LightMarketView.swift type-check complexity. Reviewed baseline: 19e03c6b3bd03dee47da2084123dbc3cf25d29ff
