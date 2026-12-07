@@ -437,10 +437,8 @@ def test_option_sdk_discovery():
         assert book.rows[KEY[0]][0]["last"]==30.
     asyncio.run(run())
 
-def test_large_option_chain_not_truncated(monkeypatch):
-    import options
+def test_large_option_chain_not_truncated():
     from options import OptionBook, collect_chain
-    monkeypatch.setattr(options,"available_memory_kib",lambda: 2*1024*1024)
     class Changes:
         async def __aenter__(self): return self
         async def __aexit__(self,*args): return False

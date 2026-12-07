@@ -30,8 +30,10 @@ PERIODS = frozenset((60, 180, 300, 600, 900, 1800, 3600, 7200, 86400, 604800))
 SYMBOL = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+[0-9]{3,4}")
 
 WARM_PERIODS = (900, 1800, 3600, 7200, 86400)
+MAX_LIVE_SERIES = 1024
 MAIN_WARM_PERIODS = (1800, 900, 300, 3600, 7200, 86400)
 MAIN_WARM_BATCH = 6
+MAIN_WARM_MIN_AVAILABLE_KIB = 1024 * 1024
 PRODUCT = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+")
 
 def normalize(symbol):
@@ -53,7 +55,7 @@ class Config:
     access: str
     auth: Path
     archive: Path
-    capacity: int | None = None
+    capacity: int = 128
     pilot_archive: Path | None = None
     history_auth: Path | None = None
     warm_limit: int | None = None
@@ -65,10 +67,12 @@ class Config:
         raw = json.loads(os.environ["QIHUI_REBUILD_KEYS"])
         keys = tuple(dict.fromkeys((normalize(s), int(p)) for s, p in raw))
         access = os.environ["QIHUI_MARKET_ACCESS_KEY"]
-        # Production admission follows verified business demand; old resource caps are retired.
-        capacity = warm_limit = None
-        if not keys or any(p not in PERIODS for _, p in keys):
-            raise ValueError("invalid configured series")
+        capacity = int(os.environ.get("QIHUI_MARKET_MAX_LIVE_SERIES", "128"))
+        warm_limit = int(os.environ.get("QIHUI_MARKET_WARM_LIMIT", str(max(0, capacity - 2))))
+        if not keys or not len(keys) <= capacity <= MAX_LIVE_SERIES or any(p not in PERIODS for _, p in keys):
+            raise ValueError("invalid configured series or live capacity")
+        if not 0 <= warm_limit <= capacity:
+            raise ValueError("invalid warm limit")
         if len(access) < 32 or not access.isascii():
             raise ValueError("invalid access configuration")
         return cls(keys, access, Path(os.environ["TQ_AUTH_FILE"]),
@@ -374,10 +378,10 @@ def main_warm_batch(board, catalog, tracked, admitted, register, capacity, limit
             key = (code, period)
             if key in admitted:
                 continue
-            if limit is not None and len(admitted) >= limit:
+            if len(admitted) >= limit:
                 return added
             if key not in tracked:
-                if (capacity is not None and len(tracked) >= capacity) or added >= batch:
+                if len(tracked) >= capacity or added >= batch:
                     return added
                 register(key)
                 added += 1
@@ -385,14 +389,23 @@ def main_warm_batch(board, catalog, tracked, admitted, register, capacity, limit
     return added
 
 
+def main_warm_memory_ok():
+    # Fail closed if a Linux host cannot report available memory. This guard
+    # affects automatic warming only, never an already active subscription.
+    try:
+        line = next(x for x in Path("/proc/meminfo").read_text().splitlines()
+                    if x.startswith("MemAvailable:"))
+        return int(line.split()[1]) >= MAIN_WARM_MIN_AVAILABLE_KIB
+    except (OSError, ValueError, StopIteration, IndexError):
+        return False
+
+
 def create_app(config, *, start_feed=True):
-    if not config.keys or (config.capacity is not None and len(config.keys) > config.capacity):
-        raise ValueError('invalid live subscription configuration')
-    if config.warm_limit is not None and (config.warm_limit < 0 or (config.capacity is not None and config.warm_limit > config.capacity)):
+    if not 1 <= len(config.keys) <= config.capacity <= MAX_LIVE_SERIES:
+        raise ValueError('invalid live subscription capacity')
+    if config.warm_limit is not None and not 0 <= config.warm_limit <= config.capacity:
         raise ValueError('invalid warm limit')
-    warm_ceiling = config.warm_limit
-    if config.capacity is not None:
-        warm_ceiling = min(max(0, config.capacity - 2), warm_ceiling if warm_ceiling is not None else config.capacity)
+    warm_ceiling = min(max(0, config.capacity - 2), config.warm_limit if config.warm_limit is not None else config.capacity)
     archive = Archive(config.archive,config.pilot_archive)
     cold = ColdHistory(config.history_auth, archive, convert) if config.history_auth else None
     if config.serial_history and config.pilot_archive is None:
@@ -411,7 +424,8 @@ def create_app(config, *, start_feed=True):
     main_warmed = set()
     async def warm_main_loop():
         while True:
-            main_warm_batch(board, catalog, store.keys, main_warmed, register, config.capacity, warm_ceiling)
+            if main_warm_memory_ok():
+                main_warm_batch(board, catalog, store.keys, main_warmed, register, config.capacity, warm_ceiling)
             await asyncio.sleep(1)
     @asynccontextmanager
     async def lifespan(app):
@@ -492,13 +506,13 @@ def create_app(config, *, start_feed=True):
             raise HTTPException(503, "contract_not_verified")
         # All-main warming owns the preheat budget; a watchlist request must
         # not crowd out the official mains. Direct chart requests remain active.
-        if config.warm_all_main and warm_ceiling is not None:
+        if config.warm_all_main:
             return {"accepted": 0, "pending": len(store.keys - store.rows.keys())}
         accepted = 0
         for code in codes:
             previous = len(store.keys)
             for period in WARM_PERIODS:
-                if warm_ceiling is not None and len(store.keys) >= warm_ceiling:
+                if len(store.keys) >= warm_ceiling:
                     break
                 register((code, period))
             accepted += int(len(store.keys) > previous)
@@ -517,7 +531,7 @@ def create_app(config, *, start_feed=True):
                     raise HTTPException(503, "product_not_verified")
             elif code not in catalog.contracts:
                 raise HTTPException(503, "contract_not_verified")
-            if config.capacity is not None and key not in store.keys and len(store.keys) >= config.capacity:
+            if key not in store.keys and len(store.keys) >= config.capacity:
                 raise HTTPException(503, "pilot_capacity_reached")
             register(key)
         # Bounded startup wait; current snapshots are never discarded to
@@ -572,7 +586,7 @@ def create_app(config, *, start_feed=True):
         if canonical not in catalog.contracts:
             raise HTTPException(503, "contract_quote_unavailable")
         if canonical not in quote_symbols:
-            if config.capacity is not None and len(quote_symbols) >= config.capacity:
+            if len(quote_symbols) >= config.capacity:
                 raise HTTPException(503, "quote_capacity_reached")
             quote_symbols.add(canonical)
             quote_requests.put(canonical)

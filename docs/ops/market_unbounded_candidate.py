@@ -1,0 +1,764 @@
+"""Isolated read-only market-service candidate. No production deployment.
+
+TqSdk owns its event loop in one worker thread. FastAPI owns HTTP/SSE.
+The configured subscription set is independent of HTTP requests.
+"""
+import asyncio
+import hmac
+import json
+import math
+import os
+import queue
+import re
+import sqlite3
+import threading
+import time
+from contextlib import asynccontextmanager, closing
+from dataclasses import dataclass
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi.sse import EventSourceResponse, ServerSentEvent
+from quotes import QuoteBoard, product_for, watch_main
+from catalog import Catalog, refresh_catalog, watch_exact
+from options import OptionBook, collect_chain, option_underlying
+from history import Archive
+from cold_history import ColdHistory
+from serial_history import SerialHistory, current_live_bars, exact_future
+
+PERIODS = frozenset((60, 180, 300, 600, 900, 1800, 3600, 7200, 86400, 604800))
+SYMBOL = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+[0-9]{3,4}")
+
+WARM_PERIODS = (900, 1800, 3600, 7200, 86400)
+MAIN_WARM_PERIODS = (1800, 900, 300, 3600, 7200, 86400)
+MAIN_WARM_BATCH = 6
+PRODUCT = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+")
+
+def normalize(symbol):
+    if not SYMBOL.fullmatch(symbol):
+        raise ValueError("invalid symbol")
+    match = re.fullmatch(r"(CZCE\.[A-Z]+)([0-9]{4})", symbol)
+    if not match:
+        return symbol
+    product, yymm = match.groups()
+    year, month = 2000 + int(yymm[:2]), int(yymm[2:])
+    now_year = time.gmtime(time.time() + 8 * 3600).tm_year
+    if not 1 <= month <= 12 or not now_year - 1 <= year <= now_year + 2:
+        raise ValueError("ambiguous CZCE delivery month")
+    return product + yymm[1:]
+
+@dataclass(frozen=True)
+class Config:
+    keys: tuple
+    access: str
+    auth: Path
+    archive: Path
+    capacity: int | None = None
+    pilot_archive: Path | None = None
+    history_auth: Path | None = None
+    warm_limit: int | None = None
+    warm_all_main: bool = False
+    serial_history: bool = False
+
+    @classmethod
+    def from_env(cls):
+        raw = json.loads(os.environ["QIHUI_REBUILD_KEYS"])
+        keys = tuple(dict.fromkeys((normalize(s), int(p)) for s, p in raw))
+        access = os.environ["QIHUI_MARKET_ACCESS_KEY"]
+        # Production admission follows verified business demand; old resource caps are retired.
+        capacity = warm_limit = None
+        if not keys or any(p not in PERIODS for _, p in keys):
+            raise ValueError("invalid configured series")
+        if len(access) < 32 or not access.isascii():
+            raise ValueError("invalid access configuration")
+        return cls(keys, access, Path(os.environ["TQ_AUTH_FILE"]),
+                   Path(os.environ["QIHUI_REBUILD_ARCHIVE"]),
+                   capacity=capacity, warm_limit=warm_limit,
+                   warm_all_main=os.environ.get("QIHUI_MARKET_WARM_ALL_MAIN") == "1",
+                   pilot_archive=Path(os.environ["QIHUI_REBUILD_PILOT_ARCHIVE"]),
+                   history_auth=Path(os.environ["QIHUI_REBUILD_HISTORY_AUTH_FILE"])
+                   if os.environ.get("QIHUI_REBUILD_HISTORY_AUTH_FILE") else None,
+                   serial_history=os.environ.get("QIHUI_REBUILD_SERIAL_HISTORY") == "1")
+
+def convert(serial):
+    """Reject interior gaps, duplicate times and incomplete SDK windows."""
+    result = []
+    last_id = None
+    for row in serial.itertuples(index=False):
+        values = (row.datetime, row.id, row.open, row.high, row.low, row.close, row.volume)
+        if not all(math.isfinite(float(v)) for v in values) or row.datetime <= 0:
+            if result:
+                return ()
+            continue
+        ident, ts = int(row.id), int(row.datetime) // 1_000_000_000
+        if (ts <= 0 or ident != row.id or row.volume < 0 or int(row.volume) != row.volume
+                or row.high < max(row.open, row.close) or row.low > min(row.open, row.close)
+                or (last_id is not None and
+                    (ident != last_id + 1 or ts <= result[-1]["time"]))):
+            return ()
+        bar = dict(time=ts, open=float(row.open), high=float(row.high),
+                   low=float(row.low), close=float(row.close), volume=int(row.volume))
+        for name, source in (("openInterest", "open_oi"), ("closeInterest", "close_oi")):
+            v = getattr(row, source, None)
+            if v is not None and math.isfinite(float(v)) and v >= 0:
+                bar[name] = int(v)
+        last_id = ident
+        result.append(bar)
+    return tuple(result)
+
+def intraday_session(rows):
+    """Use the pinned SDK's own timestamp-to-trading-day convention."""
+    from tqsdk.datetime import _get_trading_day_from_timestamp
+    if not rows:
+        return {}
+    def day(bar):
+        return _get_trading_day_from_timestamp(bar["time"] * 1_000_000_000)
+    trading_day = day(rows[-1])
+    start = len(rows) - 1
+    while start > 0 and day(rows[start - 1]) == trading_day:
+        start -= 1
+    return {
+        "trading_day": int(trading_day // 1_000_000_000),
+        "session_start": rows[start]["time"],
+        "session_complete": start > 0,
+    }
+
+def minute_averages(serial):
+    """Select last valid official Tick.average per exchange minute, not VWAP math."""
+    import numpy as np
+    frame = serial.loc[:, ["datetime", "average"]]
+    frame = frame.loc[np.isfinite(frame.datetime) & (frame.datetime > 0)
+                      & np.isfinite(frame.average) & (frame.average > 0)]
+    if frame.empty:
+        return {}
+    minute = (frame.datetime.astype("int64") // 60_000_000_000) * 60
+    return {int(ts): float(value) for ts, value in frame.groupby(minute, sort=False).average.last().items()}
+
+class Snapshots:
+    """Small API adapter: all access takes place on the ASGI event loop."""
+    def __init__(self, keys):
+        self.keys = set(keys)
+        self.rows = {}
+        self.last_time = {}
+        self.averages = {}
+        self.events = {key: asyncio.Event() for key in keys}
+        self.errors = {}
+        self.sessions = 0
+
+    def add(self, key):
+        if key not in self.keys:
+            self.keys.add(key)
+            self.events[key] = asyncio.Event()
+
+    def publish(self, key, bars):
+        previous = self.last_time.get(key)
+        if previous is not None and bars and bars[-1]["time"] < previous:
+            bars = ()
+        if not bars:
+            self.invalidate(key)
+            return
+        if self.rows.get(key) == bars:
+            return
+        self.rows[key] = bars
+        self.last_time[key] = bars[-1]["time"]
+        self.errors.pop(key, None)
+        self.notify(key)
+
+    def publish_averages(self, key, values):
+        if self.averages.get(key, {}) == values:
+            return
+        self.averages[key] = values
+        self.notify(key)
+
+    def notify(self, key):
+        old = self.events[key]
+        self.events[key] = asyncio.Event()
+        old.set()
+
+    def invalidate(self, key):
+        self.rows.pop(key, None)
+        self.averages.pop(key, None)
+        self.notify(key)
+
+    def fail(self, key, error):
+        self.errors[key] = error
+        self.invalidate(key)
+
+    def reset(self):
+        for key in self.keys:
+            self.invalidate(key)
+
+    def session(self):
+        self.sessions += 1
+
+def collect(config, store, board, catalog, requests, quote_requests, options, option_requests, average_requests, archive, loop, stop):
+    """Official asynchronous subscription pattern; no synchronous batch loop."""
+    from tqsdk import TqApi, TqAuth, TqSim
+    def send(fn, *args):
+        if not stop.is_set():
+            loop.call_soon_threadsafe(fn, *args)
+    wanted = set(config.keys)
+    wanted_averages = set()
+    exact = {s for s, _ in config.keys}
+    while not stop.is_set():
+        api = None
+        try:
+            auth = json.loads(config.auth.read_text(encoding="utf-8"))
+            api = TqApi(account=TqSim(), auth=TqAuth(auth["username"], auth["password"]))
+            send(store.session)
+            # Temporary read-only probe for one existing subscription.
+            probe = {"serial": None, "phase": "await_serial", "notifications": 0,
+                     "refreshes": 0, "published": None, "archive_ms": None,
+                     "started": None, "next": 0.0}
+            probe_key = ("CZCE.MA701", 900)
+            def probe_log(record):
+                # This callback executes on the same ASGI loop as store.publish.
+                rows = store.rows.get(probe_key) or ()
+                record["http_tail"] = rows[-1] if rows else None
+                print("KLINE_PROBE "+json.dumps(record,allow_nan=False),flush=True)
+            async def watch_averages(key):
+                try:
+                    serial = await api.get_tick_serial(key[0], data_length=10000)
+                    async with api.register_update_notify(serial) as updates:
+                        if api.is_serial_ready(serial):
+                            send(store.publish_averages, key, minute_averages(serial))
+                        async for _ in updates:
+                            if api.is_serial_ready(serial):
+                                send(store.publish_averages, key, minute_averages(serial))
+                            else:
+                                send(store.publish_averages, key, {})
+                except Exception:
+                    # Missing Tick permission must not stop the price series.
+                    send(store.publish_averages, key, {})
+
+            async def watch(key):
+                saved_tail = None
+                try:
+                    serial = await api.get_kline_serial(key[0], duration_seconds=key[1], data_length=1200)
+                    target = key == probe_key
+                    if target:
+                        probe["serial"] = serial
+                        probe["started"] = time.monotonic()
+                        probe["phase"] = "register_notify"
+                    async def refresh():
+                        nonlocal saved_tail
+                        if target:
+                            probe["refreshes"] += 1
+                            probe["phase"] = "refresh"
+                        if not api.is_serial_ready(serial):
+                            send(store.invalidate, key)
+                            return
+                        bars = (current_live_bars(key[0], serial, convert)
+                                if config.serial_history else convert(serial))
+                        if target:
+                            probe["published"] = bars[-1] if bars else None
+                            probe["phase"] = "send_publish"
+                        send(store.publish, key, bars)
+                        if len(bars)>1 and bars[-1]["time"]!=saved_tail:
+                            try:
+                                # SQLite may wait on a writer lock; never run
+                                # that operation on the SDK's event-loop thread.
+                                if target:
+                                    probe["phase"] = "archive_wait"
+                                    archive_started = time.monotonic()
+                                await asyncio.to_thread(archive.save,key,bars[:-1])
+                                if target:
+                                    probe["archive_ms"] = round((time.monotonic()-archive_started)*1000)
+                                saved_tail=bars[-1]["time"]
+                            except (sqlite3.Error,OSError):
+                                # Live delivery must remain independent of disk.
+                                pass
+                    async with api.register_update_notify(serial) as updates:
+                        await refresh()
+                        if target: probe["phase"] = "wait_notify"
+                        async for _ in updates:
+                            if target: probe["notifications"] += 1
+                            await refresh()
+                            if target: probe["phase"] = "wait_notify" 
+                except Exception as exc:
+                    send(store.fail, key, type(exc).__name__)
+            for key in wanted:
+                api.create_task(watch(key))
+            for key in wanted_averages:
+                api.create_task(watch_averages(key))
+            main_tasks = {}
+            def configure_products(products):
+                active = set(products)
+                send(board.configure, active)
+                for product in main_tasks.keys() - active:
+                    main_tasks.pop(product).cancel()
+                for product in active - main_tasks.keys():
+                    main_tasks[product] = api.create_task(watch_main(api, product, board, send))
+            configure_products({product_for(s) for s, _ in config.keys})
+            api.create_task(refresh_catalog(api, catalog, send, configure_products))
+            for symbol in sorted(exact):
+                api.create_task(watch_exact(api, catalog, symbol, send))
+            while not stop.is_set():
+                while True:
+                    try:
+                        underlying = option_requests.get_nowait()
+                    except queue.Empty:
+                        break
+                    api.create_task(collect_chain(api, options, underlying, send))
+                while True:
+                    try:
+                        symbol = quote_requests.get_nowait()
+                    except queue.Empty:
+                        break
+                    if symbol not in exact:
+                        exact.add(symbol)
+                        api.create_task(watch_exact(api, catalog, symbol, send))
+                # Standard queue bridges the ASGI and SDK threads. Only the
+                # SDK thread creates SDK tasks. New keys never reset old ones.
+                while True:
+                    try:
+                        key = requests.get_nowait()
+                    except queue.Empty:
+                        break
+                    if key in wanted:
+                        continue
+                    wanted.add(key)
+                    api.create_task(watch(key))
+                while True:
+                    try:
+                        key = average_requests.get_nowait()
+                    except queue.Empty:
+                        break
+                    if key not in wanted_averages:
+                        wanted_averages.add(key)
+                        api.create_task(watch_averages(key))
+                api.wait_update(deadline=time.time() + 0.5)
+                # Observe SDK-owned DataFrame directly on its owner thread.
+                now = time.monotonic()
+                if (probe["serial"] is not None and
+                        now-probe["started"] < 240 and now >= probe["next"]):
+                    probe["next"] = now+2
+                    try:
+                        row = probe["serial"].iloc[-1]
+                        raw = {}
+                        for field in ("datetime","open","high","low","close","volume","close_oi"):
+                            value = float(row[field])
+                            raw[field] = value if math.isfinite(value) else None
+                        record = {k:v for k,v in probe.items() if k not in ("serial","started","next")}
+                        record["sdk_tail"] = raw
+                        record["elapsed"] = round(now-probe["started"],2)
+                        record["sdk_is_changing"] = bool(api.is_changing(probe["serial"]))
+                        send(probe_log,record)
+                    except Exception as exc:
+                        print("KLINE_PROBE_ERROR "+type(exc).__name__,flush=True)
+        except Exception as exc:
+            for key in wanted:
+                send(store.fail, key, type(exc).__name__)
+        finally:
+            send(store.reset)
+            send(board.reset)
+            send(catalog.reset_quotes)
+            send(options.reset)
+            if api is not None:
+                try:
+                    api.close()
+                except Exception:
+                    pass
+        stop.wait(5)
+
+def read_archive(path,key,count,before=None):
+    # Compatibility helper for existing offline tests.
+    return Archive(path).read(key,count,before)
+
+def main_warm_batch(board, catalog, tracked, admitted, register, capacity, limit, batch=MAIN_WARM_BATCH):
+    """Admit only official current main contracts; prioritize 30m across products."""
+    codes = sorted({row["code"] for row in board.rows.values() if row["code"] in catalog.contracts})
+    added = 0
+    for period in MAIN_WARM_PERIODS:
+        for code in codes:
+            key = (code, period)
+            if key in admitted:
+                continue
+            if limit is not None and len(admitted) >= limit:
+                return added
+            if key not in tracked:
+                if (capacity is not None and len(tracked) >= capacity) or added >= batch:
+                    return added
+                register(key)
+                added += 1
+            admitted.add(key)
+    return added
+
+
+def create_app(config, *, start_feed=True):
+    if not config.keys or (config.capacity is not None and len(config.keys) > config.capacity):
+        raise ValueError('invalid live subscription configuration')
+    if config.warm_limit is not None and (config.warm_limit < 0 or (config.capacity is not None and config.warm_limit > config.capacity)):
+        raise ValueError('invalid warm limit')
+    warm_ceiling = config.warm_limit
+    if config.capacity is not None:
+        warm_ceiling = min(max(0, config.capacity - 2), warm_ceiling if warm_ceiling is not None else config.capacity)
+    archive = Archive(config.archive,config.pilot_archive)
+    cold = ColdHistory(config.history_auth, archive, convert) if config.history_auth else None
+    if config.serial_history and config.pilot_archive is None:
+        raise ValueError("serial history requires separate pilot archive")
+    serial_history = (SerialHistory(config.auth, Path(str(config.pilot_archive)+".serial-v1.sqlite3"), convert)
+                      if config.serial_history else None)
+    store = Snapshots(config.keys)
+    requests = queue.SimpleQueue()
+    average_requests = queue.SimpleQueue()
+    quote_requests = queue.SimpleQueue()
+    quote_symbols = {s for s, _ in config.keys}
+    board = QuoteBoard(tuple(sorted({product_for(s) for s, _ in config.keys})))
+    catalog = Catalog()
+    options = OptionBook()
+    option_requests = queue.SimpleQueue()
+    main_warmed = set()
+    async def warm_main_loop():
+        while True:
+            main_warm_batch(board, catalog, store.keys, main_warmed, register, config.capacity, warm_ceiling)
+            await asyncio.sleep(1)
+    @asynccontextmanager
+    async def lifespan(app):
+        stop = threading.Event()
+        thread = None
+        warmer = None
+        if serial_history:
+            await asyncio.to_thread(serial_history.cache.initialize)
+        if start_feed:
+            if config.pilot_archive is None:
+                raise ValueError('separate pilot archive required')
+            await asyncio.to_thread(archive.initialize)
+            thread = threading.Thread(target=collect,
+                args=(config, store, board, catalog, requests, quote_requests, options, option_requests, average_requests, archive, asyncio.get_running_loop(), stop), daemon=True)
+            thread.start()
+            if config.warm_all_main:
+                warmer = asyncio.create_task(warm_main_loop())
+        try:
+            yield
+        finally:
+            if warmer:
+                warmer.cancel()
+                await asyncio.gather(warmer, return_exceptions=True)
+            stop.set()
+            if cold:
+                await cold.close()
+            if serial_history:
+                await serial_history.close()
+            if thread:
+                await asyncio.to_thread(thread.join, 5)
+    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.snapshots = store
+    app.state.quote_board = board
+    app.state.catalog = catalog
+    app.state.subscription_requests = requests
+    app.state.average_requests = average_requests
+    app.state.quote_requests = quote_requests
+    app.state.option_book = options
+    app.state.option_requests = option_requests
+
+    def authorize(x_qihui_market_access: str = Header(default="")):
+        if not hmac.compare_digest(x_qihui_market_access.encode(), config.access.encode()):
+            raise HTTPException(403, "forbidden")
+    from backtest_http import register_backtest
+    register_backtest(app, authorize)
+
+    def key_for(symbol, period):
+        try:
+            underlying = option_underlying(symbol)
+            if underlying:
+                canonical = normalize(underlying) + symbol[len(underlying):]
+            elif PRODUCT.fullmatch(symbol):
+                canonical = "KQ.m@" + symbol
+            else:
+                canonical = normalize(symbol)
+            key = canonical, period
+        except ValueError:
+            raise HTTPException(400, "invalid symbol")
+        if period not in PERIODS:
+            raise HTTPException(400, "invalid period")
+        return key
+    def payload(symbol, period, bars):
+        return {"symbol": symbol, "period": period, "bars": list(bars)}
+    def register(key):
+        if key not in store.keys:
+            store.add(key)
+            requests.put(key)
+
+    @app.get("/v1/cache/warm", dependencies=[Depends(authorize)])
+    async def warm(symbol: list[str] = Query(...)):
+        if not 1 <= len(symbol) <= 16:
+            raise HTTPException(400, "invalid_warm_symbols")
+        try:
+            codes = tuple(dict.fromkeys(normalize(code) for code in symbol))
+        except ValueError:
+            raise HTTPException(400, "invalid_warm_symbols")
+        if any(code not in catalog.contracts for code in codes):
+            raise HTTPException(503, "contract_not_verified")
+        # All-main warming owns the preheat budget; a watchlist request must
+        # not crowd out the official mains. Direct chart requests remain active.
+        if config.warm_all_main and warm_ceiling is not None:
+            return {"accepted": 0, "pending": len(store.keys - store.rows.keys())}
+        accepted = 0
+        for code in codes:
+            previous = len(store.keys)
+            for period in WARM_PERIODS:
+                if warm_ceiling is not None and len(store.keys) >= warm_ceiling:
+                    break
+                register((code, period))
+            accepted += int(len(store.keys) > previous)
+        return {"accepted": accepted, "pending": len(store.keys - store.rows.keys())}
+
+    async def require_live(key):
+        if key not in store.keys:
+            code = key[0]
+            underlying = option_underlying(code)
+            if underlying:
+                chain = await option_chain(underlying)
+                if not any(row["code"] == code for row in chain):
+                    raise HTTPException(503, "option_not_verified")
+            elif code.startswith("KQ.m@"):
+                if code[5:] not in catalog.products:
+                    raise HTTPException(503, "product_not_verified")
+            elif code not in catalog.contracts:
+                raise HTTPException(503, "contract_not_verified")
+            if config.capacity is not None and key not in store.keys and len(store.keys) >= config.capacity:
+                raise HTTPException(503, "pilot_capacity_reached")
+            register(key)
+        # Bounded startup wait; current snapshots are never discarded to
+        # make room for a request. Multiple readers await the same event.
+        deadline = asyncio.get_running_loop().time() + 2.0
+        while key not in store.rows:
+            if key in store.errors:
+                raise HTTPException(503, "kline_subscription_failed")
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                raise HTTPException(503, "kline_not_ready")
+            event = store.events[key]
+            try:
+                await asyncio.wait_for(event.wait(), timeout=remaining)
+            except asyncio.TimeoutError:
+                raise HTTPException(503, "kline_not_ready")
+
+    @app.get("/health", dependencies=[Depends(authorize)])
+    async def health():
+        return {"ok": True, "kline_cache": {"mode": "official-async-pilot",
+                "tracked": len(store.keys), "ready": len(store.rows),
+                "max_live_series": config.capacity, "warm_ceiling": warm_ceiling,
+                "warm_all_main": config.warm_all_main, "main_warmed": len(main_warmed),
+                "sdk_sessions": store.sessions, "errors": len(store.errors),
+                "serial_history_enabled": serial_history is not None},
+                "quote_feed": {"products": len(board.rows), "expected_products": len(board.products)},
+                "catalog": {"products": len(catalog.products), "contracts": len(catalog.contracts),
+                            "exact_quotes": len(catalog.quotes), "error": catalog.error}}
+
+    @app.get("/v1/catalog", dependencies=[Depends(authorize)])
+    async def get_catalog():
+        if not catalog.products:
+            raise HTTPException(503, "catalog_unavailable")
+        return list(catalog.products.values())
+
+    @app.get("/v1/contracts", dependencies=[Depends(authorize)])
+    async def contracts(product: str):
+        if not catalog.products:
+            raise HTTPException(503, "catalog_unavailable")
+        if product not in catalog.products:
+            raise HTTPException(400, "invalid_product")
+        # Directory entries can be metadata-only. Never invent quote prices.
+        return [dict(meta, **catalog.quotes.get(code, {})) for code, meta in
+                catalog.contracts.items() if product_for(code) == product]
+
+    @app.get("/v1/quote", dependencies=[Depends(authorize)])
+    async def exact_quote(symbol: str):
+        try:
+            canonical = normalize(symbol)
+        except ValueError:
+            raise HTTPException(400, "invalid_contract")
+        if canonical not in catalog.contracts:
+            raise HTTPException(503, "contract_quote_unavailable")
+        if canonical not in quote_symbols:
+            if config.capacity is not None and len(quote_symbols) >= config.capacity:
+                raise HTTPException(503, "quote_capacity_reached")
+            quote_symbols.add(canonical)
+            quote_requests.put(canonical)
+        row = await catalog.await_quote(canonical)
+        if not row or canonical not in catalog.contracts:
+            raise HTTPException(503, "contract_quote_unavailable")
+        # Preserve requested identity: iOS checks exact equality.
+        # Pilot is display-only; do not route trade tickets through it.
+        return dict(row, code=symbol)
+
+    async def option_chain(symbol):
+        try:
+            underlying = normalize(symbol)
+        except ValueError:
+            raise HTTPException(400, "invalid_underlying")
+        if underlying not in catalog.contracts:
+            raise HTTPException(503, "underlying_not_verified")
+        if underlying not in options.rows:
+            if underlying not in options.pending:
+                if not options.begin(underlying):
+                    raise HTTPException(503, "option_pilot_capacity")
+                option_requests.put(underlying)
+            deadline = asyncio.get_running_loop().time() + 5
+            while underlying not in options.rows:
+                if underlying in options.errors:
+                    raise HTTPException(503, "options_unavailable")
+                remaining = deadline - asyncio.get_running_loop().time()
+                if remaining <= 0:
+                    raise HTTPException(503, "options_not_ready")
+                try:
+                    await asyncio.wait_for(options.event.wait(), remaining)
+                except asyncio.TimeoutError:
+                    raise HTTPException(503, "options_not_ready")
+        return options.rows[underlying]
+
+    @app.get("/v1/options", dependencies=[Depends(authorize)])
+    async def list_options(symbol: str):
+        return await option_chain(symbol)
+
+    @app.get("/v1/option-quote", dependencies=[Depends(authorize)])
+    async def option_quote(symbol: str, underlying: str):
+        try:
+            canonical = normalize(underlying)
+            root = option_underlying(symbol)
+            if not root or normalize(root) != canonical:
+                raise ValueError("mismatch")
+            code = canonical + symbol[len(root):]
+        except ValueError:
+            raise HTTPException(400, "invalid_option")
+        for row in await option_chain(underlying):
+            if row["code"] == code and row.get("time"):
+                return dict(row, code=symbol)
+        raise HTTPException(503, "option_quote_unavailable")
+
+    @app.get("/v1/main-contracts", dependencies=[Depends(authorize)])
+    async def main_contracts():
+        if not board.rows:
+            raise HTTPException(503, "quotes_not_ready")
+        return board.rows
+
+    @app.get("/v1/product-quotes", dependencies=[Depends(authorize)])
+    async def product_quotes(product: list[str] = Query(...)):
+        if not 1 <= len(product) <= 48 or any(p not in board.products for p in product):
+            raise HTTPException(400, "product_not_configured")
+        return {p: board.rows[p] for p in product if p in board.rows}
+
+    @app.get("/v1/stream/quotes", response_class=EventSourceResponse,
+             dependencies=[Depends(authorize)])
+    async def stream_quotes():
+        last = None
+        while True:
+            event = board.event
+            current = dict(board.rows)
+            if current != last:
+                yield ServerSentEvent(data=current)
+                last = current
+            await event.wait()
+
+    @app.get("/v1/klines", dependencies=[Depends(authorize)])
+    async def klines(symbol: str, period: int, count: int = Query(100, ge=5, le=500),
+                     local: bool = False, ready_only: bool = False):
+        key = key_for(symbol, period)
+        # Legacy query flags remain read-only aliases for diagnostics.
+        # The current SDK serial is the only market snapshot source.
+        if local or ready_only:
+            rows = store.rows.get(key)
+            if not rows:
+                raise HTTPException(503, "kline_not_ready")
+        else:
+            await require_live(key)
+            rows = store.rows[key]
+        return dict(payload(symbol, period, rows[-count:]), source="live")
+
+    @app.get("/v1/history", dependencies=[Depends(authorize)])
+    async def history(symbol: str, period: int, before: int = Query(gt=0),
+                      count: int = Query(300, ge=5, le=300), depth: int = Query(1100, ge=500, le=8964)):
+        key = key_for(symbol, period)
+        # Prefer a complete page from the current official SDK serial.
+        # A requested boundary must actually belong to that serial.
+        rows = store.rows.get(key, ())
+        live_page = [row for row in rows if row["time"] < before][-count:]
+        if len(live_page) == count and any(row["time"] == before for row in rows):
+            return payload(symbol, period, live_page)
+        # Preserve already complete legacy pages for exact non-CZCE futures
+        # (their four-digit delivery codes do not recur every ten years).
+        # Reused three-digit CZCE futures must use the verified identity
+        # window instead, even if a legacy page appears full.
+        if serial_history and exact_future(key[0]) and not key[0].startswith("CZCE."):
+            try:
+                existing = await asyncio.to_thread(archive.read,key,count,before)
+            except sqlite3.Error:
+                raise HTTPException(503, "archive_unavailable")
+            if len(existing)==count:
+                return payload(symbol,period,existing)
+        # Never splice unverified legacy rows into a verified SDK window.
+        if serial_history and exact_future(key[0]):
+            meta = catalog.contracts.get(key[0])
+            if not meta or not meta.get("month"):
+                raise HTTPException(503, "history_identity_unverified")
+            try:
+                bars, status = await serial_history.page(key[0],period,meta["month"],before,count,depth)
+            except (ValueError, TypeError):
+                raise HTTPException(503, "serial_history_unverified")
+            except sqlite3.Error:
+                raise HTTPException(503, "serial_archive_unavailable")
+            except Exception:
+                raise HTTPException(503, "serial_history_unavailable")
+            return dict(payload(symbol,period,bars), history_status=status)
+        # Legacy and optional professional history paths remain unchanged
+        # for continuous series, options, and feature-off deployments.
+        # Never combine SDK rows with an archived page.
+        try:
+            bars = await asyncio.to_thread(archive.read, key, count, before)
+        except sqlite3.Error:
+            raise HTTPException(503, "archive_unavailable")
+        if len(bars) < count and cold is not None:
+            code = key[0]
+            root = option_underlying(code)
+            verified = (code in catalog.contracts or
+                        (code.startswith("KQ.m@") and code[5:] in catalog.products) or
+                        (root and any(row["code"] == code for row in options.rows.get(root, ()))))
+            if not verified or before > time.time() + 1:
+                raise HTTPException(503, "history_boundary_unverified")
+            try:
+                bars = await cold.page(key, before, count, depth)
+            except Exception:
+                raise HTTPException(503, "official_history_unavailable")
+        # An incomplete archive is not proof of exhausted upstream history.
+        if len(bars) < count:
+            raise HTTPException(503, "archive_page_incomplete")
+        return payload(symbol, period, bars)
+
+    async def stream_ready(symbol: str, period: int, intraday: bool = False, _=Depends(authorize)):
+        if intraday and period != 60:
+            raise HTTPException(400, "intraday requires period 60")
+        key = key_for(symbol, period)
+        await require_live(key)
+        if intraday:
+            average_requests.put(key)
+        return key
+
+    @app.get("/v1/stream/klines", response_class=EventSourceResponse)
+    async def stream(symbol: str, period: int,
+                     count: int = Query(200, ge=5, le=500),
+                     intraday: bool = False,
+                     key=Depends(stream_ready)):
+        # Native routing encodes ServerSentEvent, pings and cancels on disconnect.
+        last = None
+        while True:
+            event = store.events[key]
+            rows = store.rows.get(key)
+            if not rows:
+                return
+            current = rows[-count:]
+            data = payload(symbol, period, current)
+            if period == 60:
+                data.update(intraday_session(current))
+            if intraday:
+                averages = store.averages.get(key, {})
+                data["averages"] = [averages.get(row["time"]) for row in current]
+            if data != last:
+                yield ServerSentEvent(data=data)
+                last = data
+            await event.wait()
+
+    return app
+
+def app_factory():
+    return create_app(Config.from_env())
