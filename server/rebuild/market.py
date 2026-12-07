@@ -25,7 +25,7 @@ from catalog import Catalog, refresh_catalog, watch_exact
 from options import OptionBook, collect_chain, option_underlying
 from history import Archive
 from cold_history import ColdHistory
-from serial_history import SerialHistory, current_live_bars, exact_future
+from serial_history import SerialHistory, current_live_bars, exact_future, MAX_DEPTH
 
 PERIODS = frozenset((60, 180, 300, 600, 900, 1800, 3600, 7200, 86400, 604800))
 SYMBOL = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+[0-9]{3,4}")
@@ -61,6 +61,11 @@ class Config:
     warm_limit: int | None = None
     warm_all_main: bool = False
     serial_history: bool = False
+    live_depth: int = 1200  # initial warm target, not a fixed maximum
+
+    def __post_init__(self):
+        if not isinstance(self.live_depth, int) or isinstance(self.live_depth, bool) or not 1 <= self.live_depth <= MAX_DEPTH:
+            raise ValueError("invalid live Kline depth")
 
     @classmethod
     def from_env(cls):
@@ -80,7 +85,8 @@ class Config:
                    pilot_archive=Path(os.environ["QIHUI_REBUILD_PILOT_ARCHIVE"]),
                    history_auth=Path(os.environ["QIHUI_REBUILD_HISTORY_AUTH_FILE"])
                    if os.environ.get("QIHUI_REBUILD_HISTORY_AUTH_FILE") else None,
-                   serial_history=os.environ.get("QIHUI_REBUILD_SERIAL_HISTORY") == "1")
+                   serial_history=os.environ.get("QIHUI_REBUILD_SERIAL_HISTORY") == "1",
+                   live_depth=int(os.environ.get("QIHUI_MARKET_LIVE_DEPTH", "1200")))
 
 def convert(serial):
     """Reject interior gaps, duplicate times and incomplete SDK windows."""
@@ -285,7 +291,7 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                 saved_tail = None
                 send(store.mark,key,"await_serial")
                 try:
-                    serial = await api.get_kline_serial(key[0], duration_seconds=key[1], data_length=1200)
+                    serial = await api.get_kline_serial(key[0], duration_seconds=key[1], data_length=config.live_depth)
                     async def refresh():
                         nonlocal saved_tail
                         if not api.is_serial_ready(serial):
@@ -334,15 +340,16 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
             for key in wanted_averages:
                 api.create_task(watch_averages(key))
             main_tasks = {}
+            catalog_refresh = asyncio.Event()
             def configure_products(products):
                 active = set(products)
                 send(board.configure, active)
                 for product in main_tasks.keys() - active:
                     main_tasks.pop(product).cancel()
                 for product in active - main_tasks.keys():
-                    main_tasks[product] = api.create_task(watch_main(api, product, board, send))
+                    main_tasks[product] = api.create_task(watch_main(api, product, board, send, on_roll=catalog_refresh.set))
             configure_products({product_for(s) for s, _ in config.keys})
-            api.create_task(refresh_catalog(api, catalog, send, configure_products))
+            api.create_task(refresh_catalog(api, catalog, send, configure_products, refresh_event=catalog_refresh))
             for symbol in sorted(exact):
                 api.create_task(watch_exact(api, catalog, symbol, send))
             def drain_requests():
@@ -620,7 +627,8 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
                 "warm_all_main": config.warm_all_main, "main_warmed": len(main_warmed),
                 "sdk_sessions": store.sessions, "errors": len(store.errors),
                 "serial_history_enabled": serial_history is not None,
-                "pending": store.pending_detail(), "startup_wait_seconds": live_wait},
+                "pending": store.pending_detail(), "startup_wait_seconds": live_wait,
+                "live_depth": config.live_depth},
                 "quote_feed": {"products": len(board.rows), "expected_products": len(board.products)},
                 "catalog": {"products": len(catalog.products), "contracts": len(catalog.contracts),
                             "exact_quotes": len(catalog.quotes), "error": catalog.error}}
