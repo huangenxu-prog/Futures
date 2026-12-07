@@ -525,3 +525,36 @@ def test_margin_preview_requires_verified_private_dependencies(monkeypatch):
     del api._account._get_account_id
     preview.configure(api,account)
     assert not preview.enabled
+
+
+def test_margin_reply_for_invalidated_settlement_is_not_cached():
+    from server.rebuild.live_cutover.margin_preview import MarginPreview
+    packets=[]
+    preview=MarginPreview(lambda *a,**kw:None)
+    preview.enabled=True
+    q=NS(instrument_id="DCE.m2701",ins_class="FUTURE",expired=False,
+         pre_settlement=2000.,volume_multiple=10)
+    row={}
+    api=NS(_account=NS(_get_account_key=lambda a:"key",_get_account_id=lambda a:"user"),
+           _data={"trade":{"key":{"pre_insert_orders":{"key_user":row}}}},
+           _send_pack=lambda pack:packets.append(pack.copy()),
+           is_changing=lambda *a:False)
+    account=object()
+    preview.request(q.instrument_id,q)
+    previous=preview.context(q,q.instrument_id)
+    preview.step(api,account,now=0.)
+    q.pre_settlement=2100.
+    assert preview.request(q.instrument_id,q)=={}
+    preview.step(api,account,now=.1)
+    # Do not reuse the native request ID before the previous request drains.
+    assert len(packets)==1 and preview.pending[0]==previous
+    row.update(exchange_id="DCE",instrument_id="m2701",direction="BUY",pre_margin=2000.)
+    preview.step(api,account,updated=True,now=.2)
+    assert (previous,"BUY") not in preview.cache
+    assert len(packets)==3 and packets[1]["instrument_id"]==""
+    assert preview.pending[0]==preview.context(q,q.instrument_id)
+    assert preview.request(q.instrument_id,q)=={}
+    # An invalid/expired quote also invalidates cached estimates.
+    q.expired=True
+    assert preview.request(q.instrument_id,q)=={}
+    assert not preview.wanted and not preview.cache
