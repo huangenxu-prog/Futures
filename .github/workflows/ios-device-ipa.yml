@@ -1,6 +1,11 @@
 name: iOS Device IPA
 
 on:
+  # Exact operator-authorized one-shot request, not ordinary source pushes.
+  push:
+    branches: [rebuild/pinets-pilot]
+    paths:
+      - 'docs/ipa-build-requests/20261207-toolbar-search.txt'
   workflow_dispatch:
     inputs:
       acceptance_gateway:
@@ -15,7 +20,7 @@ concurrency:
 
 jobs:
   build-unsigned-ipa:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/rebuild/pinets-pilot'
+    if: github.ref == 'refs/heads/rebuild/pinets-pilot' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Request authorized 2026-12-07 toolbar and search IPA'))
     runs-on: macos-26
     steps:
       - name: Checkout
