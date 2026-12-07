@@ -205,3 +205,38 @@ def test_serial_history_native_depth_and_concurrent_demands(tmp_path):
         finally:
             await history.close()
     asyncio.run(exercise())
+
+
+def test_fresh_window_cannot_bridge_unverified_newer_boundary(tmp_path):
+    cache=VerifiedWindows(tmp_path/"window.db")
+    cache.initialize()
+    key=(IDENTITY,300)
+    cache.save(key,[dict(time=1),dict(time=2),dict(time=3)],5000,True)
+    assert cache.read(key,4,2,5000) is None
+    assert cache.read(key,4,2,5000,fresh=True) is None
+    assert cache.read(key,3,2,5000,fresh=True)==([dict(time=1),dict(time=2)],"page")
+
+
+def test_large_page_requests_load_enough_completed_candles(tmp_path):
+    from serial_history import SerialHistory,MAX_DEPTH
+    async def exercise():
+        history=SerialHistory(tmp_path/"unused",tmp_path/"windows",lambda x:x)
+        history.cache.initialize()
+        calls=[]
+        def load(symbol,period,month,requested):
+            calls.append(requested)
+            key=(identity_for(symbol,month)[0],period)
+            history.cache.save(key,[dict(time=i) for i in range(1,requested+1)],requested,False)
+        history.load=load
+        try:
+            bars,status=await history.page(SYMBOL,300,MONTH,7001,7000,5000)
+            assert calls==[7001] and len(bars)==7000 and status=="page"
+            assert bars[0]["time"]==1 and bars[-1]["time"]==7000
+            bars,status=await history.page(SYMBOL,900,MONTH,MAX_DEPTH,MAX_DEPTH,5000)
+            assert calls==[7001,MAX_DEPTH]
+            assert len(bars)==MAX_DEPTH-1 and status=="rolling_window_limit"
+            with pytest.raises(ValueError,match="history_boundary_outside_serial"):
+                await history.page(SYMBOL,300,MONTH,7002,1,5000)
+        finally:
+            await history.close()
+    asyncio.run(exercise())
