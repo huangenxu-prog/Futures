@@ -77,4 +77,18 @@ for method, next_method, quote_type in (
     assert "}, onEvent: onEvent)" in body
 events = market.split("private static func events<",1)[1].split("static func streamContractQuote(",1)[0]
 assert events.index("guard validate?(value) ?? true") < events.index("onEvent(value)")
+# Feedback timeout applies equally to rejection, success and pending
+# messages, while leaving the order tracker and record data untouched.
+feedback = view.split("private func showFeedback(",1)[1].split("private func reconcile(",1)[0]
+assert "feedbackTask?.cancel()" in feedback
+assert "Task.sleep(for: .seconds(4))" in feedback
+assert "guard !Task.isCancelled" in feedback
+assert "self.actionMessage = nil" in feedback
+assert "transient" not in feedback and "feedbackTracker" not in feedback.split("feedbackTask = Task",1)[1]
+assert "showFeedback(order.feedback_text)" in view
+assert "successNotice" not in view
+records = view.split("private var recordsPanel:",1)[1].split("private func fixedRecords",1)[0]
+assert ".overlay(alignment: .top)" in records
+assert "session.actionMessage" in records and ".allowsHitTesting(false)" in records
+assert view.count("let message = session.actionMessage")==1
 print("TRADE_CLIENT_EVENT_ONLY_OK")

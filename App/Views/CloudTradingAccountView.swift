@@ -108,16 +108,14 @@ private final class CloudTradeSession: ObservableObject {
     private var feedbackScope: TradeFeedbackScope?
     private var feedbackTracker = TradeFeedbackTracker()
     private var feedbackTask: Task<Void, Never>?
-    @Published private(set) var successNotice = false
-    private func showFeedback(_ message: String, transient: Bool = false, notice: Bool = false) {
+    private func showFeedback(_ message: String) {
         feedbackTask?.cancel()
         actionMessage = message
-        successNotice = notice
-        guard transient else { return }
+        // Every new feedback event owns a fresh four-second display window.
+        // Dismissal never mutates the authoritative order or feedback tracker.
         feedbackTask = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(notice ? 2.0 : 3.0)) } catch { return }
-            guard let self, self.actionMessage == message else { return }
-            self.successNotice = false
+            do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            guard !Task.isCancelled, let self, self.actionMessage == message else { return }
             self.actionMessage = nil
         }
     }
@@ -126,12 +124,12 @@ private final class CloudTradeSession: ObservableObject {
         // Keep the existing single notice. Prefer a terminal update, then the
         // server's newest-first order. All orders remain in the account list.
         guard let order = updates.first(where: { $0.terminal }) ?? updates.first else { return }
-        showFeedback(order.feedback_text, transient: order.feedback_notice, notice: order.feedback_notice)
+        showFeedback(order.feedback_text)
     }
     private func install(_ data: CloudSnapshot, token: String, url: URL, address: String, record: TradeSavedLogin) {
         let scope = TradeFeedbackScope(endpoint: url, record: record)
         if feedbackScope != scope {
-            feedbackTask?.cancel(); actionMessage = nil; successNotice = false
+            feedbackTask?.cancel(); actionMessage = nil
             feedbackTracker = TradeFeedbackTracker()
         }
         feedbackScope = scope
@@ -419,7 +417,7 @@ private final class CloudTradeSession: ObservableObject {
             if !stored { stored = TradeKeychain.clear(activeAddress) }
         }
         generation = UUID(); snapshotStreamRun = nil; snapshot = nil; signedIn = false; latencyMS = nil
-        feedbackTask?.cancel(); actionMessage = nil; successNotice = false
+        feedbackTask?.cancel(); actionMessage = nil
         feedbackTracker = TradeFeedbackTracker()
         feedbackScope = nil
         token = nil; endpoint = nil; accessKey = ""; error = nil
@@ -550,18 +548,6 @@ struct TradingCenterView: View {
                 }
             }
             .background(MarketPalette.background)
-            // Content-local overlay: no negative navigation-bar offset.
-            .overlay(alignment: .top) {
-                if session.signedIn, session.successNotice, let message = session.actionMessage {
-                    Text(message).font(.system(size: 15)).foregroundStyle(.white)
-                        .lineLimit(1).minimumScaleFactor(0.65)
-                        .padding(.horizontal, 24).frame(height: 40)
-                        .background(quickBuy, in: Capsule())
-                        .padding(.horizontal, 12).padding(.top, 8)
-                        .allowsHitTesting(false)
-                        .accessibilityLabel(message)
-                }
-            }
             .toolbar(.visible, for: .navigationBar)
             .navigationTitle("交易")
             .navigationBarTitleDisplayMode(.inline)
@@ -695,10 +681,6 @@ struct TradingCenterView: View {
                         orderPanel
                         Divider(); recordsPanel
 
-                    if !session.successNotice, let message = session.actionMessage {
-                        Text(message).font(.caption).foregroundStyle(MarketPalette.ink)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
                     if !session.snapshotUsable {
                         Text("账户快照待更新，委托结果以SDK回报为准").font(.caption).foregroundStyle(Color.yellow)
                     }
@@ -1292,6 +1274,29 @@ struct TradingCenterView: View {
                 }
             }
             .id(tab)
+            // Keep trade buttons and record tabs unobstructed. The feedback
+            // floats above records and never reserves layout space or eats taps.
+            .overlay(alignment: .top) {
+                if let message = session.actionMessage {
+                    Text(message)
+                        .font(.system(size: 13))
+                        .foregroundStyle(MarketPalette.ink)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(MarketPalette.raised, in: RoundedRectangle(cornerRadius: 9))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 9).strokeBorder(MarketPalette.divider, lineWidth: 1)
+                        }
+                        .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+                        .padding(.horizontal, 6)
+                        .padding(.top, 8)
+                        .allowsHitTesting(false)
+                        .accessibilityLabel(message)
+                }
+            }
         }.padding(.top, 5).frame(maxHeight: .infinity, alignment: .top)
     }
 
