@@ -224,8 +224,11 @@ class SerialHistory:
             if not self.readers[key]:
                 self.readers.pop(key)
                 current=self.pending.get(key)
-                if current is not None and current[0].done():
-                    self.pending.pop(key,None)
+                if current is not None:
+                    # Only cancel work not yet started in the native executor.
+                    # A running SDK call must finish on its own owner thread.
+                    if current[0].done() or current[2].cancel():
+                        self.pending.pop(key,None)
 
     async def _page(self,key,symbol,period,month,before,count,depth):
         # One SDK row is potentially forming and is excluded from storage.
@@ -240,9 +243,9 @@ class SerialHistory:
         while True:
             pending=self.pending.get(key)
             if pending is None or (pending[0].done() and pending[1]<requested):
-                future=asyncio.get_running_loop().run_in_executor(
-                    self.pool,self.load,symbol,period,month,requested)
-                pending=(future,requested)
+                native=self.pool.submit(self.load,symbol,period,month,requested)
+                future=asyncio.wrap_future(native)
+                pending=(future,requested,native)
                 self.pending[key]=pending
                 def finished(done):
                     current=self.pending.get(key)
@@ -251,7 +254,7 @@ class SerialHistory:
                     if not done.cancelled():
                         done.exception()
                 future.add_done_callback(finished)
-            future,loaded_depth=pending
+            future,loaded_depth,_=pending
             await asyncio.shield(future)
             found=await asyncio.to_thread(self.cache.read,key,before,count,requested,fresh=True)
             if found is not None:
