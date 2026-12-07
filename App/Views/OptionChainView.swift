@@ -290,15 +290,15 @@ private struct OptionDetailView: View {
         }.background(MarketPalette.background)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             Button { trading = true } label: {
-                Text("快捷交易").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 12)
+                Text("交易").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 12)
             }.buttonStyle(.borderedProminent)
                 .padding(.horizontal, 12).padding(.vertical, 6)
                 .background(MarketPalette.background)
         }
         .navigationTitle(name + " " + label).navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $trading) {
-            QuickTradeSheet(contract: q.paperContract(underlying: underlying, name: name))
-                .presentationDetents([.height(390), .large]).presentationDragIndicator(.visible)
+        .fullScreenCover(isPresented: $trading) {
+            TradingCenterView(initialContract: q.paperContract(underlying: underlying, name: name))
+                .environment(\.qihuiInPageStack, false)
         }
         .task(id: "\(period)-\(scenePhase)") {
             guard scenePhase == .active else { return }

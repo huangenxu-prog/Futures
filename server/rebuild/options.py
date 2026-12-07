@@ -1,31 +1,14 @@
 """Official TqSdk option discovery and asynchronous quote adapter.
 
-Demand-driven option subscriptions with generous session capacity.
-Protect existing work on measured memory pressure; no order operations.
+Demand-driven option subscriptions without production resource admission caps.
 """
 import asyncio
 import logging
-import os
 import re
-from pathlib import Path
 
 from quotes import finite
 
-DEFAULT_OPTION_CHAIN_CAPACITY = 1024
-MAX_OPTION_CHAIN_CAPACITY = 4096
-DEFAULT_MEMORY_RESERVE_MIB = 512
-OPTION_MEMORY_ENV = "QIHUI_MARKET_OPTION_MEMORY_RESERVE_MIB"
 LOG = logging.getLogger("uvicorn.error")
-OPTION_CAPACITY_ENV = "QIHUI_MARKET_MAX_OPTION_CHAINS"
-
-def available_memory_kib():
-    try:
-        for line in Path("/proc/meminfo").read_text().splitlines():
-            if line.startswith("MemAvailable:"):
-                return int(line.split()[1])
-    except (OSError, ValueError, IndexError):
-        pass
-    return None
 
 def option_underlying(symbol):
     match = re.fullmatch(r"((?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+[0-9]{3,4})-?[CP]-?[0-9]+(?:\.[0-9]+)?",symbol)
@@ -66,14 +49,10 @@ def option_row(code, underlying, q):
 class OptionBook:
     # Only mutated on ASGI event loop.
     def __init__(self, capacity=None):
-        if capacity is None:
-            capacity = int(os.environ.get(OPTION_CAPACITY_ENV, str(DEFAULT_OPTION_CHAIN_CAPACITY)))
-        if not isinstance(capacity, int) or not 1 <= capacity <= MAX_OPTION_CHAIN_CAPACITY:
+        # Explicit constructor bounds remain available for offline fixtures only.
+        if capacity is not None and (not isinstance(capacity, int) or capacity < 1):
             raise ValueError("invalid option chain capacity")
         self.capacity=capacity
-        self.reserve_mib = int(os.environ.get(OPTION_MEMORY_ENV, str(DEFAULT_MEMORY_RESERVE_MIB)))
-        if self.reserve_mib < 0:
-            raise ValueError("invalid option memory reserve")
         self.pending=set()
         self.rows={}
         self.errors={}
@@ -87,12 +66,8 @@ class OptionBook:
     def begin(self,underlying):
         if underlying in self.pending:
             return True
-        if len(self.pending)>=self.capacity:
+        if self.capacity is not None and len(self.pending)>=self.capacity:
             LOG.warning("option_chain_capacity_reached count=%d capacity=%d",len(self.pending),self.capacity)
-            return False
-        available = available_memory_kib()
-        if available is not None and available < self.reserve_mib * 1024:
-            LOG.warning("option_chain_memory_pressure available_MiB=%d reserve_MiB=%d",available//1024,self.reserve_mib)
             return False
         self.pending.add(underlying)
         self.errors.pop(underlying,None)
@@ -103,7 +78,7 @@ class OptionBook:
             return
         if self.rows.get(underlying)!=rows:
             if underlying not in self.rows:
-                LOG.info("option_chain_ready underlying=%s contracts=%d admitted=%d capacity=%d",underlying,len(rows),len(self.pending),self.capacity)
+                LOG.info("option_chain_ready underlying=%s contracts=%d admitted=%d capacity=%s",underlying,len(rows),len(self.pending),self.capacity)
             self.rows[underlying]=rows
             self.errors.pop(underlying,None)
             self.notify()

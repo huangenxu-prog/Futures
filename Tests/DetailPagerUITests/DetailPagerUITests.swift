@@ -169,10 +169,10 @@ final class DetailPagerUITests: XCTestCase {
                 enter(index)
                 if entry < 3 {
                     app.buttons["下单"].tap()
-                    // QuickTradeSheet uses a custom visible header; its system navigation bar is hidden.
-                    let title = app.staticTexts["快捷开仓"]
-                    XCTAssertTrue(title.waitForExistence(timeout: 5), "Quick order header did not appear")
-                    XCTAssertTrue(title.isHittable, "Quick order header is not visible")
+                    // Full trading screen only; do not log in or place an order.
+                    let title = app.navigationBars["实盘交易"]
+                    XCTAssertTrue(title.waitForExistence(timeout: 5), "Full trade header did not appear")
+                    XCTAssertTrue(title.isHittable, "Full trade header is not visible")
                     XCTAssertTrue(app.buttons["关闭"].isHittable)
                     app.buttons["关闭"].tap()
                 }

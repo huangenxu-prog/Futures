@@ -301,7 +301,6 @@ private struct InstrumentDetailPage: View {
     @EnvironmentObject private var favorites: Favorites
     @State private var showOptions = false
     @State private var showTermStructure = false
-    @State private var tradeContract: PaperContract?
     @State private var fullTradeContract: PaperContract?
     @State private var showStatistics = false
     @State private var showNoChartIndicators = false
@@ -495,14 +494,9 @@ private struct InstrumentDetailPage: View {
             liveQuote = incoming
             recordQuoteKlineDifference(source:"quote")
         }
-        .sheet(item: $tradeContract) { contract in
-            QuickTradeSheet(contract: contract)
-                .presentationDetents([.height(390), .large])
-                .presentationDragIndicator(.visible)
-        }
         .fullScreenCover(item: $fullTradeContract) { contract in
             TradingCenterView(favoriteIDs: favorites.ids, mainCodes: contracts.mapValues(\.code),
-                              initialContract: contract, quickOnly: false)
+                              initialContract: contract)
                 .environment(\.qihuiInPageStack, false)
         }
         .sheet(isPresented: $showNoChartIndicators) {
@@ -841,10 +835,8 @@ private struct InstrumentDetailPage: View {
             last:selectedContract?.last ?? snapshot?.last ?? chartLast,
             bid:selectedContract?.bid ?? snapshot?.bid,
             ask:selectedContract?.ask ?? snapshot?.ask)
-        if immersive {
-            guard contract.isConcreteFuture else { return }
-            fullTradeContract = contract
-        } else { tradeContract = contract }
+        guard contract.isConcreteFuture else { return }
+        fullTradeContract = contract
     }
 
     private var actions: some View {

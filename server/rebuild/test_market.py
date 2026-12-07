@@ -369,46 +369,24 @@ def test_options_api(tmp_path):
             assert not book.rows and not book.pending
     asyncio.run(run())
 
-def test_option_chain_capacity(monkeypatch):
-    import options
-    from options import OptionBook, OPTION_CAPACITY_ENV, OPTION_MEMORY_ENV
-    monkeypatch.delenv(OPTION_CAPACITY_ENV, raising=False)
-    monkeypatch.delenv(OPTION_MEMORY_ENV, raising=False)
-    monkeypatch.setattr(options, "available_memory_kib", lambda: 2*1024*1024)
+def test_production_option_admission_unbounded(monkeypatch):
+    from options import OptionBook
+    monkeypatch.setenv("QIHUI_MARKET_MAX_OPTION_CHAINS", "2")
+    monkeypatch.setenv("QIHUI_MARKET_OPTION_MEMORY_RESERVE_MIB", "999999")
     book = OptionBook()
-    assert book.capacity == 1024
-    for i in range(1024):
+    assert book.capacity is None
+    for i in range(5000):
         assert book.begin(f"chain-{i}")
-    assert book.begin("chain-0")  # already admitted, even when full
-    assert not book.begin("overflow")
+    assert book.begin("chain-0")
     book.reset()
     assert book.begin("new")
-    monkeypatch.setenv(OPTION_CAPACITY_ENV, "4096")
-    assert OptionBook().capacity == 4096
-    assert OptionBook(capacity=2).capacity == 2
-    for invalid in ("0", "4097", "bad"):
-        monkeypatch.setenv(OPTION_CAPACITY_ENV, invalid)
-        with pytest.raises(ValueError):
-            OptionBook()
+    fixture = OptionBook(capacity=2)
+    assert fixture.begin("a") and fixture.begin("b")
+    assert not fixture.begin("c")
 
-def test_option_memory_pressure(monkeypatch):
-    import options
-    from options import OptionBook, OPTION_MEMORY_ENV
-    monkeypatch.setenv(OPTION_MEMORY_ENV, "512")
-    monkeypatch.setattr(options,"available_memory_kib",lambda: 1024*1024)
-    book=OptionBook(capacity=20)
-    assert book.begin("existing")
-    monkeypatch.setattr(options,"available_memory_kib",lambda: 256*1024)
-    assert book.begin("existing")
-    assert not book.begin("new")
-    assert book.pending == {"existing"}
-    monkeypatch.setattr(options,"available_memory_kib",lambda: 1024*1024)
-    assert book.begin("new")
 
 def test_option_chain_third_underlying_api(tmp_path, monkeypatch):
     import httpx
-    from options import OPTION_CAPACITY_ENV
-    monkeypatch.delenv(OPTION_CAPACITY_ENV, raising=False)
     async def run():
         app = create_app(Config((KEY,), ACCESS, Path("unused"), tmp_path/"unused"), start_feed=False)
         roots = ("CZCE.MA701", "CZCE.MA705", "CZCE.MA709")
@@ -708,11 +686,9 @@ def test_production_capacity_config_and_interactive_reserve(tmp_path, monkeypatc
     }.items():
         monkeypatch.setenv(key,value)
     cfg = Config.from_env()
-    assert cfg.capacity == 640 and cfg.warm_limit == 128
-    monkeypatch.setenv("QIHUI_MARKET_MAX_LIVE_SERIES","1025")
-    with pytest.raises(ValueError):
-        Config.from_env()
-    monkeypatch.setenv("QIHUI_MARKET_MAX_LIVE_SERIES","640")
+    assert cfg.capacity is None and cfg.warm_limit is None
+    monkeypatch.setenv("QIHUI_MARKET_MAX_LIVE_SERIES","1")
+    assert Config.from_env().capacity is None
     async def run():
         # Exercise the former hard ceiling with distinct verified contracts.
         symbols = [f"DCE.m{2700+i:04d}" for i in range(1, 151)]

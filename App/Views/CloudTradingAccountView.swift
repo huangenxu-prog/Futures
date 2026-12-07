@@ -158,11 +158,9 @@ private final class CloudTradeSession: ObservableObject {
     @Published private(set) var latencyMS: Int?
     @Published private(set) var error: String?
     private var token: String?
-    private var expectedMode = "simulation"
-    var isLive: Bool { expectedMode == "live_readonly" }
+    private let expectedMode = "live"
     private func accepts(_ data: CloudSnapshot, mode: String) -> Bool {
-        if mode == "live_readonly" { return data.trade_mode == mode && data.simulation_orders == false && data.order_submission_enabled == false }
-        return data.simulation_orders == true && (data.trade_mode == nil || data.trade_mode == mode)
+        return mode == "live" && data.trade_mode == mode && data.simulation_orders == false && data.order_submission_enabled != nil
     }
     private var accessKey = ""
     private var endpoint: URL?
@@ -266,7 +264,7 @@ private final class CloudTradeSession: ObservableObject {
         snapshot = data; signedIn = true
         error = nil
     }
-    func recover(address: String, mode: String = "simulation") async {
+    func recover(address: String, mode: String = "live") async {
         guard !manualLogout, !busy, !signedIn, !recovering, Date() >= retryAfter else { return }
         let key = TradeKeychain.load(address)
         let user = TradeKeychain.load(address, kind: "username")
@@ -279,7 +277,7 @@ private final class CloudTradeSession: ObservableObject {
     }
     @Published private(set) var actionMessage: String?
     private var mutating = false
-    var canTrade: Bool { signedIn && !isLive && snapshot?.order_submission_enabled != false && snapshot?.maintenance != true && !busy && !mutating }
+    var canTrade: Bool { signedIn && snapshot?.order_submission_enabled == true && snapshot?.maintenance != true && !busy && !mutating }
     @discardableResult
     func submit(symbol: String, direction: String, offset: String, price: String, quantity: String) async -> String? {
         guard canTrade, let url = endpoint, let token else { return nil }
@@ -293,7 +291,7 @@ private final class CloudTradeSession: ObservableObject {
             return nil
         }
         trackedOrderID = id; trackedFeedbackKey = nil; lastFilledOrderID = nil
-        showFeedback("正在提交模拟委托")
+        showFeedback("正在提交实盘委托")
         do {
             _ = try await request(base: url, action: "order", key: accessKey, token: token,
                                   body: ["id": id, "symbol": symbol, "direction": direction, "offset": offset, "price": price, "quantity": quantity])
@@ -306,7 +304,7 @@ private final class CloudTradeSession: ObservableObject {
         return id
     }
     func cancel(_ id: String) async {
-        guard signedIn, !isLive, snapshot?.maintenance != true, !busy, !mutating, let url = endpoint, let token else { return }
+        guard signedIn, snapshot?.maintenance != true, !busy, !mutating, let url = endpoint, let token else { return }
         mutating = true; busy = true
         // Invalidate pre-mutation reads; a fresh snapshot follows the command.
         refreshRequest = nil; snapshotRequestStarted = nil
@@ -329,7 +327,7 @@ private final class CloudTradeSession: ObservableObject {
         config.timeoutIntervalForResource = 85
         return URLSession(configuration: config, delegate: TradeRedirectGuard(), delegateQueue: nil)
     }()
-    func login(address: String, key: String, username: String, password: String, mode: String = "simulation") async {
+    func login(address: String, key: String, username: String, password: String, mode: String = "live") async {
         guard !busy, !signedIn else { return }
         guard let parts = URLComponents(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
               parts.scheme == "https", parts.host != nil, parts.user == nil, parts.password == nil,
@@ -339,8 +337,8 @@ private final class CloudTradeSession: ObservableObject {
         busy = true; error = nil
         defer { busy = false }
         do {
-            expectedMode = mode
-            let previous = isLive ? "" : TradeKeychain.load(address, kind: "session")
+            guard mode == expectedMode else { throw CloudTradeError.rejected }
+            let previous = TradeKeychain.load(address, kind: "session-live")
             if !previous.isEmpty,
                TradeKeychain.load(address, kind: "username") == username,
                TradeKeychain.load(address, kind: "password") == password {
@@ -352,7 +350,7 @@ private final class CloudTradeSession: ObservableObject {
                     return
                 } catch let failure as CloudTradeError {
                     guard case .expired = failure else { throw failure }
-                    _ = TradeKeychain.remove(address, kind: "session")
+                    _ = TradeKeychain.remove(address, kind: "session-live")
                 }
             }
             let started = ProcessInfo.processInfo.systemUptime
@@ -360,12 +358,11 @@ private final class CloudTradeSession: ObservableObject {
                                           body: ["username": username, "password": password, "mode": mode])
             guard let session = reply.token, !session.isEmpty, let data = reply.snapshot, accepts(data, mode: mode) else { throw CloudTradeError.rejected }
             install(data, token: session, url: url, address: address, key: key, username: username, requestStarted: started)
-            if isLive { return } // Live credentials are configured explicitly in Settings.
             let saved = [
                 TradeKeychain.save(key, address: address),
                 TradeKeychain.save(username, address: address, kind: "username"),
                 TradeKeychain.save(password, address: address, kind: "password"),
-                TradeKeychain.save(session, address: address, kind: "session")
+                TradeKeychain.save(session, address: address, kind: "session-live")
             ]
             if saved.contains(false) {
                 self.error = "登录成功，但设备安全存储未能完整保存登录信息"
@@ -402,7 +399,7 @@ private final class CloudTradeSession: ObservableObject {
             snapshotRequestStarted = nil; snapshot = nil; latencyMS = nil
             if let failure = error as? CloudTradeError, case .expired = failure {
                 generation = UUID(); refreshRequest = nil; lastPollStarted = nil
-                _ = TradeKeychain.remove(activeAddress, kind: "session")
+                _ = TradeKeychain.remove(activeAddress, kind: "session-live")
                 retryAfter = .distantPast
                 self.token = nil; self.endpoint = nil; self.accessKey = ""
                 signedIn = false
@@ -414,7 +411,7 @@ private final class CloudTradeSession: ObservableObject {
     }
     // An unavailable preview must not affect order/cancel or login state.
     func openingFunding(symbol: String) async -> CloudFunding? {
-        guard let url = endpoint, let token, signedIn, !isLive, !Task.isCancelled else { return nil }
+        guard let url = endpoint, let token, signedIn, !Task.isCancelled else { return nil }
         let current = generation
         do {
             let reply = try await request(base: url, action: "funding", key: accessKey, token: token, body: ["symbol":symbol])
@@ -428,8 +425,8 @@ private final class CloudTradeSession: ObservableObject {
         busy = true
         let url = endpoint, session = token, key = accessKey
         manualLogout = true
-        if !isLive && !activeAddress.isEmpty {
-            _ = TradeKeychain.remove(activeAddress, kind: "session")
+        if !activeAddress.isEmpty {
+            _ = TradeKeychain.remove(activeAddress, kind: "session-live")
         }
         generation = UUID(); refreshRequest = nil; lastPollStarted = nil; snapshotRequestStarted = nil; snapshot = nil; signedIn = false; latencyMS = nil
         feedbackTask?.cancel(); actionMessage = nil; successNotice = false; trackedOrderID = nil; trackedFeedbackKey = nil; lastFilledOrderID = nil; awaitingCancelID = nil
@@ -482,8 +479,6 @@ struct TradingCenterView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var session = CloudTradeSession.shared
     @AppStorage("qihui.trade.endpoint.v1") private var address = "https://43.143.5.184"
-    @AppStorage("qihui.trade.default-mode.v1") private var defaultMode = "simulation"
-    @AppStorage("qihui.trade.live-endpoint.v1") private var liveEndpoint = ""
     @State private var showConnectionSettings = false
     @State private var cancelID: String?
     @Environment(\.futuresCatalog) private var catalog
@@ -527,8 +522,6 @@ struct TradingCenterView: View {
         nonmutating set { selectedQuantityText = String(newValue) }
     }
     @State private var pendingAction: String?
-    @State private var quickSubmittedID: String?
-    @State private var quickConfirmationError: String?
     @State private var chooseCloseSide = false
     @State private var closeToday = false
     @State private var closingSide: Bool? = nil
@@ -554,21 +547,13 @@ struct TradingCenterView: View {
     var favoriteIDs: [String] = []
     var mainCodes: [String:String] = [:]
     var initialContract: PaperContract? = nil
-    var quickOnly = false
 
     var body: some View {
         let _ = themeRevision
         QihuiPageStack {
             Group {
                 if session.signedIn {
-                    if quickOnly {
-                        ScrollView {
-                            signedInPanel
-                        }
-                        .scrollDismissesKeyboard(.interactively)
-                    } else {
-                        signedInPanel
-                    }
+                    signedInPanel
                 } else {
                     loginPanel
                 }
@@ -591,9 +576,6 @@ struct TradingCenterView: View {
                 }
             }
             .background(MarketPalette.background)
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if quickOnly { quickHeader }
-            }
             // Content-local overlay: no negative navigation-bar offset.
             .overlay(alignment: .top) {
                 if session.signedIn, session.successNotice, let message = session.actionMessage {
@@ -601,19 +583,19 @@ struct TradingCenterView: View {
                         .lineLimit(1).minimumScaleFactor(0.65)
                         .padding(.horizontal, 24).frame(height: 40)
                         .background(quickBuy, in: Capsule())
-                        .padding(.horizontal, 12).padding(.top, quickOnly ? 52 : 8)
+                        .padding(.horizontal, 12).padding(.top, 8)
                         .allowsHitTesting(false)
                         .accessibilityLabel(message)
                 }
             }
-            .toolbar(quickOnly ? .hidden : .visible, for: .navigationBar)
-            .navigationTitle(quickOnly ? "快捷开仓" : (session.signedIn ? (session.isLive ? "实盘交易" : "模拟交易") : (defaultMode == "live_readonly" ? "实盘交易" : "模拟交易")))
+            .toolbar(.visible, for: .navigationBar)
+            .navigationTitle("实盘交易")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if !inPageStack && !quickOnly {
+                if !inPageStack {
                     ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
                 }
-                if !quickOnly && session.signedIn {
+                if session.signedIn {
                     ToolbarItem(placement: .topBarTrailing) { connectionIndicator }
                 }
             }
@@ -644,14 +626,8 @@ struct TradingCenterView: View {
                             Task { await session.logout(); showAccount = false }
                         }.disabled(session.busy)
                     }
-                    .navigationTitle(session.isLive ? "实盘只读账户" : "模拟账户")
+                    .navigationTitle("实盘账户")
                 }.environment(\.qihuiInPageStack,true)
-            }
-            .task(id: quickFilledID) {
-                guard let id = quickFilledID else { return }
-                do { try await Task.sleep(for: .seconds(2)) } catch { return }
-                guard quickFilledID == id, !session.busy, pendingAction == nil, closingSide == nil, cancelID == nil else { return }
-                dismiss()
             }
             .task(id: "\(heldSymbols.joined(separator: ","))-\(scenePhase)-\(session.signedIn)") {
                 let symbols = heldSymbols
@@ -698,7 +674,7 @@ struct TradingCenterView: View {
                 if signedIn {
                     openInitialIfReady()
                 } else {
-                    pendingAction = nil; openingDraft = nil; quickSubmittedID = nil; cancelID = nil; closingSide = nil; closingSymbol = nil; closeConfirm = false
+                    pendingAction = nil; openingDraft = nil; cancelID = nil; closingSide = nil; closingSymbol = nil; closeConfirm = false
                     recentTradeQuotes.removeAll(); expandedHolding = nil
                     quoteStamp = nil; quoteFromSSE = false; fundingStamp = nil; tradeMetadataReady = false; quoteError = false
                     selectedQuoteCompleted = false
@@ -716,21 +692,11 @@ struct TradingCenterView: View {
             }
         }.tint(MarketPalette.accent)
     }
-    private var quickFilledID: String? {
-        guard quickOnly, !session.busy, let id = quickSubmittedID, session.lastFilledOrderID == id,
-              pendingAction == nil, closingSide == nil else { return nil }
-        return id
-    }
     private func connectDefault() async {
         if address == "https://8.153.96.190" || address == "https://8.153.96.190/" {
             address = "https://43.143.5.184"
         }
-        if liveEndpoint == "https://8.153.96.190" || liveEndpoint == "https://8.153.96.190/" {
-            liveEndpoint = "https://43.143.5.184"
-        }
-        let target = defaultMode == "live_readonly" ? liveEndpoint : address
-        guard !target.isEmpty, defaultMode != "live_readonly" || target != address else { return }
-        await session.recover(address: target, mode: defaultMode)
+        await session.recover(address: address, mode: "live")
     }
     private var loginPanel: some View {
         VStack(spacing: 16) {
@@ -762,37 +728,20 @@ struct TradingCenterView: View {
 
     private var signedInPanel: some View {
         VStack(spacing: 0) {
-                        if !quickOnly { accountHeader; Divider() }
-                        if session.isLive {
-                            Text("实盘只读 · 禁止下单及撤单").font(.caption).foregroundStyle(.secondary)
-                            if quickOnly { Button("退出账户") { Task { await session.logout() } } }
-                        } else if quickOnly { quickOrderPanel } else { orderPanel }
-                        if !quickOnly { Divider(); recordsPanel }
+                        accountHeader; Divider()
+                        orderPanel
+                        Divider(); recordsPanel
 
                     if !session.successNotice, let message = session.actionMessage {
                         Text(message).font(.caption).foregroundStyle(MarketPalette.ink)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if !session.isLive && !session.snapshotUsable {
+                    if !session.snapshotUsable {
                         Text("账户快照待更新，委托结果以SDK回报为准").font(.caption).foregroundStyle(Color.yellow)
                     }
                     if let message = session.error { Text(message).font(.caption).foregroundStyle(.red) }
                     }
                     .padding(.horizontal, 12)
-    }
-    private var quickHeader: some View {
-        HStack {
-            Button("关闭") { dismiss() }
-                .font(.subheadline.weight(.medium))
-                .frame(minWidth: 64, minHeight: 44, alignment: .leading)
-            Spacer()
-            Text("快捷开仓").font(.headline)
-            Spacer()
-            Color.clear.frame(width: 64, height: 44)
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .background(MarketPalette.background)
     }
     private func openInitialIfReady() {
         guard !openedInitial, initialContract != nil, session.signedIn else { return }
@@ -1073,7 +1022,7 @@ struct TradingCenterView: View {
         ThemeAppearancePreferences.prefersLightText(on:dialogCancelRGB) ? Color.white : Color.black
     }
     private var tradeContractHeader: some View {
-        Button { if !quickOnly { selecting = true } } label: {
+        Button { selecting = true } label: {
             HStack(spacing: 7) {
                 Image(systemName: "magnifyingglass").foregroundStyle(MarketPalette.muted)
                 Text(selected.map { tradeContractName($0.symbol) } ?? initialContract.map { tradeContractName($0.symbol) } ?? "选择交易合约")
@@ -1082,7 +1031,7 @@ struct TradingCenterView: View {
                 Spacer(minLength: 0)
             }.padding(.horizontal, 9).frame(height: 36)
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(MarketPalette.divider))
-        }.buttonStyle(.plain).disabled(quickOnly)
+        }.buttonStyle(.plain)
     }
     private var ticketQuoteWarning: String? {
         guard selected != nil else { return nil }
@@ -1152,10 +1101,10 @@ struct TradingCenterView: View {
             quantity: quantity ?? selectedQuantity, serverAgeMS: buy ? value.buy_age_ms : value.sell_age_ms,
             requestStarted: previewFundingStarted, now: ProcessInfo.processInfo.systemUptime)
     }
-    // Simulation-only nominal capacity. No position offset, fee, or
+    // Indicative capacity; unavailable unless real funding inputs are verified. No position offset, fee, or
     // broker-specific remaining daily quota is inferred. Never gates orders.
     private func openingCapacityText(buy: Bool) -> String {
-        guard !session.isLive, session.snapshotUsable, let c = selected else { return "—" }
+        guard session.snapshotUsable, let c = selected else { return "—" }
         let perLot = c.isOption && buy
             ? (fundingIsFresh ? TradeQuotePolicy.premium(price: effectivePrice(buy: true), multiplier: c.multiplier, quantity: 1) : nil)
             : estimatedMargin(buy: buy, quantity: 1)
@@ -1185,12 +1134,6 @@ struct TradingCenterView: View {
         else { amount = nil }
         let approximate = c.isOption && expandedHolding == c.symbol + "/short" && previewFunding?.source == "commodity_margin_estimate"
         return amount.map { (approximate ? "≈" : "") + compact($0) + "元" } ?? "--"
-    }
-    private var quickOrderPanel: some View {
-        VStack(spacing: 8) {
-            sharedTradeControls
-            if let quickConfirmationError { Text(quickConfirmationError).font(.caption).foregroundStyle(.red) }
-        }.padding(.vertical, 8)
     }
     private func quoteColor(_ value: Double?) -> Color {
         guard let value, value.isFinite else { return MarketPalette.muted }
@@ -1292,8 +1235,8 @@ struct TradingCenterView: View {
             if let value, value.isFinite, value > 0 { priceMode = .limit; selectedPrice = priceText(value) }
         } label: {
             VStack(spacing: 4) {
-                Text(title).font(quickOnly ? .caption : .caption2).foregroundStyle(quickOnly ? MarketPalette.muted : Color.secondary)
-                Text(value.map { $0.formatted() } ?? "--").font(quickOnly ? .title3.weight(.semibold) : .subheadline.weight(.medium)).monospacedDigit().foregroundStyle(quoteColor(value))
+                Text(title).font(.caption2).foregroundStyle(Color.secondary)
+                Text(value.map { $0.formatted() } ?? "--").font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(quoteColor(value))
             }.frame(maxWidth: .infinity).padding(.vertical, 7)
         }.buttonStyle(.borderless).disabled(value == nil)
     }
@@ -1302,9 +1245,7 @@ struct TradingCenterView: View {
             guard validOrder(action), let c = selected, let price = effectivePrice(buy: action == "开多") else { return }
             IndicatorKeyboard.dismiss()
             openingDraft = OpeningDraft(symbol: c.symbol, action: action, title: title ?? openingTitle(action), price: priceMode == .limit ? selectedPrice : String(price), quantity: selectedQuantity, priceMode: priceMode, sourceStamp: quoteStamp)
-            quickConfirmationError = nil
             pendingAction = action
-            quickSubmittedID = nil
         } label: {
             VStack(spacing: 3) {
                 Text(tradePrice(effectivePrice(buy: action == "开多"), option: selected?.isOption == true)).font(.system(size: 22, weight: .semibold).monospacedDigit())
@@ -1781,7 +1722,7 @@ struct TradingCenterView: View {
                         .foregroundStyle(MarketPalette.up)
                         .frame(width: layout.widths[i], height: recordRowHeight)
                         .contentShape(Rectangle())
-                        .disabled(session.busy || session.isLive || !o.potentiallyOpen)
+                        .disabled(session.busy || !o.potentiallyOpen)
                         .accessibilityLabel("撤单 " + contractName(o.symbol))
                 } else {
                     recordCell(values[i], width: layout.widths[i], alignment: i == 0 ? .leading : .center)
@@ -1875,7 +1816,7 @@ struct TradingCenterView: View {
         VStack(alignment: .leading, spacing: 22) {
             Text(title).font(.system(size: 18)).foregroundStyle(quickDialogText).frame(maxWidth: .infinity)
             Text("交易明细").font(.system(size: 13)).foregroundStyle(quickDialogText.opacity(0.8))
-            Text("当前交易账户：默认模拟账户").font(.system(size: 15))
+            Text("当前交易账户：银河期货实盘").font(.system(size: 15))
             content()
         }.padding(20).frame(maxWidth: .infinity)
             .foregroundStyle(quickDialogText)
@@ -1933,10 +1874,8 @@ struct TradingCenterView: View {
         let offset = requiresSplit && closeToday ? "CLOSETODAY" : "CLOSE"
         let price = closePrice, qty = String(closeQuantity)
         closingSide = nil; closingSymbol = nil; closeConfirm = false
-        quickSubmittedID = nil
         Task {
-            let id = await session.submit(symbol: symbol, direction: direction, offset: offset, price: price, quantity: qty)
-            if quickOnly { quickSubmittedID = id }
+            _ = await session.submit(symbol: symbol, direction: direction, offset: offset, price: price, quantity: qty)
         }
     }
     private func cancelConfirmationBar(_ id: String) -> some View {
@@ -1950,7 +1889,7 @@ struct TradingCenterView: View {
                 } else { Text("委托状态暂不可用").font(.subheadline) }
             }
             confirmationButtons("确认", tint: quickDialogRed,
-                                enabled: order?.potentiallyOpen == true && !session.busy && !session.isLive,
+                                enabled: order?.potentiallyOpen == true && !session.busy,
                                 cancel: { cancelID = nil }) {
                 cancelID = nil
                 Task { await session.cancel(id) }
@@ -1982,8 +1921,7 @@ struct TradingCenterView: View {
         let direction = action == "开多" ? "BUY" : "SELL"
         pendingAction = nil; openingDraft = nil
         Task {
-            let id = await session.submit(symbol: draft.symbol, direction: direction, offset: "OPEN", price: draft.price, quantity: String(draft.quantity))
-            if quickOnly { quickSubmittedID = id }
+            _ = await session.submit(symbol: draft.symbol, direction: direction, offset: "OPEN", price: draft.price, quantity: String(draft.quantity))
         }
     }
     private func openingTitle(_ action: String) -> String {
@@ -2110,54 +2048,21 @@ struct TradeConnectionSettingsView: View {
 struct TradeConnectionFields: View {
     @ObservedObject private var session = CloudTradeSession.shared
     @AppStorage("qihui.trade.endpoint.v1") private var address = "https://43.143.5.184"
-    @AppStorage("qihui.trade.default-mode.v1") private var defaultMode = "simulation"
-    @AppStorage("qihui.trade.live-endpoint.v1") private var savedLiveEndpoint = ""
     @State private var draftAddress = ""
     @State private var username = ""
     @State private var password = ""
     @State private var key = ""
-    @State private var liveAddress = ""
-    @State private var liveUsername = ""
-    @State private var livePassword = ""
-    @State private var liveKey = ""
     @State private var message: String?
     var body: some View {
         Group {
                 Section("账户状态") {
-                    LabeledContent("交易模式", value: session.signedIn ? (session.isLive ? "实盘只读" : "快期云端模拟") : "未连接")
+                    LabeledContent("交易模式", value: session.signedIn ? "银河期货实盘" : "未连接")
                     LabeledContent("登录状态", value: session.signedIn ? "已登录" : "未登录")
                     if session.signedIn {
                         Button("退出账户", role: .destructive) {
                             Task { await session.logout(); loadSaved() }
                         }.disabled(session.busy)
                     }
-                }
-                Section("默认交易模式") {
-                    Picker("默认登录", selection: $defaultMode) {
-                        Text("模拟交易").tag("simulation")
-                        Text("实盘只读").tag("live_readonly")
-                    }.pickerStyle(.segmented)
-                }.disabled(session.signedIn || session.busy)
-                Group {
-                    Section("银河期货 · 实盘只读") {
-                        TextField("独立 HTTPS 实盘网关", text: $liveAddress).keyboardType(.URL)
-                        TextField("快期用户名", text: $liveUsername)
-                        SecureField("快期密码", text: $livePassword)
-                        SecureField("实盘网关访问密钥", text: $liveKey)
-                        Text("仅查询账户，不支持下单及撤单。凭据仅保存在本机钥匙串。").font(.caption)
-                        Button("连接实盘只读账户") {
-                            session.allowManualLogin()
-                            Task {
-                                await session.login(address: liveAddress, key: liveKey, username: liveUsername, password: livePassword, mode: "live_readonly")
-                                if session.signedIn && session.isLive {
-                                    let results = [TradeKeychain.save(liveKey, address: liveAddress), TradeKeychain.save(liveUsername, address: liveAddress, kind: "username"), TradeKeychain.save(livePassword, address: liveAddress, kind: "password")]
-                                    if results.allSatisfy({ $0 }) { savedLiveEndpoint = liveAddress; defaultMode = "live_readonly"; message = "实盘只读配置已保存" }
-                                    else { message = "安全存储失败" }
-                                }
-                                livePassword = ""; liveKey = ""
-                            }
-                        }.disabled(liveAddress.isEmpty || liveAddress == address || liveUsername.isEmpty || livePassword.isEmpty || liveKey.isEmpty)
-                    }.disabled(session.signedIn || session.busy)
                 }
                 Group {
                     Section("快期账户") {
@@ -2167,15 +2072,14 @@ struct TradeConnectionFields: View {
                     Section("交易网关") {
                         TextField("HTTPS 网关地址", text: $draftAddress).keyboardType(.URL)
                         SecureField("网关访问密钥", text: $key)
-                        Text("模拟账户登录成功后，密码、密钥及会话保存在本机钥匙串，交易入口自动恢复。").font(.caption)
+                        Text("实盘账户登录成功后，密码、密钥及会话保存在本机钥匙串，交易入口自动恢复。").font(.caption)
                         Button("保存并连接") {
                             let target = draftAddress.trimmingCharacters(in: .whitespacesAndNewlines)
                             let user = username.trimmingCharacters(in: .whitespacesAndNewlines)
                             session.allowManualLogin()
                             Task {
                                 await session.login(address: target, key: key, username: user, password: password)
-                                if session.signedIn && !session.isLive {
-                                    defaultMode = "simulation"
+                                if session.signedIn {
                                     address = target
                                     message = "账户已连接"
                                     password = ""; key = ""
@@ -2183,7 +2087,7 @@ struct TradeConnectionFields: View {
                             }
                         }.disabled(draftAddress.isEmpty || username.isEmpty || password.isEmpty || key.isEmpty)
                         Button("清除已保存登录信息", role: .destructive) {
-                            let results = ["gateway", "username", "password", "session"].map { TradeKeychain.remove(address, kind: $0) }
+                            let results = ["gateway", "username", "password", "session", "session-live"].map { TradeKeychain.remove(address, kind: $0) }
                             message = results.allSatisfy { $0 } ? "已清除登录信息" : "部分登录信息清除失败"
                             loadSaved()
                         }
@@ -2196,20 +2100,13 @@ struct TradeConnectionFields: View {
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .onAppear { loadSaved() }
-            .onDisappear { password = ""; key = ""; livePassword = ""; liveKey = "" }
+            .onDisappear { password = ""; key = "" }
     }
     private func loadSaved() {
         if address == "https://8.153.96.190" || address == "https://8.153.96.190/" {
             address = "https://43.143.5.184"
         }
-        if savedLiveEndpoint == "https://8.153.96.190" || savedLiveEndpoint == "https://8.153.96.190/" {
-            savedLiveEndpoint = "https://43.143.5.184"
-        }
         draftAddress = address
-        liveAddress = savedLiveEndpoint
-        liveUsername = TradeKeychain.load(liveAddress, kind: "username")
-        livePassword = TradeKeychain.load(liveAddress, kind: "password")
-        liveKey = TradeKeychain.load(liveAddress)
         username = TradeKeychain.load(address, kind: "username")
         password = TradeKeychain.load(address, kind: "password")
         key = TradeKeychain.load(address)

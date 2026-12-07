@@ -1,12 +1,5 @@
 import SwiftUI
 
-struct QuickTradeSheet:View {
-    let contract:PaperContract
-    var body:some View {
-        TradingCenterView(initialContract:contract, quickOnly: true)
-    }
-}
-
 struct PaperContractPicker:View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.qihuiInPageStack) private var inPageStack
