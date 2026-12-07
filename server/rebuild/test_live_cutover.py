@@ -358,6 +358,46 @@ def test_live_order_state_contradictions_and_exchange_close_labels():
     assert snapshot["fills"][0]["action_text"] == "卖平昨"
 
 
+def test_snapshot_rejects_malformed_trade_records_without_fabricating_totals():
+    account = NS(balance=10000., available=5000., commission=12.5, close_profit=-20.)
+    stamp = 1796000000000000123
+    order = NS(exchange_id="DCE",instrument_id="m2701",direction="BUY",
+               offset="OPEN",limit_price=2000.,volume_orign=3,volume_left=2,
+               status="ALIVE",last_msg="",insert_date_time=stamp)
+    fill = NS(exchange_id="DCE",instrument_id="m2701",direction="BUY",
+              offset="OPEN",order_id="o",price=2000.,volume=1,
+              trade_date_time=stamp,commission=2.5)
+    def read():
+        return sdk.snapshot(account,{},{"o":order},{"f":fill})
+    valid = client_v1.project_snapshot(read())
+    assert valid["fill_total"]==1
+    assert valid["orders"][0]["time_ns"]==stamp and valid["fills"][0]["time_ns"]==stamp
+    assert valid["account"]["commission"]==12.5 and valid["account"]["close_profit"]==-20.
+    for field,value in (("volume",1.5),("volume",True),("volume",float("nan")),
+                        ("trade_date_time",float(stamp)),("trade_date_time",None),
+                        ("trade_date_time",-1)):
+        old=getattr(fill,field)
+        setattr(fill,field,value)
+        assert read() is None
+        setattr(fill,field,old)
+        assert read() is not None
+    for field,value in (("volume_orign",3.5),("volume_left",True),
+                        ("volume_left",1.5),("insert_date_time",float("nan"))):
+        old=getattr(order,field)
+        setattr(order,field,value)
+        assert read() is None
+        setattr(order,field,old)
+        assert read() is not None
+    for fee in (None,True,float("nan"),-1.):
+        fill.commission=fee
+        assert read()["fills"][0]["commission"] is None
+    fill.commission=0.
+    assert read()["fills"][0]["commission"]==0.
+    account.commission=True
+    assert read()["account"]["commission"] is None
+    assert client_v1.project_snapshot(read())["fill_total"]==1
+
+
 def test_close_capacity_inconsistent_counts_are_unknown():
     symbol = "SHFE.rb2701"
     p = NS(pos_long=4,pos_short=0,volume_long_frozen=1,volume_short_frozen=0,

@@ -7,6 +7,7 @@ from .margin_preview import MarginPreview
 import hashlib
 import json
 import math
+import operator
 import logging
 from logging.handlers import RotatingFileHandler, QueueHandler, QueueListener
 import queue
@@ -112,6 +113,8 @@ def equal(a, b):
     return hmac.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
 
 def number(v):
+    if isinstance(v, bool):
+        return None
     try:
         v = float(v)
         return v if math.isfinite(v) else None
@@ -185,7 +188,21 @@ def cancel_status(api, orders, oid):
     return 200
 
 
+def timestamp_ns(value):
+    # Preserve nanosecond precision; never round through a floating point value.
+    if isinstance(value, bool):
+        raise ValueError("invalid timestamp")
+    stamp = operator.index(value)
+    if not 0 <= stamp <= (1 << 63) - 1:
+        raise ValueError("invalid timestamp")
+    return stamp
+
+
 def order_row(oid, o):
+    quantity = position_count(o.volume_orign)
+    remaining = position_count(o.volume_left)
+    if quantity is None or quantity == 0 or remaining is None:
+        raise ValueError("invalid order quantity")
     message = str(o.last_msg or "")
     is_error = getattr(o, "is_error", None)
     exchange_order_id = str(getattr(o, "exchange_order_id", "") or "")
@@ -193,25 +210,28 @@ def order_row(oid, o):
     is_online = getattr(o, "is_online", None)
     return {"id": oid, "symbol": str(o.exchange_id) + "." + str(o.instrument_id),
             "direction": str(o.direction), "offset": str(o.offset),
-            "price": number(o.limit_price), "quantity": int(o.volume_orign),
-            "remaining": int(o.volume_left), "status": str(o.status),
+            "price": number(o.limit_price), "quantity": quantity,
+            "remaining": remaining, "status": str(o.status),
             "trade_price": number(getattr(o, "trade_price", None)),
-            "message": message[:200], "time_ns": int(getattr(o, "insert_date_time", 0) or 0),
+            "message": message[:200], "time_ns": timestamp_ns(getattr(o, "insert_date_time", 0)),
             "exchange_order_id": exchange_order_id,
             "is_error": is_error if isinstance(is_error, bool) else None,
             "is_dead": is_dead if isinstance(is_dead, bool) else None,
             "is_online": is_online if isinstance(is_online, bool) else None,
-            "display_state": order_state(str(o.status), int(o.volume_orign), int(o.volume_left), message, is_error, exchange_order_id, is_dead=is_dead, is_online=is_online,
+            "display_state": order_state(str(o.status), quantity, remaining, message, is_error, exchange_order_id, is_dead=is_dead, is_online=is_online,
                                          simulation=False,
                                          time_condition=getattr(o, "time_condition", None))}
 
 def fill_row(tid, t):
+    quantity = position_count(t.volume)
+    if quantity is None or quantity == 0:
+        raise ValueError("invalid fill quantity")
     fee = number(getattr(t, "commission", None))
     return {"id": tid, "order_id": str(t.order_id),
             "symbol": str(t.exchange_id) + "." + str(t.instrument_id),
             "direction": str(t.direction), "offset": str(t.offset),
-            "price": number(t.price), "quantity": int(t.volume),
-            "time_ns": int(t.trade_date_time),
+            "price": number(t.price), "quantity": quantity,
+            "time_ns": timestamp_ns(t.trade_date_time),
             "commission": fee if fee is not None and fee >= 0 else None}
 
 def validate_order(body):
@@ -300,9 +320,32 @@ def snapshot(account, positions, orders=None, fills=None):
                     close_short_today=close_capacity(positions, symbol, "BUY", "CLOSETODAY"),
                     close_short_his=close_capacity(positions, symbol, "BUY", "CLOSE"),
                 )
+    # Named SDK records can be transiently incomplete. Never silently truncate
+    # quantities, omit malformed nonempty records, or terminate the session.
+    # An unavailable snapshot can recover on the next SDK update.
+    order_rows, fill_rows = [], []
+    try:
+        for key, value in (orders or {}).items():
+            if not value.instrument_id:
+                continue
+            count = position_count(value.volume_orign)
+            if count is None:
+                return None
+            if count:
+                order_rows.append(order_row(key, value))
+        for key, value in (fills or {}).items():
+            if not value.instrument_id:
+                continue
+            count = position_count(value.volume)
+            if count is None:
+                return None
+            if count:
+                fill_rows.append(fill_row(key, value))
+    except (AttributeError, TypeError, ValueError, OverflowError):
+        return None
     return {"account": data, "positions": sorted(rows, key=lambda x: x["symbol"]),
-            "orders": sorted([order_row(k, v) for k, v in (orders or {}).items() if v.instrument_id and v.volume_orign > 0], key=lambda x: (x["time_ns"], x["id"]), reverse=True),
-            "fills": [fill_row(k, v) for k, v in (fills or {}).items() if v.instrument_id and v.volume > 0],
+            "orders": sorted(order_rows, key=lambda x: (x["time_ns"], x["id"]), reverse=True),
+            "fills": fill_rows,
             "simulation_orders": False}
 
 def close_profit_points(previous, current, new_fills):
