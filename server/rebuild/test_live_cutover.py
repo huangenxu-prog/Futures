@@ -70,7 +70,8 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
     fields=dict(symbol="DCE.m2701",price_mode="opponent",limit_price="",quantity="1",holding_side="",change_basis="settlement")
     with TestClient(app) as c:
         assert c.get(base+"health").status_code==403
-        assert c.get(base+"health",headers=headers).json()["mode"]=="live"
+        h=c.get(base+"health",headers=headers).json()
+        assert h["mode"]=="live" and h["protocol_version"]==1 and h["session_active"] is False
         for mode in ("simulation","live_readonly"):
             assert c.post(base+"login",headers=headers,json=dict(creds,mode=mode)).status_code==400
         missing={k:v for k,v in creds.items() if k!="broker_password"}
@@ -85,6 +86,10 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
         assert data["account"]["risk_text"]=="25.00%"
         assert data["position_totals"]==dict(lots=7,closable=6,profit=28.)
         assert data["held_symbols"]==["DCE.m2701","SHFE.rb2701"]
+        h=c.get(base+"health",headers=headers).json()
+        assert h["session_active"] and h["snapshot_ready"] and h["positions"]==2
+        assert "balance" in h["account_fields_available"] and "balance" not in h
+        assert h["broker_connection_verified"] is False
         assert data["working_orders"]==[] and data["fill_total"]==0
         auth=dict(headers,Authorization="Bearer "+login.json()["token"])
         assert sdk.SESSION.matches("fixture-user","fixture-auth","fixture","fixture-pass")
@@ -167,6 +172,11 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
         sent=[x[1] for x in calls if x[0]=="insert"]
         assert len(sent)==4 and sent[-1]["offset"]=="CLOSETODAY"
         assert sent[-1]["direction"]=="SELL" and sent[-1]["volume"]==2
+        expired=prepare(fields,"open_long")
+        with sdk.LOCK:
+            sdk.SESSION.drafts[expired["id"]]["expires"]=time.monotonic()-1
+        assert confirm(expired).status_code==409
+        assert len([x for x in calls if x[0]=="insert"])==4
         # Rotation of a session token invalidates its unconfirmed drafts.
         old_draft=prepare(fields,"open_long")
         monkeypatch.setattr(sdk,"LAST_LOGIN",0.)

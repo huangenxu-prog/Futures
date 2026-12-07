@@ -274,10 +274,19 @@ def create_app(access, ledger_path, *, audit_path=None):
     def health():
         with sdk.LOCK:
             s = sdk.SESSION
-            return {"mode":"live","transport":"fastapi-uvicorn",
-                    "maintenance":sdk.MAINTENANCE.is_set(),
-                    "session_active":bool(s is not None and s.worker.is_alive() and not s.stop.is_set()),
-                    "snapshot_ready":bool(s is not None and not s.stop.is_set() and s.read() is not None)}
+            active = bool(s is not None and s.worker.is_alive() and not s.stop.is_set())
+            data = client_v1.project_snapshot(s.read()) if active else None
+            return {"mode":"live","transport":"fastapi-uvicorn","protocol_version":1,
+                    "maintenance":sdk.MAINTENANCE.is_set(),"session_active":active,
+                    "snapshot_ready":bool(data and data["snapshot_ready"]),
+                    "snapshot_age_ms":data.get("snapshot_age_ms") if data else None,
+                    "sdk_update_age_ms":data.get("sdk_update_age_ms") if data else None,
+                    "positions":len(data["positions"]) if data else None,
+                    "orders":len(data["orders"]) if data else None,
+                    "fills":len(data["fills"]) if data else None,
+                    "account_fields_available":sorted(k for k,v in data["account"].items()
+                        if v is not None and v != "--") if data else [],
+                    "broker_connection_verified":False}
     return app
 
 
