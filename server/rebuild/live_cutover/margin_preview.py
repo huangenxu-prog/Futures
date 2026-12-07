@@ -25,7 +25,10 @@ class MarginPreview:
             self.enabled = (version("tqsdk") == "3.10.6"
                             and type(account).__name__ == "TqAccount"
                             and callable(getattr(api, "_send_pack", None))
-                            and callable(getattr(api, "is_changing", None)))
+                            and callable(getattr(api, "is_changing", None))
+                            and callable(getattr(getattr(api, "_data", None), "get", None))
+                            and callable(getattr(getattr(api, "_account", None), "_get_account_key", None))
+                            and callable(getattr(getattr(api, "_account", None), "_get_account_id", None)))
         except Exception:
             self.enabled = False
         self.audit("margin_preview_config", enabled=self.enabled)
