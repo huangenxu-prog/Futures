@@ -1,0 +1,54 @@
+{
+  "kind": "offline-staging-manifest-not-deployment-authorization",
+  "source_commit": "99830d85981d43f576df1dd2187fe885057b7fbd",
+  "branch": "rebuild/pinets-pilot",
+  "ci": {
+    "gateway": {
+      "commit": "6e3feed4907c1c766b26ab1f5bec67542123e2f8",
+      "run": 47786397432,
+      "conclusion": "success"
+    },
+    "pine": {
+      "commit": "c4cb4e91d152d441b9561f98ebc9c90e40f18cbe",
+      "run": 47786673636,
+      "conclusion": "success"
+    },
+    "client": {
+      "commit": "99830d85981d43f576df1dd2187fe885057b7fbd",
+      "run": 47787287154,
+      "conclusion": "pending_at_manifest_creation"
+    }
+  },
+  "groups": {
+    "market": {
+      "server/rebuild/market.py": "b1436e0b18f2819b742f562c3ff1e4adf0dd2883",
+      "server/rebuild/quotes.py": "dd2edd9bdb06a5aef2e0adc50b72e7a756abbbff",
+      "server/rebuild/catalog.py": "27a743a4e60642d54ddf3eb1d44647661f673df2",
+      "server/rebuild/options.py": "e21d49a4ad314f5d80b90101aa18deea31b4fcb3",
+      "server/rebuild/history.py": "74d8d0c44bd20b011de7cee1e003d895ce01e7c8",
+      "server/rebuild/cold_history.py": "545c9b9ccfb499fd3224d849767f07bd6eec1ece",
+      "server/rebuild/serial_history.py": "04341569437fd0d69f4f8ec22b6849b2b4af5678",
+      "server/rebuild/backtest_http.py": "efe158b409390d14dafc399bbb5594545ed08b2c",
+      "server/rebuild/backtest_worker.py": "556b9bac637b15fd0d5d1afaee2a0d5a812e69dc",
+      "server/rebuild/ohlc_backtest.py": "fe053b5cb6809d3019538735fba15af2beb9e9f9"
+    },
+    "trade": {
+      "server/rebuild/live_cutover/__init__.py": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "server/rebuild/live_cutover/client_v1.py": "6753ce798e967df1eb4ade377ae1976f52e2366e",
+      "server/rebuild/live_cutover/margin_preview.py": "2abe4e4a8755b1e0eb5094fd7f5c20ff423099be",
+      "server/rebuild/live_cutover/trade_gateway.py": "43b948ad4589680cf389b57e37fee725ce74e54e",
+      "server/rebuild/live_cutover/production_trade.py": "bd362c47f6a208d506ceb5a6191b72dfe4aaeceb"
+    }
+  },
+  "requirements": {
+    "server/rebuild/requirements.txt": "94e5eeff5db8c9daf9cb73b48002c246349b24d6",
+    "server/rebuild/requirements-backtest.txt": "532be4f4def95e4e031dc4c78419591456bf87a4"
+  },
+  "notes": [
+    "Stage all modules together; do not run historical single-file installers.",
+    "Market and trade remain separate service groups.",
+    "Do not change running service configuration, live ledger, archive or credentials during staging.",
+    "Actual deployed hashes, production health, account connectivity and rollback paths require preflight.",
+    "Do not switch live trade to simulation. No order or bank-transfer acceptance calls."
+  ]
+}
