@@ -291,7 +291,7 @@ private final class CloudTradeSession: ObservableObject {
             return nil
         }
         trackedOrderID = id; trackedFeedbackKey = nil; lastFilledOrderID = nil
-        showFeedback("正在提交实盘委托")
+        showFeedback("正在提交委托")
         do {
             _ = try await request(base: url, action: "order", key: accessKey, token: token,
                                   body: ["id": id, "symbol": symbol, "direction": direction, "offset": offset, "price": price, "quantity": quantity])
@@ -589,7 +589,7 @@ struct TradingCenterView: View {
                 }
             }
             .toolbar(.visible, for: .navigationBar)
-            .navigationTitle("实盘交易")
+            .navigationTitle("交易")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if !inPageStack {
@@ -626,7 +626,7 @@ struct TradingCenterView: View {
                             Task { await session.logout(); showAccount = false }
                         }.disabled(session.busy)
                     }
-                    .navigationTitle("实盘账户")
+                    .navigationTitle("账户")
                 }.environment(\.qihuiInPageStack,true)
             }
             .task(id: "\(heldSymbols.joined(separator: ","))-\(scenePhase)-\(session.signedIn)") {
@@ -1816,7 +1816,7 @@ struct TradingCenterView: View {
         VStack(alignment: .leading, spacing: 22) {
             Text(title).font(.system(size: 18)).foregroundStyle(quickDialogText).frame(maxWidth: .infinity)
             Text("交易明细").font(.system(size: 13)).foregroundStyle(quickDialogText.opacity(0.8))
-            Text("当前交易账户：银河期货实盘").font(.system(size: 15))
+            Text("当前交易账户：银河期货").font(.system(size: 15))
             content()
         }.padding(20).frame(maxWidth: .infinity)
             .foregroundStyle(quickDialogText)
@@ -2056,7 +2056,7 @@ struct TradeConnectionFields: View {
     var body: some View {
         Group {
                 Section("账户状态") {
-                    LabeledContent("交易模式", value: session.signedIn ? "银河期货实盘" : "未连接")
+                    LabeledContent("期货公司", value: "银河期货")
                     LabeledContent("登录状态", value: session.signedIn ? "已登录" : "未登录")
                     if session.signedIn {
                         Button("退出账户", role: .destructive) {
@@ -2072,7 +2072,7 @@ struct TradeConnectionFields: View {
                     Section("交易网关") {
                         TextField("HTTPS 网关地址", text: $draftAddress).keyboardType(.URL)
                         SecureField("网关访问密钥", text: $key)
-                        Text("实盘账户登录成功后，密码、密钥及会话保存在本机钥匙串，交易入口自动恢复。").font(.caption)
+                        Text("账户登录成功后，密码、密钥及会话保存在本机钥匙串，交易入口自动恢复。").font(.caption)
                         Button("保存并连接") {
                             let target = draftAddress.trimmingCharacters(in: .whitespacesAndNewlines)
                             let user = username.trimmingCharacters(in: .whitespacesAndNewlines)

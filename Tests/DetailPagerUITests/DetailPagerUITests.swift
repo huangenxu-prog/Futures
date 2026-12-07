@@ -170,7 +170,7 @@ final class DetailPagerUITests: XCTestCase {
                 if entry < 3 {
                     app.buttons["下单"].tap()
                     // Full trading screen only; do not log in or place an order.
-                    let title = app.navigationBars["实盘交易"]
+                    let title = app.navigationBars["交易"]
                     XCTAssertTrue(title.waitForExistence(timeout: 5), "Full trade header did not appear")
                     XCTAssertTrue(title.isHittable, "Full trade header is not visible")
                     XCTAssertTrue(app.buttons["关闭"].isHittable)
