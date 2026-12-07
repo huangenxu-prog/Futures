@@ -138,21 +138,9 @@ struct ImmersiveDetailControls {
                     Button(action: onFavorite) { icon(isFavorite ? "star.fill" : "star") }
                         .accessibilityLabel(isFavorite ? "移出自选" : "加入自选")
                     separator
-                    Button(action: onContracts) {
-                        Text(contractLabel).font(.system(size: 13, weight: .regular))
-                            .lineLimit(1).minimumScaleFactor(0.7)
-                            .frame(maxWidth: .infinity).frame(height: 42)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel("切换合约月份")
+                    indicator()
                     separator
-                    Button(action: onOptions) {
-                        HStack(spacing: 4) {
-                            Text("期权").font(.system(size: 13))
-                            Image(systemName: "chevron.down").font(.system(size: 10))
-                        }.frame(maxWidth: .infinity).frame(height: 42)
-                            .contentShape(Rectangle())
-                    }.disabled(!contractReady).accessibilityLabel("期权")
+                    drawing()
                 }
                 .foregroundStyle(ImmersivePalette.ink)
                 .buttonStyle(.plain)
@@ -160,13 +148,17 @@ struct ImmersiveDetailControls {
                 .frame(maxWidth: .infinity)
                 .immersiveGlass()
                 HStack(spacing: 0) {
-                    indicator()
+                    Button(action: onOptions) {
+                        HStack(spacing: 4) {
+                            Text("期权").font(.system(size: 13))
+                            Image(systemName: "chevron.down").font(.system(size: 10))
+                        }.frame(maxWidth: .infinity).frame(height: 42)
+                            .contentShape(Rectangle())
+                    }.disabled(!contractReady).accessibilityLabel("期权")
                     separator
                     Button(action: onTrade) { icon("arrow.left.arrow.right") }
                         .disabled(!contractReady)
                         .accessibilityLabel("进入交易")
-                    separator
-                    drawing()
                 }
                 .buttonStyle(.plain)
                 .padding(.horizontal, 5)
