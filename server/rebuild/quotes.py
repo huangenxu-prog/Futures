@@ -87,13 +87,14 @@ class QuoteBoard:
         self.rows.clear()
         self.notify()
 
-async def watch_main(api, product, board, send):
+async def watch_main(api, product, board, send, on_roll=None):
     """One SDK coroutine per product, independent of HTTP readers.
 
     A slow/failed new underlying cannot keep an old contract advertised as
     current. Never publish a quote after the official main symbol changes.
     """
     recovery = RecoveryBackoff()
+    previous_code = None
     while True:
         try:
             main = await api.get_quote("KQ.m@" + product)
@@ -104,6 +105,9 @@ async def watch_main(api, product, board, send):
                         send(board.publish, product, None)
                         await main_events.recv()
                         continue
+                    if previous_code is not None and code != previous_code and on_roll is not None:
+                        on_roll()
+                    previous_code = code
                     send(board.publish, product, None)
                     quote = await api.get_quote(code)
                     async with api.register_update_notify([main, quote]) as changes:
