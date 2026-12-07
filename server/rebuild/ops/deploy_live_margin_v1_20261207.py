@@ -24,13 +24,35 @@ FILES={
 }
 
 def run(*args,timeout=120):
-    return subprocess.check_output(args,text=True,stderr=subprocess.PIPE,timeout=timeout).strip()
+    try:
+        return subprocess.check_output(args,text=True,stderr=subprocess.PIPE,timeout=timeout).strip()
+    except subprocess.CalledProcessError as exc:
+        # Never dump a full command, environment or secret-bearing output.
+        raise RuntimeError("COMMAND_FAILED:"+Path(args[0]).name+":"+str(exc.returncode)) from None
 
 def prop(unit,key):
     return run("systemctl","show",unit,"-p",key,"--value")
 
 def status():
-    return json.loads(run("python3","/root/qihui-galaxy-v1-deploy.py","--status"))
+    # This installer already holds the deployment lock. Do not invoke the
+    # original deployer's --status CLI: it attempts to acquire the same lock.
+    pid=prop(UNIT,"MainPID")
+    if not pid.isdecimal() or int(pid)<=0:
+        raise RuntimeError("TRADE_SERVICE_NOT_RUNNING")
+    env=dict(x.split(b"=",1) for x in Path(f"/proc/{pid}/environ").read_bytes().split(b"\0") if b"=" in x)
+    key=env.get(b"QIHUI_TRADE_ACCESS_KEY",b"").decode("ascii")
+    del env
+    if len(key)<32:
+        raise RuntimeError("MISSING_EXISTING_GATEWAY_KEY")
+    req=urllib.request.Request("http://127.0.0.1:8766/v1/trade/health",headers={"X-Qihui-Access":key})
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req,timeout=5) as response:
+            data=json.load(response)
+    except (OSError,ValueError) as exc:
+        raise RuntimeError("LOCAL_TRADE_HEALTH_UNAVAILABLE:"+type(exc).__name__) from None
+    if not isinstance(data,dict):
+        raise RuntimeError("INVALID_TRADE_HEALTH")
+    return data
 
 def sha(data):
     return hashlib.sha1(f"blob {len(data)}\0".encode()+data).hexdigest()

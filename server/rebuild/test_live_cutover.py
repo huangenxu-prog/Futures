@@ -288,3 +288,22 @@ def test_margin_projection_preserves_client_contract():
     t=client_v1.ticket(data,option,opt,{"SELL":1200.})
     assert t["funding_text"]=="权利金 500.00 / 卖参考 2400.00"
     assert t["buy_capacity_text"]=="约16" and t["sell_capacity_text"]=="—"
+
+
+def test_margin_deployer_health_under_existing_lock(monkeypatch,tmp_path):
+    import fcntl
+    import io
+    from server.rebuild.ops import deploy_live_margin_v1_20261207 as deploy
+    env=tmp_path/"environ"
+    env.write_bytes(b"QIHUI_TRADE_ACCESS_KEY="+b"x"*48+b"\\0OTHER=secret\\0".replace(b"\\0",b"\0"))
+    monkeypatch.setattr(deploy,"prop",lambda unit,key:"123")
+    monkeypatch.setattr(deploy,"Path",lambda path:env)
+    def fake_open(req,timeout):
+        assert req.full_url=="http://127.0.0.1:8766/v1/trade/health"
+        assert req.get_header("X-qihui-access")=="x"*48
+        return io.BytesIO(b'{"mode":"live","protocol_version":1,"session_active":false}')
+    monkeypatch.setattr(deploy.urllib.request,"build_opener",lambda *args:NS(open=fake_open))
+    monkeypatch.setattr(deploy,"run",lambda *args,**kw: (_ for _ in ()).throw(AssertionError("nested deploy CLI")))
+    with (tmp_path/"deploy.lock").open("w") as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        assert deploy.status()["session_active"] is False
