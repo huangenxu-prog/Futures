@@ -54,20 +54,74 @@ def ranking_payload(records, symbol, kind, selected=None):
     return {"symbol": symbol, "kind": kind, "date": day.isoformat(), "rows": rows}
 
 
+def summary_payload(long_records, short_records, symbol, selected=None):
+    """Only full, same-contract, same-day top-20 lists may be compared."""
+    def by_day(records, kind):
+        groups = {}
+        for record in records:
+            if record["symbol"] != symbol:
+                raise ValueError("ranking symbol mismatch")
+            day = parse_day(record["datetime"])
+            if selected is None or day <= selected:
+                groups.setdefault(day, []).append(record)
+        return {day: ranking_payload(rows, symbol, kind, day)["rows"]
+                for day, rows in groups.items()}
+    longs, shorts = by_day(long_records, "LONG"), by_day(short_records, "SHORT")
+    points = []
+    for day in sorted(set(longs) & set(shorts)):
+        a, b = longs[day], shorts[day]
+        if [r["rank"] for r in a] != list(range(1, 21)) or [r["rank"] for r in b] != list(range(1, 21)):
+            continue
+        l, s = sum(r["quantity"] for r in a), sum(r["quantity"] for r in b)
+        points.append({"date": day.isoformat(), "long": l, "short": s, "net": l-s})
+    # Never present an older complete point as the selected or latest date.
+    all_days = set(longs) | set(shorts)
+    target = selected if selected is not None else max(all_days, default=None)
+    if target is None or not points or points[-1]["date"] != target.isoformat():
+        points = []
+    return {"symbol": symbol, "kind": "SUMMARY", "date": points[-1]["date"] if points else None,
+            "rows": [], "trend": points[-20:]}
+
+
 class RankingService:
     """One bounded, on-demand SDK session; cache only successful data."""
     def __init__(self, auth, loader=None):
         self.auth = auth
         self.loader = loader or self._load
         self.cache = OrderedDict()
-        self.pending = None
-        self.pending_key = None
+        self.pending = {}
+        self.lock = asyncio.Lock()
 
     def _load(self, symbol, kind, selected):
         from tqsdk import TqApi, TqAuth, TqSim
         credentials = json.loads(self.auth.read_text(encoding="utf-8"))
         api = TqApi(account=TqSim(), auth=TqAuth(credentials["username"], credentials["password"]))
         try:
+            if selected is not None:
+                # Calendar availability must not decide whether actual ranking data exists.
+                try:
+                    calendar = api.get_trading_calendar(selected, selected)
+                    if len(calendar) == 1 and not bool(calendar.iloc[0]["trading"]):
+                        return {"symbol": symbol, "kind": kind, "date": None, "rows": [], "trend": []}
+                except Exception:
+                    pass
+            if kind == "SUMMARY":
+                start = selected - timedelta(days=35) if selected else None
+                days = 35 if selected else 20
+                # Both independent official lists are queried concurrently in the same SDK loop.
+                async def gather_lists():
+                    return await asyncio.gather(
+                        api.query_symbol_ranking(symbol, "LONG", days=days, start_dt=start),
+                        api.query_symbol_ranking(symbol, "SHORT", days=days, start_dt=start))
+                task = api.create_task(gather_lists())
+                deadline = time.time() + 30
+                while not task.done():
+                    if not api.wait_update(deadline=deadline):
+                        if not task.done():
+                            task.cancel()
+                            raise TimeoutError("ranking summary timeout")
+                a, b = task.result()
+                return summary_payload(a.to_dict("records"), b.to_dict("records"), symbol, selected)
             frame = api.query_symbol_ranking(symbol, ranking_type=kind, days=1, start_dt=selected)
             return ranking_payload(frame.to_dict("records"), symbol, kind, selected)
         finally:
@@ -79,18 +133,23 @@ class RankingService:
         if cached and time.monotonic() - cached[0] < (3600 if selected else 300):
             self.cache.move_to_end(key)
             return cached[1]
-        if self.pending is not None and not self.pending.done():
-            if key != self.pending_key:
+        if key not in self.pending:
+            if len(self.pending) >= 4:
                 raise RuntimeError("ranking_busy")
-        else:
-            self.pending_key = key
-            self.pending = asyncio.create_task(self._fetch(key))
-            self.pending.add_done_callback(lambda task: None if task.cancelled() else task.exception())
-        return await asyncio.shield(self.pending)
+            task = asyncio.create_task(self._fetch(key))
+            self.pending[key] = task
+            def finished(done):
+                if self.pending.get(key) is done:
+                    self.pending.pop(key, None)
+                if not done.cancelled():
+                    done.exception()
+            task.add_done_callback(finished)
+        return await asyncio.shield(self.pending[key])
 
     async def _fetch(self, key):
-        payload = await asyncio.to_thread(self.loader, *key)
-        if payload["rows"]:
+        async with self.lock:
+            payload = await asyncio.to_thread(self.loader, *key)
+        if payload["rows"] or payload.get("trend"):
             self.cache[key] = (time.monotonic(), payload)
             self.cache.move_to_end(key)
             while len(self.cache) > 128:

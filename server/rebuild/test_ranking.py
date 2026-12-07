@@ -41,3 +41,39 @@ def test_cache_reuses_success():
         assert await service.get("CZCE.MA701", "LONG") == a
         assert len(calls) == 1
     asyncio.run(check())
+
+
+def test_summary_requires_full_same_day_lists():
+    from ranking import summary_payload
+    def rows(kind, count=20, day="20261207"):
+        prefix = "long" if kind == "LONG" else "short"
+        return [{"symbol": "CZCE.MA701", "datetime": day, "broker": str(i),
+                 prefix+"_ranking": i, prefix+"_oi": 200 if kind == "LONG" else 100,
+                 prefix+"_change": 0} for i in range(1, count+1)]
+    a, b = rows("LONG"), rows("SHORT")
+    result = summary_payload(a, b, "CZCE.MA701")
+    assert result["trend"] == [{"date": "2026-12-07", "long": 4000, "short": 2000, "net": 2000}]
+    assert summary_payload(a, b[:-1], "CZCE.MA701")["trend"] == []
+    assert summary_payload(a, rows("SHORT", day="20261208"), "CZCE.MA701")["trend"] == []
+    assert summary_payload(a, b, "CZCE.MA701", date(2026,12,8))["trend"] == []
+
+
+def test_different_categories_are_serialized_not_rejected():
+    from threading import Lock
+    import time
+    calls = []
+    lock = Lock()
+    def loader(symbol, kind, selected):
+        assert lock.acquire(blocking=False)
+        try:
+            calls.append(kind)
+            time.sleep(.02)
+            return {"symbol":symbol, "kind":kind, "date":None, "rows":[]}
+        finally:
+            lock.release()
+    async def check():
+        service = RankingService(None, loader)
+        a, b = await asyncio.gather(service.get("CZCE.MA701", "LONG"), service.get("CZCE.MA701", "SHORT"))
+        assert a["kind"] == "LONG" and b["kind"] == "SHORT"
+        assert calls == ["LONG", "SHORT"]
+    asyncio.run(check())

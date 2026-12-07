@@ -206,11 +206,20 @@ enum MarketDataService {
         var id: Int { rank }
     }
 
+    struct RankingPoint: Decodable, Identifiable, Sendable {
+        let date: String
+        let long: Int
+        let short: Int
+        let net: Int
+        var id: String { date }
+    }
+
     struct RankingResult: Decodable, Sendable {
         let symbol: String
         let kind: String
         let date: String?
         let rows: [RankingRow]
+        let trend: [RankingPoint]?
     }
 
     static func contractRanking(symbol: String, kind: String, day: String?) async throws -> RankingResult {
@@ -225,6 +234,16 @@ enum MarketDataService {
               value.rows.count <= 20, Set(value.rows.map(\.rank)).count == value.rows.count,
               value.rows.allSatisfy({ (1...20).contains($0.rank) && $0.quantity >= 0 })
         else { throw MarketDataError.invalidResponse }
+        if kind == "SUMMARY" {
+            let points = value.trend ?? []
+            guard value.rows.isEmpty, points.count <= 20,
+                  Set(points.map(\.date)).count == points.count,
+                  points.map(\.date) == points.map(\.date).sorted(),
+                  points.allSatisfy({ $0.long >= 0 && $0.short >= 0 && $0.net == $0.long - $0.short }),
+                  points.last?.date == value.date,
+                  points.isEmpty || day == nil || value.date == day
+            else { throw MarketDataError.invalidResponse }
+        }
         return value
     }
 

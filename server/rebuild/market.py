@@ -697,7 +697,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
             selected = parse_day(day) if day is not None else None
         except ValueError:
             raise HTTPException(400, "invalid_ranking_request")
-        if kind not in FIELDS:
+        if kind not in FIELDS and kind != "SUMMARY":
             raise HTTPException(400, "invalid_ranking_kind")
         today = datetime.now(CHINA).date()
         if selected is not None and not today - timedelta(days=366) <= selected <= today:

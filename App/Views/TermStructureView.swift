@@ -350,6 +350,7 @@ private struct ContractRankingView: View {
                 Text("多头").tag("LONG")
                 Text("空头").tag("SHORT")
                 Text("成交").tag("VOLUME")
+                Text("多空统计").tag("SUMMARY")
             }.pickerStyle(.segmented)
             HStack {
                 Button(latest ? "最新交易日" : "查询最新") { latest = true; retry += 1 }
@@ -370,6 +371,8 @@ private struct ContractRankingView: View {
                 Text("龙虎榜暂不可用").foregroundStyle(MarketPalette.muted)
                 Button("重试") { retry += 1 }.foregroundStyle(MarketPalette.accent)
                 Spacer()
+            } else if let value = visibleResult, kind == "SUMMARY", let points = value.trend, !points.isEmpty {
+                summary(points)
             } else if let value = visibleResult, !value.rows.isEmpty {
                 table(value.rows)
             } else {
@@ -381,6 +384,57 @@ private struct ContractRankingView: View {
         .task(id: "\(symbol)-\(kind)-\(day ?? "latest")-\(retry)-\(scenePhase)") {
             guard scenePhase == .active else { return }
             await load()
+        }
+    }
+    private func summary(_ points: [MarketDataService.RankingPoint]) -> some View {
+        ScrollView {
+            VStack(spacing: 8) {
+                if let last = points.last {
+                    HStack {
+                        VStack { Text("多头前20"); Text(last.long.formatted()).foregroundStyle(MarketPalette.up) }
+                        Spacer()
+                        VStack { Text("空头前20"); Text(last.short.formatted()).foregroundStyle(MarketPalette.down) }
+                        Spacer()
+                        VStack { Text("榜单差"); Text(signed(last.net)).foregroundStyle(last.net >= 0 ? MarketPalette.up : MarketPalette.down) }
+                    }.font(.caption).padding(8).background(MarketPalette.raised)
+                }
+                Text("近20个有效交易日 · 多头前20减空头前20")
+                    .font(.caption2).foregroundStyle(MarketPalette.muted)
+                Canvas { ctx, size in
+                    let maxValue = max(1, points.map { abs(Double($0.net)) }.max() ?? 1)
+                    let baseline = size.height / 2
+                    var zero = Path()
+                    zero.move(to: CGPoint(x: 0, y: baseline))
+                    zero.addLine(to: CGPoint(x: size.width, y: baseline))
+                    ctx.stroke(zero, with: .color(MarketPalette.divider), lineWidth: 1)
+                    let width = size.width / CGFloat(max(1, points.count))
+                    for (i, point) in points.enumerated() {
+                        let h = CGFloat(abs(Double(point.net)) / maxValue) * (baseline - 4)
+                        let rect = CGRect(x: CGFloat(i) * width + 1, y: point.net >= 0 ? baseline - h : baseline,
+                                          width: max(1, width - 2), height: h)
+                        ctx.fill(Path(rect), with: .color(point.net >= 0 ? MarketPalette.up : MarketPalette.down))
+                    }
+                }.frame(height: 112)
+                HStack {
+                    Text(points.first?.date ?? "")
+                    Spacer()
+                    Text(points.last?.date ?? "")
+                }.font(.caption2).foregroundStyle(MarketPalette.muted)
+                line("日期", "多头前20", "空头前20", "榜单差", color: MarketPalette.muted)
+                    .background(MarketPalette.raised)
+                ForEach(Array(points.reversed())) { point in
+                    HStack(spacing: 5) {
+                        Text(point.date).frame(maxWidth: .infinity, alignment: .leading)
+                        Text(point.long.formatted()).frame(width: 74, alignment: .trailing)
+                        Text(point.short.formatted()).frame(width: 74, alignment: .trailing)
+                        Text(signed(point.net)).frame(width: 77, alignment: .trailing)
+                            .foregroundStyle(point.net >= 0 ? MarketPalette.up : MarketPalette.down)
+                    }.font(.system(size: 11)).monospacedDigit().padding(.vertical, 6)
+                    Divider()
+                }
+                Text("仅统计同日完整前20名榜单，不代表全市场净持仓；缺失日期不补值。")
+                    .font(.caption2).foregroundStyle(MarketPalette.muted)
+            }
         }
     }
     private func table(_ rows: [MarketDataService.RankingRow]) -> some View {
