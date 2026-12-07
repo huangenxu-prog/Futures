@@ -431,10 +431,15 @@ private struct InstrumentDetailPage: View {
                 }
                 if let contract = try? await MarketDataService.contractQuote(symbol: symbol) {
                     guard !Task.isCancelled, chartSymbol == symbol else { return }
-                    if let previous = statisticsQuote?.time, let incoming = contract.time, incoming < previous {
+                    if let previous = statisticsQuote?.time ?? selectedContract?.time, let incoming = contract.time, incoming < previous {
                         // Never replace a newer exact quote with an older snapshot.
                     } else {
                         statisticsQuote = contract
+                        // A search selection pins the exact delivery month. Refresh its
+                        // display quote without switching to the product's new main month.
+                        if selectedContract?.code == symbol, contract.time != nil, contract.last?.isFinite == true {
+                            selectedContract = contract
+                        }
                         if let tick = contract.priceTick, tick > 0 { currentPriceTick = tick }
                         if let multiple = contract.volumeMultiple, multiple > 0 { currentVolumeMultiple = multiple }
                     }
