@@ -189,3 +189,41 @@ def test_recovery_backoff_immediate_then_paces_repeated_failures():
     assert retry.next_delay() == 0.
     # Independent subscriptions cannot delay one another.
     assert RecoveryBackoff().next_delay() == 0.
+
+
+def test_quote_and_catalog_first_failure_retries_without_fixed_delay(monkeypatch):
+    import catalog
+    import quotes
+    from types import SimpleNamespace
+
+    async def run():
+        waits = []
+        async def sleep(delay):
+            waits.append(delay)
+            if len(waits) == 2:
+                raise asyncio.CancelledError
+        monkeypatch.setattr(asyncio, "sleep", sleep)
+        class BrokenAPI:
+            async def get_quote(self, symbol):
+                raise OSError("fixture")
+        def send(*args):
+            pass
+        async def failing_discover(api):
+            raise OSError("fixture")
+        monkeypatch.setattr(catalog, "discover", failing_discover)
+        board = SimpleNamespace(publish=lambda *args: None)
+        book = SimpleNamespace(quote=lambda *args: None,fail=lambda *args: None)
+        for task in (
+            lambda: quotes.watch_main(BrokenAPI(),"CZCE.MA",board,send),
+            lambda: catalog.watch_exact(BrokenAPI(),book,"CZCE.MA701",send),
+            lambda: catalog.refresh_catalog(BrokenAPI(),book,send),
+        ):
+            waits.clear()
+            try:
+                await task()
+            except asyncio.CancelledError:
+                pass
+            else:
+                raise AssertionError("expected cancellation")
+            assert waits == [0., .25]
+    asyncio.run(run())
