@@ -8,6 +8,51 @@ from fastapi import Depends, HTTPException, Request
 
 MAX_BODY=32*1024*1024  # transport protection, not a strategy/data quota
 
+async def bounded_exchange(proc, body, limit):
+    """Drain stdout concurrently with input; stop retaining bytes at the limit."""
+    async def write():
+        try:
+            for offset in range(0,len(body),65536):
+                proc.stdin.write(body[offset:offset+65536])
+                await proc.stdin.drain()
+        except (BrokenPipeError,ConnectionResetError):
+            pass
+        finally:
+            proc.stdin.close()
+    async def read():
+        out=bytearray()
+        while True:
+            chunk=await proc.stdout.read(65536)
+            if not chunk:
+                return out
+            if len(out)+len(chunk)>limit:
+                raise HTTPException(422,"backtest_output_too_large")
+            out.extend(chunk)
+    writer=asyncio.create_task(write())
+    reader=asyncio.create_task(read())
+    try:
+        _,out=await asyncio.gather(writer,reader)
+        await proc.wait()
+        return out
+    finally:
+        for task in (writer,reader):
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(writer,reader,return_exceptions=True)
+
+async def reap_worker(proc,operation):
+    """Kill before draining, including a paused stdout pipe, then reap."""
+    if proc.returncode is None:
+        try: proc.kill()
+        except ProcessLookupError: pass
+    if not operation.done():
+        operation.cancel()
+    await asyncio.gather(operation,return_exceptions=True)
+    proc.stdin.close()
+    while await proc.stdout.read(65536):
+        pass
+    await proc.wait()
+
 def register_backtest(app,authorize):
     worker=Path(__file__).resolve().with_name("backtest_worker.py")
 
@@ -41,8 +86,8 @@ def register_backtest(app,authorize):
         if deps.is_dir(): env["PYTHONPATH"]=str(deps)
         proc=await asyncio.create_subprocess_exec(sys.executable,str(worker),
             stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,env=env)
-        operation=asyncio.create_task(proc.communicate(bytes(chunks)))
+            stderr=asyncio.subprocess.DEVNULL,env=env)
+        operation=asyncio.create_task(bounded_exchange(proc,chunks,MAX_BODY))
         async def wait_disconnect():
             while True:
                 message=await request.receive()
@@ -53,16 +98,19 @@ def register_backtest(app,authorize):
             finished,_=await asyncio.wait({operation,disconnect},return_when=asyncio.FIRST_COMPLETED)
             if operation not in finished:
                 raise HTTPException(499,"backtest_cancelled")
-            out,_=operation.result()
-            if proc.returncode!=0 or len(out)>MAX_BODY:
+            out=operation.result()
+            if proc.returncode!=0:
                 raise HTTPException(422,"backtest_invalid_or_failed")
-            result=json.loads(out)
-            if result.get("engine")!="Backtrader":
+            try:
+                result=json.loads(out)
+            except (ValueError,UnicodeError):
+                raise HTTPException(502,"backtest_invalid_result")
+            if not isinstance(result,dict) or result.get("engine")!="Backtrader":
                 raise HTTPException(502,"backtest_invalid_result")
             return result
         finally:
             disconnect.cancel()
-            if proc.returncode is None:
-                try: proc.kill()
-                except ProcessLookupError: pass
-            await asyncio.gather(operation,disconnect,return_exceptions=True)
+            try:
+                await reap_worker(proc,operation)
+            finally:
+                await asyncio.gather(disconnect,return_exceptions=True)
