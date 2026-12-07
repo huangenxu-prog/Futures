@@ -28,8 +28,18 @@ class ColdHistory:
         end = min(time.time(), before + period)
         span = min(366 * 86400, max(7 * 86400, period * max(count, depth) * 4))
         start = max(0, before - span)
-        frame = self.api.get_kline_data_series(symbol, period,
-            datetime.fromtimestamp(start, timezone.utc), datetime.fromtimestamp(end, timezone.utc))
+        try:
+            frame = self.api.get_kline_data_series(symbol, period,
+                datetime.fromtimestamp(start, timezone.utc), datetime.fromtimestamp(end, timezone.utc))
+        except Exception:
+            # A broken owner-thread session must not poison every later page.
+            # Do not retry a failed query implicitly or substitute cached data.
+            failed, self.api = self.api, None
+            try:
+                failed.close()
+            except Exception:
+                pass
+            raise
         bars = self.convert(frame)
         complete = [b for b in bars[:-1] if start <= b["time"] < end]
         if not complete:
