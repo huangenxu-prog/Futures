@@ -187,26 +187,56 @@ struct ImmersiveIndicatorMenu: View {
     let openSettings: () -> Void
 
     var body: some View {
+        // Live ticks and chart viewport updates must not rebuild the native
+        // menu. Reconcile its contents only when its own settings/theme change.
+        StableImmersiveIndicatorMenu(
+            settings: settings,
+            themeMode: ThemePalette.storedMode,
+            controls: controls,
+            update: { change in
+                var current = settings
+                change(&current)
+                settings = current
+            },
+            openSettings: openSettings
+        ).equatable()
+    }
+}
+
+private struct StableImmersiveIndicatorMenu: View, Equatable {
+    let settings: ChartDisplaySettings
+    let themeMode: String
+    let controls: ImmersiveDetailControls
+    let update: ((inout ChartDisplaySettings) -> Void) -> Void
+    let openSettings: () -> Void
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.settings == rhs.settings && lhs.themeMode == rhs.themeMode
+    }
+
+    var body: some View {
         Menu {
             Section("指标选择") {
                 ForEach(MovingAverageType.allCases.filter { settings.toolbarAverages.contains($0) }) { type in
                     Button {
-                        settings.toggleAverageGroup(type)
+                        update { $0.toggleAverageGroup(type) }
                     } label: {
                         selection(type.title, enabled: settings.activeAverages.contains(type))
                     }
                 }
                 ForEach((ChartDisplaySettings.mainKinds + ChartDisplaySettings.subKinds).filter { settings.toolbarKinds.contains($0) }) { kind in
                     Button {
-                        settings = settings.toggle(kind)
+                        update { $0 = $0.toggle(kind) }
                     } label: {
                         selection(kind.title, enabled: settings.enabled.contains(kind))
                     }
                 }
                 ForEach(settings.formulas.filter { settings.toolbarFormulas.contains($0.id) }) { formula in
                     Button {
-                        guard let index = settings.formulas.firstIndex(where: { $0.id == formula.id }) else { return }
-                        settings.formulas[index].enabled.toggle()
+                        update { current in
+                            guard let index = current.formulas.firstIndex(where: { $0.id == formula.id }) else { return }
+                            current.formulas[index].enabled.toggle()
+                        }
                     } label: {
                         selection(formula.name, enabled: formula.enabled)
                     }
