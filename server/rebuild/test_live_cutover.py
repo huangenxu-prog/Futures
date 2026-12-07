@@ -315,6 +315,38 @@ def test_missing_fields_do_not_become_fake_values():
     assert client_v1.project_order(row)["canceled_quantity"] is None
 
 
+def test_live_order_state_contradictions_and_exchange_close_labels():
+    def project(status, left, error=None, dead=None, online=True):
+        state = sdk.order_state(status, 3, left, "", error, "",
+                                is_dead=dead, is_online=online)
+        return client_v1.project_order(dict(id="o", symbol="SHFE.rb2701", direction="SELL",
+            offset="CLOSE", quantity=3, remaining=left, status=status,
+            display_state=state, message="", is_error=error, is_dead=dead,
+            is_online=online))
+    rejected = project("ALIVE", 3, error=True)
+    assert rejected["state_text"] == "废单" and rejected["terminal"]
+    assert not rejected["potentiallyOpen"] and not rejected["feedback_notice"]
+    unresolved = project("ALIVE", 0)
+    assert unresolved["state_text"] == "待确认" and not unresolved["feedback_notice"]
+    partial = project("ALIVE", 1)
+    assert partial["state_text"] == "部分成交" and partial["filled_quantity"] == 2
+    assert partial["potentiallyOpen"] and partial["action_text"] == "卖平昨"
+    contradictory = project("ALIVE", 1, error=True)
+    assert contradictory["state_text"] == "待确认" and not contradictory["feedback_notice"]
+    filled = project("FINISHED", 0, dead=True)
+    assert filled["state_text"] == "已成" and not filled["potentiallyOpen"]
+    assert client_v1.action_text("BUY", "CLOSETODAY", "INE.sc2701") == "买平今"
+    assert client_v1.action_text("BUY", "CLOSE", "INE.sc2701") == "买平昨"
+    assert client_v1.action_text("BUY", "CLOSE", "DCE.m2701") == "买平"
+    assert client_v1.action_text("SELL", "OPEN", "SHFE.rb2701") == "卖开"
+    assert client_v1.action_text("UNKNOWN", "OPEN", "SHFE.rb2701") == "--"
+    assert client_v1.action_text("SELL", "UNKNOWN", "SHFE.rb2701") == "--"
+    fills = [dict(id="f", order_id="o", symbol="SHFE.rb2701", direction="SELL",
+                  offset="CLOSE", quantity=2, time_ns=1)]
+    snapshot = client_v1.project_snapshot(dict(account={}, positions=[], fills=fills))
+    assert snapshot["fills"][0]["action_text"] == "卖平昨"
+
+
 def test_margin_preview_is_read_only_and_directional():
     from server.rebuild.live_cutover.margin_preview import MarginPreview
     events,packets=[],[]

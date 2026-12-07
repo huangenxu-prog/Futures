@@ -37,17 +37,33 @@ def qty(text):
 def price_string(price):
     return format(Decimal(str(price)), "f")
 
-def action_text(direction, offset):
-    return ("买" if direction == "BUY" else "卖") + ("开" if offset == "OPEN" else "平今" if offset == "CLOSETODAY" else "平")
+def action_text(direction, offset, symbol=""):
+    if direction not in ("BUY", "SELL"):
+        return "--"
+    labels = {"OPEN": "开", "CLOSETODAY": "平今",
+              "CLOSE": "平昨" if symbol.startswith(("SHFE.", "INE.")) else "平"}
+    label = labels.get(offset)
+    return ("买" if direction == "BUY" else "卖") + label if label is not None else "--"
 
 def project_order(row):
     r = dict(row)
     q, left = r["quantity"], r["remaining"]
     valid = 0 < q and 0 <= left <= q
-    terminal = r["status"] == "FINISHED" or r.get("is_dead") is True
-    working = valid and not terminal and r["status"] == "ALIVE" and left > 0
     state = r.get("display_state") or "UNKNOWN"
-    if state == "ALIVE" and (not working or r.get("is_online") is not True or r.get("is_error") is True):
+    terminal = (r["status"] == "FINISHED" or r.get("is_dead") is True
+                or (valid and left == q and r.get("is_error") is True))
+    working = valid and not terminal and r["status"] == "ALIVE" and left > 0
+    if not valid:
+        state = "UNKNOWN"
+    elif state == "ALIVE" and (not working or left != q or r.get("is_online") is not True or r.get("is_error") is True):
+        state = "UNKNOWN"
+    elif state == "PARTIAL" and (not working or not 0 < left < q or r.get("is_error") is True):
+        state = "UNKNOWN"
+    elif state == "FILLED" and (not terminal or left != 0):
+        state = "UNKNOWN"
+    elif state == "CANCELED" and (not terminal or left != q):
+        state = "UNKNOWN"
+    elif state == "PARTIAL_CANCELED" and (not terminal or not 0 < left < q):
         state = "UNKNOWN"
     filled = q-left if valid else None
     canceled = left if valid and state in ("CANCELED","PARTIAL_CANCELED") else 0 if valid and state in ("FILLED","ALIVE","PARTIAL") else None
@@ -58,7 +74,7 @@ def project_order(row):
               "CANCELED":"撤单通知","PARTIAL_CANCELED":"撤单通知"}.get(state)
     count = filled if state in ("FILLED","PARTIAL") else canceled if state in ("CANCELED","PARTIAL_CANCELED") else q
     feedback = f"{prefix},合约:{r['symbol']},手数:{count}" if prefix and count is not None else f"委托：{r['symbol']} {label}" + (f" · {msg}" if msg else "")
-    r.update(terminal=terminal, potentiallyOpen=working, state_text=label, action_text=action_text(r["direction"],r["offset"]),
+    r.update(terminal=terminal, potentiallyOpen=working, state_text=label, action_text=action_text(r["direction"],r["offset"],r["symbol"]),
              filled_quantity=filled, canceled_quantity=canceled, rejection_reason=msg if msg and state in ("REJECTED","FINISHED") else None,
              feedback_key=f"{r['id']}|{state}|{filled}|{canceled}|{msg}", feedback_text=feedback, feedback_notice=bool(prefix))
     return r
@@ -97,7 +113,7 @@ def project_snapshot(data):
     orders = [project_order(r) for r in data.get("orders",[])]
     out["orders"] = orders
     out["working_orders"] = [r for r in orders if r["potentiallyOpen"]]
-    fills = sorted((dict(f,action_text=action_text(f["direction"],f["offset"])) for f in data.get("fills",[])),
+    fills = sorted((dict(f,action_text=action_text(f["direction"],f["offset"],f["symbol"])) for f in data.get("fills",[])),
                    key=lambda f:(f["time_ns"],f["id"]),reverse=True)
     out["fills"] = fills
     out["fill_total"] = sum(f["quantity"] for f in fills)

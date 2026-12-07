@@ -132,8 +132,15 @@ def order_state(status, quantity, remaining, message, is_error, exchange_order_i
     # SDK certainty flags are tri-state: None is not evidence of success.
     if quantity <= 0 or remaining < 0 or remaining > quantity:
         return "UNKNOWN"
+    # A positive SDK error flag is stronger than a transient ALIVE status
+    # when no fills exist. Contradictory partial/zero remainder without a
+    # terminal report must not generate a working or filled notification.
+    if is_error is True and remaining == quantity:
+        return "REJECTED"
     if is_dead is not True and status == "ALIVE":
-        return "PARTIAL" if 0 < remaining < quantity else "ALIVE"
+        if remaining == 0 or is_error is True:
+            return "UNKNOWN"
+        return "PARTIAL" if remaining < quantity else "ALIVE"
     if status != "FINISHED" and is_dead is not True:
         return "UNKNOWN"
     if remaining == 0:
