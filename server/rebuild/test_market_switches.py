@@ -43,6 +43,7 @@ class Feed:
     def __init__(self):
         self.loop = None
         self.disconnect = threading.Event()
+        self.allow_reconnect = threading.Event()
         self.registrations = []
         self.connections = 0
         self.tasks = set()
@@ -50,6 +51,10 @@ class Feed:
     def open(self, **kwargs):
         self.loop = kwargs["loop"]
         self.connections += 1
+        if self.connections > 1:
+            # Test-only barrier: observe invalidation without depending on the
+            # production recovery delay or the HTTP sampling interval.
+            assert self.allow_reconnect.wait(10), "fixture reconnect barrier not released"
         return self
 
     def create_task(self, coro):
@@ -154,6 +159,7 @@ def test_100_switches_over_http(tmp_path, monkeypatch):
                         break
                     assert time.monotonic() < deadline
                     time.sleep(.01)
+                sdk.allow_reconnect.set()
                 while True:
                     health = client.get("/health").json()["kline_cache"]
                     if health["ready"] == len(keys) and health["sdk_sessions"] == 2:
@@ -163,6 +169,7 @@ def test_100_switches_over_http(tmp_path, monkeypatch):
                 assert sorted(sdk.registrations) == sorted(keys * 2)
                 assert all(fetch(*key) == tails[key] for key in keys)
         finally:
+            sdk.allow_reconnect.set()
             web.should_exit = True
             thread.join(10)
             assert not thread.is_alive()
