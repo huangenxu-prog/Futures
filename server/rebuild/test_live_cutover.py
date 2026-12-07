@@ -810,3 +810,37 @@ def test_expired_quote_is_notice_not_local_limit_order_veto():
     draft,payload=client_v1.prepare(data,quote,dict(fields,action="open_long",close_type=""))
     assert draft["can_confirm"] and "合约已到期" in draft["notices"]
     assert payload[1:]==("DCE.m2701","BUY","OPEN",1,1950.)
+
+
+def test_quote_notice_distinguishes_scheduled_closure_from_staleness(monkeypatch):
+    from datetime import datetime, timezone, timedelta
+    tz=timezone(timedelta(hours=8))
+    day=[["09:00:00","10:15:00"],["10:30:00","11:30:00"],["13:30:00","15:00:00"]]
+    q=NS(instrument_id="CZCE.MA701",expired=False,datetime="2026-12-07 23:00:00",
+         trading_time=NS(day=day,night=[["21:00:00","23:00:00"]]),
+         ask_price1=3426.,bid_price1=3425.,last_price=3426.,price_tick=1.)
+    def now(h,m,s=0):
+        return datetime(2026,12,7,h,m,s,tzinfo=tz)
+    for h,m in [(23,58),(0,30),(10,20),(12,0),(16,0)]:
+        assert client_v1.quote_notices(q,now(h,m))==["当前非交易时间"]
+    assert client_v1.quote_notices(q,now(23,0))==["当前非交易时间"]
+    assert client_v1.quote_notices(q,now(22,0))==["报价非实时，请核对价格"]
+    q.datetime="2026-12-07 21:30:00"
+    assert client_v1.quote_notices(q,now(21,30,30))==[]
+    assert client_v1.quote_notices(q,now(20,58))==["报价非实时，请核对价格"]
+    q.trading_time={"day":day,"night":[["21:00:00","26:30:00"]]}
+    assert client_v1.quote_notices(q,now(1,0))==["报价非实时，请核对价格"]
+    assert client_v1.quote_notices(q,now(2,30))==["当前非交易时间"]
+    for schedule in (None,{},{"day":day,"night":[["bad","23:00:00"]]}, {"day":[],"night":[]}):
+        q.trading_time=schedule
+        assert client_v1.quote_notices(q,now(23,58))==["报价非实时，请核对价格"]
+    q.trading_time=NS(day=day,night=[["21:00:00","23:00:00"]])
+    original=client_v1.quote_notices
+    monkeypatch.setattr(client_v1,"quote_notices",lambda quote:original(quote,now(23,58)))
+    fields=dict(symbol="CZCE.MA701",price_mode="opponent",limit_price="",quantity="1",
+                holding_side="",change_basis="settlement")
+    data=dict(account={"available":1010.},positions=[],order_submission_enabled=True)
+    ticket=client_v1.ticket(data,q,fields)
+    draft,payload=client_v1.prepare(data,q,dict(fields,action="open_long",close_type=""))
+    assert ticket["quote_warning"]=="当前非交易时间" and draft["notices"]==["当前非交易时间"]
+    assert ticket["buy"]["enabled"] and draft["can_confirm"] and payload[5]==3426.

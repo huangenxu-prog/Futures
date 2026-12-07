@@ -143,17 +143,58 @@ def quote_price(q, mode, direction, limit):
     field = "last_price" if mode=="latest" else ("ask_price1" if (direction=="BUY")==(mode=="opponent") else "bid_price1")
     return positive(getattr(q,field,None))
 
+def outside_scheduled_session(q, now):
+    """Use SDK contract-specific day/night hours, not quote age.
+
+    This is a conservative clock-window check, not proof of exchange status
+    or holiday openings. Include a five-minute pre-open allowance for
+    auctions. Missing/malformed schedules must not be labeled closed.
+    SDK night sessions may end after 24:00 (e.g. 26:30).
+    """
+    schedule = getattr(q,"trading_time",None)
+    def field(name):
+        return schedule.get(name) if isinstance(schedule,dict) else getattr(schedule,name,None)
+    day,night=field("day"),field("night")
+    if not isinstance(day,(list,tuple)) or not day or not isinstance(night,(list,tuple)):
+        return False
+    def seconds(value):
+        if not isinstance(value,str) or not re.fullmatch(r"[0-9]{2}:[0-9]{2}:[0-9]{2}",value):
+            raise ValueError("invalid trading time")
+        h,m,s=map(int,value.split(":"))
+        if h>47 or m>59 or s>59:
+            raise ValueError("invalid trading time")
+        return h*3600+m*60+s
+    intervals=[]
+    try:
+        for interval in (*day,*night):
+            if not isinstance(interval,(list,tuple)) or len(interval)!=2:
+                return False
+            start,end=map(seconds,interval)
+            if start>=86400 or end<=start or end-start>86400:
+                return False
+            intervals.append((start,end))
+    except (TypeError,ValueError):
+        return False
+    clock=now.hour*3600+now.minute*60+now.second
+    return not any(start-300<=clock+shift<end
+                   for start,end in intervals for shift in (-86400,0,86400))
+
+
 def quote_notices(q, now=None):
     if q is None:
         return ["行情暂不可用"]
     if getattr(q,"expired",False) is True:
         return ["合约已到期"]
+    now = now or datetime.now(TZ)
+    now = now.replace(tzinfo=TZ) if now.tzinfo is None else now.astimezone(TZ)
+    if outside_scheduled_session(q,now):
+        return ["当前非交易时间"]
     stamp = getattr(q,"datetime","")
     try:
         ts = datetime.fromisoformat(stamp[:26]).replace(tzinfo=TZ)
-        age = ((now or datetime.now(TZ))-ts).total_seconds()
+        age = (now-ts).total_seconds()
         if age < 0 or age >= 60:
-            return ["报价非实时或交易暂停，请核对价格"]
+            return ["报价非实时，请核对价格"]
     except (ValueError,TypeError,AttributeError):
         return ["报价时间未知，请核对价格"]
     return []
