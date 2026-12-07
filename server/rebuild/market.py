@@ -214,6 +214,38 @@ class Snapshots:
     def session(self):
         self.sessions += 1
 
+class WakeQueue(queue.SimpleQueue):
+    """A thread-safe SDK inbox; publishing work wakes its owning event loop."""
+    def __init__(self):
+        super().__init__()
+        self.target = None
+
+    def bind(self, loop, callback):
+        self.target = (loop, callback)
+        if not self.empty():
+            self.wake()
+
+    def unbind(self):
+        self.target = None
+
+    def wake(self):
+        target = self.target
+        if target is not None:
+            loop, callback = target
+            try:
+                loop.call_soon_threadsafe(callback)
+            except RuntimeError:
+                # The next SDK connection binds again and drains retained work.
+                pass
+
+    def put(self, item, *args, **kwargs):
+        super().put(item, *args, **kwargs)
+        self.wake()
+
+    def put_nowait(self, item):
+        self.put(item)
+
+
 def collect(config, store, board, catalog, requests, quote_requests, options, option_requests, average_requests, archive, loop, stop):
     """Official asynchronous subscription pattern; no synchronous batch loop."""
     from tqsdk import TqApi, TqAuth, TqSim
@@ -223,11 +255,14 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
     wanted = set(config.keys)
     wanted_averages = set()
     exact = {s for s, _ in config.keys}
+    inboxes = (requests, quote_requests, option_requests, average_requests)
     while not stop.is_set():
         api = None
+        sdk_loop = None
         try:
             auth = json.loads(config.auth.read_text(encoding="utf-8"))
-            api = TqApi(account=TqSim(), auth=TqAuth(auth["username"], auth["password"]))
+            sdk_loop = asyncio.new_event_loop()
+            api = TqApi(account=TqSim(), auth=TqAuth(auth["username"], auth["password"]), loop=sdk_loop)
             send(store.session)
             async def watch_averages(key):
                 try:
@@ -305,7 +340,9 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
             api.create_task(refresh_catalog(api, catalog, send, configure_products))
             for symbol in sorted(exact):
                 api.create_task(watch_exact(api, catalog, symbol, send))
-            while not stop.is_set():
+            def drain_requests():
+                if stop.is_set():
+                    return
                 while True:
                     try:
                         underlying = option_requests.get_nowait()
@@ -339,11 +376,16 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                     if key not in wanted_averages:
                         wanted_averages.add(key)
                         api.create_task(watch_averages(key))
+            for inbox in inboxes:
+                inbox.bind(sdk_loop, drain_requests)
+            while not stop.is_set():
                 api.wait_update(deadline=time.time() + 0.5)
         except Exception as exc:
             for key in wanted:
                 send(store.fail, key, type(exc).__name__)
         finally:
+            for inbox in inboxes:
+                inbox.unbind()
             send(store.reset)
             send(board.reset)
             send(catalog.reset_quotes)
@@ -353,6 +395,8 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                     api.close()
                 except Exception:
                     pass
+            if sdk_loop is not None and not sdk_loop.is_closed():
+                sdk_loop.close()
         stop.wait(5)
 
 def read_archive(path,key,count,before=None):
@@ -394,19 +438,24 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT):
     serial_history = (SerialHistory(config.auth, Path(str(config.pilot_archive)+".serial-v1.sqlite3"), convert)
                       if config.serial_history else None)
     store = Snapshots(config.keys)
-    requests = queue.SimpleQueue()
-    average_requests = queue.SimpleQueue()
-    quote_requests = queue.SimpleQueue()
+    requests = WakeQueue()
+    average_requests = WakeQueue()
+    quote_requests = WakeQueue()
     quote_symbols = {s for s, _ in config.keys}
     board = QuoteBoard(tuple(sorted({product_for(s) for s, _ in config.keys})))
-    catalog = Catalog()
+    catalog = Catalog(on_replace=board.notify)
     options = OptionBook()
-    option_requests = queue.SimpleQueue()
+    option_requests = WakeQueue()
     main_warmed = set()
     async def warm_main_loop():
+        previous = None
         while True:
-            main_warm_batch(board, catalog, store.keys, main_warmed, register, config.capacity, warm_ceiling)
-            await asyncio.sleep(1)
+            changed = board.event
+            codes = frozenset(row["code"] for row in board.rows.values() if row["code"] in catalog.contracts)
+            if codes != previous:
+                main_warm_batch(board, catalog, store.keys, main_warmed, register, config.capacity, warm_ceiling)
+                previous = codes
+            await changed.wait()
     @asynccontextmanager
     async def lifespan(app):
         stop = threading.Event()
@@ -464,7 +513,9 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT):
             key = canonical, period
         except ValueError:
             raise HTTPException(400, "invalid symbol")
-        if period not in PERIODS:
+        # Native SDK accepts positive seconds up to a day, then whole days
+        # through 28 days. The UI's selectable periods are unchanged.
+        if period <= 0 or period > 28*86400 or (period > 86400 and period % 86400):
             raise HTTPException(400, "invalid period")
         return key
     def payload(symbol, period, bars):
@@ -476,7 +527,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT):
 
     @app.get("/v1/cache/warm", dependencies=[Depends(authorize)])
     async def warm(symbol: list[str] = Query(...)):
-        if not 1 <= len(symbol) <= 16:
+        if not symbol:
             raise HTTPException(400, "invalid_warm_symbols")
         try:
             codes = tuple(dict.fromkeys(normalize(code) for code in symbol))
@@ -641,7 +692,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT):
 
     @app.get("/v1/product-quotes", dependencies=[Depends(authorize)])
     async def product_quotes(product: list[str] = Query(...)):
-        if not 1 <= len(product) <= 48 or any(p not in board.products for p in product):
+        if not product or any(p not in board.products for p in product):
             raise HTTPException(400, "product_not_configured")
         return {p: board.rows[p] for p in product if p in board.rows}
 

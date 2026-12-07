@@ -61,7 +61,8 @@ def exact_row(symbol, quote):
 
 class Catalog:
     # State is owned by ASGI loop; no SDK objects cross thread boundary.
-    def __init__(self):
+    def __init__(self, on_replace=None):
+        self.on_replace = on_replace
         self.products = {}
         self.contracts = {}
         self.quotes = {}
@@ -73,6 +74,8 @@ class Catalog:
         self.contracts = contracts
         self.quotes = {s:q for s,q in self.quotes.items() if s in contracts}
         self.error = None
+        if self.on_replace is not None:
+            self.on_replace()
 
     def fail(self, name):
         self.error = name
@@ -113,14 +116,13 @@ async def discover(api):
         raise RuntimeError("empty SDK catalog")
     products, contracts = {}, {}
     ordered = sorted(allowed)
-    for offset in range(0,len(ordered),48):
-        frame = await api.query_symbol_info(ordered[offset:offset+48])
-        for item in frame.itertuples(index=False):
-            parsed = meta_row(item,allowed)
-            if parsed:
-                product, row, name = parsed
-                contracts[row["code"]] = row
-                products.setdefault(product, {"id":product,"name":name,"exchange":product.split(".")[0]})
+    frame = await api.query_symbol_info(ordered)
+    for item in frame.itertuples(index=False):
+        parsed = meta_row(item,allowed)
+        if parsed:
+            product, row, name = parsed
+            contracts[row["code"]] = row
+            products.setdefault(product, {"id":product,"name":name,"exchange":product.split(".")[0]})
     # No partial replacement of a previously complete catalog.
     if set(contracts) != allowed:
         raise RuntimeError("incomplete SDK contract metadata")

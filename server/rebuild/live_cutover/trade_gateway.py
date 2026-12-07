@@ -511,8 +511,13 @@ class Session:
                                     await task
                                 quote = self.quotes.get(payload["symbol"])
                             if action == "ticket":
-                                margins = self.margin_preview.request(payload["symbol"],quote)
-                                self.margin_preview.step(api,sdk_account)
+                                margins = {}
+                                try:
+                                    margins = self.margin_preview.request(payload["symbol"],quote)
+                                    self.margin_preview.step(api,sdk_account)
+                                except Exception as exc:
+                                    # A read-only margin failure cannot prevent a trade ticket.
+                                    audit("margin_preview_ticket_error",error_type=type(exc).__name__)
                                 result["reply"] = {"ticket":client_v1.ticket(data, quote, payload,margins)}
                                 result["status"] = 200
                             elif action == "price_step":

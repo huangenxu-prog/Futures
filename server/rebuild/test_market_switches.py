@@ -48,7 +48,7 @@ class Feed:
         self.tasks = set()
 
     def open(self, **kwargs):
-        self.loop = asyncio.new_event_loop()
+        self.loop = kwargs["loop"]
         self.connections += 1
         return self
 

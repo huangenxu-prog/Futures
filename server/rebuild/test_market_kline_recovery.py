@@ -46,3 +46,34 @@ def test_timeout_is_not_fabricated_data(tmp_path):
             assert app.state.snapshots.pending_detail()[0]["symbol"]==key[0]
             assert 2 < LIVE_STARTUP_WAIT < 25
     asyncio.run(run())
+
+def test_sdk_inbox_wakes_during_idle_wait():
+    import threading
+    from market import WakeQueue
+    inbox = WakeQueue()
+    loop = asyncio.new_event_loop()
+    ready = threading.Event()
+    consumed = threading.Event()
+    values = []
+    def drain():
+        values.append(inbox.get_nowait())
+        consumed.set()
+    async def idle():
+        inbox.bind(loop, drain)
+        ready.set()
+        await asyncio.sleep(1)
+    def owner():
+        try:
+            loop.run_until_complete(idle())
+        finally:
+            inbox.unbind()
+            loop.close()
+    worker=threading.Thread(target=owner)
+    worker.start()
+    assert ready.wait(1)
+    inbox.put("new-contract")
+    assert consumed.wait(.5)
+    assert worker.is_alive()
+    assert values == ["new-contract"]
+    worker.join(2)
+    assert not worker.is_alive()
