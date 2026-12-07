@@ -67,6 +67,7 @@ class Catalog:
         self.contracts = {}
         self.quotes = {}
         self.quote_events = {}
+        self.quote_seen = set()
         self.event = asyncio.Event()
         self.error = None
 
@@ -98,13 +99,13 @@ class Catalog:
 
         if self.quotes.get(symbol)!=previous:
             self.notify()
-        if symbol in self.quotes:
-            event = self.quote_events.pop(symbol, None)
-            if event is not None:
-                event.set()
+        self.quote_seen.add(symbol)
+        event = self.quote_events.pop(symbol, None)
+        if event is not None:
+            event.set()
 
     async def await_quote(self, symbol, timeout=2):
-        if symbol not in self.quotes:
+        if symbol not in self.quote_seen:
             event = self.quote_events.setdefault(symbol, asyncio.Event())
             try:
                 await asyncio.wait_for(event.wait(), timeout)
@@ -114,6 +115,7 @@ class Catalog:
 
     def reset_quotes(self):
         self.quotes.clear()
+        self.quote_seen.clear()
         for event in self.quote_events.values():
             event.set()
         self.quote_events.clear()

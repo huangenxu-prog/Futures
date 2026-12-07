@@ -119,3 +119,63 @@ def test_exact_and_option_quote_streams(tmp_path):
             assert all(x["code"]==(symbol if kind=="quote" else code) for x in frames)
     asyncio.run(run("quote"))
     asyncio.run(run("option"))
+
+def test_production_kline_admission_is_not_a_local_catalog_gate(tmp_path):
+    async def run():
+        key=("CZCE.MA701",900)
+        demanded=("CZCE.PX701",300)
+        app=create_app(Config((key,),"x"*32,Path("unused"),tmp_path/"db"),
+                       start_feed=False,live_wait=None,sdk_authoritative=True)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                base_url="http://test",headers={"X-Qihui-Market-Access":"x"*32}) as client:
+            pending=asyncio.create_task(client.get("/v1/klines",params=dict(symbol=demanded[0],period=demanded[1])))
+            async with asyncio.timeout(2):
+                while app.state.subscription_requests.empty():
+                    await asyncio.sleep(.001)
+            assert app.state.subscription_requests.get_nowait()==demanded
+            assert not pending.done() and not app.state.catalog.contracts
+            bar=dict(time=100,open=1.,high=2.,low=1.,close=2.,volume=10)
+            app.state.snapshots.publish(demanded,(bar,))
+            reply=await asyncio.wait_for(pending,1)
+            assert reply.status_code==200 and reply.json()["bars"]==[bar]
+            assert (await client.get("/health")).json()["kline_cache"]["startup_wait_seconds"] is None
+    asyncio.run(run())
+
+
+def test_quote_first_sdk_report_option_retry_and_disconnected_waiter():
+    from catalog import Catalog
+    from options import OptionBook
+    from market import until_disconnect
+    from fastapi import HTTPException
+    from types import SimpleNamespace
+    async def run():
+        catalog=Catalog()
+        symbol="CZCE.MA701"
+        task=asyncio.create_task(catalog.await_quote(symbol,timeout=None))
+        await asyncio.sleep(0)
+        assert not task.done()
+        catalog.quote(symbol,None)
+        assert await asyncio.wait_for(task,1) is None
+        book=OptionBook()
+        assert book.begin(symbol)
+        book.fail(symbol,"TemporaryError",True)
+        assert symbol not in book.pending and symbol in book.errors
+        assert book.begin(symbol)
+        assert symbol not in book.errors
+        closed=asyncio.Event()
+        async def operation():
+            try:
+                await asyncio.Future()
+            finally:
+                closed.set()
+        async def receive():
+            await asyncio.sleep(0)
+            return {"type":"http.disconnect"}
+        try:
+            await until_disconnect(SimpleNamespace(receive=receive),operation())
+        except HTTPException as exc:
+            assert exc.status_code==499
+        else:
+            raise AssertionError("disconnect not handled")
+        assert closed.is_set()
+    asyncio.run(run())

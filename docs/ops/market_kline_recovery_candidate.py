@@ -17,7 +17,7 @@ from contextlib import asynccontextmanager, closing
 from dataclasses import dataclass
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from quotes import QuoteBoard, product_for, watch_main
 from catalog import Catalog, refresh_catalog, watch_exact
@@ -422,7 +422,27 @@ def main_warm_batch(board, catalog, tracked, admitted, register, capacity, limit
     return added
 
 
-def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT):
+async def until_disconnect(request, operation):
+    """Cancel the HTTP waiter on disconnect; keep the shared SDK subscription."""
+    async def disconnected():
+        while True:
+            if (await request.receive())["type"] == "http.disconnect":
+                return
+    result=asyncio.create_task(operation)
+    gone=asyncio.create_task(disconnected())
+    try:
+        finished,_=await asyncio.wait((result,gone),return_when=asyncio.FIRST_COMPLETED)
+        if result in finished:
+            return result.result()
+        raise HTTPException(499,"client_disconnected")
+    finally:
+        for task in (result,gone):
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(result,gone,return_exceptions=True)
+
+
+def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_authoritative=False):
     if not config.keys or (config.capacity is not None and len(config.keys) > config.capacity):
         raise ValueError('invalid live subscription configuration')
     if config.warm_limit is not None and (config.warm_limit < 0 or (config.capacity is not None and config.warm_limit > config.capacity)):
@@ -512,9 +532,9 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT):
             key = canonical, period
         except ValueError:
             raise HTTPException(400, "invalid symbol")
-        # Native SDK accepts positive seconds up to a day, then whole days
-        # through 28 days. The UI's selectable periods are unchanged.
-        if period <= 0 or period > 28*86400 or (period > 86400 and period % 86400):
+        # TqSdk accepts positive seconds, and whole-day multiples above one day.
+        # The UI's selectable periods are unchanged.
+        if period <= 0 or (period > 86400 and period % 86400):
             raise HTTPException(400, "invalid period")
         return key
     def payload(symbol, period, bars):
@@ -532,7 +552,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT):
             codes = tuple(dict.fromkeys(normalize(code) for code in symbol))
         except ValueError:
             raise HTTPException(400, "invalid_warm_symbols")
-        if any(code not in catalog.contracts for code in codes):
+        if not sdk_authoritative and any(code not in catalog.contracts for code in codes):
             raise HTTPException(503, "contract_not_verified")
         # All-main warming owns the preheat budget; a watchlist request must
         # not crowd out the official mains. Direct chart requests remain active.
@@ -552,24 +572,27 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT):
         if key not in store.keys:
             code = key[0]
             underlying = option_underlying(code)
-            if underlying:
+            if not sdk_authoritative and underlying:
                 chain = await option_chain(underlying)
                 if not any(row["code"] == code for row in chain):
                     raise HTTPException(503, "option_not_verified")
-            elif code.startswith("KQ.m@"):
+            elif not sdk_authoritative and code.startswith("KQ.m@"):
                 if code[5:] not in catalog.products:
                     raise HTTPException(503, "product_not_verified")
-            elif code not in catalog.contracts:
+            elif not sdk_authoritative and code not in catalog.contracts:
                 raise HTTPException(503, "contract_not_verified")
             if config.capacity is not None and key not in store.keys and len(store.keys) >= config.capacity:
                 raise HTTPException(503, "pilot_capacity_reached")
             register(key)
         # Bounded startup wait; current snapshots are never discarded to
         # make room for a request. Multiple readers await the same event.
-        deadline = asyncio.get_running_loop().time() + live_wait
+        # Production waits for SDK data or an SDK error, not a gateway deadline.
+        deadline = None if live_wait is None else asyncio.get_running_loop().time() + live_wait
         while key not in store.rows:
-            remaining = deadline - asyncio.get_running_loop().time()
-            if remaining <= 0:
+            if sdk_authoritative and key in store.errors:
+                raise HTTPException(503,"kline_subscription_failed")
+            remaining = None if deadline is None else deadline - asyncio.get_running_loop().time()
+            if remaining is not None and remaining <= 0:
                 detail = "kline_subscription_failed" if key in store.errors else "kline_not_ready"
                 raise HTTPException(503, detail)
             event = store.events[key]
@@ -626,9 +649,9 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT):
         return canonical
 
     @app.get("/v1/quote", dependencies=[Depends(authorize)])
-    async def exact_quote(symbol: str):
+    async def exact_quote(symbol: str, request: Request):
         canonical=subscribe_exact(symbol)
-        row = await catalog.await_quote(canonical)
+        row = await until_disconnect(request,catalog.await_quote(canonical,timeout=None if sdk_authoritative else 2))
         if not row or canonical not in catalog.contracts:
             raise HTTPException(503, "contract_quote_unavailable")
         # Preserve requested identity: iOS checks exact equality.
@@ -666,12 +689,12 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT):
                 if not options.begin(underlying):
                     raise HTTPException(503, "option_pilot_capacity")
                 option_requests.put(underlying)
-            deadline = asyncio.get_running_loop().time() + 5
+            deadline = None if sdk_authoritative else asyncio.get_running_loop().time() + 5
             while underlying not in options.rows:
                 if underlying in options.errors:
                     raise HTTPException(503, "options_unavailable")
-                remaining = deadline - asyncio.get_running_loop().time()
-                if remaining <= 0:
+                remaining = None if deadline is None else deadline - asyncio.get_running_loop().time()
+                if remaining is not None and remaining <= 0:
                     raise HTTPException(503, "options_not_ready")
                 try:
                     await asyncio.wait_for(options.event.wait(), remaining)
@@ -680,11 +703,11 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT):
         return options.rows[underlying]
 
     @app.get("/v1/options", dependencies=[Depends(authorize)])
-    async def list_options(symbol: str):
-        return await option_chain(symbol)
+    async def list_options(symbol: str, request: Request):
+        return await until_disconnect(request,option_chain(symbol))
 
     @app.get("/v1/option-quote", dependencies=[Depends(authorize)])
-    async def option_quote(symbol: str, underlying: str):
+    async def option_quote(symbol: str, underlying: str, request: Request):
         try:
             canonical = normalize(underlying)
             root = option_underlying(symbol)
@@ -693,13 +716,13 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT):
             code = canonical + symbol[len(root):]
         except ValueError:
             raise HTTPException(400, "invalid_option")
-        for row in await option_chain(underlying):
+        for row in await until_disconnect(request,option_chain(underlying)):
             if row["code"] == code and row.get("time"):
                 return dict(row, code=symbol)
         raise HTTPException(503, "option_quote_unavailable")
 
     @app.get("/v1/stream/option-quote",response_class=EventSourceResponse,dependencies=[Depends(authorize)])
-    async def stream_option(symbol: str, underlying: str):
+    async def stream_option(symbol: str, underlying: str, request: Request):
         try:
             canonical=normalize(underlying)
             root=option_underlying(symbol)
@@ -708,7 +731,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT):
             code=canonical+symbol[len(root):]
         except ValueError:
             raise HTTPException(400,"invalid_option")
-        await option_chain(underlying)
+        await until_disconnect(request,option_chain(underlying))
         previous=None
         while True:
             event=options.event
@@ -750,7 +773,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT):
             await event.wait()
 
     @app.get("/v1/klines", dependencies=[Depends(authorize)])
-    async def klines(symbol: str, period: int, count: int = Query(100, ge=1, le=10000),
+    async def klines(symbol: str, period: int, request: Request, count: int = Query(100, ge=1, le=10000),
                      local: bool = False, ready_only: bool = False):
         key = key_for(symbol, period)
         # Legacy query flags remain read-only aliases for diagnostics.
@@ -760,7 +783,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT):
             if not rows:
                 raise HTTPException(503, "kline_not_ready")
         else:
-            await require_live(key)
+            await until_disconnect(request,require_live(key))
             rows = store.rows[key]
         return dict(payload(symbol, period, rows[-count:]), source="live")
 
@@ -826,11 +849,11 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT):
             return dict(payload(symbol,period,bars),history_status="archive_partial")
         return payload(symbol, period, bars)
 
-    async def stream_ready(symbol: str, period: int, intraday: bool = False, _=Depends(authorize)):
+    async def stream_ready(symbol: str, period: int, request: Request, intraday: bool = False, _=Depends(authorize)):
         if intraday and period != 60:
             raise HTTPException(400, "intraday requires period 60")
         key = key_for(symbol, period)
-        await require_live(key)
+        await until_disconnect(request,require_live(key))
         if intraday:
             average_requests.put(key)
         return key
@@ -862,4 +885,4 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT):
     return app
 
 def app_factory():
-    return create_app(Config.from_env())
+    return create_app(Config.from_env(),live_wait=None,sdk_authoritative=True)

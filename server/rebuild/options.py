@@ -83,7 +83,9 @@ class OptionBook:
             self.errors.pop(underlying,None)
             self.notify()
 
-    def fail(self,underlying,reason):
+    def fail(self,underlying,reason,terminal=False):
+        if terminal:
+            self.pending.discard(underlying)
         self.rows.pop(underlying,None)
         self.errors[underlying]=reason
         self.notify()
@@ -116,4 +118,5 @@ async def collect_chain(api,book,underlying,send):
     except asyncio.CancelledError:
         raise
     except Exception as exc:
-        send(book.fail,underlying,type(exc).__name__)
+        # The task has exited. The next explicit request can subscribe again.
+        send(book.fail,underlying,type(exc).__name__,True)
