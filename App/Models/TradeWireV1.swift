@@ -168,3 +168,28 @@ enum TradeWireV1 {
     static func confirm(_ id: String) -> [String:String] { ["confirmation_id": id] }
     static func cancel(_ id: String) -> [String:String] { ["id": id] }
 }
+
+
+/// Retry only connection establishment/read streams, never order submission.
+/// The first failure retries immediately; repeated short-lived connections
+/// back off even if each connection managed to send one initial frame.
+struct TradeReconnectBackoff {
+    private var failures = 0
+    private var started = 0.0
+    private var received = false
+
+    mutating func begin(now: Double = ProcessInfo.processInfo.systemUptime) {
+        started = now
+        received = false
+    }
+
+    mutating func delivered() { received = true }
+
+    mutating func failureDelay(now: Double = ProcessInfo.processInfo.systemUptime) -> Double {
+        if received && now - started >= 5 { failures = 0 }
+        failures = min(failures + 1, 7)
+        received = false
+        if failures == 1 { return 0 }
+        return min(8, 0.25 * pow(2, Double(failures - 2)))
+    }
+}
