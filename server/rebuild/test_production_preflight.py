@@ -49,3 +49,32 @@ def test_health_never_follows_redirect_with_private_key():
         server.shutdown()
         worker.join()
         server.server_close()
+
+
+def test_staging_verifies_all_files_and_rejects_drift(tmp_path):
+    import hashlib
+    import pytest
+    from server.rebuild.ops.verify_staging import MARKET,TRADE,REQUIREMENTS,verify
+    def group(paths):
+        result={}
+        for name in paths:
+            path=tmp_path/name
+            path.parent.mkdir(parents=True,exist_ok=True)
+            data=name.encode()
+            path.write_bytes(data)
+            result[name]=hashlib.sha1(("blob "+str(len(data))+"\0").encode()+data).hexdigest()
+        return result
+    manifest={"source_commit":"fixture","groups":{"market":group(MARKET),"trade":group(TRADE)},
+              "requirements":group(REQUIREMENTS)}
+    result=verify(tmp_path,manifest)
+    assert result["ok"] and result["files"]==result["verified"]==17
+    name="server/rebuild/market.py"
+    path=tmp_path/name
+    path.write_text("changed")
+    assert verify(tmp_path,manifest)["issues"]==[{"path":name,"status":"hash_mismatch"}]
+    path.unlink()
+    path.symlink_to(tmp_path/"server/rebuild/quotes.py")
+    assert verify(tmp_path,manifest)["issues"]==[{"path":name,"status":"missing_or_symlink"}]
+    manifest["groups"]["market"].pop(name)
+    with pytest.raises(ValueError,match="incomplete dependency"):
+        verify(tmp_path,manifest)
