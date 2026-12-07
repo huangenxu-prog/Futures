@@ -16,6 +16,9 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
     monkeypatch.setattr(sdk,"MAINTENANCE",threading.Event())
     monkeypatch.setattr(sdk,"AUTO_RECOVERY_PAUSED",threading.Event())
     calls,orders,tasks=[],{},[]
+    def unexpected_full_scan(*args,**kwargs):
+        raise AssertionError("periodic full ledger reconciliation must not run on SDK thread")
+    monkeypatch.setattr(sdk.OrderIntentLedger,"reconcile_snapshot",unexpected_full_scan)
     q = NS(ask_price1=2001.,bid_price1=1999.,last_price=2000.,price_tick=1.,
            datetime=datetime.now(client_v1.TZ).strftime("%Y-%m-%d %H:%M:%S"),
            pre_settlement=1980.,open=1990.,volume_multiple=10,expired=False)
@@ -142,6 +145,24 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
         assert ticket(dict(fields,price_mode="latest"))["sell"]["price"]==2000
         assert ticket(dict(fields,price_mode="limit",limit_price="1950"))["buy"]["price"]==1950
         assert not ticket(dict(fields,quantity="1.2"))["buy"]["enabled"]
+        # The owner sees an invalidated snapshot between its first read and
+        # the authoritative post-quote read. No stale ticket or draft escapes.
+        original_read=sdk.Session.read
+        for action,body in (("ticket",fields),("prepare",dict(fields,action="open_long",close_type=""))):
+            owner_reads=[]
+            def invalidate_after_first_read(self):
+                if threading.get_ident()==self.worker.ident:
+                    owner_reads.append(1)
+                    if len(owner_reads)==2:
+                        return None
+                return original_read(self)
+            with monkeypatch.context() as patch:
+                patch.setattr(sdk.Session,"read",invalidate_after_first_read)
+                response=c.post(base+action,headers=auth,json=body)
+                assert response.status_code==503,response.text
+                assert len(owner_reads)==2
+        assert not sdk.SESSION.drafts
+        assert not [x for x in calls if x[0]=="insert"]
         step=c.post(base+"price_step",headers=auth,json=dict(fields,delta="1"))
         assert float(step.json()["limit_price"])==2001
         d=prepare(fields,"open_long")
@@ -558,3 +579,16 @@ def test_margin_reply_for_invalidated_settlement_is_not_cached():
     q.expired=True
     assert preview.request(q.instrument_id,q)=={}
     assert not preview.wanted and not preview.cache
+
+
+def test_expired_quote_is_notice_not_local_limit_order_veto():
+    data=dict(account={"available":1000.},positions=[],order_submission_enabled=True)
+    fields=dict(symbol="DCE.m2701",price_mode="limit",limit_price="1950",quantity="1",
+                holding_side="",change_basis="settlement")
+    quote=NS(expired=True,price_tick=1.,last_price=2000.)
+    t=client_v1.ticket(data,quote,fields)
+    assert t["quote_warning"]=="合约已到期"
+    assert t["buy"]["enabled"] and t["buy"]["price"]==1950.
+    draft,payload=client_v1.prepare(data,quote,dict(fields,action="open_long",close_type=""))
+    assert draft["can_confirm"] and "合约已到期" in draft["notices"]
+    assert payload[1:]==("DCE.m2701","BUY","OPEN",1,1950.)
