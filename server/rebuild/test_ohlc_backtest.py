@@ -88,7 +88,8 @@ def test_cancel_protection_before_next_broker_cycle(side,break_even):
 @pytest.mark.parametrize("side,entry,exit_price,net",[(1,104.,108.,36.),(-1,102.,110.,-84.)])
 def test_actual_slipped_prices_and_fees_reconcile(side,entry,exit_price,net):
     req=fixture(signals=[Signal(long=i==1 and side==1,short=i==1 and side==-1) for i in range(7)])
-    req.parameters=req.parameters.model_copy(update={"slippageTicks":1})
+    # Keep protection out of the fixture price range to test final-open slippage.
+    req.parameters=req.parameters.model_copy(update={"slippageTicks":1,"stopRisk":200.})
     result=run(req)
     trade=result["trades"][0]
     assert trade["entry"]==pytest.approx(entry)
@@ -121,3 +122,15 @@ def test_gap_stop_can_exceed_planned_risk():
     assert trade["reason"]=="止损"
     assert -trade["net"]>trade["plannedRisk"]
     assert trade["net"]==pytest.approx((85.-103.)*10-4)
+
+
+def test_short_stop_with_slippage_before_final_open():
+    req=fixture(signals=[Signal(short=i==1) for i in range(7)])
+    req.parameters=req.parameters.model_copy(update={"slippageTicks":1})
+    result=run(req)
+    trade=result["trades"][0]
+    assert trade["entry"]==pytest.approx(102.)
+    assert trade["exit"]==pytest.approx(111.)
+    assert trade["reason"]=="止损"
+    assert trade["exitIndex"]<len(req.bars)-1
+    assert trade["net"]==pytest.approx(-94.)
