@@ -11,6 +11,30 @@ from fastapi.testclient import TestClient
 from server.rebuild.live_cutover import client_v1, trade_gateway as sdk
 from server.rebuild.live_cutover.production_trade import create_app
 
+def test_cancel_owner_thread_terminal_and_partial_states():
+    calls = []
+    api = NS(cancel_order=lambda oid: calls.append(oid))
+    def row(status, left, **flags):
+        return NS(exchange_id="DCE", instrument_id="m2701", direction="BUY",
+                  offset="OPEN", limit_price=2000., volume_orign=3,
+                  volume_left=left, status=status, last_msg=flags.pop("message", ""),
+                  insert_date_time=1, **flags)
+    orders = {"filled": row("FINISHED", 0), "rejected": row("FINISHED", 3, is_error=True),
+              "dead": row("ALIVE", 2, is_dead=True), "empty": row("ALIVE", 0),
+              "unknown": row("UNKNOWN", 3),
+              "canceled": row("FINISHED", 3, message="撤单成功"),
+              "partcancel": row("FINISHED", 2, message="部成部撤"),
+              "partial": row("ALIVE", 2), "working": row("ALIVE", 3)}
+    for oid in ("missing", "filled", "rejected", "dead", "empty", "unknown"):
+        assert sdk.cancel_status(api, orders, oid) == 409
+    for oid in ("canceled", "partcancel"):
+        assert sdk.cancel_status(api, orders, oid) == 200
+    assert calls == []
+    for oid in ("partial", "working"):
+        assert sdk.cancel_status(api, orders, oid) == 200
+    assert calls == ["partial", "working"]
+
+
 def test_galaxy_live_api(monkeypatch,tmp_path):
     monkeypatch.setattr(sdk,"SESSION",None)
     monkeypatch.setattr(sdk,"MAINTENANCE",threading.Event())
@@ -194,6 +218,9 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
             time.sleep(.02)
         assert snapshot["orders"][0]["state_text"]=="已撤"
         assert snapshot["orders"][0]["canceled_quantity"]==1
+        assert c.post(base+"cancel",headers=auth,json={"id":d["order_id"]}).status_code==200
+        assert c.post(base+"cancel",headers=auth,json={"id":"unknown-order"}).status_code==409
+        assert len([x for x in calls if x[0]=="cancel"])==1
         opt=dict(fields,symbol="DCE.m2701-C-2000")
         assert "权利金" in ticket(opt)["funding_text"]
         assert confirm(prepare(opt,"open_short")).status_code==200

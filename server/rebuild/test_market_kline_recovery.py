@@ -90,7 +90,7 @@ def test_exact_and_option_quote_streams(tmp_path):
         catalog.replace({"CZCE.MA":{}},{symbol:{"month":"2701"}})
         def publish(price):
             if kind=="quote":
-                catalog.quote(symbol,dict(code=symbol,time="2026-12-07 10:00:00",last=price))
+                catalog.quote(symbol,dict(code=symbol,month="2701",time="2026-12-07 10:00:00",last=price))
             else:
                 book.publish(symbol,[dict(code=code,side="CALL",strike=2500.,time="2026-12-07 10:00:00",last=price)])
         book.begin(symbol)
