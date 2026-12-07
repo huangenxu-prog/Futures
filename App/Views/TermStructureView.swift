@@ -8,6 +8,7 @@ struct TermStructureView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("qihui.change.basis.v1") private var basis = "settlement"
     @State private var period = 0
+    @State private var analysisTab = 0
     @State private var contracts: [MarketDataService.ContractQuote] = []
     @State private var history: [String: [MarketBar]] = [:]
     @State private var dailyFallback: [String: MarketBar] = [:]
@@ -80,7 +81,17 @@ struct TermStructureView: View {
     var body: some View {
         NavigationStack {
             GeometryReader { geo in
-                structureContent(columnWidth: max(55, (geo.size.width - 84) / 5))
+                VStack(spacing: 8) {
+                    Picker("深度分析", selection: $analysisTab) {
+                        Text("期限结构").tag(0)
+                        Text("龙虎榜").tag(1)
+                    }.pickerStyle(.segmented).padding(.horizontal, 8)
+                    if analysisTab == 0 {
+                        structureContent(columnWidth: max(55, (geo.size.width - 84) / 5))
+                    } else {
+                        ContractRankingView(symbol: symbol)
+                    }
+                }
             }
             .background(MarketPalette.background)
             .navigationTitle(pageTitle)
@@ -91,8 +102,8 @@ struct TermStructureView: View {
                         .accessibilityLabel("返回")
                 }
             }
-            .task(id: "\(period)-\(scenePhase)") {
-                guard scenePhase == .active else { return }
+            .task(id: "\(period)-\(scenePhase)-\(analysisTab)") {
+                guard scenePhase == .active, analysisTab == 0 else { return }
                 await load(period)
             }
         }.tint(MarketPalette.accent)
@@ -301,4 +312,120 @@ struct TermStructureView: View {
         }
     }
 
+}
+
+private struct ContractRankingView: View {
+    let symbol: String
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var kind = "LONG"
+    @State private var latest = true
+    @State private var selected = Date()
+    @State private var retry = 0
+    @State private var result: MarketDataService.RankingResult?
+    @State private var loading = false
+    @State private var failed = false
+
+    private var calendar: Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "Asia/Shanghai") ?? .current
+        return c
+    }
+    private var day: String? {
+        guard !latest else { return nil }
+        let parts = calendar.dateComponents([.year, .month, .day], from: selected)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+    private var dateRange: ClosedRange<Date> {
+        let now = calendar.startOfDay(for: Date())
+        return (calendar.date(byAdding: .day, value: -365, to: now) ?? now)...(calendar.date(byAdding: .day, value: 1, to: now)?.addingTimeInterval(-1) ?? Date())
+    }
+    private var visibleResult: MarketDataService.RankingResult? {
+        guard let result, result.kind == kind,
+              day == nil || result.date == day || result.rows.isEmpty else { return nil }
+        return result
+    }
+    var body: some View {
+        VStack(spacing: 8) {
+            Picker("排名类别", selection: $kind) {
+                Text("多头").tag("LONG")
+                Text("空头").tag("SHORT")
+                Text("成交").tag("VOLUME")
+            }.pickerStyle(.segmented)
+            HStack {
+                Button(latest ? "最新交易日" : "查询最新") { latest = true; retry += 1 }
+                    .foregroundStyle(MarketPalette.accent)
+                Spacer()
+                DatePicker("历史", selection: $selected, in: dateRange, displayedComponents: .date)
+                    .labelsHidden().environment(\.calendar, calendar).environment(\.timeZone, calendar.timeZone)
+                    .onChange(of: selected) { _, _ in latest = false }
+                Button("查询") { latest = false; retry += 1 }
+                    .foregroundStyle(MarketPalette.accent)
+            }.font(.system(size: 13))
+            Text(visibleResult?.date.map { "交易日 " + $0 + " · 盘后数据" } ?? "交易所公布的盘后排名")
+                .font(.caption).foregroundStyle(MarketPalette.muted)
+            if loading {
+                ProgressView().controlSize(.small)
+                Spacer()
+            } else if failed {
+                Text("龙虎榜暂不可用").foregroundStyle(MarketPalette.muted)
+                Button("重试") { retry += 1 }.foregroundStyle(MarketPalette.accent)
+                Spacer()
+            } else if let value = visibleResult, !value.rows.isEmpty {
+                table(value.rows)
+            } else {
+                Text("暂无该交易日排名数据").font(.caption).foregroundStyle(MarketPalette.muted)
+                Spacer()
+            }
+        }
+        .padding(.horizontal, 8)
+        .task(id: "\(symbol)-\(kind)-\(day ?? "latest")-\(retry)-\(scenePhase)") {
+            guard scenePhase == .active else { return }
+            await load()
+        }
+    }
+    private func table(_ rows: [MarketDataService.RankingRow]) -> some View {
+        let total = rows.reduce(0) { $0 + $1.quantity }
+        let changes = rows.compactMap(\.change)
+        return ScrollView {
+            VStack(spacing: 0) {
+                line("排名", "期货公司", kind == "VOLUME" ? "成交量" : "持仓量", "增减", color: MarketPalette.muted)
+                    .background(MarketPalette.raised)
+                ForEach(rows) { row in
+                    line(String(row.rank), row.broker, row.quantity.formatted(), signed(row.change), color: MarketPalette.ink, change: row.change)
+                    Divider()
+                }
+                line("合计", "榜单\(rows.count)家", total.formatted(), signed(changes.count == rows.count ? changes.reduce(0, +) : nil), color: MarketPalette.ink)
+                    .background(MarketPalette.raised)
+            }
+        }
+    }
+    private func signed(_ n: Int?) -> String {
+        guard let n else { return "--" }
+        return (n > 0 ? "+" : "") + n.formatted()
+    }
+    private func line(_ rank: String, _ broker: String, _ quantity: String, _ delta: String, color: Color, change: Int? = nil) -> some View {
+        HStack(spacing: 5) {
+            Text(rank).frame(width: 34, alignment: .leading)
+            Text(broker).frame(maxWidth: .infinity, alignment: .leading)
+            Text(quantity).monospacedDigit().frame(width: 78, alignment: .trailing)
+            Text(delta).monospacedDigit().frame(width: 75, alignment: .trailing)
+                .foregroundStyle(change.map { $0 > 0 ? MarketPalette.up : ($0 < 0 ? MarketPalette.down : color) } ?? color)
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(color)
+        .padding(.horizontal, 4).frame(minHeight: 32)
+    }
+    @MainActor private func load() async {
+        let requestedKind = kind, requestedDay = day
+        loading = true; failed = false; result = nil
+        defer { if !Task.isCancelled { loading = false } }
+        do {
+            let value = try await MarketDataService.contractRanking(symbol: symbol, kind: requestedKind, day: requestedDay)
+            guard !Task.isCancelled, kind == requestedKind, day == requestedDay else { return }
+            result = value
+        } catch {
+            guard !Task.isCancelled, kind == requestedKind, day == requestedDay else { return }
+            failed = true
+        }
+    }
 }

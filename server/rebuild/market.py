@@ -26,6 +26,8 @@ from catalog import Catalog, refresh_catalog, watch_exact
 from options import OptionBook, collect_chain, option_underlying
 from history import Archive
 from cold_history import ColdHistory
+from ranking import RankingService, FIELDS, parse_day, CHINA
+from datetime import datetime, timedelta
 from serial_history import SerialHistory, current_live_bars, exact_future, MAX_DEPTH
 
 PERIODS = frozenset((60, 180, 300, 600, 900, 1800, 3600, 7200, 86400, 604800))
@@ -487,6 +489,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
         raise ValueError("serial history requires separate pilot archive")
     serial_history = (SerialHistory(config.auth, Path(str(config.pilot_archive)+".serial-v1.sqlite3"), convert)
                       if config.serial_history else None)
+    ranking = RankingService(config.history_auth or config.auth)
     store = Snapshots(config.keys)
     requests = WakeQueue()
     average_requests = WakeQueue()
@@ -686,6 +689,29 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
             quote_symbols.add(canonical)
             quote_requests.put(canonical)
         return canonical, month
+
+    @app.get("/v1/ranking", dependencies=[Depends(authorize)])
+    async def contract_ranking(symbol: str, kind: str = "LONG", day: str | None = None):
+        try:
+            canonical = normalize(symbol)
+            selected = parse_day(day) if day is not None else None
+        except ValueError:
+            raise HTTPException(400, "invalid_ranking_request")
+        if kind not in FIELDS:
+            raise HTTPException(400, "invalid_ranking_kind")
+        today = datetime.now(CHINA).date()
+        if selected is not None and not today - timedelta(days=366) <= selected <= today:
+            raise HTTPException(400, "invalid_ranking_date")
+        meta = catalog.contracts.get(canonical)
+        if meta is None or not meta.get("month"):
+            raise HTTPException(503, "contract_unavailable")
+        if symbol != canonical and symbol[-4:] != meta["month"]:
+            raise HTTPException(400, "contract_delivery_changed")
+        try:
+            result = await asyncio.wait_for(ranking.get(canonical, kind, selected), timeout=40)
+        except Exception:
+            raise HTTPException(503, "ranking_unavailable")
+        return dict(result, symbol=symbol)
 
     @app.get("/v1/quote", dependencies=[Depends(authorize)])
     async def exact_quote(symbol: str, request: Request):

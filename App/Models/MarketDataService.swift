@@ -198,6 +198,36 @@ enum MarketDataService {
         }
     }
 
+    struct RankingRow: Decodable, Identifiable, Sendable {
+        let rank: Int
+        let broker: String
+        let quantity: Int
+        let change: Int?
+        var id: Int { rank }
+    }
+
+    struct RankingResult: Decodable, Sendable {
+        let symbol: String
+        let kind: String
+        let date: String?
+        let rows: [RankingRow]
+    }
+
+    static func contractRanking(symbol: String, kind: String, day: String?) async throws -> RankingResult {
+        var items = [URLQueryItem(name: "symbol", value: symbol), URLQueryItem(name: "kind", value: kind)]
+        if let day { items.append(URLQueryItem(name: "day", value: day)) }
+        let url = try baseURL().appendingPathComponent("v1/ranking").appending(queryItems: items)
+        let (data, response) = try await httpSession.data(for: authorizedRequest(url: url, timeoutInterval: 45))
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw MarketDataError.invalidResponse }
+        let value = try JSONDecoder().decode(RankingResult.self, from: data)
+        guard value.symbol == symbol, value.kind == kind,
+              value.rows.isEmpty || (value.date != nil && (day == nil || value.date == day)),
+              value.rows.count <= 20, Set(value.rows.map(\.rank)).count == value.rows.count,
+              value.rows.allSatisfy({ (1...20).contains($0.rank) && $0.quantity >= 0 })
+        else { throw MarketDataError.invalidResponse }
+        return value
+    }
+
     struct ContractQuote: Decodable, Identifiable, Sendable {
         let code: String
         let month: String
