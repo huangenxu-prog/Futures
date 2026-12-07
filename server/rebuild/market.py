@@ -30,6 +30,7 @@ from serial_history import SerialHistory, current_live_bars, exact_future
 PERIODS = frozenset((60, 180, 300, 600, 900, 1800, 3600, 7200, 86400, 604800))
 SYMBOL = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+[0-9]{3,4}")
 
+LIVE_STARTUP_WAIT = 18.0  # within the frozen client's 25s HTTP timeout
 WARM_PERIODS = (900, 1800, 3600, 7200, 86400)
 MAIN_WARM_PERIODS = (1800, 900, 300, 3600, 7200, 86400)
 MAIN_WARM_BATCH = 6
@@ -144,12 +145,29 @@ class Snapshots:
         self.averages = {}
         self.events = {key: asyncio.Event() for key in keys}
         self.errors = {}
+        self.pending_since = {key: time.monotonic() for key in keys}
+        self.phases = {key: 'queued' for key in keys}
         self.sessions = 0
 
     def add(self, key):
         if key not in self.keys:
             self.keys.add(key)
             self.events[key] = asyncio.Event()
+            self.pending_since[key] = time.monotonic()
+            self.phases[key] = "queued"
+
+    def mark(self, key, phase):
+        if key not in self.rows:
+            self.pending_since.setdefault(key,time.monotonic())
+            self.phases[key] = phase
+
+    def pending_detail(self):
+        now = time.monotonic()
+        return [{"symbol":key[0],"period":key[1],"phase":self.phases.get(key,"queued"),
+                 "pending_ms":int((now-self.pending_since.get(key,now))*1000),
+                 "error":self.errors.get(key)}
+                for key in sorted(self.keys-self.rows.keys(),
+                                  key=lambda k:self.pending_since.get(k,now))[:30]]
 
     def publish(self, key, bars):
         previous = self.last_time.get(key)
@@ -163,6 +181,8 @@ class Snapshots:
         self.rows[key] = bars
         self.last_time[key] = bars[-1]["time"]
         self.errors.pop(key, None)
+        self.pending_since.pop(key,None)
+        self.phases.pop(key,None)
         self.notify(key)
 
     def publish_averages(self, key, values):
@@ -179,11 +199,13 @@ class Snapshots:
     def invalidate(self, key):
         self.rows.pop(key, None)
         self.averages.pop(key, None)
+        self.mark(key,"invalidated")
         self.notify(key)
 
     def fail(self, key, error):
         self.errors[key] = error
         self.invalidate(key)
+        self.mark(key,"retry_wait")
 
     def reset(self):
         for key in self.keys:
@@ -222,18 +244,22 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                     # Missing Tick permission must not stop the price series.
                     send(store.publish_averages, key, {})
 
-            async def watch(key):
+            async def watch_once(key):
                 saved_tail = None
+                send(store.mark,key,"await_serial")
                 try:
                     serial = await api.get_kline_serial(key[0], duration_seconds=key[1], data_length=1200)
                     async def refresh():
                         nonlocal saved_tail
                         if not api.is_serial_ready(serial):
                             send(store.invalidate, key)
+                            send(store.mark,key,"serial_not_ready")
                             return
                         bars = (current_live_bars(key[0], serial, convert)
                                 if config.serial_history else convert(serial))
                         send(store.publish, key, bars)
+                        if not bars:
+                            send(store.mark,key,"validated_window_empty")
                         if len(bars)>1 and bars[-1]["time"]!=saved_tail:
                             try:
                                 # SQLite may wait on a writer lock; never run
@@ -247,8 +273,22 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                         await refresh()
                         async for _ in updates:
                             await refresh()
-                except Exception as exc:
-                    send(store.fail, key, type(exc).__name__)
+                except Exception:
+                    raise
+            async def watch(key):
+                # One supervised task per key; exceptions cannot leave a
+                # permanently tracked but abandoned subscription.
+                while not stop.is_set():
+                    try:
+                        await watch_once(key)
+                        if stop.is_set():
+                            return
+                        raise RuntimeError("subscription_stream_ended")
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:
+                        send(store.fail,key,type(exc).__name__)
+                        await asyncio.sleep(2)
             for key in wanted:
                 api.create_task(watch(key))
             for key in wanted_averages:
@@ -339,7 +379,7 @@ def main_warm_batch(board, catalog, tracked, admitted, register, capacity, limit
     return added
 
 
-def create_app(config, *, start_feed=True):
+def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT):
     if not config.keys or (config.capacity is not None and len(config.keys) > config.capacity):
         raise ValueError('invalid live subscription configuration')
     if config.warm_limit is not None and (config.warm_limit < 0 or (config.capacity is not None and config.warm_limit > config.capacity)):
@@ -476,18 +516,21 @@ def create_app(config, *, start_feed=True):
             register(key)
         # Bounded startup wait; current snapshots are never discarded to
         # make room for a request. Multiple readers await the same event.
-        deadline = asyncio.get_running_loop().time() + 2.0
+        deadline = asyncio.get_running_loop().time() + live_wait
         while key not in store.rows:
-            if key in store.errors:
-                raise HTTPException(503, "kline_subscription_failed")
             remaining = deadline - asyncio.get_running_loop().time()
             if remaining <= 0:
-                raise HTTPException(503, "kline_not_ready")
+                detail = "kline_subscription_failed" if key in store.errors else "kline_not_ready"
+                raise HTTPException(503, detail)
             event = store.events[key]
             try:
                 await asyncio.wait_for(event.wait(), timeout=remaining)
             except asyncio.TimeoutError:
-                raise HTTPException(503, "kline_not_ready")
+                # Recheck rows at the timeout boundary; a valid publication
+                # may have arrived on the same event-loop turn.
+                if key not in store.rows:
+                    detail = "kline_subscription_failed" if key in store.errors else "kline_not_ready"
+                    raise HTTPException(503, detail)
 
     @app.get("/health", dependencies=[Depends(authorize)])
     async def health():
@@ -496,7 +539,8 @@ def create_app(config, *, start_feed=True):
                 "max_live_series": config.capacity, "warm_ceiling": warm_ceiling,
                 "warm_all_main": config.warm_all_main, "main_warmed": len(main_warmed),
                 "sdk_sessions": store.sessions, "errors": len(store.errors),
-                "serial_history_enabled": serial_history is not None},
+                "serial_history_enabled": serial_history is not None,
+                "pending": store.pending_detail(), "startup_wait_seconds": live_wait},
                 "quote_feed": {"products": len(board.rows), "expected_products": len(board.products)},
                 "catalog": {"products": len(catalog.products), "contracts": len(catalog.contracts),
                             "exact_quotes": len(catalog.quotes), "error": catalog.error}}

@@ -536,7 +536,7 @@ def test_official_history_import(tmp_path):
 
 def test_ios_favorite_warm_and_interactive_instruments(tmp_path):
     app = create_app(Config((KEY,), ACCESS, Path("unused"), tmp_path/"db", capacity=7),
-                     start_feed=False)
+                     start_feed=False, live_wait=.05)
     store = app.state.snapshots
     with TestClient(app, headers=HEADERS) as client:
         client.portal.call(app.state.catalog.replace, {"CZCE.MA": {}}, {KEY[0]: {}})
