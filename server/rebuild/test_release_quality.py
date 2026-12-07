@@ -63,6 +63,79 @@ def test_exact_settlement_source_and_missing_values():
             assert "settlement" not in row
 
 
+def test_exact_quote_rejects_reused_delivery_identity(tmp_path, monkeypatch):
+    async def run():
+        # Use the same year window as normalize, without a fixed test date.
+        year = market.time.gmtime(market.time.time() + 8 * 3600).tm_year + 1
+        month = f"{year % 100:02d}01"
+        reused = f"{(year + 10) % 100:02d}01"
+        symbol = "CZCE.MA" + month[1:]
+        alias = "CZCE.MA" + month
+        app = market.create_app(market.Config(((symbol, 900),), "x"*32, Path("unused"), tmp_path/"db"),
+                                start_feed=False)
+        catalog = app.state.catalog
+        def publish(delivery, price):
+            catalog.replace({"CZCE.MA":{}}, {symbol:dict(code=symbol,month=delivery,priceTick=1.,volumeMultiple=10.)})
+            catalog.quote(symbol,dict(code=symbol,month=delivery,time=f"{year}-01-01 10:00:00",last=price))
+        publish(month,2500.)
+        headers={"X-Qihui-Market-Access":"x"*32}
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url="http://fixture",headers=headers) as client:
+            reply=await client.get("/v1/quote",params={"symbol":alias})
+            assert reply.status_code==200 and reply.json()["month"]==month and reply.json()["code"]==alias
+            original=market.until_disconnect
+            async def rollover(request,operation):
+                result=await original(request,operation)
+                publish(reused,2600.)
+                return result
+            with monkeypatch.context() as patch:
+                patch.setattr(market,"until_disconnect",rollover)
+                reply=await client.get("/v1/quote",params={"symbol":symbol})
+                assert reply.status_code==503 and reply.json()["detail"]=="contract_delivery_changed"
+            reply=await client.get("/v1/quote",params={"symbol":alias})
+            assert reply.status_code==503 and reply.json()["detail"]=="contract_delivery_changed"
+            reply=await client.get("/v1/quote",params={"symbol":symbol})
+            assert reply.status_code==200 and reply.json()["month"]==reused
+    asyncio.run(run())
+
+
+def test_exact_stream_stops_on_delivery_rollover(tmp_path):
+    import json
+    async def run():
+        symbol="CZCE.MA701"
+        app=market.create_app(market.Config(((symbol,900),),"x"*32,Path("unused"),tmp_path/"db"),start_feed=False)
+        catalog=app.state.catalog
+        def publish(month,price):
+            catalog.replace({"CZCE.MA":{}},{symbol:dict(code=symbol,month=month)})
+            catalog.quote(symbol,dict(code=symbol,month=month,time="2026-12-07 10:00:00",last=price))
+        publish("2701",2500.)
+        frames=[]
+        async def wrapped(scope,receive,send):
+            async def observe(message):
+                await send(message)
+                if message["type"]=="http.response.body":
+                    for line in message.get("body",b"").splitlines():
+                        if line.startswith(b"data:"):
+                            frames.append(json.loads(line[5:]))
+                            if len(frames)==1:
+                                publish("3701",2600.)
+            await app(scope,receive,observe)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=wrapped),base_url="http://fixture",
+                headers={"X-Qihui-Market-Access":"x"*32}) as client:
+            reply=await asyncio.wait_for(client.get("/v1/stream/quote",params={"symbol":symbol}),3)
+            assert reply.status_code==200
+            assert [(r["month"],r["last"]) for r in frames]==[("2701",2500.)]
+    asyncio.run(run())
+
+
+def test_fractional_delivery_identity_is_not_rounded():
+    q=SimpleNamespace(datetime="2026-12-07 10:00:00",delivery_year=2027.5,delivery_month=1,
+                      last_price=2500.,price_tick=1.,volume_multiple=10.)
+    assert exact_row("CZCE.MA701",q) is None
+    q.delivery_year=2027
+    q.delivery_month=1.5
+    assert exact_row("CZCE.MA701",q) is None
+
+
 def test_removed_contract_cannot_reenter_cache_from_late_callback():
     symbol = "CZCE.MA701"
     catalog = Catalog()

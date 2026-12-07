@@ -660,23 +660,31 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
             canonical = normalize(symbol)
         except ValueError:
             raise HTTPException(400, "invalid_contract")
-        if canonical not in catalog.contracts:
+        meta = catalog.contracts.get(canonical)
+        if meta is None or not meta.get("month"):
             raise HTTPException(503, "contract_quote_unavailable")
+        month = meta["month"]
+        # A four-digit CZCE request explicitly names the delivery year.
+        # Do not relabel a reused three-digit code as a different year.
+        if symbol != canonical and symbol[-4:] != month:
+            raise HTTPException(503, "contract_delivery_changed")
         if canonical not in quote_symbols:
             if config.capacity is not None and len(quote_symbols) >= config.capacity:
                 raise HTTPException(503, "quote_capacity_reached")
             quote_symbols.add(canonical)
             quote_requests.put(canonical)
-        return canonical
+        return canonical, month
 
     @app.get("/v1/quote", dependencies=[Depends(authorize)])
     async def exact_quote(symbol: str, request: Request):
-        canonical=subscribe_exact(symbol)
+        canonical, month=subscribe_exact(symbol)
         await until_disconnect(request,catalog.await_quote(canonical,timeout=None if sdk_authoritative else 2))
         row = catalog.quotes.get(canonical)
         meta = catalog.contracts.get(canonical)
         if meta is None:
             raise HTTPException(503, "contract_quote_unavailable")
+        if meta.get("month") != month or (row is not None and row.get("month") != month):
+            raise HTTPException(503, "contract_delivery_changed")
         if not row:
             # Static verified exchange metadata is independent of live prices.
             # Never invent a timestamp, last price or order-book values.
@@ -690,14 +698,16 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
 
     @app.get("/v1/stream/quote",response_class=EventSourceResponse,dependencies=[Depends(authorize)])
     async def stream_exact(symbol: str):
-        canonical=subscribe_exact(symbol)
+        canonical, month=subscribe_exact(symbol)
         previous=None
         while True:
             event=catalog.event
             meta=catalog.contracts.get(canonical)
-            if meta is None:
+            if meta is None or meta.get("month") != month:
                 return
             row=catalog.quotes.get(canonical)
+            if row is not None and row.get("month") != month:
+                return
             if row is None and previous is not None:
                 return  # explicit disconnect instead of pretending stale prices are live
             if row is not None:

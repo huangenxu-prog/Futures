@@ -35,6 +35,7 @@ def board_row(code, quote):
     stamp = getattr(quote, "datetime", "")
     if not (isinstance(stamp, str) and stamp and finite(year) and finite(month)
             and 2000 <= year <= 2099 and 1 <= month <= 12
+            and int(year) == year and int(month) == month
             and not getattr(quote, "expired", False)):
         return None
     result = dict(code=code, month=f"{int(year)%100:02d}{int(month):02d}", time=stamp)
