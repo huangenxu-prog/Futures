@@ -155,13 +155,13 @@ def validate_order(body):
     price = float(raw_price)
     if not isinstance(oid, str) or not re.fullmatch(r"[a-f0-9]{32}", oid):
         raise ValueError("invalid id")
-    if not isinstance(symbol, str) or not re.fullmatch(r"(SHFE|INE|DCE|CZCE|GFEX|CFFEX)\.[A-Za-z]+[0-9]{3,4}([CP][0-9]+(?:\.[0-9]+)?|-[CP]-[0-9]+(?:\.[0-9]+)?)?", symbol):
+    if not isinstance(symbol, str) or not symbol.partition(".")[0] or not symbol.partition(".")[2]:
         raise ValueError("invalid symbol")
     if direction not in ("BUY", "SELL") or offset not in ("OPEN", "CLOSE", "CLOSETODAY"):
         raise ValueError("invalid direction or offset")
     if offset == "CLOSETODAY" and symbol.split(".")[0] not in ("SHFE", "INE"):
         raise ValueError("invalid close today")
-    if quantity <= 0 or not math.isfinite(price) or not 0 < price:
+    if quantity <= 0 or not math.isfinite(price):
         raise ValueError("invalid price or volume")
     return oid, symbol, direction, offset, quantity, price
 
@@ -409,6 +409,7 @@ class Session:
         self.stop = threading.Event()
         self.ready = threading.Event()
         self.data_lock = threading.Lock()
+        self.subscribers = set()
         self.data = None
         self.commands = queue.Queue()
         self.command_dispatch = None
@@ -439,12 +440,30 @@ class Session:
             async def load():
                 try:
                     self.quotes[symbol] = await api.get_quote(symbol)
+                    self.notify_updates()
                 except Exception as exc:
                     audit("quote_subscribe_error", symbol=symbol, error_type=type(exc).__name__)
                 finally:
                     self.quote_tasks.pop(symbol, None)
             self.quote_tasks[symbol] = api.create_task(load())
         return self.quotes.get(symbol)
+
+    def subscribe_updates(self, loop, event):
+        with self.data_lock:
+            self.subscribers.add((loop,event))
+
+    def unsubscribe_updates(self, loop, event):
+        with self.data_lock:
+            self.subscribers.discard((loop,event))
+
+    def notify_updates(self):
+        with self.data_lock:
+            listeners=tuple(self.subscribers)
+        for loop,event in listeners:
+            try:
+                loop.call_soon_threadsafe(event.set)
+            except RuntimeError:
+                self.unsubscribe_updates(loop,event)
 
     def wake_commands(self):
         # Called under LOCK; SDK objects stay on the SDK owner loop.
@@ -505,11 +524,12 @@ class Session:
                             result["status"] = 503
                         else:
                             quote = self.watch_quote(api, payload["symbol"])
-                            if quote is None:
+                            if quote is None and (action == "price_step" or payload["price_mode"] != "limit"):
                                 task = self.quote_tasks.get(payload["symbol"])
                                 if task is not None:
                                     await task
                                 quote = self.quotes.get(payload["symbol"])
+                            data = client_v1.project_snapshot(self.read()) or data
                             if action == "ticket":
                                 margins = {}
                                 try:
@@ -579,6 +599,7 @@ class Session:
                         self.sdk_update_monotonic = time.monotonic()
                 # Preview has its own deadline and flow control, never blocks
                 # the normal wait_update or the live order command queue.
+                before_margins=dict(self.margin_preview.cache)
                 try:
                     self.margin_preview.step(api,sdk_account,updated=updated)
                 except Exception as exc:
@@ -586,7 +607,8 @@ class Session:
                     self.margin_preview.finish(api,None,time.monotonic())
                     audit("margin_preview_disabled",error_type=type(exc).__name__)
                 phase = "build_snapshot"
-                if data is None or (updated and any(api.is_changing(obj) for obj in (account, positions, orders, fills))):
+                snapshot_changed = data is None or (updated and any(api.is_changing(obj) for obj in (account, positions, orders, fills)))
+                if snapshot_changed:
                     data = snapshot(account, positions, orders, fills)
                     if data is not None:
                         data["simulation_orders"] = False
@@ -595,6 +617,9 @@ class Session:
                     with self.data_lock:
                         self.data = data
                         self.snapshot_monotonic = time.monotonic() if data is not None else None
+                if (snapshot_changed or before_margins != self.margin_preview.cache
+                        or (updated and any(api.is_changing(q) for q in self.quotes.values()))):
+                    self.notify_updates()
                 if data is not None:
                     if not self.ready.is_set():
                         progress("initial_snapshot_ready")
@@ -628,6 +653,7 @@ class Session:
             with self.data_lock:
                 self.data = None
             self.ready.set()
+            self.notify_updates()
             if api is not None:
                 try:
                     self.margin_preview.step(api,sdk_account,stopping=True)

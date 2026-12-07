@@ -15,7 +15,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.sse import EventSourceResponse, ServerSentEvent
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
@@ -137,8 +138,7 @@ def create_app(access, ledger_path, *, audit_path=None):
             else:
                 s = sdk.SESSION = sdk.Session(body.username,password,body.broker_account,broker_password)
             del password, broker_password
-        if not s.ready.wait(60):
-            raise HTTPException(503)
+        s.ready.wait()  # native SDK completion or worker termination
         with sdk.LOCK:
             if sdk.MAINTENANCE.is_set() or s is not sdk.SESSION or s.stop.is_set():
                 raise HTTPException(503)
@@ -147,6 +147,7 @@ def create_app(access, ledger_path, *, audit_path=None):
             data = current(s)
             s.token = secrets.token_urlsafe(32)
             s.drafts.clear()
+            s.notify_updates()
             s.last_access = time.monotonic()
             sdk.AUTO_RECOVERY_PAUSED.clear()
             return {"token":s.token,"snapshot":data}
@@ -166,17 +167,11 @@ def create_app(access, ledger_path, *, audit_path=None):
                 raise HTTPException(409)
             sdk.AUTO_RECOVERY_PAUSED.set()
             s.stop.set()
+            s.notify_updates()
         return {}
 
-    # Unconfirmed tickets are short-lived and scoped to the authorized session.
-    # Completed/attempted confirmations remain cached for that session, including
-    # uncertain outcomes. The durable intent ledger prevents replay on restart.
-    DRAFT_TTL = 600
-
-    def prune_drafts(s, now):
-        for key, record in list(s.drafts.items()):
-            if record["attempt"] is None and now > record["expires"]:
-                del s.drafts[key]
+    # Drafts are session-scoped. No extra wall-clock expiry.
+    # Confirmation remains explicit and preserves the exact prepared payload.
 
     def enqueue(s, action, payload):
         # Caller holds LOCK; SDK objects are accessed only by its owner thread.
@@ -188,19 +183,14 @@ def create_app(access, ledger_path, *, audit_path=None):
 
     def wait(attempt):
         done,result = attempt
-        if not done.wait(8):
-            with sdk.LOCK:
-                if not done.is_set():
-                    if not result.get("started"):
-                        result["abandoned"] = True
-                    raise HTTPException(503)
+        done.wait()  # worker releases waiters on completion or termination
         status = result.get("status",503)
         if status != 200:
             raise HTTPException(status)
         return result
 
     def read_event(action, fields, authorization):
-        if not client_v1.SYMBOL.fullmatch(fields["symbol"]):
+        if not fields["symbol"].partition(".")[0] or not fields["symbol"].partition(".")[2]:
             raise HTTPException(400)
         with sdk.LOCK:
             if sdk.MAINTENANCE.is_set():
@@ -214,16 +204,65 @@ def create_app(access, ledger_path, *, audit_path=None):
             if authenticated(authorization) is not s or sdk.MAINTENANCE.is_set():
                 raise HTTPException(503)
             if action == "prepare" and result.get("draft_payload") is not None:
-                now = time.monotonic()
-                prune_drafts(s,now)
                 public = result["reply"]["draft"]
-                s.drafts[public["id"]] = {"payload":result["draft_payload"],"expires":now+DRAFT_TTL,
-                                           "attempt":None}
+                s.drafts[public["id"]] = {"payload":result["draft_payload"],"attempt":None}
         return result["reply"]
 
     @app.post("/v1/trade/ticket")
     def ticket(body: Ticket, authorization: str = Header(default="")):
         return read_event("ticket",body.model_dump(),authorization)
+
+    def stream_session(authorization: str = Header(default="")):
+        with sdk.LOCK:
+            return authenticated(authorization), authorization
+
+    async def updates(session, authorization, read, *, snapshot=False):
+        loop=asyncio.get_running_loop()
+        event=asyncio.Event()
+        session.subscribe_updates(loop,event)
+        previous=None
+        try:
+            while True:
+                event.clear()
+                with sdk.LOCK:
+                    if (session is not sdk.SESSION or session.stop.is_set()
+                            or not equal(authorization,"Bearer "+session.token)):
+                        return
+                try:
+                    payload=await asyncio.to_thread(read)
+                except HTTPException as exc:
+                    if exc.status_code in (401,403,503):
+                        return
+                    raise
+                # Timestamp ages are diagnostics, not changes in broker data.
+                comparable=payload
+                if snapshot:
+                    comparable={"snapshot":{k:v for k,v in payload["snapshot"].items()
+                                if k not in ("snapshot_age_ms","sdk_update_age_ms")}}
+                if comparable != previous:
+                    yield ServerSentEvent(data=payload)
+                    previous=comparable
+                await event.wait()
+        finally:
+            session.unsubscribe_updates(loop,event)
+
+    @app.get("/v1/trade/stream/snapshot",response_class=EventSourceResponse)
+    async def stream_snapshot(identity=Depends(stream_session)):
+        session,authorization=identity
+        def read():
+            with sdk.LOCK:
+                if authenticated(authorization) is not session:
+                    raise HTTPException(401)
+                return {"snapshot":current(session)}
+        async for event in updates(session,authorization,read,snapshot=True):
+            yield event
+
+    @app.post("/v1/trade/stream/ticket",response_class=EventSourceResponse)
+    async def stream_ticket(body: Ticket,identity=Depends(stream_session)):
+        session,authorization=identity
+        fields=body.model_dump()
+        async for event in updates(session,authorization,lambda:read_event("ticket",fields,authorization)):
+            yield event
 
     @app.post("/v1/trade/price_step")
     def price_step(body: PriceStep, authorization: str = Header(default="")):
@@ -240,7 +279,6 @@ def create_app(access, ledger_path, *, audit_path=None):
                 raise HTTPException(503)
             s = authenticated(authorization)
             now = time.monotonic()
-            prune_drafts(s,now)
             record = s.drafts.get(body.confirmation_id)
             if record is None:
                 raise HTTPException(409)

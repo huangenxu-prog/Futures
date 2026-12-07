@@ -109,7 +109,7 @@ def project_snapshot(data):
 
 def quote_price(q, mode, direction, limit):
     if mode == "limit":
-        return positive(limit)
+        return finite(limit)
     if q is None:
         return None
     field = "last_price" if mode=="latest" else ("ask_price1" if (direction=="BUY")==(mode=="opponent") else "bid_price1")
@@ -196,7 +196,7 @@ def ticket(data, q, fields, margins=None):
     preferred = fields["holding_side"] if fields["holding_side"] in sides else sides[0] if len(sides)==1 else None
     opt = quote_is_option(q,symbol)
     notices = quote_notices(q)
-    valid = n is not None and q is not None and getattr(q,"expired",False) is not True and data.get("order_submission_enabled") is True
+    valid = n is not None and (q is not None or mode=="limit") and data.get("order_submission_enabled") is True
     def button(direction, title, enabled=True):
         price = quote_price(q,mode,direction,fields["limit_price"])
         return {"title":title,"price":price,"enabled":bool(valid and enabled and price is not None)}

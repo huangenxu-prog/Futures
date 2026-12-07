@@ -173,10 +173,9 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
         sent=[x[1] for x in calls if x[0]=="insert"]
         assert len(sent)==4 and sent[-1]["offset"]=="CLOSETODAY"
         assert sent[-1]["direction"]=="SELL" and sent[-1]["volume"]==2
-        expired=prepare(fields,"open_long")
+        persistent=prepare(fields,"open_long")
         with sdk.LOCK:
-            sdk.SESSION.drafts[expired["id"]]["expires"]=time.monotonic()-1
-        assert confirm(expired).status_code==409
+            assert "expires" not in sdk.SESSION.drafts[persistent["id"]]
         assert len([x for x in calls if x[0]=="insert"])==4
         # Rotation of a session token invalidates its unconfirmed drafts.
         old_draft=prepare(fields,"open_long")
@@ -320,3 +319,30 @@ def test_czce_option_margin_is_broker_reference_only():
     assert result["funding_text"]=="权利金 310.00"
     assert result["sell_capacity_text"]=="—"
     assert result["buy"]["enabled"] and result["sell"]["enabled"]
+
+def test_sdk_event_subscription_and_limit_without_quote():
+    async def exercise():
+        s=object.__new__(sdk.Session)
+        s.data_lock=threading.Lock()
+        s.subscribers=set()
+        loop=asyncio.get_running_loop()
+        a,b=asyncio.Event(),asyncio.Event()
+        s.subscribe_updates(loop,a)
+        s.subscribe_updates(loop,b)
+        await asyncio.to_thread(s.notify_updates)
+        await asyncio.wait_for(asyncio.gather(a.wait(),b.wait()),1)
+        s.unsubscribe_updates(loop,a)
+        a.clear()
+        b.clear()
+        await asyncio.to_thread(s.notify_updates)
+        await asyncio.wait_for(b.wait(),1)
+        assert not a.is_set()
+        s.unsubscribe_updates(loop,b)
+        assert not s.subscribers
+    asyncio.run(exercise())
+    fields=dict(symbol="DCE.m2701",price_mode="limit",limit_price="1950",quantity="1",
+                holding_side="",change_basis="settlement")
+    data=dict(account={"available":1000.},positions=[],order_submission_enabled=True)
+    result=client_v1.ticket(data,None,fields)
+    assert result["buy"]["enabled"] and result["buy"]["price"]==1950
+    assert result["funding_text"]=="--"
