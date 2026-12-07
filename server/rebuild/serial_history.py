@@ -225,26 +225,28 @@ class SerialHistory:
         # owner thread. Same identity shares its load; a deeper request may
         # need a second load after the earlier one completes.
         while True:
-            future=self.pending.get(key)
-            if future is None:
+            pending=self.pending.get(key)
+            if pending is None:
                 future=asyncio.get_running_loop().run_in_executor(
                     self.pool,self.load,symbol,period,month,requested)
-                self.pending[key]=future
+                pending=(future,requested)
+                self.pending[key]=pending
                 def finished(done):
-                    if self.pending.get(key) is done:
+                    current=self.pending.get(key)
+                    if current is not None and current[0] is done:
                         self.pending.pop(key,None)
                     if not done.cancelled():
                         done.exception()
                 future.add_done_callback(finished)
-                await asyncio.shield(future)
-                found=await asyncio.to_thread(self.cache.read,key,before,count,requested,fresh=True)
-                if found is None:
-                    raise ValueError("history_boundary_outside_serial")
-                return found
+            future,loaded_depth=pending
             await asyncio.shield(future)
             found=await asyncio.to_thread(self.cache.read,key,before,count,requested,fresh=True)
             if found is not None:
                 return found
+            # A shared load at sufficient depth is just as authoritative as
+            # our own. Do not open another SDK session for the same miss.
+            if loaded_depth>=requested:
+                raise ValueError("history_boundary_outside_serial")
 
     async def close(self):
         # Running jobs own their SDK lifetime and close it in finally.
