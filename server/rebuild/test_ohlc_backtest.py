@@ -83,3 +83,41 @@ def test_cancel_protection_before_next_broker_cycle(side,break_even):
     assert r["trades"][0]["exitIndex"]==3
     assert r["trades"][0]["reason"]=="信号平仓"
     assert r["final"]==pytest.approx(r["initial"]+sum(t["net"] for t in r["trades"]))
+
+
+@pytest.mark.parametrize("side,entry,exit_price,net",[(1,104.,108.,36.),(-1,102.,110.,-84.)])
+def test_actual_slipped_prices_and_fees_reconcile(side,entry,exit_price,net):
+    req=fixture(signals=[Signal(long=i==1 and side==1,short=i==1 and side==-1) for i in range(7)])
+    req.parameters=req.parameters.model_copy(update={"slippageTicks":1})
+    result=run(req)
+    trade=result["trades"][0]
+    assert trade["entry"]==pytest.approx(entry)
+    assert trade["exit"]==pytest.approx(exit_price)
+    assert trade["fees"]==pytest.approx(4.)
+    assert trade["net"]==pytest.approx(net)
+    assert result["final"]==pytest.approx(req.parameters.initial+net)
+    assert result["equity"][-1]==pytest.approx(result["final"])
+
+
+@pytest.mark.parametrize("side",[1,-1])
+def test_entry_bar_touch_reported_without_inventing_intrabar_fill(side):
+    req=fixture(signals=[Signal(long=i==1 and side==1,short=i==1 and side==-1) for i in range(7)])
+    req.bars[2]=Bar(time=req.bars[2].time,open=103.,high=120.,low=85.,close=103.)
+    req.parameters=req.parameters.model_copy(update={"targetR":0.})
+    result=run(req)
+    assert result["entryBarProtectionTouches"]==1
+    trade=result["trades"][0]
+    assert trade["entryIndex"]==2
+    assert trade["exitIndex"]>2
+    assert "Entry bars touching inactive protection: 1" in result["note"]
+
+
+def test_gap_stop_can_exceed_planned_risk():
+    req=fixture()
+    req.bars[3]=Bar(time=req.bars[3].time,open=85.,high=90.,low=80.,close=87.)
+    result=run(req)
+    trade=result["trades"][0]
+    assert trade["exit"]==pytest.approx(85.)
+    assert trade["reason"]=="止损"
+    assert -trade["net"]>trade["plannedRisk"]
+    assert trade["net"]==pytest.approx((85.-103.)*10-4)
