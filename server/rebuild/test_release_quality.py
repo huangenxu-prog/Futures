@@ -61,3 +61,41 @@ def test_exact_settlement_source_and_missing_values():
             assert row["settlement"] == 2490.
         else:
             assert "settlement" not in row
+
+
+def test_removed_contract_cannot_reenter_cache_from_late_callback():
+    symbol = "CZCE.MA701"
+    catalog = Catalog()
+    meta = dict(code=symbol, month="2701")
+    row = dict(meta, time="2026-12-07 10:00:00", last=2500.)
+    catalog.replace({}, {symbol: meta})
+    catalog.quote(symbol, row)
+    catalog.replace({}, {})
+    catalog.quote(symbol, row)
+    assert symbol not in catalog.quotes
+    assert symbol not in catalog.quote_seen
+    catalog.replace({}, {symbol: meta})
+    assert symbol not in catalog.quotes
+    assert symbol not in catalog.quote_seen
+    catalog.quote(symbol, row)
+    assert catalog.quotes[symbol] == row
+
+
+def test_initial_quote_readiness_requires_matching_delivery_identity():
+    symbol = "CZCE.MA701"
+    catalog = Catalog()
+    old = dict(code=symbol, month="2701", time="2026-12-07 10:00:00", last=2500.)
+    catalog.quote(symbol, old)
+    assert symbol in catalog.quote_seen
+    catalog.replace({}, {symbol: dict(code=symbol, month="3701")})
+    assert symbol not in catalog.quotes
+    assert symbol not in catalog.quote_seen
+    catalog.quote(symbol, dict(code=symbol, time="2036-12-07 10:00:00", last=2600.))
+    assert symbol not in catalog.quotes
+    assert symbol not in catalog.quote_seen
+    catalog.quote(symbol, dict(old, code="CZCE.MA705", month="3701"))
+    assert symbol not in catalog.quote_seen
+    fresh = dict(old, month="3701", time="2036-12-07 10:00:00", last=2600.)
+    catalog.quote(symbol, fresh)
+    assert catalog.quotes[symbol] == fresh
+    assert symbol in catalog.quote_seen

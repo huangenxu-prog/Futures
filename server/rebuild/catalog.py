@@ -65,6 +65,7 @@ class Catalog:
         self.on_replace = on_replace
         self.products = {}
         self.contracts = {}
+        self.catalog_initialized = False
         self.quotes = {}
         self.quote_events = {}
         self.quote_seen = set()
@@ -79,9 +80,16 @@ class Catalog:
     def replace(self, products, contracts):
         retained = {symbol for symbol, meta in contracts.items()
                     if symbol not in self.contracts or self.contracts[symbol].get("month") == meta.get("month")}
+        # A quote can arrive before initial discovery. Do not carry its
+        # readiness into a catalog with a different delivery identity.
+        retained.difference_update(
+            code for code, row in self.quotes.items()
+            if code in contracts and row.get("month") != contracts[code].get("month")
+        )
         self.quote_seen.intersection_update(retained)
         self.products = products
         self.contracts = contracts
+        self.catalog_initialized = True
         self.quotes = {
             code: row for code, row in self.quotes.items()
             if code in contracts and row.get("month") == contracts[code].get("month")
@@ -98,8 +106,15 @@ class Catalog:
 
     def quote(self, symbol, row):
         meta = self.contracts.get(symbol)
-        if row is not None and meta is not None and row.get("month", meta.get("month")) != meta.get("month"):
+        # Initial SDK subscriptions may publish before discovery. Once the
+        # directory is authoritative, reject callbacks for removed contracts.
+        if self.catalog_initialized and meta is None:
             return
+        if row is not None:
+            if row.get("code") != symbol:
+                return
+            if meta is not None and row.get("month") != meta.get("month"):
+                return
         previous=self.quotes.get(symbol)
         if row is None:
             self.quotes.pop(symbol,None)
