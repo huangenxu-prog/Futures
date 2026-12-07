@@ -731,8 +731,8 @@ def test_all_main_warm_five_periods_and_capacity():
         assert k not in tracked
         tracked.add(k)
         added.append(k)
-    assert main_warm_batch(board,catalog,tracked,admitted,register,1024,534)==6
-    assert all(p==1800 for _,p in added)
+    assert main_warm_batch(board,catalog,tracked,admitted,register,1024,534)==440
+    assert all(p==1800 for _,p in added[:88])
     for _ in range(100):
         main_warm_batch(board,catalog,tracked,admitted,register,1024,534)
     assert admitted == {(s,p) for s in codes for p in MAIN_WARM_PERIODS}

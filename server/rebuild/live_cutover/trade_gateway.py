@@ -1,5 +1,6 @@
 
 """Single-owner Galaxy live trading gateway; official SDK is the account and order authority."""
+import asyncio
 import hmac
 from . import client_v1
 from .margin_preview import MarginPreview
@@ -410,6 +411,7 @@ class Session:
         self.data_lock = threading.Lock()
         self.data = None
         self.commands = queue.Queue()
+        self.command_dispatch = None
         self.quotes = {}
         self.quote_tasks = {}
         self.drafts = {}
@@ -444,8 +446,16 @@ class Session:
             self.quote_tasks[symbol] = api.create_task(load())
         return self.quotes.get(symbol)
 
+    def wake_commands(self):
+        # Called under LOCK; SDK objects stay on the SDK owner loop.
+        if self.command_dispatch is not None:
+            loop, dispatch = self.command_dispatch
+            loop.call_soon_threadsafe(dispatch)
+
     def run(self, username, password, broker_password):
         api = None
+        sdk_loop = None
+        active = {}
         started = time.monotonic()
         phase = "import_sdk"
         def progress(name):
@@ -461,7 +471,8 @@ class Session:
             auth = TqAuth(username, password)
             password = None
             phase = progress("create_api")
-            api = TqApi(sdk_account, auth=auth)
+            sdk_loop = asyncio.new_event_loop()
+            api = TqApi(sdk_account, auth=auth, loop=sdk_loop)
             self.margin_preview.configure(api,sdk_account)
             phase = progress("get_account")
             account = api.get_account()
@@ -472,73 +483,90 @@ class Session:
             phase = progress("get_trade")
             fills = api.get_trade()
             phase = progress("wait_update")
-            profit_tracker = None  # live account profit comes from the SDK; inferred per-fill profit not validated
-            reconciliation = None
-            next_reconcile = 0.0
-            while not self.stop.is_set():
-                try:
-                    action, payload, done, result = self.commands.get_nowait()
-                except queue.Empty:
-                    pass
-                else:
-                    with LOCK:
-                        if result.get("abandoned"):
-                            self.inflight -= 1
-                            done.set()
-                            continue
-                        result["started"] = True
-                    try:
-                        if self.mode != "live":
-                            result["status"] = 403
-                        elif action == "order":
-                            oid, symbol, direction, offset, qty, price = payload
-                            audit("order_attempt", id=oid, symbol=symbol, direction=direction,
-                                  offset=offset, quantity=qty, price=price)
-                            result["status"] = self.submit_order(api, orders, payload, positions)
-                        elif action in ("ticket", "prepare", "price_step"):
-                            data = client_v1.project_snapshot(self.read())
-                            if data is None:
-                                result["status"] = 503
-                            else:
-                                quote = self.watch_quote(api, payload["symbol"])
-                                if action == "ticket":
-                                    underlying = self.margin_preview.option_underlying(payload["symbol"],quote)
-                                    underlying_quote = self.watch_quote(api,underlying) if underlying else None
-                                    margins = self.margin_preview.request(payload["symbol"],quote,underlying_quote=underlying_quote)
-                                    result["reply"] = {"ticket":client_v1.ticket(data, quote, payload,margins)}
-                                    result["status"] = 200
-                                elif action == "price_step":
-                                    price = client_v1.step(quote, payload)
-                                    result["status"] = 200 if price is not None else 409
-                                    result["reply"] = {"limit_price":price}
-                                else:
-                                    public, order_payload = client_v1.prepare(data, quote, payload)
-                                    if order_payload is not None:
-                                        oid,symbol,direction,offset,n,price = order_payload
-                                        order_payload = validate_order(dict(id=oid,symbol=symbol,direction=direction,offset=offset,quantity=n,price=price))
-                                    result["reply"] = {"draft":public}
-                                    result["draft_payload"] = order_payload
-                                    result["status"] = 200
-                        elif action == "cancel":
-                            audit("cancel_attempt", id=payload)
-                            order = orders.get(payload)
-                            if order is None or order.status != "ALIVE":
-                                result["status"] = 409
-                            else:
-                                api.cancel_order(order)
-                                result["status"] = 200
-                        else:
-                            result["status"] = 400
-                    except Exception as exc:
-                        result["status"] = 503
-                        audit("command_exception", action=action, error_type=type(exc).__name__)
-                    finally:
-                        if action in ("order", "cancel"):
-                            audit("command_result", action=action, id=payload[0] if action == "order" else payload,
-                                  status=result.get("status", 503))
-                        with LOCK:
-                            self.inflight -= 1
+            async def process_command(action, payload, done, result):
+                with LOCK:
+                    if result.get("abandoned"):
+                        self.inflight -= 1
+                        active.pop(id(result),None)
                         done.set()
+                        return
+                    result["started"] = True
+                try:
+                    if self.mode != "live":
+                        result["status"] = 403
+                    elif action == "order":
+                        oid, symbol, direction, offset, qty, price = payload
+                        audit("order_attempt", id=oid, symbol=symbol, direction=direction,
+                              offset=offset, quantity=qty, price=price)
+                        result["status"] = self.submit_order(api, orders, payload, positions)
+                    elif action in ("ticket", "prepare", "price_step"):
+                        data = client_v1.project_snapshot(self.read())
+                        if data is None:
+                            result["status"] = 503
+                        else:
+                            quote = self.watch_quote(api, payload["symbol"])
+                            if quote is None:
+                                task = self.quote_tasks.get(payload["symbol"])
+                                if task is not None:
+                                    await task
+                                quote = self.quotes.get(payload["symbol"])
+                            if action == "ticket":
+                                margins = self.margin_preview.request(payload["symbol"],quote)
+                                self.margin_preview.step(api,sdk_account)
+                                result["reply"] = {"ticket":client_v1.ticket(data, quote, payload,margins)}
+                                result["status"] = 200
+                            elif action == "price_step":
+                                price = client_v1.step(quote, payload)
+                                result["status"] = 200 if price is not None else 409
+                                result["reply"] = {"limit_price":price}
+                            else:
+                                public, order_payload = client_v1.prepare(data, quote, payload)
+                                if order_payload is not None:
+                                    oid,symbol,direction,offset,n,price = order_payload
+                                    order_payload = validate_order(dict(id=oid,symbol=symbol,direction=direction,offset=offset,quantity=n,price=price))
+                                result["reply"] = {"draft":public}
+                                result["draft_payload"] = order_payload
+                                result["status"] = 200
+                    elif action == "cancel":
+                        audit("cancel_attempt", id=payload)
+                        api.cancel_order(payload)
+                        result["status"] = 200
+                    else:
+                        result["status"] = 400
+                except Exception as exc:
+                    result["status"] = 503
+                    audit("command_exception", action=action, error_type=type(exc).__name__)
+                finally:
+                    if action in ("order", "cancel"):
+                        audit("command_result", action=action, id=payload[0] if action == "order" else payload,
+                              status=result.get("status", 503))
+                    with LOCK:
+                        if not done.is_set():
+                            self.inflight -= 1
+                            active.pop(id(result),None)
+                            done.set()
+            def dispatch_commands():
+                # Native SDK tasks run even while wait_update awaits network data.
+                while not self.stop.is_set():
+                    try:
+                        command = self.commands.get_nowait()
+                    except queue.Empty:
+                        return
+                    active[id(command[3])] = command
+                    coro = process_command(*command)
+                    try:
+                        api.create_task(coro)
+                    except Exception:
+                        coro.close()
+                        with LOCK:
+                            active.pop(id(command[3]),None)
+                            command[3]["status"] = 503
+                            self.inflight -= 1
+                            command[2].set()
+            with LOCK:
+                self.command_dispatch = (sdk_loop, dispatch_commands)
+            data = None
+            while not self.stop.is_set():
                 phase = "wait_update"
                 updated = api.wait_update(deadline=time.time() + 0.5)
                 if updated:
@@ -553,28 +581,15 @@ class Session:
                     self.margin_preview.finish(api,None,time.monotonic())
                     audit("margin_preview_disabled",error_type=type(exc).__name__)
                 phase = "build_snapshot"
-                data = snapshot(account, positions, orders, fills)
-                if profit_tracker is not None:
-                    try:
-                        profit_tracker.update(api, data)
-                    except Exception as exc:
-                        profit_tracker.previous = None
-                        profit_tracker.pending.clear()
-                        audit("close_profit_exception", error_type=type(exc).__name__)
-                if data is not None:
-                    data["simulation_orders"] = False
-                    data["trade_mode"] = self.mode
-                    data["order_submission_enabled"] = self.mode == "live"
-                if data is not None and ORDER_LEDGER is not None:
-                    now = time.monotonic()
-                    if now >= next_reconcile:
-                        reconciliation = ORDER_LEDGER.reconcile_snapshot(self.ledger_namespace(), data["orders"])
-                        audit("order_snapshot_reconciliation", **reconciliation)
-                        next_reconcile = now + 30
-                    data["order_reconciliation"] = reconciliation
-                with self.data_lock:
-                    self.data = data
-                    self.snapshot_monotonic = time.monotonic() if data is not None else None
+                if data is None or (updated and any(api.is_changing(obj) for obj in (account, positions, orders, fills))):
+                    data = snapshot(account, positions, orders, fills)
+                    if data is not None:
+                        data["simulation_orders"] = False
+                        data["trade_mode"] = self.mode
+                        data["order_submission_enabled"] = self.mode == "live"
+                    with self.data_lock:
+                        self.data = data
+                        self.snapshot_monotonic = time.monotonic() if data is not None else None
                 if data is not None:
                     if not self.ready.is_set():
                         progress("initial_snapshot_ready")
@@ -588,7 +603,14 @@ class Session:
         finally:
             audit("session_end")
             with LOCK:
+                self.command_dispatch = None
                 self.stop.set()
+                for _,_,done,result in active.values():
+                    if not done.is_set():
+                        result["status"] = 503
+                        self.inflight -= 1
+                        done.set()
+                active.clear()
                 # No command can be admitted after stop is set under LOCK.
                 while True:
                     try:
@@ -607,6 +629,8 @@ class Session:
                     api.close()
                 except Exception:
                     pass
+            if sdk_loop is not None and not sdk_loop.is_closed():
+                sdk_loop.close()
 
     def ledger_namespace(self):
         identity = "TqAccount:Y银河期货:" + self.broker_account

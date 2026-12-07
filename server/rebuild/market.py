@@ -33,7 +33,7 @@ SYMBOL = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+[0-9]{3,4}")
 LIVE_STARTUP_WAIT = 18.0  # within the frozen client's 25s HTTP timeout
 WARM_PERIODS = (1800, 300, 3600, 900, 86400)
 MAIN_WARM_PERIODS = WARM_PERIODS
-MAIN_WARM_BATCH = 6
+MAIN_WARM_BATCH = None
 PRODUCT = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+")
 
 def normalize(symbol):
@@ -371,7 +371,7 @@ def main_warm_batch(board, catalog, tracked, admitted, register, capacity, limit
             if limit is not None and len(admitted) >= limit:
                 return added
             if key not in tracked:
-                if (capacity is not None and len(tracked) >= capacity) or added >= batch:
+                if (capacity is not None and len(tracked) >= capacity) or (batch is not None and added >= batch):
                     return added
                 register(key)
                 added += 1

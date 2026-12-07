@@ -20,7 +20,8 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
            datetime=datetime.now(client_v1.TZ).strftime("%Y-%m-%d %H:%M:%S"),
            pre_settlement=1980.,open=1990.,volume_multiple=10,expired=False)
     class API:
-        def __init__(self,account,auth):
+        def __init__(self,account,auth,loop):
+            self.loop=loop
             assert account==("Y银河期货","fixture","fixture-pass")
             assert auth==("fixture-user","fixture-auth")
             self.owner=threading.get_ident()
@@ -42,12 +43,11 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
             return q
         def create_task(self,coro):
             assert threading.get_ident()==self.owner
-            tasks.append(coro)
-            return coro
+            return self.loop.create_task(coro)
         def wait_update(self,deadline):
-            while tasks: asyncio.run(tasks.pop(0))
-            time.sleep(.01)
+            self.loop.run_until_complete(asyncio.sleep(.01))
             return True
+        def is_changing(self,*args): return True
         def insert_order(self,**kw):
             assert threading.get_ident()==self.owner
             calls.append(("insert",kw))
@@ -56,9 +56,10 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
                 direction=kw["direction"],offset=kw["offset"],limit_price=kw["limit_price"],
                 volume_orign=kw["volume"],volume_left=kw["volume"],status="ALIVE",
                 last_msg="",insert_date_time=1,exchange_order_id="fixture-exchange",is_online=True)
-        def cancel_order(self,order):
+        def cancel_order(self,order_id):
             assert threading.get_ident()==self.owner
             calls.append(("cancel",))
+            order=orders[order_id]
             order.status="FINISHED";order.last_msg="撤单成功"
         def close(self): calls.append(("close",))
     monkeypatch.setitem(sys.modules,"tqsdk",NS(TqApi=API,TqAccount=lambda *a:a,TqAuth=lambda *a:a))
@@ -241,26 +242,20 @@ def test_margin_preview_is_read_only_and_directional():
     assert p.request("DCE.m2701",q,now=.5)=={}
     response.update(instrument_id="m2701",pre_margin=2370.9)
     p.step(api,account,updated=True,now=1)
-    assert packets[-1]["instrument_id"]==""
-    assert p.request("DCE.m2701",q,now=1)=={"BUY":2370.9}
-    p.step(api,account,now=1.5)
-    assert len(packets)==2
-    p.step(api,account,now=2.2)
+    assert packets[-2]["instrument_id"]==""
     assert packets[-1]["direction"]=="SELL"
-    p.step(api,account,updated=True,now=2.5)
-    assert p.request("DCE.m2701",q,now=2.5)=={"BUY":2370.9}
+    assert p.request("DCE.m2701",q,now=1)=={"BUY":2370.9}
+    p.step(api,account,updated=True,now=1.1)
     response.update(direction="SELL",pre_margin=2500.)
-    p.step(api,account,updated=True,now=3)
-    assert p.request("DCE.m2701",q,now=3)=={"BUY":2370.9,"SELL":2500.}
-    # Expired cached results and stale matching replies are never accepted.
-    p.request("DCE.m2701",q,now=125)
-    p.step(api,account,now=125)
-    p.step(api,account,now=130.1,updated=False)
-    p.request("DCE.m2701",q,now=131)
-    p.step(api,account,now=131.3)
-    p.step(api,account,updated=True,now=131.5)
-    assert p.request("DCE.m2701",q,now=131.5)=={}
-    p.step(api,account,stopping=True,now=132)
+    p.step(api,account,updated=True,now=1.2)
+    assert p.request("DCE.m2701",q,now=999)=={"BUY":2370.9,"SELL":2500.}
+    assert len(packets)==4
+    q.pre_settlement=2001.
+    assert p.request(q.instrument_id,q,now=1000)=={}
+    p.step(api,account,now=1000)
+    p.step(api,account,now=1005.1)
+    assert packets[-1]["direction"]=="SELL"
+    p.step(api,account,stopping=True,now=1006)
     assert all(x["aid"]=="pre_insert_order" for x in packets)
     assert packets[-1]["instrument_id"]==""
     # No actual SDK insert_order method exists on this fixture.
@@ -309,35 +304,19 @@ def test_margin_deployer_health_under_existing_lock(monkeypatch,tmp_path):
         assert deploy.status()["session_active"] is False
 
 
-def test_czce_option_margin_rule_uses_underlying_account_and_settlement():
+def test_czce_option_margin_is_broker_reference_only():
     from server.rebuild.live_cutover.margin_preview import MarginPreview
     p=MarginPreview(lambda *a,**k:None)
     p.enabled=True
-    future=NS(instrument_id="CZCE.FG701",ins_class="FUTURE",expired=False,pre_settlement=879.,volume_multiple=20.)
-    q=NS(instrument_id="CZCE.FG701C850",ins_class="OPTION",expired=False,underlying_symbol="CZCE.FG701",
-         option_class="CALL",strike_price=850.,pre_settlement=27.,volume_multiple=20.,
-         ask_price1=15.5,bid_price1=14.5,last_price=15.,price_tick=.5)
-    ctx=p.context(future,future.instrument_id)
-    p.cache[(ctx,"BUY")]=(2812.8,1.)
-    assert p.request(q.instrument_id,q,now=2,underlying_quote=future)=={}
-    assert p.current==ctx
-    p.cache[(ctx,"SELL")]=(2812.8,1.)
-    margins=p.request(q.instrument_id,q,now=2,underlying_quote=future)
-    assert abs(margins["OPTION_ESTIMATE"]-3352.8)<1e-6
-    f=dict(symbol=q.instrument_id,price_mode="opponent",limit_price="",quantity="1",holding_side="",change_basis="settlement")
+    q=NS(instrument_id="CZCE.FG701C850",ins_class="OPTION",expired=False,
+         pre_settlement=27.,volume_multiple=20.,ask_price1=15.5,bid_price1=14.5,
+         last_price=15.,price_tick=.5)
+    assert p.request(q.instrument_id,q)=={}
+    assert list(p.wanted)==[(p.context(q,q.instrument_id),"SELL")]
+    fields=dict(symbol=q.instrument_id,price_mode="opponent",limit_price="",quantity="1",
+                holding_side="",change_basis="settlement")
     data={"account":{"available":1010.},"positions":[],"order_submission_enabled":True}
-    t=client_v1.ticket(data,q,f,margins)
-    assert t["funding_text"]=="权利金 310.00 / 卖估 3352.80"
-    assert t["buy_capacity_text"]=="约3" and t["sell_capacity_text"]=="约0"
-    t=client_v1.ticket(data,q,dict(f,quantity="2",price_mode="limit",limit_price="16"),margins)
-    assert t["funding_text"]=="权利金 640.00 / 卖估 6705.60"
-    assert p.request(q.instrument_id,q,now=122,underlying_quote=future)=={}
-    # Put OTM and floor use previous settlement, not current bid.
-    put=NS(**dict(vars(q),instrument_id="CZCE.FG701P700",option_class="PUT",strike_price=700.))
-    assert abs(p.option_estimate(put.instrument_id,put,future,{"BUY":2812.8,"SELL":2812.8})-1946.4)<1e-6
-    assert p.option_estimate(q.instrument_id,q,future,{"BUY":2812.8}) is None
-    wrong=NS(**dict(vars(future),instrument_id="CZCE.FG705"))
-    assert p.option_estimate(q.instrument_id,q,wrong,{"BUY":2812.8,"SELL":2812.8}) is None
-    assert p.option_underlying("DCE.m2701-C-2000",q) is None
-    mismatch=NS(**dict(vars(q),underlying_symbol="CZCE.FG705"))
-    assert p.option_underlying(q.instrument_id,mismatch) is None
+    result=client_v1.ticket(data,q,fields,{})
+    assert result["funding_text"]=="权利金 310.00"
+    assert result["sell_capacity_text"]=="—"
+    assert result["buy"]["enabled"] and result["sell"]["enabled"]

@@ -125,9 +125,6 @@ def create_app(access, ledger_path, *, audit_path=None):
             if sdk.MAINTENANCE.is_set():
                 raise HTTPException(503)
             now = time.monotonic()
-            if now-sdk.LAST_LOGIN < 5:
-                raise HTTPException(429)
-            sdk.LAST_LOGIN = now
             password = body.password.get_secret_value()
             broker_password = body.broker_password.get_secret_value()
             s = sdk.SESSION
@@ -186,6 +183,7 @@ def create_app(access, ledger_path, *, audit_path=None):
         done, result = threading.Event(), {}
         s.commands.put_nowait((action,payload,done,result))
         s.inflight += 1
+        s.wake_commands()
         return done,result
 
     def wait(attempt):
@@ -249,7 +247,7 @@ def create_app(access, ledger_path, *, audit_path=None):
             attempt = record["attempt"]
             if attempt is None:
                 data = current(s)
-                if data.get("order_submission_enabled") is not True or not data.get("snapshot_ready"):
+                if data.get("order_submission_enabled") is not True:
                     raise HTTPException(503)
                 # Atomic claim before queue admission. Never re-price, re-size,
                 # change offset, or create a replacement order on retry.

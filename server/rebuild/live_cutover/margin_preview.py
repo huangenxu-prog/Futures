@@ -3,30 +3,22 @@
 Protocol copied from installed TqSdk 3.10.6 _get_margin_rate.
 No insert_order, no second login, no fallback to Quote.margin.
 Only the documented futures rate conversion is used for price-dependent estimates.
-CZCE options: reviewed settlement-based gross estimate from account-specific
-underlying futures OTG margin. Other option exchanges retain direct preview.
+Option SELL preview is a raw settlement-based reference, not a validated rate.
 """
 import time
-import re
 from importlib.metadata import version
 from .client_v1 import positive, quote_is_option
 
 class MarginPreview:
-    TTL = 120.0
-    RETRY = 12.0
+    # Match native TqSdk 3.10.6 _get_margin_rate deadline.
     TIMEOUT = 5.0
-    INTEREST = 6.0
-    INTERVAL = 1.1
 
     def __init__(self, audit):
         self.audit = audit
         self.enabled = False
-        self.current = None
-        self.wanted_at = 0.0
         self.pending = None
-        self.next_at = 0.0
         self.cache = {}
-        self.last_attempt = {}
+        self.wanted = {}
 
     def configure(self, api, account):
         try:
@@ -51,61 +43,23 @@ class MarginPreview:
             return None
         return (symbol,option,settle,mult)
 
-    @staticmethod
-    def option_underlying(symbol,q):
-        # CZCE rules effective 2026-05-07, announcement 68.
-        # Only ordinary futures options; reject ambiguous/series identifiers.
-        m=re.fullmatch(r"(CZCE\\.[A-Za-z]+[0-9]{3,4})([CP])([0-9]+(?:\\.[0-9]+)?)",symbol)
-        if m is None or q is None or getattr(q,"instrument_id",None)!=symbol:
-            return None
-        underlying,side,strike=m.groups()
-        if (getattr(q,"ins_class",None) not in ("OPTION","FUTURE_OPTION")
-                or getattr(q,"expired",True)
-                or getattr(q,"underlying_symbol",None)!=underlying
-                or getattr(q,"option_class",None)!=("CALL" if side=="C" else "PUT")
-                or positive(getattr(q,"strike_price",None))!=float(strike)):
-            return None
-        return underlying
-
-    @staticmethod
-    def option_estimate(symbol,q,future,underlying_margins):
-        underlying=MarginPreview.option_underlying(symbol,q)
-        if underlying is None or future is None or getattr(future,"instrument_id",None)!=underlying:
-            return None
-        if getattr(future,"ins_class",None)!="FUTURE" or getattr(future,"expired",True):
-            return None
-        premium=positive(getattr(q,"pre_settlement",None))
-        settle=positive(getattr(future,"pre_settlement",None))
-        mult=positive(getattr(q,"volume_multiple",None))
-        fmult=positive(getattr(future,"volume_multiple",None))
-        strike=positive(getattr(q,"strike_price",None))
-        buy=positive(underlying_margins.get("BUY"))
-        sell=positive(underlying_margins.get("SELL"))
-        if any(v is None for v in (premium,settle,mult,fmult,strike,buy,sell)) or mult!=fmult:
-            return None
-        # Require both account-specific sides; use the larger as a conservative
-        # gross reference when directions differ. Not an account/broker promise.
-        margin=max(buy,sell)
-        otm=max(0.,strike-settle if q.option_class=="CALL" else settle-strike)*mult
-        return positive(premium*mult+max(margin-otm/2,margin/2))
-
-    def request(self, symbol, q, now=None, *, underlying_quote=None):
-        now = time.monotonic() if now is None else now
-        underlying=self.option_underlying(symbol,q)
-        # For reviewed CZCE contracts prefer the exchange-rule estimate: direct
-        # option preview repeatedly timed out on this Galaxy gateway.
-        self.current = self.context(underlying_quote,underlying) if underlying else self.context(q,symbol)
-        self.wanted_at = now
-        ctx = self.current
+    def request(self, symbol, q, now=None):
+        ctx = self.context(q,symbol)
         if not self.enabled or ctx is None:
             return {}
+        # Session cache, invalidated when settlement or multiplier changes.
+        for key in list(self.cache):
+            if key[0][0] == symbol and key[0] != ctx:
+                self.cache.pop(key)
+        for key in list(self.wanted):
+            if key[0][0] == symbol and key[0] != ctx:
+                self.wanted.pop(key)
         directions = ("SELL",) if ctx[1] else ("BUY","SELL")
-        raw={d: self.cache[(ctx,d)][0] for d in directions
-             if (ctx,d) in self.cache and 0 <= now-self.cache[(ctx,d)][1] < self.TTL}
-        if underlying:
-            amount=self.option_estimate(symbol,q,underlying_quote,raw)
-            return {"OPTION_ESTIMATE":amount} if amount is not None else {}
-        return raw
+        for direction in directions:
+            key = ctx,direction
+            if key not in self.cache and (self.pending is None or self.pending[:2] != key):
+                self.wanted[key] = None
+        return {d:self.cache[(ctx,d)][0] for d in directions if (ctx,d) in self.cache}
 
     @staticmethod
     def row(api, pack):
@@ -130,8 +84,6 @@ class MarginPreview:
             self.audit("margin_preview_cleanup_failed",error_type=type(exc).__name__)
         if amount is not None:
             self.cache[(ctx,direction)] = (amount,now)
-        self.last_attempt[(ctx,direction)] = now
-        self.next_at = now + self.INTERVAL
         self.audit("margin_preview_result",symbol=ctx[0],direction=direction,
                    source="otg_pre_margin",status="returned" if amount is not None else "unavailable",
                    per_lot=amount,option=ctx[1])
@@ -153,18 +105,16 @@ class MarginPreview:
                             amount = positive(raw)
             if stopping or amount is not None or now >= deadline:
                 self.finish(api,amount,now)
+            else:
+                return
+        if stopping or not self.enabled:
             return
-        if stopping or not self.enabled or now < self.next_at:
+        # Native protocol uses one account request ID; clean up then issue
+        # the next missing direction immediately. No timer or cooldown.
+        if not self.wanted:
             return
-        ctx = self.current
-        if ctx is None or now-self.wanted_at >= self.INTEREST:
-            return
-        self.cache = {k:v for k,v in self.cache.items() if 0<=now-v[1]<self.TTL}
-        self.last_attempt = {k:v for k,v in self.last_attempt.items() if 0<=now-v<self.RETRY}
-        directions = ("SELL",) if ctx[1] else ("BUY","SELL")
-        direction = next((d for d in directions if (ctx,d) not in self.cache and (ctx,d) not in self.last_attempt),None)
-        if direction is None:
-            return
+        ctx,direction = next(iter(self.wanted))
+        self.wanted.pop((ctx,direction))
         symbol = ctx[0]
         try:
             key = api._account._get_account_key(account)
@@ -185,6 +135,4 @@ class MarginPreview:
             self.audit("margin_preview_query_failed",symbol=symbol,direction=direction,error_type=type(exc).__name__)
             if self.pending is not None:
                 self.finish(api,None,now)
-            else:
-                self.last_attempt[(ctx,direction)] = now
-                self.next_at = now+self.INTERVAL
+
