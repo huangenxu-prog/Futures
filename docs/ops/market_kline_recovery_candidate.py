@@ -245,6 +245,21 @@ class WakeQueue(queue.SimpleQueue):
         self.put(item)
 
 
+class RecoveryBackoff:
+    """Immediate first recovery; pace only consecutive failures, never normal requests."""
+    def __init__(self):
+        self.failures = 0
+
+    def reset(self):
+        self.failures = 0
+
+    def next_delay(self):
+        self.failures += 1
+        if self.failures == 1:
+            return 0.0
+        return min(8.0, 0.25 * 2 ** min(self.failures - 2, 5))
+
+
 def collect(config, store, board, catalog, requests, quote_requests, options, option_requests, average_requests, archive, loop, stop):
     """Official asynchronous subscription pattern; no synchronous batch loop."""
     from tqsdk import TqApi, TqAuth, TqSim
@@ -255,6 +270,7 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
     wanted_averages = set()
     exact = {s for s, _ in config.keys}
     inboxes = (requests, quote_requests, option_requests, average_requests)
+    reconnect = RecoveryBackoff()
     while not stop.is_set():
         api = None
         sdk_loop = None
@@ -278,7 +294,7 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                     # Missing Tick permission must not stop the price series.
                     send(store.publish_averages, key, {})
 
-            async def watch_once(key):
+            async def watch_once(key, recovery):
                 saved_tail = None
                 send(store.mark,key,"await_serial")
                 try:
@@ -292,7 +308,9 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                         bars = (current_live_bars(key[0], serial, convert)
                                 if config.serial_history else convert(serial))
                         send(store.publish, key, bars)
-                        if not bars:
+                        if bars:
+                            recovery.reset()
+                        else:
                             send(store.mark,key,"validated_window_empty")
                         if len(bars)>1 and bars[-1]["time"]!=saved_tail:
                             try:
@@ -312,9 +330,10 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
             async def watch(key):
                 # One supervised task per key; exceptions cannot leave a
                 # permanently tracked but abandoned subscription.
+                recovery = RecoveryBackoff()
                 while not stop.is_set():
                     try:
-                        await watch_once(key)
+                        await watch_once(key, recovery)
                         if stop.is_set():
                             return
                         raise RuntimeError("subscription_stream_ended")
@@ -322,7 +341,7 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                         raise
                     except Exception as exc:
                         send(store.fail,key,type(exc).__name__)
-                        await asyncio.sleep(2)
+                        await asyncio.sleep(recovery.next_delay())
             for key in wanted:
                 api.create_task(watch(key))
             for key in wanted_averages:
@@ -378,7 +397,8 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
             for inbox in inboxes:
                 inbox.bind(sdk_loop, drain_requests)
             while not stop.is_set():
-                api.wait_update(deadline=time.time() + 0.5)
+                if api.wait_update(deadline=time.time() + 0.5):
+                    reconnect.reset()
         except Exception as exc:
             for key in wanted:
                 send(store.fail, key, type(exc).__name__)
@@ -396,7 +416,7 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                     pass
             if sdk_loop is not None and not sdk_loop.is_closed():
                 sdk_loop.close()
-        stop.wait(5)
+        stop.wait(reconnect.next_delay())
 
 def read_archive(path,key,count,before=None):
     # Compatibility helper for existing offline tests.
