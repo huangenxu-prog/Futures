@@ -10,6 +10,8 @@ struct FormulaEditorView: View {
     var market: PineChartSnapshot? = nil
     @State private var metadata: PinePlotFrame.Metadata?
     @State private var checking = false
+    @State private var validationTask: Task<Void,Never>?
+    @State private var validationID = UUID()
     var onExit: (() -> Void)? = nil
     @State private var result: String?
     @State private var passed = false
@@ -167,6 +169,10 @@ struct FormulaEditorView: View {
             .onChange(of:draft.compilationIdentity) { _,_ in result = nil; errorRange = nil; showPreview = false }
             .onChange(of:draft.source) { _,_ in metadata=nil;draft.parameters=nil;copiedSource=false }
             .onChange(of:draft.displayPlacement) { _,_ in showPreview=false }
+            .onDisappear {
+                validationID = UUID()
+                validationTask?.cancel(); validationTask = nil; checking = false
+            }
         }
     }
 
@@ -358,12 +364,14 @@ struct FormulaEditorView: View {
         }
         let formula=draft
         checking=true
-        Task { @MainActor in
-            defer { checking=false }
+        let id = UUID()
+        validationID = id
+        validationTask = Task { @MainActor in
+            defer { if validationID == id { checking=false; validationTask=nil } }
             do {
                 let request=try market.request(for:formula)
                 let frame=try await PineFormulaRuntime.shared.evaluate(request)
-                guard draft.compilationIdentity==formula.compilationIdentity else { return }
+                guard !Task.isCancelled, validationID == id, draft.compilationIdentity==formula.compilationIdentity else { return }
                 guard let info=frame.metadata else { throw PineRuntimeFailure(message:"无法读取指标声明") }
                 metadata=info
                 if draft.displayPlacement == nil { draft.overlay=info.overlay }
@@ -377,7 +385,7 @@ struct FormulaEditorView: View {
                     if let onExit {onExit()} else {dismiss()}
                 }
             } catch {
-                if draft.compilationIdentity==formula.compilationIdentity {passed=false;result=error.localizedDescription}
+                if !Task.isCancelled, validationID == id, draft.compilationIdentity==formula.compilationIdentity {passed=false;result=error.localizedDescription}
             }
         }
     }
