@@ -54,7 +54,8 @@ class Archive:
                     pages[alias] = (
                         "SELECT "+columns+" FROM "+alias+".candles "
                         "WHERE symbol=:symbol AND period=:period "
-                        "AND (:before IS NULL OR ts<:before) ORDER BY ts DESC LIMIT :count"
+                        + ("AND ts<:before " if before is not None else "")
+                        + "ORDER BY ts DESC LIMIT :count"
                     )
                 else:
                     pages[alias] = empty
