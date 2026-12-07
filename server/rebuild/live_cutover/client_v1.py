@@ -169,15 +169,16 @@ def funding_projection(data, q, symbol, opt, n, buy_price, sell_price, margins):
     if opt:
         premium_per = positive(mult*buy_price) if mult is not None and buy_price is not None else None
         buy_total = total(premium_per)
-        sell_total = total(broker_sell)
-        # Option seller OTG support and price sensitivity are not established.
-        # Raw returned pre-margin is a reference, not a validated capacity.
+        estimate = positive(margins.get("OPTION_ESTIMATE"))
+        sell_total = total(estimate if estimate is not None else broker_sell)
+        # A reviewed settlement-based estimate excludes combinations, fees and
+        # account-specific option adjustments; no order admission uses it.
         parts = []
         if buy_total is not None:
             parts.append("权利金 "+amount(buy_total))
         if sell_total is not None:
-            parts.append("卖参考 "+amount(sell_total))
-        return (" / ".join(parts) if parts else "--",capacity(premium_per),"—")
+            parts.append(("卖估 " if estimate is not None else "卖参考 ")+amount(sell_total))
+        return (" / ".join(parts) if parts else "--",capacity(premium_per),capacity(estimate))
     per_buy,per_sell = scaled(broker_buy,buy_price),scaled(broker_sell,sell_price)
     buy_total,sell_total = total(per_buy),total(per_sell)
     if buy_total is None and sell_total is None:

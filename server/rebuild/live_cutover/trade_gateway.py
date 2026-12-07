@@ -502,7 +502,9 @@ class Session:
                             else:
                                 quote = self.watch_quote(api, payload["symbol"])
                                 if action == "ticket":
-                                    margins = self.margin_preview.request(payload["symbol"],quote)
+                                    underlying = self.margin_preview.option_underlying(payload["symbol"],quote)
+                                    underlying_quote = self.watch_quote(api,underlying) if underlying else None
+                                    margins = self.margin_preview.request(payload["symbol"],quote,underlying_quote=underlying_quote)
                                     result["reply"] = {"ticket":client_v1.ticket(data, quote, payload,margins)}
                                     result["status"] = 200
                                 elif action == "price_step":

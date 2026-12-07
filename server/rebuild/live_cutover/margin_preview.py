@@ -3,9 +3,11 @@
 Protocol copied from installed TqSdk 3.10.6 _get_margin_rate.
 No insert_order, no second login, no fallback to Quote.margin.
 Only the documented futures rate conversion is used for price-dependent estimates.
-Option SELL preview is a raw settlement-based reference, not a validated rate.
+CZCE options: reviewed settlement-based gross estimate from account-specific
+underlying futures OTG margin. Other option exchanges retain direct preview.
 """
 import time
+import re
 from importlib.metadata import version
 from .client_v1 import positive, quote_is_option
 
@@ -49,16 +51,61 @@ class MarginPreview:
             return None
         return (symbol,option,settle,mult)
 
-    def request(self, symbol, q, now=None):
+    @staticmethod
+    def option_underlying(symbol,q):
+        # CZCE rules effective 2026-05-07, announcement 68.
+        # Only ordinary futures options; reject ambiguous/series identifiers.
+        m=re.fullmatch(r"(CZCE\\.[A-Za-z]+[0-9]{3,4})([CP])([0-9]+(?:\\.[0-9]+)?)",symbol)
+        if m is None or q is None or getattr(q,"instrument_id",None)!=symbol:
+            return None
+        underlying,side,strike=m.groups()
+        if (getattr(q,"ins_class",None) not in ("OPTION","FUTURE_OPTION")
+                or getattr(q,"expired",True)
+                or getattr(q,"underlying_symbol",None)!=underlying
+                or getattr(q,"option_class",None)!=("CALL" if side=="C" else "PUT")
+                or positive(getattr(q,"strike_price",None))!=float(strike)):
+            return None
+        return underlying
+
+    @staticmethod
+    def option_estimate(symbol,q,future,underlying_margins):
+        underlying=MarginPreview.option_underlying(symbol,q)
+        if underlying is None or future is None or getattr(future,"instrument_id",None)!=underlying:
+            return None
+        if getattr(future,"ins_class",None)!="FUTURE" or getattr(future,"expired",True):
+            return None
+        premium=positive(getattr(q,"pre_settlement",None))
+        settle=positive(getattr(future,"pre_settlement",None))
+        mult=positive(getattr(q,"volume_multiple",None))
+        fmult=positive(getattr(future,"volume_multiple",None))
+        strike=positive(getattr(q,"strike_price",None))
+        buy=positive(underlying_margins.get("BUY"))
+        sell=positive(underlying_margins.get("SELL"))
+        if any(v is None for v in (premium,settle,mult,fmult,strike,buy,sell)) or mult!=fmult:
+            return None
+        # Require both account-specific sides; use the larger as a conservative
+        # gross reference when directions differ. Not an account/broker promise.
+        margin=max(buy,sell)
+        otm=max(0.,strike-settle if q.option_class=="CALL" else settle-strike)*mult
+        return positive(premium*mult+max(margin-otm/2,margin/2))
+
+    def request(self, symbol, q, now=None, *, underlying_quote=None):
         now = time.monotonic() if now is None else now
-        self.current = self.context(q,symbol)
+        underlying=self.option_underlying(symbol,q)
+        # For reviewed CZCE contracts prefer the exchange-rule estimate: direct
+        # option preview repeatedly timed out on this Galaxy gateway.
+        self.current = self.context(underlying_quote,underlying) if underlying else self.context(q,symbol)
         self.wanted_at = now
         ctx = self.current
         if not self.enabled or ctx is None:
             return {}
         directions = ("SELL",) if ctx[1] else ("BUY","SELL")
-        return {d: self.cache[(ctx,d)][0] for d in directions
-                if (ctx,d) in self.cache and 0 <= now-self.cache[(ctx,d)][1] < self.TTL}
+        raw={d: self.cache[(ctx,d)][0] for d in directions
+             if (ctx,d) in self.cache and 0 <= now-self.cache[(ctx,d)][1] < self.TTL}
+        if underlying:
+            amount=self.option_estimate(symbol,q,underlying_quote,raw)
+            return {"OPTION_ESTIMATE":amount} if amount is not None else {}
+        return raw
 
     @staticmethod
     def row(api, pack):

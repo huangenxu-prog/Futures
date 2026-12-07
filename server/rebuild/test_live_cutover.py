@@ -307,3 +307,37 @@ def test_margin_deployer_health_under_existing_lock(monkeypatch,tmp_path):
     with (tmp_path/"deploy.lock").open("w") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         assert deploy.status()["session_active"] is False
+
+
+def test_czce_option_margin_rule_uses_underlying_account_and_settlement():
+    from server.rebuild.live_cutover.margin_preview import MarginPreview
+    p=MarginPreview(lambda *a,**k:None)
+    p.enabled=True
+    future=NS(instrument_id="CZCE.FG701",ins_class="FUTURE",expired=False,pre_settlement=879.,volume_multiple=20.)
+    q=NS(instrument_id="CZCE.FG701C850",ins_class="OPTION",expired=False,underlying_symbol="CZCE.FG701",
+         option_class="CALL",strike_price=850.,pre_settlement=27.,volume_multiple=20.,
+         ask_price1=15.5,bid_price1=14.5,last_price=15.,price_tick=.5)
+    ctx=p.context(future,future.instrument_id)
+    p.cache[(ctx,"BUY")]=(2812.8,1.)
+    assert p.request(q.instrument_id,q,now=2,underlying_quote=future)=={}
+    assert p.current==ctx
+    p.cache[(ctx,"SELL")]=(2812.8,1.)
+    margins=p.request(q.instrument_id,q,now=2,underlying_quote=future)
+    assert abs(margins["OPTION_ESTIMATE"]-3352.8)<1e-6
+    f=dict(symbol=q.instrument_id,price_mode="opponent",limit_price="",quantity="1",holding_side="",change_basis="settlement")
+    data={"account":{"available":1010.},"positions":[],"order_submission_enabled":True}
+    t=client_v1.ticket(data,q,f,margins)
+    assert t["funding_text"]=="权利金 310.00 / 卖估 3352.80"
+    assert t["buy_capacity_text"]=="约3" and t["sell_capacity_text"]=="约0"
+    t=client_v1.ticket(data,q,dict(f,quantity="2",price_mode="limit",limit_price="16"),margins)
+    assert t["funding_text"]=="权利金 640.00 / 卖估 6705.60"
+    assert p.request(q.instrument_id,q,now=122,underlying_quote=future)=={}
+    # Put OTM and floor use previous settlement, not current bid.
+    put=NS(**dict(vars(q),instrument_id="CZCE.FG701P700",option_class="PUT",strike_price=700.))
+    assert abs(p.option_estimate(put.instrument_id,put,future,{"BUY":2812.8,"SELL":2812.8})-1946.4)<1e-6
+    assert p.option_estimate(q.instrument_id,q,future,{"BUY":2812.8}) is None
+    wrong=NS(**dict(vars(future),instrument_id="CZCE.FG705"))
+    assert p.option_estimate(q.instrument_id,q,wrong,{"BUY":2812.8,"SELL":2812.8}) is None
+    assert p.option_underlying("DCE.m2701-C-2000",q) is None
+    mismatch=NS(**dict(vars(q),underlying_symbol="CZCE.FG705"))
+    assert p.option_underlying(q.instrument_id,mismatch) is None
