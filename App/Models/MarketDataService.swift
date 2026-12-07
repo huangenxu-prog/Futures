@@ -223,6 +223,20 @@ enum MarketDataService {
         let time: String?
         var id: String { code }
 
+        /// A pinned delivery may use a complete board snapshot only for the
+        /// very same identity. Never combine its price with another snapshot's basis.
+        func preferredMainDisplay(_ main: MainContract?, basis: String) -> MainContract? {
+            guard let main, main.code == code, main.month == month,
+                  let stamp = main.time, !stamp.isEmpty,
+                  let value = main.last, value.isFinite else { return nil }
+            if let time, !time.isEmpty {
+                guard stamp >= time else { return nil }
+                if stamp == time, last?.isFinite == true,
+                   change(basis: basis) != nil || main.change(basis: basis) == nil { return nil }
+            }
+            return main
+        }
+
         var change: Double? {
             change(basis: "settlement")
         }

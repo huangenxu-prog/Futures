@@ -32,6 +32,15 @@ struct MarketWireIntegration {
         let missingMain = try decoder.decode(MarketDataService.MainContract.self, from: missingOpen)
         let missingContract = try decoder.decode(MarketDataService.ContractQuote.self, from: missingOpen)
         precondition(missingMain.change(basis: "open") == nil && missingContract.change(basis: "open") == nil)
+        let pinned = try decoder.decode(MarketDataService.ContractQuote.self, from: Data(#"{"code":"CZCE.MA701","month":"2701","last":2500,"time":"2026-12-07 10:00:00"}"#.utf8))
+        func board(_ code: String, _ month: String, _ stamp: String) -> MarketDataService.MainContract {
+            MarketDataService.MainContract(code:code,month:month,last:2501,settlement:2490,bid:nil,ask:nil,volume:nil,interest:nil,previousInterest:nil,bidVolume:nil,askVolume:nil,time:stamp)
+        }
+        let same = board("CZCE.MA701","2701","2026-12-07 10:00:00")
+        precondition(pinned.preferredMainDisplay(same,basis:"settlement")?.change(basis:"settlement") == 11)
+        precondition(pinned.preferredMainDisplay(board("CZCE.MA701","3701","2026-12-07 10:01:00"),basis:"settlement") == nil)
+        precondition(pinned.preferredMainDisplay(board("CZCE.MA705","2705","2026-12-07 10:01:00"),basis:"settlement") == nil)
+        precondition(pinned.preferredMainDisplay(board("CZCE.MA701","2701","2026-12-07 09:59:00"),basis:"settlement") == nil)
         let options = try decode([MarketDataService.OptionQuote].self, "options.json")
         precondition(options.count == 1 && options[0].side == "PUT" && options[0].strike == 2500)
         let option = try decode(MarketDataService.OptionQuote.self, "option.json")

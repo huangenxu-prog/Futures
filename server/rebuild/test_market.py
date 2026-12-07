@@ -570,13 +570,13 @@ def test_quote_only_demand_and_catalog_product_removal(tmp_path):
                      start_feed=False)
     new = "CZCE.MA705"
     with TestClient(app, headers=HEADERS) as client:
-        client.portal.call(app.state.catalog.replace, {"CZCE.MA": {}}, {KEY[0]: {}, new: {}})
+        client.portal.call(app.state.catalog.replace, {"CZCE.MA": {}}, {KEY[0]: {"month":"2701"}, new: {"month":"2705"}})
         url = "/v1/quote?symbol=CZCE.MA2705"
         assert client.get(url).status_code == 503
         assert app.state.quote_requests.get_nowait() == new
         assert client.get(url).status_code == 503
         assert app.state.quote_requests.empty() and app.state.subscription_requests.empty()
-        client.portal.call(app.state.catalog.quote, new, dict(code=new, time="10:00:00"))
+        client.portal.call(app.state.catalog.quote, new, dict(code=new, month="2705", time="10:00:00", last=2500.))
         assert client.get(url).json()["code"] == "CZCE.MA2705"
         board = app.state.quote_board
         client.portal.call(board.configure, {"DCE.m", "CZCE.MA"})
@@ -599,14 +599,14 @@ def test_first_exact_quote_request_waits_for_original_symbol(tmp_path):
     async def run():
         new = "DCE.m2705"
         app = create_app(Config((KEY,), ACCESS, Path("unused"), tmp_path/"db"), start_feed=False)
-        app.state.catalog.replace({}, {new: {}})
+        app.state.catalog.replace({}, {new: {"month":"2705"}})
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
                                      base_url="http://fixture", headers=HEADERS) as client:
             pending = asyncio.create_task(client.get("/v1/quote", params={"symbol": new}))
             async with asyncio.timeout(1):
                 while app.state.quote_requests.empty():
                     await asyncio.sleep(.001)
-            app.state.catalog.quote(new, dict(code=new, time="10:00:00", last=2000))
+            app.state.catalog.quote(new, dict(code=new, month="2705", time="10:00:00", last=2000))
             assert (await pending).json()["last"] == 2000
     asyncio.run(run())
 

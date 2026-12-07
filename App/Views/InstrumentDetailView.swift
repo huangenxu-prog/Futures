@@ -347,17 +347,22 @@ private struct InstrumentDetailPage: View {
     @State private var streamRun = UUID()
 
     @AppStorage("qihui.change.basis.v1") private var changeBasis = "settlement"
-    private var displayedChange: Double? { selectedContract == nil ? quote?.change(basis: changeBasis) : selectedContract?.change(basis: changeBasis) }
+    private var displayMainQuote: MarketDataService.MainContract? {
+        if let selectedContract { return selectedContract.preferredMainDisplay(quote, basis: changeBasis) }
+        return quote?.code == chartSymbol ? quote : nil
+    }
+    private var displayedChange: Double? {
+        if let main = displayMainQuote { return main.change(basis: changeBasis) }
+        return selectedContract?.change(basis: changeBasis)
+    }
     private var quoteAppearance = QuoteAppearanceStyle()
     private var changeColor: Color { quoteAppearance.movement(displayedChange) }
-    private var changeText: String { (selectedContract == nil ? quote?.changePercent(basis: changeBasis) : selectedContract?.changePercent(basis: changeBasis)) ?? "--" }
+    private var changeText: String {
+        if let main = displayMainQuote { return main.changePercent(basis: changeBasis) }
+        return selectedContract?.changePercent(basis: changeBasis) ?? "--"
+    }
     private var currentLast: Double? {
-        let latestQuote:Double?
-        if selectedContract == nil {
-            latestQuote=quote?.code==chartSymbol ? quote?.last:nil
-        } else {
-            latestQuote=(statisticsQuote?.code==chartSymbol ? statisticsQuote?.last:nil) ?? selectedContract?.last
-        }
+        let latestQuote = displayMainQuote?.last ?? selectedContract?.last
         return MarketLastDisplay.value(quote:latestQuote,candle:displayedKey==chartKey ? rawBars.last?.close:nil)
     }
     private var periodSeconds: Int { QihuiPeriods.seconds[period] ?? 900 }
@@ -413,9 +418,10 @@ private struct InstrumentDetailPage: View {
         .padding(.horizontal, immersive ? 0 : 3)
         .background(immersive ? ImmersivePalette.chart : (ThemePalette.storedMode == "light" ? backgroundStyle.raised : backgroundStyle.surface))
         .toolbar(.hidden, for: .navigationBar)
-        .task(id: chartSymbol + (isActive ? "/active" : "/preview") + (scenePhase == .active ? "/foreground" : "/paused")) {
+        .task(id: chartSymbol + "/" + (selectedContract?.month ?? quote?.month ?? "") + (isActive ? "/active" : "/preview") + (scenePhase == .active ? "/foreground" : "/paused")) {
             guard isActive, scenePhase == .active else { return }
             let symbol = chartSymbol
+            let delivery = selectedContract?.month ?? quote?.month
             statisticsQuote = nil
             currentPriceTick = selectedContract?.priceTick
             currentVolumeMultiple = selectedContract?.volumeMultiple
@@ -424,14 +430,18 @@ private struct InstrumentDetailPage: View {
                 // contract directory even when the live quote is unavailable.
                 if currentPriceTick == nil || currentVolumeMultiple == nil,
                    let rows = try? await MarketDataService.listedContracts(for: instrument.id),
-                   let meta = rows.first(where: { $0.code == symbol }) {
-                    guard !Task.isCancelled, chartSymbol == symbol else { return }
+                   let meta = rows.first(where: { $0.code == symbol && $0.month == delivery }) {
+                    guard !Task.isCancelled, chartSymbol == symbol,
+                          (selectedContract?.month ?? quote?.month) == delivery else { return }
                     if let tick = meta.priceTick, tick.isFinite, tick > 0 { currentPriceTick = tick }
                     if let multiple = meta.volumeMultiple, multiple.isFinite, multiple > 0 { currentVolumeMultiple = multiple }
                 }
                 if let contract = try? await MarketDataService.contractQuote(symbol: symbol) {
-                    guard !Task.isCancelled, chartSymbol == symbol else { return }
-                    if let previous = statisticsQuote?.time ?? selectedContract?.time, let incoming = contract.time, incoming < previous {
+                    guard !Task.isCancelled, chartSymbol == symbol,
+                          (selectedContract?.month ?? quote?.month) == delivery else { return }
+                    if contract.month != delivery {
+                        // A reused exchange code is not the pinned delivery.
+                    } else if let previous = statisticsQuote?.time ?? selectedContract?.time, let incoming = contract.time, incoming < previous {
                         // Never replace a newer exact quote with an older snapshot.
                     } else {
                         statisticsQuote = contract
@@ -447,7 +457,8 @@ private struct InstrumentDetailPage: View {
                 // The main board does not supply tick/multiplier metadata.
                 // Retry missing metadata rather than permanently losing it
                 // when an exact quote or the directory is briefly unavailable.
-                guard !Task.isCancelled, chartSymbol == symbol else { return }
+                guard !Task.isCancelled, chartSymbol == symbol,
+                      (selectedContract?.month ?? quote?.month) == delivery else { return }
                 guard selectedContract != nil || currentPriceTick == nil || currentVolumeMultiple == nil else { return }
                 do { try await Task.sleep(for: .seconds(15)) } catch { return }
             } while !Task.isCancelled
