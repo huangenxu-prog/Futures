@@ -330,6 +330,7 @@ enum MarketDataService {
             let sent_at: Double
         }
         let symbol: String
+        var period: Int? = nil
         let bars: [MarketBar]?
         let bar: MarketBar?
         let diag: Timing?
@@ -339,7 +340,7 @@ enum MarketDataService {
         var averages: [Double?]? = nil
         var phoneEpoch: Double? = nil
         var phoneUptime: Double? = nil
-        private enum CodingKeys: String, CodingKey { case symbol, bars, bar, diag, trading_day, session_start, session_complete, averages }
+        private enum CodingKeys: String, CodingKey { case symbol, period, bars, bar, diag, trading_day, session_start, session_complete, averages }
     }
 
     // Reads real server-sent events. Heartbeats carry no data and are ignored.
@@ -347,6 +348,7 @@ enum MarketDataService {
     private static func events<T: Decodable & Sendable>(
         from endpoint: URL,
         stamp: ((T, Double, Double) -> T)? = nil,
+        validate: ((T) -> Bool)? = nil,
         onEvent: @MainActor @escaping (T) -> Void
     ) async throws {
         var request = authorizedRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData)
@@ -374,6 +376,7 @@ enum MarketDataService {
         for try await frame in frames {
             try Task.checkCancellation()
             let value = stamp?(frame.value, frame.epoch, frame.uptime) ?? frame.value
+            guard validate?(value) ?? true else { throw MarketDataError.invalidResponse }
             let isFirst = first
             first = false
             // Preserve order, and measure the actual start of main-actor work
@@ -422,7 +425,7 @@ enum MarketDataService {
         // The offline pager UI suite consumes the same full-window shape as production.
         if ProcessInfo.processInfo.arguments.contains("-detail-pager-ui-test") {
             let bars = DetailPagerFixture.candles(period: period, count: count)
-            await onEvent(CandlePush(symbol: symbol, bars: bars, bar: nil, diag: nil))
+            await onEvent(CandlePush(symbol: symbol, period: period, bars: bars, bar: nil, diag: nil))
             while !Task.isCancelled {
                 try await Task.sleep(for: .seconds(3600))
             }
@@ -441,6 +444,9 @@ enum MarketDataService {
             timed.phoneEpoch = epoch
             timed.phoneUptime = uptime
             return timed
+        }, validate: { (event: CandlePush) in
+            KlineStartupMerge.matchesResponse(symbol: event.symbol, period: event.period,
+                requestedSymbol: symbol, requestedPeriod: period, requirePeriod: true)
         }, onEvent: onEvent)
     }
 
@@ -557,7 +563,11 @@ enum MarketDataService {
         guard responseBars.source == "live" else { throw MarketDataError.noData }
         let bars = responseBars.bars
         guard !bars.isEmpty else { throw MarketDataError.noData }
-        return Array(bars.suffix(max(1,count)))
+        guard count > 0, bars.count <= count, bars[0].time > 0,
+              zip(bars,bars.dropFirst()).allSatisfy({$0.0.time < $0.1.time}) else {
+            throw MarketDataError.invalidResponse
+        }
+        return bars
     }
 }
 
