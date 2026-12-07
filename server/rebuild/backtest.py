@@ -7,6 +7,7 @@ No live account, no implicit signals or auto-generated trading advice.
 import argparse
 import json
 import math
+import re
 import time
 from datetime import date
 from pathlib import Path
@@ -70,7 +71,50 @@ def replay_updates(api,serial,task,controller,*,deadline):
                 controller.on_completed(int(ns)//1_000_000_000,task)
     raise TimeoutError("historical replay exceeded wall clock bound")
 
-def run(plan,start,end,auth,*,max_seconds=180):
+def audit_futures_fills(log, symbol, multiplier, initial):
+    """Independent flat-position ledger from actual SDK fills, not OHLC assumptions."""
+    if not re.fullmatch(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+[0-9]{3,4}", symbol):
+        raise ValueError("futures-only fill audit")
+    if not log or not math.isfinite(multiplier) or multiplier <= 0 or not math.isfinite(initial):
+        raise ValueError("invalid replay audit inputs")
+    fills = []
+    for day in sorted(log):
+        fills.extend(log[day]["trades"])
+    fills.sort(key=lambda t: int(t["trade_date_time"]))
+    position = 0
+    gross = 0.0
+    fees = 0.0
+    normalized = []
+    for trade in fills:
+        code = trade["exchange_id"] + "." + trade["instrument_id"]
+        direction = trade["direction"]
+        offset = trade["offset"]
+        qty = float(trade["volume"])
+        price = float(trade["price"])
+        fee = float(trade["commission"])
+        if (code != symbol or direction not in ("BUY", "SELL")
+                or offset not in ("OPEN", "CLOSE", "CLOSETODAY", "CLOSEYESTERDAY")
+                or not all(math.isfinite(v) for v in (qty, price, fee))
+                or qty <= 0 or not qty.is_integer() or fee < 0):
+            raise ValueError("invalid SDK replay fill")
+        signed = int(qty) * (1 if direction == "BUY" else -1)
+        position += signed
+        gross -= signed * price * multiplier
+        fees += fee
+        normalized.append({"time_ns": int(trade["trade_date_time"]), "direction": direction,
+                           "offset": offset, "volume": int(qty), "price": price, "fee": fee})
+    if position != 0:
+        raise ValueError("SDK fill ledger is not flat")
+    final = float(log[max(log)]["account"]["balance"])
+    expected = initial + gross - fees
+    if not math.isfinite(final) or not math.isfinite(expected):
+        raise ValueError("invalid final equity")
+    return {"fills": normalized, "gross": gross, "fees": fees, "expected_final": expected,
+            "sdk_final": final, "difference": final-expected,
+            "reconciled": math.isclose(final, expected, rel_tol=1e-9, abs_tol=0.01)}
+
+
+def run(plan,start,end,auth,*,max_seconds=180,audit_fills=False):
     from tqsdk import TqApi,TqAuth,TqSim,TqBacktest,BacktestFinished,TargetPosTask
     if start>end or end>=date.today() or (end-start).days>366:
         raise ValueError("bounded historical dates required")
@@ -81,9 +125,12 @@ def run(plan,start,end,auth,*,max_seconds=180):
     controller=ConfirmedTargets(plan)
     complete=False
     position=None
+    multiplier=None
     try:
         api=TqApi(account=sim,backtest=TqBacktest(start_dt=start,end_dt=end),
                   auth=TqAuth(auth["username"],auth["password"]))
+        if audit_fills:
+            multiplier = float(api.get_quote(plan.symbol).volume_multiple)
         serial=api.get_kline_serial(plan.symbol,plan.period,data_length=3)
         position=api.get_position(plan.symbol,account=sim)
         task=TargetPosTask(api,plan.symbol,account=sim)
@@ -108,9 +155,12 @@ def run(plan,start,end,auth,*,max_seconds=180):
             return None
     if not sim.tqsdk_stat:
         raise RuntimeError("official statistics unavailable")
-    return {"engine":"TqBacktest/TqSim","signals_applied":controller.applied,
-            "statistics":{k:safe(v) for k,v in sim.tqsdk_stat.items()},
-            "semantics":"confirmed-target historical replay; not native OHLC parity"}
+    result = {"engine":"TqBacktest/TqSim","signals_applied":controller.applied,
+              "statistics":{k:safe(v) for k,v in sim.tqsdk_stat.items()},
+              "semantics":"confirmed-target historical replay; not native OHLC parity"}
+    if audit_fills:
+        result["fill_audit"] = audit_futures_fills(sim.trade_log, plan.symbol, multiplier, plan.initial)
+    return result
 
 def main():
     p=argparse.ArgumentParser()
@@ -119,11 +169,12 @@ def main():
     p.add_argument("--start",type=date.fromisoformat,required=True)
     p.add_argument("--end",type=date.fromisoformat,required=True)
     p.add_argument("--confirm-isolated-replay",action="store_true",required=True)
+    p.add_argument("--audit-fills",action="store_true",help="reconcile SDK actual futures fills to final equity")
     a=p.parse_args()
     plan=Plan.model_validate_json(a.plan.read_text())
     auth=json.loads(a.auth.read_text())
     try:
-        result=run(plan,a.start,a.end,auth)
+        result=run(plan,a.start,a.end,auth,audit_fills=a.audit_fills)
         print(json.dumps(result,ensure_ascii=False,allow_nan=False))
     except Exception as exc:
         print("REPLAY_FAILED",type(exc).__name__)

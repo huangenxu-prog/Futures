@@ -60,3 +60,17 @@ def test_sdk_events_use_prior_closed_candle():
     with pytest.raises(Finished):
         replay_updates(SDK(),Frame(),t,c,deadline=time.monotonic()+1)
     assert t.calls==[1] and c.pending.bar_time==200
+
+
+def test_native_fill_audit_reports_realized_difference():
+    from backtest import audit_futures_fills
+    base = dict(exchange_id="SHFE", instrument_id="rb2701", volume=2, commission=3)
+    fills = [dict(base, trade_date_time=100, offset="OPEN", direction="BUY", price=3000),
+             dict(base, trade_date_time=200, offset="CLOSE", direction="SELL", price=3010)]
+    log = {"2026-12-07":{"trades":fills,"account":{"balance":10194}}}
+    result = audit_futures_fills(log, "SHFE.rb2701", 10, 10000)
+    assert result["gross"] == 200 and result["fees"] == 6 and result["reconciled"]
+    log["2026-12-07"]["account"]["balance"] = 10190
+    assert not audit_futures_fills(log, "SHFE.rb2701", 10, 10000)["reconciled"]
+    with pytest.raises(ValueError, match="not flat"):
+        audit_futures_fills({"2026-12-07":{"trades":fills[:1],"account":{"balance":10000}}}, "SHFE.rb2701", 10, 10000)

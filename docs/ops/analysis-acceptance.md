@@ -1,0 +1,7 @@
+# Analysis and SDK acceptance
+Scope: owner-approved rankings and option Greeks, calendar checks, offline backtest correctness. Free TqSdk only. No settlement statements, historical main-contract history, paid status feed, or bank transfers. No changes to real trading or client K-line layout.
+
+- Ranking summary awaits the SDK DataFrame inside wrapper coroutines; regression covers unhashable awaitables.
+- The independent official historical replay can now opt in to `--audit-fills`. It reconciles native TqSim actual futures fills, multiplier and fees against final SDK account equity. Different fill policies, timestamps, commissions, intrabar protection and margin rules prevent assuming equality to production Backtrader. A real comparable scenario is still required; passing a synthetic audit is not cross-engine parity.
+- Production baseline preflight: `python3 server/rebuild/ops/analysis_preflight.py`. Read-only, no service restart or credential access. Confirm exact deployed hashes and SDK version before creating a deployment overlay; never copy branch market.py wholesale over a live release.
+- Live acceptance: three MA701 ranking categories, exact historical day, full same-date net statistics, option Greeks in both directions, missing/expired inputs, and preservation of existing quotes/K-line/real trading PID. Test free SDK data access and model results. No IPA authorization in this commit.

@@ -83,6 +83,14 @@ def summary_payload(long_records, short_records, symbol, selected=None):
             "rows": [], "trend": points[-20:]}
 
 
+async def query_summary_lists(api, symbol, days, start):
+    # The SDK returns a pandas DataFrame subclass with __await__, not a
+    # hashable coroutine. asyncio.gather keys its inputs by identity/hash.
+    async def one(kind):
+        return await api.query_symbol_ranking(symbol, kind, days=days, start_dt=start)
+    return await asyncio.gather(one("LONG"), one("SHORT"))
+
+
 class RankingService:
     """One bounded, on-demand SDK session; cache only successful data."""
     def __init__(self, auth, loader=None):
@@ -109,11 +117,7 @@ class RankingService:
                 start = selected - timedelta(days=35) if selected else None
                 days = 35 if selected else 20
                 # Both independent official lists are queried concurrently in the same SDK loop.
-                async def gather_lists():
-                    return await asyncio.gather(
-                        api.query_symbol_ranking(symbol, "LONG", days=days, start_dt=start),
-                        api.query_symbol_ranking(symbol, "SHORT", days=days, start_dt=start))
-                task = api.create_task(gather_lists())
+                task = api.create_task(query_summary_lists(api, symbol, days, start))
                 deadline = time.time() + 30
                 while not task.done():
                     if not api.wait_update(deadline=deadline):

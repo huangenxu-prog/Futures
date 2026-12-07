@@ -77,3 +77,20 @@ def test_different_categories_are_serialized_not_rejected():
         assert a["kind"] == "LONG" and b["kind"] == "SHORT"
         assert calls == ["LONG", "SHORT"]
     asyncio.run(check())
+
+
+def test_summary_sdk_unhashable_awaitable():
+    from ranking import query_summary_lists
+    class Frame:
+        __hash__ = None
+        def __init__(self, kind):
+            self.kind = kind
+        def __await__(self):
+            async def resolve():
+                return self.kind
+            return resolve().__await__()
+    class SDK:
+        def query_symbol_ranking(self, symbol, kind, **kwargs):
+            assert kwargs == {"days": 20, "start_dt": None}
+            return Frame(kind)
+    assert asyncio.run(query_summary_lists(SDK(), "CZCE.MA701", 20, None)) == ["LONG", "SHORT"]
