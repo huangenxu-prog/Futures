@@ -67,13 +67,20 @@ class Catalog:
         self.contracts = {}
         self.quotes = {}
         self.quote_events = {}
+        self.event = asyncio.Event()
         self.error = None
+
+    def notify(self):
+        old=self.event
+        self.event=asyncio.Event()
+        old.set()
 
     def replace(self, products, contracts):
         self.products = products
         self.contracts = contracts
         self.quotes = {s:q for s,q in self.quotes.items() if s in contracts}
         self.error = None
+        self.notify()
         if self.on_replace is not None:
             self.on_replace()
 
@@ -81,6 +88,7 @@ class Catalog:
         self.error = name
 
     def quote(self, symbol, row):
+        previous=self.quotes.get(symbol)
         if row is None:
             self.quotes.pop(symbol,None)
         elif row["code"] == symbol:
@@ -88,6 +96,8 @@ class Catalog:
             if not old or row["time"] >= old["time"]:
                 self.quotes[symbol] = row
 
+        if self.quotes.get(symbol)!=previous:
+            self.notify()
         if symbol in self.quotes:
             event = self.quote_events.pop(symbol, None)
             if event is not None:
@@ -107,6 +117,7 @@ class Catalog:
         for event in self.quote_events.values():
             event.set()
         self.quote_events.clear()
+        self.notify()
 
 async def discover(api):
     codes = sorted(set(await api.query_quotes(ins_class="FUTURE",

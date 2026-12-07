@@ -612,8 +612,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT):
         return [dict(meta, **catalog.quotes.get(code, {})) for code, meta in
                 catalog.contracts.items() if product_for(code) == product]
 
-    @app.get("/v1/quote", dependencies=[Depends(authorize)])
-    async def exact_quote(symbol: str):
+    def subscribe_exact(symbol):
         try:
             canonical = normalize(symbol)
         except ValueError:
@@ -625,6 +624,11 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT):
                 raise HTTPException(503, "quote_capacity_reached")
             quote_symbols.add(canonical)
             quote_requests.put(canonical)
+        return canonical
+
+    @app.get("/v1/quote", dependencies=[Depends(authorize)])
+    async def exact_quote(symbol: str):
+        canonical=subscribe_exact(symbol)
         row = await catalog.await_quote(canonical)
         meta = catalog.contracts.get(canonical)
         if meta is None:
@@ -639,6 +643,25 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT):
             return dict(meta, code=symbol, quoteAvailable=False)
         # Preserve requested identity: iOS checks exact equality.
         return dict(meta, **row) | {"code":symbol, "quoteAvailable":True}
+
+    @app.get("/v1/stream/quote",response_class=EventSourceResponse,dependencies=[Depends(authorize)])
+    async def stream_exact(symbol: str):
+        canonical=subscribe_exact(symbol)
+        previous=None
+        while True:
+            event=catalog.event
+            meta=catalog.contracts.get(canonical)
+            if meta is None:
+                return
+            row=catalog.quotes.get(canonical)
+            if row is None and previous is not None:
+                return  # explicit disconnect instead of pretending stale prices are live
+            if row is not None:
+                payload=dict(meta,**row)|{"code":symbol,"quoteAvailable":True}
+                if payload!=previous:
+                    yield ServerSentEvent(data=payload)
+                    previous=payload
+            await event.wait()
 
     async def option_chain(symbol):
         try:
@@ -683,6 +706,33 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT):
             if row["code"] == code and row.get("time"):
                 return dict(row, code=symbol)
         raise HTTPException(503, "option_quote_unavailable")
+
+    @app.get("/v1/stream/option-quote",response_class=EventSourceResponse,dependencies=[Depends(authorize)])
+    async def stream_option(symbol: str, underlying: str):
+        try:
+            canonical=normalize(underlying)
+            root=option_underlying(symbol)
+            if not root or normalize(root)!=canonical:
+                raise ValueError("mismatch")
+            code=canonical+symbol[len(root):]
+        except ValueError:
+            raise HTTPException(400,"invalid_option")
+        await option_chain(underlying)
+        previous=None
+        while True:
+            event=options.event
+            rows=options.rows.get(canonical)
+            if rows is None:
+                return
+            row=next((r for r in rows if r["code"]==code),None)
+            if row is None:
+                return
+            if row.get("time"):
+                payload=dict(row,code=symbol)
+                if payload!=previous:
+                    yield ServerSentEvent(data=payload)
+                    previous=payload
+            await event.wait()
 
     @app.get("/v1/main-contracts", dependencies=[Depends(authorize)])
     async def main_contracts():

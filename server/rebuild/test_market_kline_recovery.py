@@ -77,3 +77,45 @@ def test_sdk_inbox_wakes_during_idle_wait():
     assert values == ["new-contract"]
     worker.join(2)
     assert not worker.is_alive()
+
+def test_exact_and_option_quote_streams(tmp_path):
+    import json
+    async def run(kind):
+        key=("CZCE.MA701",900)
+        app=create_app(Config((key,),"x"*32,Path("unused"),tmp_path/"db"),start_feed=False)
+        catalog=app.state.catalog
+        book=app.state.option_book
+        symbol=key[0]
+        code=symbol+"C2500"
+        catalog.replace({"CZCE.MA":{}},{symbol:{"month":"2701"}})
+        def publish(price):
+            if kind=="quote":
+                catalog.quote(symbol,dict(code=symbol,time="2026-12-07 10:00:00",last=price))
+            else:
+                book.publish(symbol,[dict(code=code,side="CALL",strike=2500.,time="2026-12-07 10:00:00",last=price)])
+        book.begin(symbol)
+        publish(2500.)
+        frames=[]
+        async def wrapped(scope,receive,send):
+            async def observe(message):
+                await send(message)
+                if message["type"]=="http.response.body" and b"data:" in message.get("body",b""):
+                    for line in message["body"].splitlines():
+                        if line.startswith(b"data:"):
+                            frames.append(json.loads(line[5:]))
+                    if len(frames)==1:
+                        publish(2501.)
+                    elif len(frames)==2:
+                        if kind=="quote":
+                            catalog.reset_quotes()
+                        else:
+                            book.reset()
+            await app(scope,receive,observe)
+        url="/v1/stream/quote?symbol="+symbol if kind=="quote" else "/v1/stream/option-quote?symbol="+code+"&underlying="+symbol
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=wrapped),base_url="http://test") as client:
+            r=await asyncio.wait_for(client.get(url,headers={"X-Qihui-Market-Access":"x"*32}),3)
+            assert r.status_code==200
+            assert [x["last"] for x in frames]==[2500.,2501.]
+            assert all(x["code"]==(symbol if kind=="quote" else code) for x in frames)
+    asyncio.run(run("quote"))
+    asyncio.run(run("option"))
