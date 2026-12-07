@@ -181,6 +181,7 @@ class SerialHistory:
         self.convert=convert
         self.pool=ThreadPoolExecutor(thread_name_prefix="qihui-serial-history")
         self.pending={}
+        self.readers={}
 
     def load(self,symbol,period,month,requested):
         from tqsdk import TqApi,TqAuth,TqSim
@@ -215,6 +216,18 @@ class SerialHistory:
     async def page(self,symbol,period,month,before,count,depth):
         identity,_=identity_for(symbol,month)
         key=identity,period
+        self.readers[key]=self.readers.get(key,0)+1
+        try:
+            return await self._page(key,symbol,period,month,before,count,depth)
+        finally:
+            self.readers[key]-=1
+            if not self.readers[key]:
+                self.readers.pop(key)
+                current=self.pending.get(key)
+                if current is not None and current[0].done():
+                    self.pending.pop(key,None)
+
+    async def _page(self,key,symbol,period,month,before,count,depth):
         # One SDK row is potentially forming and is excluded from storage.
         # Honor the requested page size as well as the requested history depth.
         requested=min(MAX_DEPTH,max(CHART_DEPTH,depth,count+1))
@@ -226,14 +239,14 @@ class SerialHistory:
         # need a second load after the earlier one completes.
         while True:
             pending=self.pending.get(key)
-            if pending is None:
+            if pending is None or (pending[0].done() and pending[1]<requested):
                 future=asyncio.get_running_loop().run_in_executor(
                     self.pool,self.load,symbol,period,month,requested)
                 pending=(future,requested)
                 self.pending[key]=pending
                 def finished(done):
                     current=self.pending.get(key)
-                    if current is not None and current[0] is done:
+                    if current is not None and current[0] is done and not self.readers.get(key):
                         self.pending.pop(key,None)
                     if not done.cancelled():
                         done.exception()
