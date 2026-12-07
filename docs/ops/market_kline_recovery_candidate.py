@@ -259,6 +259,7 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
         if not stop.is_set():
             loop.call_soon_threadsafe(fn, *args)
     wanted = set(config.keys)
+    depths = {key:config.live_depth for key in wanted}
     wanted_averages = set()
     exact = {s for s, _ in config.keys}
     inboxes = (requests, quote_requests, option_requests, average_requests)
@@ -290,7 +291,7 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                 saved_tail = None
                 send(store.mark,key,"await_serial")
                 try:
-                    serial = await api.get_kline_serial(key[0], duration_seconds=key[1], data_length=config.live_depth)
+                    serial = await api.get_kline_serial(key[0], duration_seconds=key[1], data_length=depths[key])
                     async def refresh():
                         nonlocal saved_tail
                         if not api.is_serial_ready(serial):
@@ -372,12 +373,16 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                 # SDK thread creates SDK tasks. New keys never reset old ones.
                 while True:
                     try:
-                        key = requests.get_nowait()
+                        item = requests.get_nowait()
                     except queue.Empty:
                         break
+                    # Existing warm requests carry a key; explicit new deep
+                    # requests additionally carry their native serial length.
+                    key, depth = (item[0], item[1]) if isinstance(item[0],tuple) else (item,config.live_depth)
                     if key in wanted:
                         continue
                     wanted.add(key)
+                    depths[key] = depth
                     api.create_task(watch(key))
                 while True:
                     try:
@@ -552,10 +557,11 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
         return key
     def payload(symbol, period, bars):
         return {"symbol": symbol, "period": period, "bars": list(bars)}
-    def register(key):
+    def register(key, count=None):
         if key not in store.keys:
             store.add(key)
-            requests.put(key)
+            depth=max(config.live_depth,count or 0)
+            requests.put((key,depth) if depth>config.live_depth else key)
 
     @app.get("/v1/cache/warm", dependencies=[Depends(authorize)])
     async def warm(symbol: list[str] = Query(...)):
@@ -581,7 +587,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
             accepted += int(len(store.keys) > previous)
         return {"accepted": accepted, "pending": len(store.keys - store.rows.keys())}
 
-    async def require_live(key):
+    async def require_live(key, count=None):
         if key not in store.keys:
             code = key[0]
             underlying = option_underlying(code)
@@ -596,7 +602,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
                 raise HTTPException(503, "contract_not_verified")
             if config.capacity is not None and key not in store.keys and len(store.keys) >= config.capacity:
                 raise HTTPException(503, "pilot_capacity_reached")
-            register(key)
+            register(key,count)
         # Bounded startup wait; current snapshots are never discarded to
         # make room for a request. Multiple readers await the same event.
         # Production waits for SDK data or an SDK error, not a gateway deadline.
@@ -797,7 +803,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
             if not rows:
                 raise HTTPException(503, "kline_not_ready")
         else:
-            await until_disconnect(request,require_live(key))
+            await until_disconnect(request,require_live(key,count))
             rows = store.rows[key]
         return dict(payload(symbol, period, rows[-count:]), source="live")
 
@@ -863,11 +869,12 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
             return dict(payload(symbol,period,bars),history_status="archive_partial")
         return payload(symbol, period, bars)
 
-    async def stream_ready(symbol: str, period: int, request: Request, intraday: bool = False, _=Depends(authorize)):
+    async def stream_ready(symbol: str, period: int, request: Request, intraday: bool = False,
+                           count: int = Query(200, ge=1, le=10000), _=Depends(authorize)):
         if intraday and period != 60:
             raise HTTPException(400, "intraday requires period 60")
         key = key_for(symbol, period)
-        await until_disconnect(request,require_live(key))
+        await until_disconnect(request,require_live(key,count))
         if intraday:
             average_requests.put(key)
         return key
