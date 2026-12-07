@@ -64,4 +64,17 @@ assert "guard signedIn, snapshotUsable" in cancel and "$0.id == id && $0.potenti
 step = view.split("private func stepPrice(",1)[1].split("private func choose(",1)[0]
 assert "prepareGeneration = request" in step
 assert step.index("guard prepareGeneration == request") < step.index("preparing = false")
+# Exact quote streams must enforce the same response identity contract
+# as the corresponding HTTP endpoints, before invoking any subscriber.
+market = (root / "App/Models/MarketDataService.swift").read_text()
+for method, next_method, quote_type in (
+    ("static func streamContractQuote(", "static func streamOptionQuote(", "ContractQuote"),
+    ("static func streamOptionQuote(", "static func streamQuotes(", "OptionQuote"),
+):
+    body = market.split(method,1)[1].split(next_method,1)[0]
+    assert f"validate: {{ (quote: {quote_type}) in" in body
+    assert "quote.code == symbol" in body
+    assert "}, onEvent: onEvent)" in body
+events = market.split("private static func events<",1)[1].split("static func streamContractQuote(",1)[0]
+assert events.index("guard validate?(value) ?? true") < events.index("onEvent(value)")
 print("TRADE_CLIENT_EVENT_ONLY_OK")

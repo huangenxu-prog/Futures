@@ -414,14 +414,18 @@ enum MarketDataService {
                                     onEvent: @MainActor @escaping (ContractQuote) -> Void) async throws {
         let url = try baseURL().appendingPathComponent("v1/stream/quote")
             .appending(queryItems: [URLQueryItem(name: "symbol", value: symbol)])
-        try await events(from: url, onEvent: onEvent)
+        try await events(from: url, validate: { (quote: ContractQuote) in
+            quote.code == symbol
+        }, onEvent: onEvent)
     }
 
     static func streamOptionQuote(symbol: String, underlying: String,
                                   onEvent: @MainActor @escaping (OptionQuote) -> Void) async throws {
         let url = try baseURL().appendingPathComponent("v1/stream/option-quote")
             .appending(queryItems: [URLQueryItem(name: "symbol", value: symbol), URLQueryItem(name: "underlying", value: underlying)])
-        try await events(from: url, onEvent: onEvent)
+        try await events(from: url, validate: { (quote: OptionQuote) in
+            quote.code == symbol
+        }, onEvent: onEvent)
     }
 
     static func streamQuotes(
