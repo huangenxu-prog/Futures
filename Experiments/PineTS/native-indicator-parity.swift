@@ -49,6 +49,34 @@ import Foundation
                 comparisons+=1
             }
         }
-        print("Native built-in indicator parity: \(comparisons) aligned-series comparisons passed")
+        // Independent reference for ATR Wilder smoothing and KDJ warm-up.
+        let sample=[B(high:11,low:9,close:10),B(high:13,low:11,close:12),
+                    B(high:14,low:12,close:13),B(high:17,low:14,close:16)]
+        try compare(FuturesIndicatorMath.atr(sample,period:2),[nil,nil,2.5,3.25],"ATR hand reference")
+        let kdj=FuturesIndicatorMath.kdj(sample,period:2,kPeriod:3,dPeriod:3)
+        precondition(kdj.k[0]==nil && kdj.d[0]==nil && kdj.j[0]==nil)
+        try compare(Array(kdj.k.prefix(2)),[nil,50+25.0/3],"KDJ K hand reference")
+        try compare(Array(kdj.d.prefix(2)),[nil,50+25.0/9],"KDJ D hand reference")
+        // Test historical stability when the forming bar changes and a
+        // new candle arrives, including the first valid output boundary.
+        let prefix=Array(random.prefix(601))
+        var changed=prefix
+        changed[600]=B(high:6502,low:6498,close:6500)
+        let appended=prefix+[B(high:6602,low:6598,close:6600)]
+        func verify(_ a:[Double?],_ b:[Double?],_ c:[Double?],_ label:String) throws {
+            try compare(Array(a.dropLast()),Array(b.dropLast()),label+" tail")
+            try compare(a,Array(c.dropLast()),label+" append")
+        }
+        for n in [2,9,14,500] {
+            try verify(FuturesIndicatorMath.atr(prefix,period:n),FuturesIndicatorMath.atr(changed,period:n),FuturesIndicatorMath.atr(appended,period:n),"ATR live")
+            let a=FuturesIndicatorMath.kdj(prefix,period:n,kPeriod:3,dPeriod:3)
+            let b=FuturesIndicatorMath.kdj(changed,period:n,kPeriod:3,dPeriod:3)
+            let c=FuturesIndicatorMath.kdj(appended,period:n,kPeriod:3,dPeriod:3)
+            try verify(a.k,b.k,c.k,"KDJ K live")
+            try verify(a.d,b.d,c.d,"KDJ D live")
+            try verify(a.j,b.j,c.j,"KDJ J live")
+        }
+        try verify(FuturesIndicatorMath.sar(prefix,step:0.02,maximum:0.2),FuturesIndicatorMath.sar(changed,step:0.02,maximum:0.2),FuturesIndicatorMath.sar(appended,step:0.02,maximum:0.2),"SAR live")
+        print("Native built-in indicator parity: \(comparisons) aligned-series comparisons passed; independent arithmetic and live-prefix checks passed")
     }
 }

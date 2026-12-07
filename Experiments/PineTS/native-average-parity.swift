@@ -43,6 +43,41 @@ import Foundation
                 }
             }
         }
-        print("Native moving average parity: \(compared) aligned-series comparisons passed")
+        // Independent hand-computed references, not just parity with legacy.
+        let input: [Double?] = [1,2,3,4,nil,5,6,7]
+        func check(_ type: MovingAverageType, _ expected: [Double?]) throws {
+            let actual=try AdditionalMovingAverage(type:type,period:3).nativeValues(input)
+            precondition(actual.count==expected.count)
+            for (a,b) in zip(actual,expected) {
+                switch(a,b) {
+                case(nil,nil): break
+                case(let x?,let y?): precondition(abs(x-y)<1e-10)
+                default: preconditionFailure("Unexpected warm-up/gap: "+type.rawValue)
+                }
+            }
+        }
+        try check(.sma,[nil,nil,2,3,nil,nil,nil,6])
+        try check(.wma,[nil,nil,14.0/6,20.0/6,nil,nil,nil,38.0/6])
+        try check(.ema2,[nil,nil,14.0/6,20.0/6,nil,nil,nil,38.0/6])
+        try check(.ema,[nil,nil,2,3,nil,nil,nil,6])
+        try check(.wilder,[nil,nil,2,8.0/3,nil,nil,nil,6])
+        // No future bar may affect an existing prefix. Replacing the forming
+        // bar may affect only its own output; append is a separate operation.
+        let prefix=Array(random.prefix(2049))
+        var changed=prefix
+        changed[changed.count-1]=6500
+        let appended=prefix+[6600.0]
+        for n in [2,20,500] {
+            for type in MovingAverageType.allCases {
+                let avg=AdditionalMovingAverage(type:type,period:n)
+                let a=try avg.nativeValues(prefix)
+                let b=try avg.nativeValues(changed)
+                let c=try avg.nativeValues(appended)
+                precondition(a.count==prefix.count && b.count==a.count && c.count==a.count+1)
+                precondition(Array(b.dropLast())==Array(a.dropLast()),"Tail edit changed prior "+type.rawValue)
+                precondition(Array(c.dropLast())==a,"Append changed prior "+type.rawValue)
+            }
+        }
+        print("Native moving average parity: \(compared) aligned-series comparisons passed; independent arithmetic and live-prefix checks passed")
     }
 }
