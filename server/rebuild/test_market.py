@@ -80,7 +80,9 @@ def test_api_and_archive(tmp_path):
         assert app.state.subscription_requests.empty()
         history = "/v1/history?symbol=CZCE.MA701&period=900&before=16&count=5"
         assert [x["time"] for x in client.get(history,headers=HEADERS).json()["bars"]] == list(range(11,16))
-        assert client.get(history.replace("before=16","before=2"),headers=HEADERS).status_code == 503
+        partial=client.get(history.replace("before=16","before=2"),headers=HEADERS)
+        assert partial.status_code == 200 and partial.json()["history_status"] == "archive_partial"
+        assert [x["time"] for x in partial.json()["bars"]] == [1]
         store = app.state.snapshots
         # Use the TestClient portal so all snapshot mutations occur on the ASGI loop.
         client.portal.call(store.publish, KEY, tuple(bar(n) for n in range(1,21)))
@@ -128,8 +130,12 @@ def test_interactive_5000_paged_history(tmp_path):
             actual = older + actual
             assert actual == times[-target:]
         assert len(actual) == 5000 and len(set(actual)) == 5000
+        wider=client.get("/v1/history", params=dict(symbol=KEY[0], period=KEY[1],
+            before=actual[0], count=301, depth=10000), headers=HEADERS)
+        assert wider.status_code == 200 and len(wider.json()["bars"]) == 300
+        assert wider.json()["history_status"] == "archive_partial"
         assert client.get("/v1/history", params=dict(symbol=KEY[0], period=KEY[1],
-            before=actual[0], count=301, depth=5000), headers=HEADERS).status_code == 422
+            before=actual[0], count=10001, depth=10000), headers=HEADERS).status_code == 422
 
 
 def test_native_sse_wire_format(tmp_path):

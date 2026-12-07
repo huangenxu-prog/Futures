@@ -14,7 +14,6 @@ class ColdHistory:
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="qihui-history")
         self.api = None
         self.pending = {}
-        self.retry_at = 0.
 
     def load(self, key, before, count, depth):
         from tqsdk import TqApi, TqAuth, TqSim
@@ -41,16 +40,14 @@ class ColdHistory:
     async def page(self, key, before, count, depth):
         request = key, before, count, depth
         if request not in self.pending:
-            if len(self.pending) >= 4 or time.monotonic() < self.retry_at:
-                raise RuntimeError("historical worker busy or unavailable")
             future = asyncio.get_running_loop().run_in_executor(self.pool, self.load, *request)
             self.pending[request] = future
             def finished(done):
                 self.pending.pop(request, None)
-                if not done.cancelled() and done.exception() is not None:
-                    self.retry_at = time.monotonic() + 5
+                if not done.cancelled():
+                    done.exception()
             future.add_done_callback(finished)
-        return await asyncio.wait_for(asyncio.shield(self.pending[request]), timeout=25)
+        return await asyncio.shield(self.pending[request])
 
     async def close(self):
         def disconnect():

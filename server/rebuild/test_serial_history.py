@@ -180,3 +180,28 @@ def test_observed_two_contract_decade_counts(period,current_count,old_count,prod
     symbol=f"CZCE.{product}{YEAR%10}01"
     result=current_live_bars(symbol,serial,convert)
     assert [b["time"] for b in result]==times
+
+def test_serial_history_native_depth_and_concurrent_demands(tmp_path):
+    import threading
+    from serial_history import SerialHistory, MAX_DEPTH
+    assert MAX_DEPTH == 10000
+    async def exercise():
+        history=SerialHistory(tmp_path/"unused",tmp_path/"windows",lambda x:x)
+        history.cache.initialize()
+        barrier=threading.Barrier(2)
+        calls=[]
+        def load(symbol,period,month,requested):
+            calls.append((period,requested))
+            barrier.wait(timeout=3)
+            key=(identity_for(symbol,month)[0],period)
+            history.cache.save(key,[dict(time=1),dict(time=2)],requested,True)
+        history.load=load
+        try:
+            args=lambda period:(SYMBOL,period,MONTH,2,1,10000)
+            result=await asyncio.gather(history.page(*args(300)),history.page(*args(900)),
+                                        history.page(*args(300)))
+            assert all(x==([dict(time=1)],"page") for x in result)
+            assert sorted(calls)==[(300,10000),(900,10000)]
+        finally:
+            await history.close()
+    asyncio.run(exercise())

@@ -21,7 +21,7 @@ EXACT_FUTURE = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+[0-9]{3,4
 CZCE_SHORT = re.compile(r"CZCE\.[A-Z]+([0-9])([0-9]{2})")
 CHINA = timezone(timedelta(hours=8))
 CHART_DEPTH = 5000
-MAX_DEPTH = 8964  # retain the pre-existing independent backtest depth bound
+MAX_DEPTH = 10000  # TqSdk get_kline_serial native per-series maximum
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS serial_windows(
  identity TEXT NOT NULL, period INTEGER NOT NULL,
@@ -175,9 +175,8 @@ class SerialHistory:
         self.credentials=Path(credentials)
         self.cache=VerifiedWindows(archive_path)
         self.convert=convert
-        self.pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix="qihui-serial-history")
+        self.pool=ThreadPoolExecutor(thread_name_prefix="qihui-serial-history")
         self.pending={}
-        self.retry_at={}
 
     def load(self,symbol,period,month,requested):
         from tqsdk import TqApi,TqAuth,TqSim
@@ -216,30 +215,30 @@ class SerialHistory:
         found=await asyncio.to_thread(self.cache.read,key,before,count,requested)
         if found is not None:
             return found
-        # Coalesce requests for the same delivery identity and period.
-        future=self.pending.get(key)
-        if future is None:
-            if len(self.pending)>=4 or time.monotonic()<self.retry_at.get(key,0):
-                raise RuntimeError("serial_history_busy")
-            future=asyncio.get_running_loop().run_in_executor(
-                self.pool,self.load,symbol,period,month,requested)
-            self.pending[key]=future
-            def finished(done):
-                self.pending.pop(key,None)
-                if not done.cancelled() and done.exception() is not None:
-                    self.retry_at[key]=time.monotonic()+5
-                else:
-                    self.retry_at.pop(key,None)
-                # Bound cooldown bookkeeping even across many instruments.
-                if len(self.retry_at)>128:
-                    now=time.monotonic()
-                    self.retry_at={k:v for k,v in self.retry_at.items() if v>now}
-            future.add_done_callback(finished)
-        await asyncio.wait_for(asyncio.shield(future),timeout=25)
-        found=await asyncio.to_thread(self.cache.read,key,before,count,requested,fresh=True)
-        if found is None:
-            raise ValueError("history_boundary_outside_serial")
-        return found
+        # Different identities may run concurrently, each with its own SDK
+        # owner thread. Same identity shares its load; a deeper request may
+        # need a second load after the earlier one completes.
+        while True:
+            future=self.pending.get(key)
+            if future is None:
+                future=asyncio.get_running_loop().run_in_executor(
+                    self.pool,self.load,symbol,period,month,requested)
+                self.pending[key]=future
+                def finished(done):
+                    if self.pending.get(key) is done:
+                        self.pending.pop(key,None)
+                    if not done.cancelled():
+                        done.exception()
+                future.add_done_callback(finished)
+                await asyncio.shield(future)
+                found=await asyncio.to_thread(self.cache.read,key,before,count,requested,fresh=True)
+                if found is None:
+                    raise ValueError("history_boundary_outside_serial")
+                return found
+            await asyncio.shield(future)
+            found=await asyncio.to_thread(self.cache.read,key,before,count,requested,fresh=True)
+            if found is not None:
+                return found
 
     async def close(self):
         # Running jobs own their SDK lifetime and close it in finally.

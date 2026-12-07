@@ -700,7 +700,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT):
             await event.wait()
 
     @app.get("/v1/klines", dependencies=[Depends(authorize)])
-    async def klines(symbol: str, period: int, count: int = Query(100, ge=5, le=500),
+    async def klines(symbol: str, period: int, count: int = Query(100, ge=1, le=10000),
                      local: bool = False, ready_only: bool = False):
         key = key_for(symbol, period)
         # Legacy query flags remain read-only aliases for diagnostics.
@@ -716,7 +716,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT):
 
     @app.get("/v1/history", dependencies=[Depends(authorize)])
     async def history(symbol: str, period: int, before: int = Query(gt=0),
-                      count: int = Query(300, ge=5, le=300), depth: int = Query(1100, ge=500, le=8964)):
+                      count: int = Query(300, ge=1, le=10000), depth: int = Query(1100, ge=1, le=10000)):
         key = key_for(symbol, period)
         # Prefer a complete page from the current official SDK serial.
         # A requested boundary must actually belong to that serial.
@@ -768,9 +768,12 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT):
                 bars = await cold.page(key, before, count, depth)
             except Exception:
                 raise HTTPException(503, "official_history_unavailable")
-        # An incomplete archive is not proof of exhausted upstream history.
-        if len(bars) < count:
+        # Partial pages from an existing source are not proof of exhausted
+        # exchange history. Return actual rows with an explicit status.
+        if not bars:
             raise HTTPException(503, "archive_page_incomplete")
+        if len(bars) < count:
+            return dict(payload(symbol,period,bars),history_status="archive_partial")
         return payload(symbol, period, bars)
 
     async def stream_ready(symbol: str, period: int, intraday: bool = False, _=Depends(authorize)):
@@ -784,7 +787,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT):
 
     @app.get("/v1/stream/klines", response_class=EventSourceResponse)
     async def stream(symbol: str, period: int,
-                     count: int = Query(200, ge=5, le=500),
+                     count: int = Query(200, ge=1, le=10000),
                      intraday: bool = False,
                      key=Depends(stream_ready)):
         # Native routing encodes ServerSentEvent, pings and cancels on disconnect.
