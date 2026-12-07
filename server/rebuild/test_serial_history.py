@@ -240,3 +240,87 @@ def test_large_page_requests_load_enough_completed_candles(tmp_path):
         finally:
             await history.close()
     asyncio.run(exercise())
+
+
+def test_concurrent_same_depth_boundary_miss_is_loaded_once(tmp_path):
+    import threading
+    from serial_history import SerialHistory
+    async def exercise():
+        history=SerialHistory(tmp_path/"unused",tmp_path/"windows",lambda x:x)
+        history.cache.initialize()
+        release=threading.Event()
+        entered=threading.Event()
+        calls=[]
+        def load(symbol,period,month,requested):
+            calls.append(requested)
+            entered.set()
+            assert release.wait(5)
+            history.cache.save((IDENTITY,period),[dict(time=1),dict(time=2)],requested,True)
+        history.load=load
+        # Both initial cache reads are allowed to complete while the SDK
+        # load is held; neither request can see a completed window.
+        reads=threading.Event()
+        original=history.cache.read
+        n=0
+        lock=threading.Lock()
+        def read(*args,**kwargs):
+            nonlocal n
+            result=original(*args,**kwargs)
+            if not kwargs.get("fresh"):
+                with lock:
+                    n+=1
+                    if n==2:
+                        reads.set()
+            return result
+        history.cache.read=read
+        try:
+            tasks=[asyncio.create_task(history.page(SYMBOL,300,MONTH,3,1,5000)) for _ in range(2)]
+            assert await asyncio.to_thread(entered.wait,3)
+            assert await asyncio.to_thread(reads.wait,3)
+            # Wait until both page coroutines have joined the pending load.
+            for _ in range(100):
+                if all(task._fut_waiter is not None and not task._fut_waiter.done()
+                       for task in tasks):
+                    break
+                await asyncio.sleep(.001)
+            await asyncio.sleep(.01)
+            release.set()
+            result=await asyncio.gather(*tasks,return_exceptions=True)
+            assert all(isinstance(x,ValueError) and str(x)=="history_boundary_outside_serial" for x in result)
+            assert calls==[5000]
+        finally:
+            release.set()
+            await history.close()
+    asyncio.run(exercise())
+
+
+def test_cold_history_replaces_failed_sdk_session(tmp_path,monkeypatch):
+    from cold_history import ColdHistory
+    from types import SimpleNamespace
+    auth=tmp_path/"auth.json"
+    auth.write_text(json.dumps(dict(username="fixture",password="fixture")))
+    calls=[]
+    class SDK:
+        def __init__(self,**kwargs):
+            calls.append("open")
+            self.first=calls.count("open")==1
+        def get_kline_data_series(self,*args):
+            if self.first:
+                raise ConnectionError("fixture")
+            return [dict(time=90),dict(time=100)]
+        def close(self):
+            calls.append("close")
+    monkeypatch.setattr(tqsdk,"TqApi",SDK)
+    monkeypatch.setattr(tqsdk,"TqAuth",lambda *args:None)
+    archive=SimpleNamespace(read=lambda *args:[],save=lambda *args:None)
+    async def exercise():
+        history=ColdHistory(auth,archive,lambda x:x)
+        try:
+            with pytest.raises(ConnectionError):
+                await history.page((SYMBOL,300),100,1,5000)
+            assert await history.page((SYMBOL,300),100,1,5000)==[dict(time=90)]
+            assert calls==["open","close","open"]
+        finally:
+            await history.close()
+        assert calls==["open","close","open","close"]
+    asyncio.run(exercise())
