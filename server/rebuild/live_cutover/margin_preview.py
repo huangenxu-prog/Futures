@@ -103,7 +103,7 @@ class MarginPreview:
         if self.pending is not None:
             ctx,direction,pack,deadline,stale = self.pending
             amount = None
-            if not stopping and self.contexts.get(ctx[0]) == ctx and updated:
+            if not stopping and now < deadline and updated:
                 row = self.row(api,pack)
                 if self.match(row,pack):
                     # The official request id is stable within an account.
@@ -113,8 +113,9 @@ class MarginPreview:
                         raw = row.get("pre_margin")
                         if not isinstance(raw,bool):
                             amount = positive(raw)
-            if (stopping or self.contexts.get(ctx[0]) != ctx
-                    or amount is not None or now >= deadline):
+            # Drain the previous native request before reusing its stable ID,
+            # even when its settlement context has been invalidated.
+            if stopping or amount is not None or now >= deadline:
                 self.finish(api,amount,now)
             else:
                 return
