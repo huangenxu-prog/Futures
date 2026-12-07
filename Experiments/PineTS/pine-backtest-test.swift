@@ -23,6 +23,26 @@ import Foundation
             precondition(signals[i].short == (bars[i].close<bars[i-1].close))
             precondition(abs(signals[i].stopPrice!-(bars[i].close-2))<1e-9)
         }
+        let audited=try await PineBacktestSignals.auditedSignals(
+            request:.init(source:source,symbol:"TEST:SYN",timeframe:"1",bars:bars,symbolInfo:info),
+            startIndex:500,assetDirectory:URL(fileURLWithPath:CommandLine.arguments[1])) {
+                try FuturesBacktest.formulaSignals(outputs:$0,count:$1)
+            }
+        precondition(audited.count==bars.count)
+        var changed=Array(audited.prefix(501))
+        changed[500].long.toggle()
+        do {
+            try PineBacktestSignals.verifyPrefix(full:audited,prefix:changed,startIndex:500)
+            preconditionFailure("Repainting decision accepted")
+        } catch is FormulaFailure {}
+        var stopChanged=Array(audited.prefix(501))
+        if stopChanged[500].long || stopChanged[500].short {
+            stopChanged[500].stopPrice=99999
+            do {
+                try PineBacktestSignals.verifyPrefix(full:audited,prefix:stopChanged,startIndex:500)
+                preconditionFailure("Repainting stop accepted")
+            } catch is FormulaFailure {}
+        }
         let oldOutputs=try FormulaProgram(luaSource:"local f=EMA(C,20) local s=EMA(C,50) plot('LONG',CROSS(f,s),'auto',1) plot('SHORT',CROSS(s,f),'auto',1)").evaluate(bars.map{.init(open:$0.open,high:$0.high,low:$0.low,close:$0.close,volume:$0.volume)})
         let legacy=try FuturesBacktest.formulaSignals(outputs:oldOutputs,count:bars.count)
         let native=try PineBacktestSignals.defaultSignals(bars.map(\.close))
