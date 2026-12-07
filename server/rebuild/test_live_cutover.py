@@ -346,3 +346,80 @@ def test_sdk_event_subscription_and_limit_without_quote():
     result=client_v1.ticket(data,None,fields)
     assert result["buy"]["enabled"] and result["buy"]["price"]==1950
     assert result["funding_text"]=="--"
+
+def test_native_trade_sse_wire_and_update_delivery(monkeypatch,tmp_path):
+    import json
+    import httpx
+    s=object.__new__(sdk.Session)
+    s.data_lock=threading.Lock()
+    s.subscribers=set()
+    s.token="fixture-token"
+    s.stop=threading.Event()
+    s.inflight=0
+    s.commands=__import__("queue").Queue()
+    s.last_access=0
+    data={"account":{"balance":1234.,"available":1234.},"positions":[],"orders":[],"fills":[],
+          "trade_mode":"live","simulation_orders":False,"order_submission_enabled":True,"snapshot_age_ms":0}
+    q=NS(ask_price1=2001.,bid_price1=1999.,last_price=2000.,price_tick=1.,expired=False)
+    s.read=lambda:dict(data,account=dict(data["account"]))
+    def wake():
+        action,fields,done,result=s.commands.get_nowait()
+        assert action=="ticket"
+        result.update(status=200,reply={"ticket":client_v1.ticket(data,q,fields)})
+        s.inflight-=1
+        done.set()
+    s.wake_commands=wake
+    monkeypatch.setattr(sdk,"SESSION",s)
+    monkeypatch.setattr(sdk,"MAINTENANCE",threading.Event())
+    access="x"*48
+    app=create_app(access,tmp_path/"unused.sqlite3")
+    headers={"X-Qihui-Access":access,"Authorization":"Bearer fixture-token"}
+    async def exercise(kind):
+        frames=[]
+        s.token="fixture-token"
+        async def wrapped(scope,receive,send):
+            async def observe(message):
+                await send(message)
+                if message["type"]=="http.response.body" and b"data:" in message.get("body",b""):
+                    for line in message["body"].splitlines():
+                        if line.startswith(b"data:"):
+                            frames.append(json.loads(line[5:]))
+                    if len(frames)==1:
+                        if kind=="snapshot":
+                            data["account"]["balance"]=5678.
+                        else:
+                            q.ask_price1=2002.
+                        s.notify_updates()
+                    elif len(frames)==2:
+                        s.token="invalidated"
+                        s.notify_updates()
+            await app(scope,receive,observe)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=wrapped),base_url="http://test") as client:
+            path="/v1/trade/stream/"+kind
+            fields=dict(symbol="DCE.m2701",price_mode="opponent",limit_price="",quantity="1",
+                        holding_side="",change_basis="settlement")
+            if kind=="snapshot":
+                call=client.get(path,headers=headers)
+            else:
+                call=client.post(path,headers=headers,json=fields)
+            reply=await asyncio.wait_for(call,timeout=3)
+            assert reply.status_code==200 and reply.headers["content-type"].startswith("text/event-stream")
+            assert len(frames)==2 and not s.subscribers
+            if kind=="snapshot":
+                assert [x["snapshot"]["account"]["balance"] for x in frames]==[1234.,5678.]
+            else:
+                assert [x["ticket"]["buy"]["price"] for x in frames]==[2001.,2002.]
+    asyncio.run(exercise("snapshot"))
+    asyncio.run(exercise("ticket"))
+
+
+def test_audit_queue_flushes_on_close(tmp_path):
+    import json
+    path=tmp_path/"audit.jsonl"
+    sdk.configure_audit(str(path))
+    try:
+        sdk.audit("fixture_event",symbol="DCE.m2701")
+    finally:
+        sdk.close_audit()
+    assert json.loads(path.read_text())["event"]=="fixture_event"
+    assert path.stat().st_mode & 0o777 == 0o600

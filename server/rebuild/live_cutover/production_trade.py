@@ -87,6 +87,8 @@ def create_app(access, ledger_path, *, audit_path=None):
             while not await asyncio.to_thread(sdk.drain_session):
                 sdk.audit("maintenance_drain_pending")
             sdk.audit("maintenance_drained")
+            if audit_path is not None:
+                await asyncio.to_thread(sdk.close_audit)
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 

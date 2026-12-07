@@ -42,3 +42,18 @@ def test_chunked_upload_matches_fixed_length_and_stays_bounded(monkeypatch):
         monkeypatch.setattr(backtest_http,"MAX_BODY",len(payload)-1)
         assert client.post(path,content=pieces(payload),headers=headers).status_code==413
         assert client.post(path,content=payload,headers=headers).status_code==413
+
+def test_independent_backtests_run_without_busy_gate():
+    import asyncio
+    import httpx
+    app=FastAPI()
+    def authorize(): pass
+    register_backtest(app,authorize)
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url="http://test") as client:
+            payload=fixture().model_dump()
+            a,b=await asyncio.gather(client.post("/v1/backtest/run",json=payload),
+                                     client.post("/v1/backtest/run",json=payload))
+            assert a.status_code==b.status_code==200,(a.text,b.text)
+            assert a.json()==b.json()
+    asyncio.run(run())

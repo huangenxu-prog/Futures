@@ -8,7 +8,7 @@ import hashlib
 import json
 import math
 import logging
-from logging.handlers import RotatingFileHandler
+from logging.handlers import RotatingFileHandler, QueueHandler, QueueListener
 import queue
 import re
 import os
@@ -38,9 +38,24 @@ def make_account(mode, broker_account, broker_password):
 AUDIT = logging.getLogger("qihui.trade.audit")
 AUDIT.propagate = False
 AUDIT.addHandler(logging.NullHandler())
+AUDIT_LISTENER = None
+AUDIT_FILE = None
+
+
+def close_audit():
+    global AUDIT_LISTENER,AUDIT_FILE
+    AUDIT.handlers[:] = [logging.NullHandler()]
+    if AUDIT_LISTENER is not None:
+        AUDIT_LISTENER.stop()
+        AUDIT_LISTENER = None
+    if AUDIT_FILE is not None:
+        AUDIT_FILE.close()
+        AUDIT_FILE = None
 
 
 def configure_audit(path):
+    global AUDIT_LISTENER,AUDIT_FILE
+    close_audit()
     # The installer already provides a private, mode-0700 working directory.
     fd = os.open(path, os.O_APPEND | os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
     try:
@@ -49,7 +64,11 @@ def configure_audit(path):
         os.close(fd)
     handler = RotatingFileHandler(path, maxBytes=2_000_000, backupCount=3, encoding="utf-8")
     handler.setFormatter(logging.Formatter("%(message)s"))
-    AUDIT.handlers[:] = [handler]
+    records=queue.SimpleQueue()
+    AUDIT_FILE=handler
+    AUDIT_LISTENER=QueueListener(records,handler)
+    AUDIT_LISTENER.start()
+    AUDIT.handlers[:] = [QueueHandler(records)]
     AUDIT.setLevel(logging.INFO)
 
 
