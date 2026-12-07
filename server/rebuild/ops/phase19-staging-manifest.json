@@ -1,11 +1,11 @@
 {
   "kind": "offline-staging-manifest-not-deployment-authorization",
-  "source_commit": "a0ee0b11a971a8d977e2c474e4688f89d5b1c385",
+  "source_commit": "a5f42257a1902e30eb9d5bd595aca88c3fbfeacd",
   "branch": "rebuild/pinets-pilot",
   "ci": {
     "gateway": {
-      "commit": "8190218e664f4642e586f7299abebb225d850c53",
-      "run": 47789319945,
+      "commit": "a5f42257a1902e30eb9d5bd595aca88c3fbfeacd",
+      "run": 47791771795,
       "conclusion": "success"
     },
     "pine": {
@@ -14,27 +14,32 @@
       "conclusion": "success"
     },
     "client": {
-      "commit": "99830d85981d43f576df1dd2187fe885057b7fbd",
-      "run": 47787287154,
+      "commit": "9b914fc09c12574ebe9c777b9e7f75fde24cc4ff",
+      "run": 47790063725,
       "conclusion": "success"
     },
     "trade": {
       "commit": "8190218e664f4642e586f7299abebb225d850c53",
       "run": 47789320011,
       "conclusion": "success"
+    },
+    "market": {
+      "commit": "eb75f3bf040051292d02627b63d7fe42a2a1fa77",
+      "run": 47790601506,
+      "conclusion": "success"
     }
   },
   "groups": {
     "market": {
-      "server/rebuild/market.py": "b1436e0b18f2819b742f562c3ff1e4adf0dd2883",
+      "server/rebuild/market.py": "1656746fc06bf7fab1ac57241edbd71209c65c4b",
       "server/rebuild/quotes.py": "dd2edd9bdb06a5aef2e0adc50b72e7a756abbbff",
       "server/rebuild/catalog.py": "27a743a4e60642d54ddf3eb1d44647661f673df2",
       "server/rebuild/options.py": "e21d49a4ad314f5d80b90101aa18deea31b4fcb3",
       "server/rebuild/history.py": "74d8d0c44bd20b011de7cee1e003d895ce01e7c8",
-      "server/rebuild/cold_history.py": "545c9b9ccfb499fd3224d849767f07bd6eec1ece",
-      "server/rebuild/serial_history.py": "04341569437fd0d69f4f8ec22b6849b2b4af5678",
-      "server/rebuild/backtest_http.py": "efe158b409390d14dafc399bbb5594545ed08b2c",
-      "server/rebuild/backtest_worker.py": "556b9bac637b15fd0d5d1afaee2a0d5a812e69dc",
+      "server/rebuild/cold_history.py": "7dcacb5848ed22cd8d93344a1a24566529832732",
+      "server/rebuild/serial_history.py": "736a092b7ba8c306d1af5a5ef58f6b2f084d0418",
+      "server/rebuild/backtest_http.py": "dc10273007b13d3ba132c360a01223683bcedb82",
+      "server/rebuild/backtest_worker.py": "ef5fae80febf8998f50679834a4b989410ae79d0",
       "server/rebuild/ohlc_backtest.py": "fe053b5cb6809d3019538735fba15af2beb9e9f9"
     },
     "trade": {
@@ -55,6 +60,7 @@
     "Do not change running service configuration, live ledger, archive or credentials during staging.",
     "Actual deployed hashes, production health, account connectivity and rollback paths require preflight.",
     "Do not switch live trade to simulation. No order or bank-transfer acceptance calls.",
-    "Phase 20 gateway and Galaxy contract tests passed; source changes are limited to stale snapshot rejection. Phase 21 client reconnect changes are outside these server groups."
+    "Phase 20 gateway and Galaxy contract tests passed; source changes are limited to stale snapshot rejection. Phase 21 client reconnect changes are outside these server groups.",
+    "Phase 22–24 market, history cancellation and backtest transport changes staged from the exact successful gateway test revision. Market-specific CI predates the history cancellation change; gateway CI covers later revisions. Runtime paths and reverse proxy still require read-only production preflight."
   ]
 }
