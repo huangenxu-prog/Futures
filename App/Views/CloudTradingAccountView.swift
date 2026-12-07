@@ -98,6 +98,7 @@ private final class CloudTradeSession: ObservableObject {
     private var accessKey = ""
     private var endpoint: URL?
     private var generation = UUID()
+    private var snapshotStreamRun: UUID?
     var snapshotUsable: Bool { snapshot?.snapshot_ready == true }
     private var activeAddress = ""
     private var recovering = false
@@ -192,7 +193,7 @@ private final class CloudTradeSession: ObservableObject {
         }
     }
     func confirm(_ draft: CloudDraft) async {
-        guard canTrade, let url = endpoint, let token else {
+        guard draft.can_confirm, canTrade, let url = endpoint, let token else {
             showFeedback("交易连接不可用，未发送委托"); return
         }
         let current = generation
@@ -220,7 +221,9 @@ private final class CloudTradeSession: ObservableObject {
         }
     }
     func cancel(_ id: String) async {
-        guard signedIn, snapshot?.maintenance != true, !busy, !mutating, let url = endpoint, let token else { return }
+        guard signedIn, snapshotUsable, snapshot?.maintenance != true, !busy, !mutating,
+              snapshot?.orders?.contains(where: { $0.id == id && $0.potentiallyOpen }) == true,
+              let url = endpoint, let token else { return }
         let current = generation
         mutating = true; busy = true
         defer { mutating = false; busy = false }
@@ -335,19 +338,32 @@ private final class CloudTradeSession: ObservableObject {
     }
     private func expireSession() {
         generation = UUID()
+        snapshotStreamRun = nil
         token = nil; endpoint = nil; accessKey = ""
         snapshot = nil; latencyMS = nil; signedIn = false
         error = "交易会话已失效，请重新登录。网关密钥已保留。"
     }
     func followSnapshots() async {
         let current = generation
+        let run = UUID()
+        snapshotStreamRun = run
+        // A previously visible page may have stopped consuming events.
+        // Do not authorize trading from a retained snapshot on re-entry.
+        snapshot = nil; latencyMS = nil
+        defer {
+            if snapshotStreamRun == run && generation == current {
+                snapshotStreamRun = nil
+                snapshot = nil; latencyMS = nil
+            }
+        }
         var retry = TradeReconnectBackoff()
-        while !Task.isCancelled && signedIn && generation == current {
+        while !Task.isCancelled && signedIn && generation == current && snapshotStreamRun == run {
             retry.begin()
             let started = ProcessInfo.processInfo.systemUptime
             var first = true
             do {
                 try await events(path: "snapshot", fields: nil) { reply in
+                    guard snapshotStreamRun == run, generation == current else { throw CancellationError() }
                     guard let data = reply.snapshot, data.supportsV1 else { throw CloudTradeError.incompatible }
                     snapshot = data; error = nil
                     if first {
@@ -358,7 +374,7 @@ private final class CloudTradeSession: ObservableObject {
                     reconcile(data)
                 }
             } catch {
-                guard !Task.isCancelled, generation == current else { return }
+                guard !Task.isCancelled, generation == current, snapshotStreamRun == run else { return }
                 if let failure = error as? CloudTradeError, case .expired = failure {
                     expireSession()
                     return
@@ -402,7 +418,7 @@ private final class CloudTradeSession: ObservableObject {
             stored = TradeKeychain.remember(record, address: activeAddress)
             if !stored { stored = TradeKeychain.clear(activeAddress) }
         }
-        generation = UUID(); snapshot = nil; signedIn = false; latencyMS = nil
+        generation = UUID(); snapshotStreamRun = nil; snapshot = nil; signedIn = false; latencyMS = nil
         feedbackTask?.cancel(); actionMessage = nil; successNotice = false
         feedbackTracker = TradeFeedbackTracker()
         feedbackScope = nil

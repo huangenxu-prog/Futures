@@ -53,6 +53,14 @@ cancel = view.split("func cancel(_ id:",1)[1].split("private let http:",1)[0]
 assert "feedbackTracker.trackCancel(id)" in cancel
 assert cancel.count("if feedbackTracker.waitingForCancel(id)") == 2
 assert "feedbackTracker.reconcile(data.orders ?? [])" in view
+# Snapshot stream ownership and stale-state invalidation, not a network simulation.
+stream = view.split("func followSnapshots()",1)[1].split("func followTicket(",1)[0]
+assert stream.index("snapshotStreamRun = run") < stream.index("snapshot = nil; latencyMS = nil") < stream.index("while !Task.isCancelled")
+assert "if snapshotStreamRun == run && generation == current {" in stream
+assert "guard snapshotStreamRun == run, generation == current else" in stream
+assert "guard !Task.isCancelled, generation == current, snapshotStreamRun == run else" in stream
+assert "guard draft.can_confirm, canTrade" in confirm
+assert "guard signedIn, snapshotUsable" in cancel and "$0.id == id && $0.potentiallyOpen" in cancel
 step = view.split("private func stepPrice(",1)[1].split("private func choose(",1)[0]
 assert "prepareGeneration = request" in step
 assert step.index("guard prepareGeneration == request") < step.index("preparing = false")
