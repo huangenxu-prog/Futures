@@ -834,6 +834,12 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
 
     async def history_page(symbol,period,before,count,depth):
         key = key_for(symbol, period)
+        # Reject a conflicting explicit delivery before even the live-page
+        # fast path. A reused canonical code must not masquerade as its alias.
+        if serial_history and exact_future(key[0]) and key[0].startswith("CZCE.") and symbol != key[0]:
+            meta = catalog.contracts.get(key[0])
+            if meta is None or meta.get("month") != symbol[-4:]:
+                raise HTTPException(503, "history_identity_unverified")
         # Prefer a complete page from the current official SDK serial.
         # A requested boundary must actually belong to that serial.
         rows = store.rows.get(key, ())
@@ -856,14 +862,20 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
             meta = catalog.contracts.get(key[0])
             if not meta or not meta.get("month"):
                 raise HTTPException(503, "history_identity_unverified")
+            delivery = meta["month"]
+            if key[0].startswith("CZCE.") and symbol != key[0] and symbol[-4:] != delivery:
+                raise HTTPException(503, "history_identity_unverified")
             try:
-                bars, status = await serial_history.page(key[0],period,meta["month"],before,count,depth)
+                bars, status = await serial_history.page(key[0],period,delivery,before,count,depth)
             except (ValueError, TypeError):
                 raise HTTPException(503, "serial_history_unverified")
             except sqlite3.Error:
                 raise HTTPException(503, "serial_archive_unavailable")
             except Exception:
                 raise HTTPException(503, "serial_history_unavailable")
+            current = catalog.contracts.get(key[0])
+            if current is None or current.get("month") != delivery:
+                raise HTTPException(503, "history_identity_unverified")
             return dict(payload(symbol,period,bars), history_status=status)
         # Legacy and optional professional history paths remain unchanged
         # for continuous series, options, and feature-off deployments.

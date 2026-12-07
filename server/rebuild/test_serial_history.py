@@ -73,6 +73,33 @@ def get(client,period,before,count=300,depth=5000):
     return client.get("/v1/history",params=dict(symbol=SYMBOL,period=period,
         before=before,count=count,depth=depth),headers=HEADERS)
 
+def test_history_rechecks_delivery_after_async_page(tmp_path,monkeypatch):
+    from serial_history import SerialHistory
+    app=create_app(config(tmp_path,[900]),start_feed=False)
+    catalog=app.state.catalog
+    calls=[]
+    async def page(self,symbol,period,month,before,count,depth):
+        calls.append((symbol,month))
+        catalog.replace({}, {SYMBOL:{"month":f"{(YEAR+10)%100:02d}01"}})
+        return [dict(time=100,open=1.,high=2.,low=1.,close=2.,volume=1)],"page"
+    monkeypatch.setattr(SerialHistory,"page",page)
+    with TestClient(app) as client:
+        client.portal.call(catalog.replace,{}, {SYMBOL:{"month":MONTH}})
+        response=get(client,900,200,count=1)
+        assert response.status_code==503
+        assert response.json()["detail"]=="history_identity_unverified"
+        assert calls==[(SYMBOL,MONTH)]
+        # A conflicting four-digit alias is rejected even if there is a
+        # complete live page with the requested boundary.
+        client.portal.call(app.state.snapshots.publish,(SYMBOL,900),(
+            dict(time=100,open=1.,high=2.,low=1.,close=2.,volume=1),
+            dict(time=200,open=1.,high=2.,low=1.,close=2.,volume=1)))
+        response=client.get("/v1/history",params=dict(symbol="CZCE.MA"+MONTH,period=900,before=200,count=1),headers=HEADERS)
+        assert response.status_code==503
+        assert response.json()["detail"]=="history_identity_unverified"
+        assert calls==[(SYMBOL,MONTH)]
+
+
 def test_reused_code_partial_daily_and_intraday_cache(tmp_path,monkeypatch):
     day,days=tape(86400,214,244)
     minute,minutes=tape(900,4859,141)
