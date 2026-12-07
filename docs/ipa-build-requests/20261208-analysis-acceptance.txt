@@ -1,0 +1,4 @@
+Operator authorized one iOS unsigned device IPA build on rebuild/pinets-pilot.
+Source baseline: 12e38ffbd996a867809283174291924d162372c0
+Ranking, option Greeks and replay audit candidate; server deployment and live acceptance not completed.
+No production service changes, no Android build, no feature changes.
