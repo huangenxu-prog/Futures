@@ -420,110 +420,134 @@ struct LightMarketView: View {
                 .frame(maxWidth: .infinity).padding(.vertical, 50).listRowBackground(Color.clear) }
         }
     }
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                if immersive {
-                    immersiveHeader
-                    if immersiveSearching { immersiveSearchField }
-                    immersiveList
-                } else {
+    private var mergedQuotes: [String: MarketDataService.MainContract] {
+        contracts.merging(onDemandQuotes) { live, extra in
+            live.last == nil && live.code == extra.code ? extra : live
+        }
+    }
+
+    private var mergedMainCodes: [String: String] {
+        mergedQuotes.mapValues(\.code)
+    }
+
+    private var classicList: some View {
+        List {
+            if !searchKeyword.isEmpty {
+                ForEach(monthSearchRows) { row in
+                    classicMarketRow(row.instrument, exact: row.contract)
+                        .listRowBackground(backgroundStyle.surface)
+                        .listRowSeparatorTint(backgroundStyle.divider)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+                }
+                monthSearchStatus
+            } else {
+            ForEach(instruments) { item in
+                reorderableRow(item)
+                    .listRowBackground(backgroundStyle.surface)
+                    .listRowSeparatorTint(backgroundStyle.divider)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        if favorites.ids.contains(item.id) {
+                            Button("移出自选", role: .destructive) {
+                                favorites.toggle(item.id)
+                            }
+                        } else {
+                            Button("加入自选") { favorites.toggle(item.id) }.tint(HomeMarketPalette.accent)
+                        }
+                    }
+
+            }
+            .onMove(perform: move)
+            if instruments.isEmpty {
+                Text(search.isEmpty ? "还没有自选品种，可在全部品种中添加。" : "没有找到匹配的品种")
+                    .foregroundStyle(HomeMarketPalette.muted)
+                    .font(.subheadline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 50)
+                    .listRowBackground(Color.clear)
+            }
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(backgroundStyle.surface)
+        .environment(\.editMode, .constant(editing ? .active : .inactive))
+    }
+
+    private var marketContent: some View {
+        VStack(spacing: 0) {
+            if immersive {
+                immersiveHeader
+                if immersiveSearching { immersiveSearchField }
+                immersiveList
+            } else {
                 searchField
                 scopeSelector
                 if scope != .favorites { categorySelector }
                 columnHeadings
-
-                List {
-                    if !searchKeyword.isEmpty {
-                        ForEach(monthSearchRows) { row in
-                            classicMarketRow(row.instrument, exact: row.contract)
-                                .listRowBackground(backgroundStyle.surface)
-                                .listRowSeparatorTint(backgroundStyle.divider)
-                                .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
-                        }
-                        monthSearchStatus
-                    } else {
-                    ForEach(instruments) { item in
-                        reorderableRow(item)
-                            .listRowBackground(backgroundStyle.surface)
-                            .listRowSeparatorTint(backgroundStyle.divider)
-                            .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                if favorites.ids.contains(item.id) {
-                                    Button("移出自选", role: .destructive) {
-                                        favorites.toggle(item.id)
-                                    }
-                                } else {
-                                    Button("加入自选") { favorites.toggle(item.id) }.tint(HomeMarketPalette.accent)
-                                }
-                            }
-
-                    }
-                    .onMove(perform: move)
-                    if instruments.isEmpty {
-                        Text(search.isEmpty ? "还没有自选品种，可在全部品种中添加。" : "没有找到匹配的品种")
-                            .foregroundStyle(HomeMarketPalette.muted)
-                            .font(.subheadline)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 50)
-                            .listRowBackground(Color.clear)
-                    }
-                    }
-                }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
-                .background(backgroundStyle.surface)
-                .environment(\.editMode, .constant(editing ? .active : .inactive))
-                }
+                classicList
             }
-            .background((immersive ? ImmersivePalette.surface : backgroundStyle.raised).ignoresSafeArea())
-            .tint(HomeMarketPalette.accent)
-            .toolbar(.hidden, for: .navigationBar)
-            .onChange(of: interfaceStyle) { _, _ in
-                selectedCategory = "全部"
-                editing = false
-                immersiveSearching = immersive && !search.isEmpty
-            }
+        }
+        .background((immersive ? ImmersivePalette.surface : backgroundStyle.raised).ignoresSafeArea())
+        .tint(HomeMarketPalette.accent)
+        .toolbar(.hidden, for: .navigationBar)
+        .onChange(of: interfaceStyle) { _, _ in
+            selectedCategory = "全部"
+            editing = false
+            immersiveSearching = immersive && !search.isEmpty
+        }
+    }
+
+    private var marketDestinations: some View {
+        marketContent
             .navigationDestination(item: $detailSelection) { selection in
                 InstrumentDetailView(instrument: selection.instrument, selectedContract: selection.contract, sequence: selection.sequence)
                     .id(selection.contract?.code ?? selection.instrument.id)
-                    .environment(\.mainContracts, contracts.merging(onDemandQuotes) {
-                        live, extra in live.last == nil && live.code == extra.code ? extra : live
-                    })
+                    .environment(\.mainContracts, mergedQuotes)
             }
-            .navigationDestination(isPresented:$showingTradingCenter) {
-                TradingCenterView(favoriteIDs:favorites.ids,mainCodes:contracts.merging(onDemandQuotes) { live,extra in live.last == nil && live.code == extra.code ? extra : live }.mapValues(\.code))
-                    .environment(\.qihuiInPageStack,true)
+            .navigationDestination(isPresented: $showingTradingCenter) {
+                TradingCenterView(favoriteIDs: favorites.ids, mainCodes: mergedMainCodes)
+                    .environment(\.qihuiInPageStack, true)
             }
-            .navigationDestination(isPresented:$showingStrategyCenter) {
-                QihuiSettingsView(instruments:catalog, favoriteIDs:favorites.ids,
-                                   mainCodes:contracts.merging(onDemandQuotes) { live,extra in live.last == nil && live.code == extra.code ? extra : live }.mapValues(\.code))
-                    .environment(\.qihuiInPageStack,true)
+            .navigationDestination(isPresented: $showingStrategyCenter) {
+                QihuiSettingsView(instruments: catalog, favoriteIDs: favorites.ids, mainCodes: mergedMainCodes)
+                    .environment(\.qihuiInPageStack, true)
             }
-            .task(id: monthSearchKey + "|" + String(describing: marketScenePhase)) {
-                guard marketScenePhase == .active else { return }
-                await loadMonthSearch()
-            }
-            .task(id: quoteRequestKey + "|" + String(describing: marketScenePhase)) {
-                guard marketScenePhase == .active else { return }
-                while !Task.isCancelled {
-                    await refreshVisibleQuotes()
-                    do { try await Task.sleep(for: .seconds(30)) } catch { return }
-                }
-            }
-            .task(id: favoriteWarmKey + "|" + String(describing: marketScenePhase)) {
-                // Start the most useful K-line history warmup as soon as the
-                // shared quote feed reveals the main contract identity.
-                // It must not wait for sequential on-demand quote batches.
-                guard marketScenePhase == .active, !favoriteWarmKey.isEmpty else { return }
-                while !Task.isCancelled {
-                    await warmFavoritesIfNeeded()
-                    do { try await Task.sleep(for: .seconds(900)) } catch { return }
-                }
-            }
+    }
+
+    private var searchTaskID: String { monthSearchKey + "|" + String(describing: marketScenePhase) }
+    private var quoteTaskID: String { quoteRequestKey + "|" + String(describing: marketScenePhase) }
+    private var warmTaskID: String { favoriteWarmKey + "|" + String(describing: marketScenePhase) }
+
+    @MainActor private func runSearchTask() async {
+        guard marketScenePhase == .active else { return }
+        await loadMonthSearch()
+    }
+
+    @MainActor private func runQuoteTask() async {
+        guard marketScenePhase == .active else { return }
+        while !Task.isCancelled {
+            await refreshVisibleQuotes()
+            do { try await Task.sleep(for: .seconds(30)) } catch { return }
+        }
+    }
+
+    @MainActor private func runWarmTask() async {
+        guard marketScenePhase == .active, !favoriteWarmKey.isEmpty else { return }
+        while !Task.isCancelled {
+            await warmFavoritesIfNeeded()
+            do { try await Task.sleep(for: .seconds(900)) } catch { return }
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            marketDestinations
+                .task(id: searchTaskID) { await runSearchTask() }
+                .task(id: quoteTaskID) { await runQuoteTask() }
+                .task(id: warmTaskID) { await runWarmTask() }
         }
         .tint(MarketPalette.accent)
-
     }
 
     private func selectImmersiveScope(_ option: Scope) {
