@@ -154,12 +154,6 @@ def run(request:Request):
             if i<=request.startIndex: return
             signal=request.signals[i-1]
             r=self.active
-            # Only count a same-bar conflict for already submitted protection;
-            # this is diagnostic, never an input to order placement.
-            if r and self.position and not r["closing"] and r["initialTarget"] is not None and all(o.alive() for o in r["protective"]) and len(r["protective"])==2:
-                high,low=float(self.data.high[0]),float(self.data.low[0])
-                if (low<=r["stop"] and high>=r["initialTarget"]) if r["side"]>0 else (high>=r["stop"] and low<=r["initialTarget"]):
-                    self.ambiguous+=1
             if i==last:
                 if r and self.position and not r["closing"]: self.flatten(r,"样本结束平仓")
                 return
@@ -173,6 +167,14 @@ def run(request:Request):
                     # The native broker processes both orders in sequence.
                     if p.reverseOnSignal and opposite and not signal.exit and not structure and signal.long!=signal.short:
                         self.enter(signal,float(self.data.open[0]))
+                elif r["initialTarget"] is not None and len(r["protective"])==2 and all(o.alive() for o in r["protective"]):
+                    # Only active protection can create an unknown intrabar
+                    # ordering. An opening gap already resolves which level
+                    # is reached first; canceled protection cannot conflict.
+                    low_level, high_level=sorted((r["stop"],r["initialTarget"]))
+                    opening=float(self.data.open[0])
+                    if low_level<opening<high_level and float(self.data.low[0])<=low_level and float(self.data.high[0])>=high_level:
+                        self.ambiguous+=1
                 return
             if r is not None: return
             if signal.long and signal.short:

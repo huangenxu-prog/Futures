@@ -124,6 +124,53 @@ def test_gap_stop_can_exceed_planned_risk():
     assert trade["net"]==pytest.approx((85.-103.)*10-4)
 
 
+@pytest.mark.parametrize("side",[1,-1])
+@pytest.mark.parametrize("reverse",[False,True])
+def test_reverse_next_open_and_reconcile_two_trades(side,reverse):
+    req=fixture(signals=[Signal() for _ in range(7)])
+    req.signals[1]=Signal(long=side==1,short=side==-1)
+    req.signals[2]=Signal(long=side==-1,short=side==1)
+    req.parameters=req.parameters.model_copy(update={"stopRisk":200.,"reverseOnSignal":reverse})
+    result=run(req)
+    assert len(result["trades"])==(2 if reverse else 1)
+    first=result["trades"][0]
+    assert first["side"]==side
+    assert (first["entryIndex"],first["exitIndex"])==(2,3)
+    assert (first["entry"],first["exit"])==(103.,106.)
+    assert first["net"]==pytest.approx(30*side-4)
+    if reverse:
+        second=result["trades"][1]
+        assert second["id"]!=first["id"] and second["side"]==-side
+        assert (second["entryIndex"],second["exitIndex"])==(3,6)
+        assert (second["entry"],second["exit"])==(106.,109.)
+        assert second["net"]==pytest.approx(-30*side-4)
+        assert second["fees"]==pytest.approx(4)
+    assert first["fees"]==pytest.approx(4)
+    assert result["final"]==pytest.approx(10000+sum(t["net"] for t in result["trades"]))
+
+
+@pytest.mark.parametrize("side",[1,-1])
+@pytest.mark.parametrize("scenario",["active","signal_exit","last_open","opening_gap"])
+def test_ambiguity_only_counts_active_unordered_protection(side,scenario):
+    req=fixture(signals=[Signal(long=i==1 and side==1,short=i==1 and side==-1) for i in range(7)])
+    req.parameters=req.parameters.model_copy(update={"targetR":1.})
+    index=6 if scenario=="last_open" else 3
+    # Keep the position open until the final sample, including for a short.
+    for i in range(2,len(req.bars)):
+        req.bars[i]=Bar(time=req.bars[i].time,open=103.,high=104.,low=102.,close=103.)
+    opening=85. if scenario=="opening_gap" else 103.
+    req.bars[index]=Bar(time=req.bars[index].time,open=opening,high=125.,low=80.,close=103.)
+    if scenario=="signal_exit":
+        req.signals[2]=Signal(exit=True)
+    result=run(req)
+    assert len(result["trades"])==1
+    assert result["ambiguous"]==(1 if scenario=="active" else 0)
+    if scenario=="signal_exit":
+        assert result["trades"][0]["reason"]=="信号平仓"
+    if scenario=="last_open":
+        assert result["trades"][0]["reason"]=="样本结束平仓"
+
+
 def test_short_stop_with_slippage_before_final_open():
     req=fixture(signals=[Signal(short=i==1) for i in range(7)])
     req.parameters=req.parameters.model_copy(update={"slippageTicks":1})
