@@ -6,6 +6,8 @@ on:
       - 'App/Views/CloudTradingAccountView.swift'
       - 'App/Models/MarketDataService.swift'
       - 'App/Models/TradeQuotePolicy.swift'
+      - 'App/Models/TradeWireV1.swift'
+      - 'scripts/TradeWireV1SelfTest.swift'
       - 'App/Models/PineBacktestSignals.swift'
       - 'App/Views/StrategyBacktestView.swift'
       - 'docs/client-baseline.json'
