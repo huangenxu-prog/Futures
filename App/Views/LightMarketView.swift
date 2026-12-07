@@ -370,6 +370,32 @@ struct LightMarketView: View {
                 searchedRows.append(contentsOf: matching.filter { seen.insert($0.code).inserted }.map {
                     SearchRow(instrument: item, contract: $0)
                 })
+                // The listing endpoint supplies cached quotes and verified metadata.
+                // Only a focused product/contract search requests missing exact prices.
+                // Broad partial-name searches stay directory-only.
+                let prefix = keyword.filter { !$0.isNumber }
+                let focused = [item.name.uppercased(), item.id.uppercased(),
+                               ImmersivePalette.productLetters(item.id)].contains(prefix)
+                if focused {
+                    let missing = matching.filter { row in
+                        row.last == nil && !(quote(for: item.id)?.code == row.code && quote(for: item.id)?.last != nil)
+                    }
+                    for start in stride(from: 0, to: missing.count, by: 4) {
+                        guard !Task.isCancelled, monthSearchKey == key else { return }
+                        let codes = missing[start..<min(start + 4, missing.count)].map(\.code)
+                        await withTaskGroup(of: MarketDataService.ContractQuote?.self) { group in
+                            for code in codes {
+                                group.addTask { try? await MarketDataService.contractQuote(symbol: code) }
+                            }
+                            for await result in group {
+                                guard !Task.isCancelled, monthSearchKey == key else { group.cancelAll(); break }
+                                guard let result, result.last?.isFinite == true,
+                                      let index = searchedRows.firstIndex(where: { $0.id == result.code && $0.contract.month == result.month }) else { continue }
+                                searchedRows[index] = SearchRow(instrument: item, contract: result)
+                            }
+                        }
+                    }
+                }
             } catch {
                 guard !Task.isCancelled, monthSearchKey == key else { return }
                 searchFailed = true
