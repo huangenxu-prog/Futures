@@ -98,3 +98,39 @@ def test_oversize_and_cancelled_worker_is_killed_and_reaped():
                 await asyncio.wait_for(reap_worker(proc,operation),3)
             assert proc.returncode is not None and operation.done()
     asyncio.run(run())
+
+
+def test_http_disconnect_reaps_actual_backtest_worker(monkeypatch):
+    import asyncio
+    import sys
+    import httpx
+    import backtest_http
+    async def run():
+        app=FastAPI()
+        register_backtest(app,lambda:None)
+        started=asyncio.Event()
+        workers=[]
+        spawn=asyncio.create_subprocess_exec
+        async def slow_worker(*args,**kwargs):
+            proc=await spawn(sys.executable,"-c","import time; time.sleep(60)",**kwargs)
+            workers.append(proc)
+            started.set()
+            return proc
+        monkeypatch.setattr(backtest_http.asyncio,"create_subprocess_exec",slow_worker)
+        async def wrapped(scope,receive,send):
+            uploaded=False
+            async def disconnect_after_upload():
+                nonlocal uploaded
+                if not uploaded:
+                    message=await receive()
+                    if message["type"]=="http.request" and not message.get("more_body",False):
+                        uploaded=True
+                    return message
+                await started.wait()
+                return {"type":"http.disconnect"}
+            await app(scope,disconnect_after_upload,send)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=wrapped),base_url="http://test") as c:
+            r=await asyncio.wait_for(c.post("/v1/backtest/run",json={}),5)
+            assert r.status_code==499 and r.json()["detail"]=="backtest_cancelled"
+        assert len(workers)==1 and workers[0].returncode is not None
+    asyncio.run(run())
