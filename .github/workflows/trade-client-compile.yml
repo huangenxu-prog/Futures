@@ -10,6 +10,9 @@ on:
       - 'scripts/TradeWireV1SelfTest.swift'
       - 'App/Models/PineBacktestSignals.swift'
       - 'App/Views/StrategyBacktestView.swift'
+      - 'App/Views/FormulaEditorView.swift'
+      - 'App/Models/KlineStartupMerge.swift'
+      - 'scripts/KlineStartupMergeSelfTest.swift'
       - 'docs/client-baseline.json'
       - 'scripts/check-trade-client-v1.py'
       - '.github/workflows/trade-client-compile.yml'
@@ -33,6 +36,9 @@ jobs:
           /tmp/trade-wire-v1-test
           swiftc App/ThirdParty/LDSSE/*.swift App/Models/SSELineBuffer.swift scripts/SSELineBufferSelfTest.swift -o /tmp/sse-line-test
           /tmp/sse-line-test
+          swiftc App/Models/MarketBar.swift App/Models/KlineStartupMerge.swift scripts/KlineStartupMergeSelfTest.swift -o /tmp/kline-startup-merge-test
+          /tmp/kline-startup-merge-test
+          python3 scripts/check-vela-only.py
       - name: Prepare simulator sources
         run: |
           sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
