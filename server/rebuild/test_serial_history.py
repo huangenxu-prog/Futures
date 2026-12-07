@@ -320,3 +320,52 @@ def test_cold_history_replaces_failed_sdk_session(tmp_path,monkeypatch):
             await history.close()
         assert calls==["open","close","open","close"]
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("kind",["serial","cold"])
+def test_cancel_queued_history_only_after_last_reader(tmp_path,kind):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from serial_history import SerialHistory
+    from cold_history import ColdHistory
+    async def exercise():
+        if kind=="serial":
+            history=SerialHistory(tmp_path/"unused",tmp_path/"windows",lambda x:x)
+            history.cache.initialize()
+            args=(SYMBOL,300,MONTH,2,1,5000)
+        else:
+            history=ColdHistory(tmp_path/"unused",None,lambda x:x)
+            args=((SYMBOL,300),2,1,5000)
+        history.pool.shutdown()
+        history.pool=ThreadPoolExecutor(max_workers=1)
+        release=threading.Event()
+        entered=threading.Event()
+        def occupy():
+            entered.set()
+            assert release.wait(5)
+        occupied=history.pool.submit(occupy)
+        calls=[]
+        history.load=lambda *a:calls.append(a)
+        tasks=[]
+        try:
+            assert await asyncio.to_thread(entered.wait,2)
+            tasks=[asyncio.create_task(history.page(*args)) for _ in range(2)]
+            async with asyncio.timeout(2):
+                while not history.pending or list(history.readers.values())!=[2]:
+                    await asyncio.sleep(.001)
+            pending=next(iter(history.pending.values()))
+            native=pending[-1]
+            tasks[0].cancel()
+            await asyncio.gather(tasks[0],return_exceptions=True)
+            assert not native.cancelled()
+            tasks[1].cancel()
+            await asyncio.gather(tasks[1],return_exceptions=True)
+            assert native.cancelled()
+            assert not history.pending and not history.readers
+        finally:
+            release.set()
+            await asyncio.gather(*tasks,return_exceptions=True)
+            await asyncio.wrap_future(occupied)
+            await history.close()
+        assert not calls
+    asyncio.run(exercise())
