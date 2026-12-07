@@ -1,11 +1,11 @@
 {
   "kind": "offline-staging-manifest-not-deployment-authorization",
-  "source_commit": "99830d85981d43f576df1dd2187fe885057b7fbd",
+  "source_commit": "a0ee0b11a971a8d977e2c474e4688f89d5b1c385",
   "branch": "rebuild/pinets-pilot",
   "ci": {
     "gateway": {
-      "commit": "6e3feed4907c1c766b26ab1f5bec67542123e2f8",
-      "run": 47786397432,
+      "commit": "8190218e664f4642e586f7299abebb225d850c53",
+      "run": 47789319945,
       "conclusion": "success"
     },
     "pine": {
@@ -16,7 +16,12 @@
     "client": {
       "commit": "99830d85981d43f576df1dd2187fe885057b7fbd",
       "run": 47787287154,
-      "conclusion": "pending_at_manifest_creation"
+      "conclusion": "success"
+    },
+    "trade": {
+      "commit": "8190218e664f4642e586f7299abebb225d850c53",
+      "run": 47789320011,
+      "conclusion": "success"
     }
   },
   "groups": {
@@ -36,7 +41,7 @@
       "server/rebuild/live_cutover/__init__.py": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
       "server/rebuild/live_cutover/client_v1.py": "6753ce798e967df1eb4ade377ae1976f52e2366e",
       "server/rebuild/live_cutover/margin_preview.py": "2abe4e4a8755b1e0eb5094fd7f5c20ff423099be",
-      "server/rebuild/live_cutover/trade_gateway.py": "43b948ad4589680cf389b57e37fee725ce74e54e",
+      "server/rebuild/live_cutover/trade_gateway.py": "320bb925ba285b7fff7195bf7a5a30c998df9e49",
       "server/rebuild/live_cutover/production_trade.py": "bd362c47f6a208d506ceb5a6191b72dfe4aaeceb"
     }
   },
@@ -49,6 +54,7 @@
     "Market and trade remain separate service groups.",
     "Do not change running service configuration, live ledger, archive or credentials during staging.",
     "Actual deployed hashes, production health, account connectivity and rollback paths require preflight.",
-    "Do not switch live trade to simulation. No order or bank-transfer acceptance calls."
+    "Do not switch live trade to simulation. No order or bank-transfer acceptance calls.",
+    "Phase 20 gateway and Galaxy contract tests passed; source changes are limited to stale snapshot rejection. Phase 21 client reconnect changes are outside these server groups."
   ]
 }
