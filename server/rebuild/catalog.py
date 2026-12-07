@@ -8,7 +8,7 @@ import asyncio
 import math
 import re
 
-from quotes import board_row, finite, product_for
+from quotes import RecoveryBackoff, board_row, finite, product_for
 
 EXCHANGES = ("CFFEX", "SHFE", "DCE", "CZCE", "INE", "GFEX")
 
@@ -142,20 +142,23 @@ async def discover(api):
     return dict(sorted(products.items())),dict(sorted(contracts.items()))
 
 async def refresh_catalog(api, catalog, send, on_products=None):
+    recovery = RecoveryBackoff()
     while True:
         try:
             products,contracts = await discover(api)
             send(catalog.replace,products,contracts)
             if on_products:
                 on_products(products)
+            recovery.reset()
             await asyncio.sleep(3600)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             send(catalog.fail,type(exc).__name__)
-            await asyncio.sleep(15)
+            await asyncio.sleep(recovery.next_delay())
 
 async def watch_exact(api,catalog,symbol,send):
+    recovery = RecoveryBackoff()
     while True:
         try:
             quote = await api.get_quote(symbol)
@@ -163,8 +166,9 @@ async def watch_exact(api,catalog,symbol,send):
                 while True:
                     send(catalog.quote,symbol,exact_row(symbol,quote))
                     await changes.recv()
+                    recovery.reset()
         except asyncio.CancelledError:
             raise
         except Exception:
             send(catalog.quote,symbol,None)
-            await asyncio.sleep(3)
+            await asyncio.sleep(recovery.next_delay())
