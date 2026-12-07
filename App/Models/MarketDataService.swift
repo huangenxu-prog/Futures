@@ -445,8 +445,13 @@ enum MarketDataService {
             timed.phoneUptime = uptime
             return timed
         }, validate: { (event: CandlePush) in
-            KlineStartupMerge.matchesResponse(symbol: event.symbol, period: event.period,
-                requestedSymbol: symbol, requestedPeriod: period, requirePeriod: true)
+            guard KlineStartupMerge.matchesResponse(symbol: event.symbol, period: event.period,
+                requestedSymbol: symbol, requestedPeriod: period, requirePeriod: true) else { return false }
+            if let bars = event.bars, event.bar == nil {
+                return KlineStartupMerge.validHTTPWindow(bars, count: count)
+            }
+            if let bar = event.bar, event.bars == nil { return KlineStartupMerge.validBar(bar) }
+            return false
         }, onEvent: onEvent)
     }
 
@@ -485,9 +490,8 @@ enum MarketDataService {
             throw MarketDataError.invalidResponse
         }
         let windowEnded = result.history_status == "source_window_start" || result.history_status == "rolling_window_limit"
-        guard (!result.bars.isEmpty || windowEnded), result.bars.count <= min(10_000,count),
-              result.bars.allSatisfy({ $0.time < before }),
-              zip(result.bars, result.bars.dropFirst()).allSatisfy({ $0.0.time < $0.1.time }) else {
+        guard KlineStartupMerge.validHTTPWindow(result.bars, count: min(10_000,count),
+                                                before: before, allowEmpty: windowEnded) else {
             throw MarketDataError.invalidResponse
         }
         return result
@@ -563,8 +567,7 @@ enum MarketDataService {
         guard responseBars.source == "live" else { throw MarketDataError.noData }
         let bars = responseBars.bars
         guard !bars.isEmpty else { throw MarketDataError.noData }
-        guard count > 0, bars.count <= count, bars[0].time > 0,
-              zip(bars,bars.dropFirst()).allSatisfy({$0.0.time < $0.1.time}) else {
+        guard KlineStartupMerge.validHTTPWindow(bars, count: count) else {
             throw MarketDataError.invalidResponse
         }
         return bars
