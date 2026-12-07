@@ -39,7 +39,12 @@ struct OptionChainView: View {
     @State private var descending = false
     @State private var columnOffset: CGFloat = 0
     @State private var columnPosition = ScrollPosition(x: 0)
-    private let headings = ["最新价","涨幅%","持仓量","成交量","日增仓","买一","卖一","买一量","卖一量","今开","最高","最低","昨结"]
+    @State private var greeks: [String: MarketDataService.OptionGreeks] = [:]
+    @State private var greeksVisible = false
+    @State private var greeksNote = ""
+    private let quoteColumnCount = 13
+    private let headings = ["最新价","涨幅%","持仓量","成交量","日增仓","买一","卖一","买一量","卖一量","今开","最高","最低","昨结","Delta","Gamma","Theta/日","Vega/1%","Rho/1%"]
+    private var wantsGreeks: Bool { greeksVisible || sort > quoteColumnCount }
     private var spot: Double? { last ?? (activeCode == code ? underlyingLast : nil) }
     private var name: String { underlyingName + monthLabel(activeCode) }
     private func monthLabel(_ symbol: String) -> String {
@@ -60,6 +65,7 @@ struct OptionChainView: View {
         guard symbol != activeCode else { return }
         loadID = UUID(); rows = []; last = nil; error = nil; loading = false
         initialPosition = false; anchor = nil; columnOffset = 0
+        greeks = [:]; greeksVisible = false; greeksNote = ""
         columnPosition.scrollTo(x: 0); activeCode = symbol
     }
     private var nearest: Double? {
@@ -78,7 +84,8 @@ struct OptionChainView: View {
         let ref = basis == "open" ? q.opening : q.settlement
         let change = ref.flatMap { r in r > 0 ? q.last.map { ($0-r)/r*100 } : nil }
         let increase = q.previousInterest.flatMap { p in q.interest.map { $0-p } }
-        return [q.last,change,q.interest,q.volume,increase,q.bid,q.ask,q.bidVolume,q.askVolume,q.opening,q.highest,q.lowest,q.settlement]
+        let g = greeks[q.code]
+        return [q.last,change,q.interest,q.volume,increase,q.bid,q.ask,q.bidVolume,q.askVolume,q.opening,q.highest,q.lowest,q.settlement,g?.delta,g?.gamma,g?.theta,g?.vega,g?.rho]
     }
     var body: some View {
         let _ = themeRevision
@@ -100,6 +107,10 @@ struct OptionChainView: View {
                 else if rows.isEmpty { Spacer(); Text(error ?? "暂无挂牌期权"); Button("重试") { Task { await load() } }; Spacer() }
                 else {
                     if let error { Text(error).font(.caption).foregroundStyle(MarketPalette.muted) }
+                    if wantsGreeks {
+                        Text(greeksNote.isEmpty ? "SDK模型估算 · 隐含波动率 · 利率2.5%" : greeksNote)
+                            .font(.caption2).foregroundStyle(MarketPalette.muted)
+                    }
                     GeometryReader { geometry in
                     let columnWidth = max(58, (geometry.size.width - 54) / 4)
                     VStack(spacing: 0) {
@@ -145,7 +156,7 @@ struct OptionChainView: View {
                                                 HStack(spacing: 0) {
                                                     ForEach(headings.indices, id: \.self) { j in
                                                         let v = values(q)[j]
-                                                        Text(optionNumber(v) + (j == 1 && v != nil ? "%" : ""))
+                                                        Text(columnNumber(v, column: j) + (j == 1 && v != nil ? "%" : ""))
                                                             .font(.system(size: 13)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
                                                             .foregroundStyle(j == 1 || j == 4 ? MarketPalette.movement(v) : MarketPalette.ink)
                                                             .frame(width: columnWidth, height: 43)
@@ -162,6 +173,7 @@ struct OptionChainView: View {
                                     metrics.contentOffset.x + metrics.contentInsets.leading
                                 } action: { _, offset in
                                     columnOffset = offset
+                                    greeksVisible = offset + max(0, geometry.size.width - 54) > CGFloat(quoteColumnCount) * columnWidth
                                 }
                                 .frame(width: max(0, geometry.size.width - 54)).clipped()
                             }.frame(width: geometry.size.width, alignment: .leading)
@@ -174,6 +186,7 @@ struct OptionChainView: View {
                         }
                         .onChange(of: side) { _, _ in
                             columnOffset = 0
+                            greeksVisible = false; greeks = [:]; greeksNote = ""
                             columnPosition.scrollTo(x: 0)
                             if let target = anchor ?? nearest { proxy.scrollTo(target, anchor: .center) }
                         }
@@ -203,6 +216,14 @@ struct OptionChainView: View {
                     }
                 }
             }
+            .task(id: "\(activeCode)-\(side)-\(wantsGreeks)-\(scenePhase)-\(selected?.code ?? "")") {
+                guard wantsGreeks, scenePhase == .active, selected == nil else { return }
+                let symbol = activeCode, direction = side
+                repeat {
+                    await loadGreeks(symbol: symbol, direction: direction)
+                    do { try await Task.sleep(for: .seconds(60)) } catch { return }
+                } while !Task.isCancelled
+            }
             .task(id: productID) { await loadMonths() }
             .navigationDestination(isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } })) {
                 if let q = selected { OptionDetailView(underlying: activeCode, name: name, initial: q, initialSpot: spot) }
@@ -213,6 +234,26 @@ struct OptionChainView: View {
             }
         }.tint(MarketPalette.accent)
     }
+    private func columnNumber(_ value: Double?, column: Int) -> String {
+        guard column >= quoteColumnCount else { return optionNumber(value) }
+        guard let value, value.isFinite else { return "--" }
+        return value.formatted(.number.precision(.fractionLength(4...6)))
+    }
+
+    @MainActor private func loadGreeks(symbol: String, direction: String) async {
+        guard !rows.isEmpty, wantsGreeks else { return }
+        greeksNote = "正在计算希腊值 · SDK模型估算"
+        do {
+            let result = try await MarketDataService.optionGreeks(symbol: symbol, side: direction)
+            guard !Task.isCancelled, activeCode == symbol, side == direction, wantsGreeks else { return }
+            greeks = result
+            greeksNote = result.isEmpty ? "暂无有效希腊值 · 行情或模型输入不足" : "SDK模型估算 · 隐含波动率 · 利率2.5%"
+        } catch {
+            guard !Task.isCancelled, activeCode == symbol, side == direction, wantsGreeks else { return }
+            greeks = [:]; greeksNote = "希腊值暂不可用 · 不影响行情"
+        }
+    }
+
     private func changeSort(_ column: Int) {
         if sort == column { descending.toggle() } else { sort = column; descending = column != 0 }
     }

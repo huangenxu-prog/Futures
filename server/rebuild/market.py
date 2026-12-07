@@ -27,6 +27,7 @@ from options import OptionBook, collect_chain, option_underlying
 from history import Archive
 from cold_history import ColdHistory
 from ranking import RankingService, FIELDS, parse_day, CHINA
+from option_greeks import OptionGreeksService
 from datetime import datetime, timedelta
 from serial_history import SerialHistory, current_live_bars, exact_future, MAX_DEPTH
 
@@ -490,6 +491,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
     serial_history = (SerialHistory(config.auth, Path(str(config.pilot_archive)+".serial-v1.sqlite3"), convert)
                       if config.serial_history else None)
     ranking = RankingService(config.history_auth or config.auth)
+    greeks = OptionGreeksService(config.auth, ranking.lock)
     store = Snapshots(config.keys)
     requests = WakeQueue()
     average_requests = WakeQueue()
@@ -783,6 +785,27 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
     @app.get("/v1/options", dependencies=[Depends(authorize)])
     async def list_options(symbol: str, request: Request):
         return await until_disconnect(request,option_chain(symbol))
+
+    @app.get("/v1/option-greeks", dependencies=[Depends(authorize)])
+    async def option_greeks(symbol: str, side: str):
+        try:
+            underlying = normalize(symbol)
+        except ValueError:
+            raise HTTPException(400, "invalid_underlying")
+        if side not in ("CALL", "PUT"):
+            raise HTTPException(400, "invalid_option_side")
+        meta = catalog.contracts.get(underlying)
+        if not meta or (symbol != underlying and symbol[-4:] != meta.get("month")):
+            raise HTTPException(503, "underlying_not_verified")
+        chain = options.rows.get(underlying)
+        if chain is None:
+            raise HTTPException(503, "options_not_ready")
+        codes = [row["code"] for row in chain if row["side"] == side]
+        try:
+            result = await asyncio.wait_for(greeks.get(underlying, side, codes), timeout=40)
+        except Exception:
+            raise HTTPException(503, "greeks_unavailable")
+        return dict(result, symbol=symbol)
 
     @app.get("/v1/option-quote", dependencies=[Depends(authorize)])
     async def option_quote(symbol: str, underlying: str, request: Request):

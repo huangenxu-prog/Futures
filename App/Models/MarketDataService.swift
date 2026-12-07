@@ -354,6 +354,26 @@ enum MarketDataService {
         }
     }
 
+    struct OptionGreeks: Decodable, Sendable {
+        let delta, gamma, theta, vega, rho: Double?
+    }
+
+    private struct OptionGreeksResponse: Decodable {
+        let symbol: String
+        let side: String
+        let rows: [String: OptionGreeks]
+    }
+
+    static func optionGreeks(symbol: String, side: String) async throws -> [String: OptionGreeks] {
+        let url = try baseURL().appendingPathComponent("v1/option-greeks")
+            .appending(queryItems: [URLQueryItem(name: "symbol", value: symbol), URLQueryItem(name: "side", value: side)])
+        let (data, response) = try await httpSession.data(for: authorizedRequest(url: url, timeoutInterval: 45, cachePolicy: .reloadIgnoringLocalCacheData))
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw MarketDataError.invalidResponse }
+        let result = try JSONDecoder().decode(OptionGreeksResponse.self, from: data)
+        guard result.symbol == symbol, result.side == side else { throw MarketDataError.invalidResponse }
+        return result.rows
+    }
+
     static func optionQuote(symbol: String, underlying: String) async throws -> OptionQuote {
         let url = try baseURL().appendingPathComponent("v1/option-quote")
             .appending(queryItems: [URLQueryItem(name: "symbol", value: symbol), URLQueryItem(name: "underlying", value: underlying)])
