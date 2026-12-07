@@ -2,7 +2,7 @@ name: Market Kline Recovery
 on:
   push:
     branches: [rebuild/pinets-pilot]
-    paths: ['server/rebuild/market.py', 'server/rebuild/test_market_kline_recovery.py', 'docs/ops/market_kline_recovery_candidate.py', '.github/workflows/market-kline-recovery.yml']
+    paths: ['server/rebuild/market.py', 'server/rebuild/quotes.py', 'server/rebuild/catalog.py', 'server/rebuild/test_market_switches.py', 'server/rebuild/test_market_kline_recovery.py', 'docs/ops/market_kline_recovery_candidate.py', '.github/workflows/market-kline-recovery.yml']
   workflow_dispatch:
 jobs:
   recovery:
