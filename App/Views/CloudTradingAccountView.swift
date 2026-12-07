@@ -158,8 +158,14 @@ private final class CloudTradeSession: ObservableObject {
     func recoverAutomatically(address: String) async {
         var retry = TradeReconnectBackoff()
         while !Task.isCancelled && !signedIn && !manualLogout && !loginRejected {
-            guard !busy, !recovering, let record = TradeKeychain.saved(address),
+            guard let record = TradeKeychain.saved(address),
                   record.complete, !record.manuallyLoggedOut, validEndpoint(address) != nil else { return }
+            // Expiry may be observed while a previous request is still unwinding.
+            // Keep this recovery task alive until it can acquire the login slot.
+            if busy || recovering {
+                do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                continue
+            }
             retry.begin()
             await recover(address: address)
             guard !Task.isCancelled, !signedIn, !manualLogout, !loginRejected else { return }
@@ -168,7 +174,7 @@ private final class CloudTradeSession: ObservableObject {
     }
     @Published private(set) var actionMessage: String?
     private var mutating = false
-    var canTrade: Bool { signedIn && snapshot?.order_submission_enabled == true && snapshot?.maintenance != true && !busy && !mutating }
+    var canTrade: Bool { signedIn && snapshotUsable && snapshot?.order_submission_enabled == true && snapshot?.maintenance != true && !busy && !mutating }
     func tradeEvent(_ action: TradeRoute, _ fields: [String: String]) async -> CloudReply? {
         guard signedIn, let url = endpoint, let token else { return nil }
         let current = generation
@@ -177,8 +183,12 @@ private final class CloudTradeSession: ObservableObject {
             guard generation == current, signedIn, !Task.isCancelled else { return nil }
             return reply
         } catch {
-            if generation == current && !Task.isCancelled && action != .ticket {
-                showFeedback(error.localizedDescription)
+            if generation == current && !Task.isCancelled {
+                if let failure = error as? CloudTradeError, case .expired = failure {
+                    expireSession()
+                } else if action != .ticket {
+                    showFeedback(error.localizedDescription)
+                }
             }
             return nil
         }
@@ -187,6 +197,7 @@ private final class CloudTradeSession: ObservableObject {
         guard canTrade, let url = endpoint, let token else {
             showFeedback("交易连接不可用，未发送委托"); return
         }
+        let current = generation
         mutating = true; busy = true
         defer { mutating = false; busy = false }
         trackedOrderID = draft.order_id; trackedFeedbackKey = nil
@@ -194,24 +205,29 @@ private final class CloudTradeSession: ObservableObject {
         do {
             let reply = try await request(base: url, action: .confirm, key: accessKey, token: token,
                                           body: TradeWireV1.confirm(draft.id))
+            guard generation == current, signedIn else { return }
             if trackedFeedbackKey == nil {
                 showFeedback(reply.message ?? "网关已接收指令，等待SDK回报")
             }
         } catch {
+            guard generation == current, signedIn else { return }
             showFeedback("提交结果未确认，请查看委托列表，勿重复下单。编号：" + draft.order_id)
         }
     }
     func cancel(_ id: String) async {
         guard signedIn, snapshot?.maintenance != true, !busy, !mutating, let url = endpoint, let token else { return }
+        let current = generation
         mutating = true; busy = true
         defer { mutating = false; busy = false }
         awaitingCancelID = id
         do {
             let reply = try await request(base: url, action: .cancel, key: accessKey, token: token, body: TradeWireV1.cancel(id))
+            guard generation == current, signedIn else { return }
             if awaitingCancelID == id {
                 showFeedback(reply.message ?? "网关已接收撤单指令，等待SDK回报")
             }
         } catch {
+            guard generation == current, signedIn else { return }
             showFeedback("撤单结果未确认，请核对委托状态")
         }
     }
@@ -992,10 +1008,12 @@ struct TradingCenterView: View {
         guard !preparing else { return }
         let key = ticketKey
         let fields = TradeWireV1.step(ticketInput, delta: delta)
-        preparing = true
+        let request = UUID()
+        prepareGeneration = request; preparing = true
         Task {
-            defer { preparing = false }
             let reply = await session.tradeEvent(.priceStep, fields)
+            guard prepareGeneration == request else { return }
+            preparing = false
             guard ticketKey == key, let price = reply?.limit_price else { return }
             selectedPrice = price; priceMode = .limit
         }
