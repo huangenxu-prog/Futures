@@ -1,0 +1,4 @@
+2026-12-07: operator explicitly authorized the single unsigned IPA build after approving the toolbar relocation and exact-month search/main-contract label.
+Branch: rebuild/pinets-pilot
+Reviewed client source baseline: c8cc18f9b08019bda3ae9d41db00910a6ed1468e
+No production server deployment. Default HTTPS gateway. Existing build checks required.
