@@ -27,6 +27,33 @@ enum PineBacktestSignals {
         return outputs
     }
 
+    /// A sampled causal check, not a proof for every possible Pine program.
+    /// Compare decisions on identical historical input before and after adding
+    /// later candles. Plot-only values do not affect the decision comparison.
+    static func verifyPrefix(full:[BacktestSignal],prefix:[BacktestSignal],startIndex:Int) throws {
+        guard startIndex>=0,startIndex<prefix.count,prefix.count<full.count else {
+            throw FormulaFailure("回测因果校验样本无效")
+        }
+        for i in startIndex..<prefix.count {
+            let a=full[i], b=prefix[i]
+            let sameDecision=a.long==b.long && a.short==b.short && a.exit==b.exit
+                && a.exitLong==b.exitLong && a.exitShort==b.exitShort
+                && a.unavailableInput==b.unavailableInput
+            var sameStop=true
+            if a.long || a.short || b.long || b.short {
+                switch (a.stopPrice,b.stopPrice) {
+                case (nil,nil): break
+                case let (x?,y?):
+                    sameStop=x.isFinite && y.isFinite && abs(x-y)<=1e-9*max(1,abs(x),abs(y))
+                default: sameStop=false
+                }
+            }
+            guard sameDecision && sameStop else {
+                throw FormulaFailure("历史信号随后续K线变化，存在重绘或数据依赖风险（样本\\(i+1)）")
+            }
+        }
+    }
+
     static func defaultSignals(_ closes:[Double]) throws -> [BacktestSignal] {
         let fast=try AdditionalMovingAverage(type:.ema,period:20).nativeValues(closes.map(Optional.some))
         let slow=try AdditionalMovingAverage(type:.ema,period:50).nativeValues(closes.map(Optional.some))
