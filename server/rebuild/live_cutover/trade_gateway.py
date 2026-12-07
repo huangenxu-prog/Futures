@@ -19,6 +19,7 @@ import threading
 import time
 import traceback
 from datetime import datetime, timezone, timedelta
+from collections.abc import Mapping
 
 PREFIX = "/v1/trade/"
 LOCK = threading.Lock()
@@ -28,6 +29,29 @@ SESSION = None
 LAST_LOGIN = 0.0
 AUTO_RECOVERY_PAUSED = threading.Event()
 TRADE_MODE = "live"
+
+
+def bank_transfer_capability(api, account):
+    """Inspect the current SDK account only; never send a query or transfer packet."""
+    result = {"transfer_enabled": False, "status": "sdk_account_data_unavailable",
+              "banks_present": False, "transfers_present": False,
+              "bank_count": None, "transfer_count": None}
+    try:
+        key = api._account._get_account_key(account)
+        trade = api._data.get("trade")
+        row = trade.get(key) if isinstance(trade, Mapping) else None
+        if not isinstance(row, Mapping):
+            return result
+        for field, count in (("banks","bank_count"),("transfers","transfer_count")):
+            value = row.get(field)
+            if isinstance(value, Mapping):
+                result[field+"_present"] = True
+                result[count] = len(value)
+        result["status"] = ("read_path_observed" if result["banks_present"] or
+                            result["transfers_present"] else "bank_data_not_observed")
+        return result
+    except Exception:
+        return result
 
 
 def make_account(mode, broker_account, broker_password):
@@ -574,6 +598,9 @@ class Session:
                                 result["reply"] = {"draft":public}
                                 result["draft_payload"] = order_payload
                                 result["status"] = 200
+                    elif action == "bank_transfer_capability":
+                        result["reply"] = bank_transfer_capability(api, sdk_account)
+                        result["status"] = 200
                     elif action == "cancel":
                         audit("cancel_attempt", id=payload)
                         api.cancel_order(payload)
