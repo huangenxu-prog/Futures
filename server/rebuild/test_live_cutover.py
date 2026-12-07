@@ -25,6 +25,12 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
             assert account in (("Y银河期货","fixture","fixture-pass"),("Y银河期货","fixture-2","fixture-pass-2"))
             assert auth==("fixture-user","fixture-auth")
             self.owner=threading.get_ident()
+            def account_key(a):
+                assert threading.get_ident()==self.owner
+                return a[1]
+            self._account=NS(_get_account_key=account_key)
+            self._data={"trade":{account[1]:{"banks":{"private-id":{"name":"private-name"}},
+                                             "transfers":{"private-ref":{"amount":100}}}}}
             calls.append(("connect",))
         def get_account(self):
             return NS(balance=12345.,available=10000.,margin=2345.,risk_ratio=.25)
@@ -93,6 +99,16 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
         assert h["broker_connection_verified"] is False
         assert data["working_orders"]==[] and data["fill_total"]==0
         auth=dict(headers,Authorization="Bearer "+login.json()["token"])
+        route=base+"bank-transfer/capability"
+        assert c.get(route).status_code==403
+        assert c.get(route,headers=headers).status_code==401
+        probe=c.get(route,headers=auth)
+        assert probe.status_code==200
+        assert probe.json()==dict(transfer_enabled=False,status="read_path_observed",
+                                  banks_present=True,transfers_present=True,
+                                  bank_count=1,transfer_count=1)
+        assert "private" not in probe.text
+        assert c.post(base+"bank-transfer",headers=auth,json={}).status_code==404
         assert sdk.SESSION.matches("fixture-user","fixture-auth","fixture","fixture-pass")
         assert not sdk.SESSION.matches("fixture-user","fixture-auth","other","fixture-pass")
         assert not sdk.SESSION.matches("fixture-user","fixture-auth","fixture","wrong")
@@ -188,6 +204,7 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
         switched=c.post(base+"login",headers=headers,json=dict(creds,broker_account="fixture-2",broker_password="fixture-pass-2"))
         assert switched.status_code==200,switched.text
         assert c.get(base+"snapshot",headers=newauth).status_code==401
+        assert c.get(route,headers=newauth).status_code==401
         secondauth=dict(headers,Authorization="Bearer "+switched.json()["token"])
         assert c.get(base+"snapshot",headers=secondauth).status_code==200
         assert sdk.SESSION.broker_account=="fixture-2"
@@ -456,3 +473,32 @@ def test_logout_drain_is_event_driven():
             s.inflight=0
             sdk.IDLE.notify_all()
         thread.join(1)
+
+
+def test_bank_probe_missing_and_empty_are_distinct_and_account_scoped():
+    api=NS(_account=NS(_get_account_key=lambda a:"selected"),
+           _data={"trade":{"other":{"banks":{"private":{}}, "transfers":{"secret":{}}},
+                           "selected":{"banks":{}, "transfers":{}}}})
+    result=sdk.bank_transfer_capability(api,object())
+    assert result["transfer_enabled"] is False
+    assert result["banks_present"] and result["bank_count"]==0
+    assert result["transfers_present"] and result["transfer_count"]==0
+    api._data["trade"]["selected"]={}
+    result=sdk.bank_transfer_capability(api,object())
+    assert result["status"]=="bank_data_not_observed"
+    assert result["bank_count"] is None and result["transfer_count"] is None
+    assert sdk.bank_transfer_capability(NS(),object())["status"]=="sdk_account_data_unavailable"
+
+
+def test_margin_preview_requires_verified_private_dependencies(monkeypatch):
+    from server.rebuild.live_cutover import margin_preview
+    monkeypatch.setattr(margin_preview, "version", lambda _: "3.10.6")
+    account=type("TqAccount",(),{})()
+    api=NS(_send_pack=lambda p:None,is_changing=lambda *a:False,_data={},
+           _account=NS(_get_account_key=lambda a:"key",_get_account_id=lambda a:"user"))
+    preview=margin_preview.MarginPreview(lambda *a,**k:None)
+    preview.configure(api,account)
+    assert preview.enabled
+    del api._account._get_account_id
+    preview.configure(api,account)
+    assert not preview.enabled
