@@ -412,12 +412,11 @@ struct StrategyBacktestView: View {
                     if let definition {
                         let market=PineChartSnapshot(symbol:executionSymbol,period:executionPeriod,tick:t,multiplier:m,bars:closed)
                         let request=try market.request(for:definition)
-                        let frame=try await PineFormulaRuntime().evaluate(request)
-                        let outputs=try PineBacktestSignals.outputs(frame:frame,timestamps:request.bars.map(\.openTime))
-                        if useMapping {
-                            signals=try FuturesBacktest.mappedSignals(outputs:outputs,count:closed.count,long:useCross ? "":long,short:useCross ? "":short,stop:stop,crossA:useCross ? a:"",crossB:useCross ? b:"",reverseCross:direction)
-                        }else{
-                            signals=try FuturesBacktest.formulaSignals(outputs:outputs,count:closed.count)
+                        signals=try await PineBacktestSignals.auditedSignals(request:request,startIndex:startIndex) { outputs,count in
+                            if useMapping {
+                                return try FuturesBacktest.mappedSignals(outputs:outputs,count:count,long:useCross ? "":long,short:useCross ? "":short,stop:stop,crossA:useCross ? a:"",crossB:useCross ? b:"",reverseCross:direction)
+                            }
+                            return try FuturesBacktest.formulaSignals(outputs:outputs,count:count)
                         }
                     }else{
                         signals=try PineBacktestSignals.defaultSignals(closed.map(\.close))
