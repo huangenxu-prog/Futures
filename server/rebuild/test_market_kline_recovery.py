@@ -269,3 +269,33 @@ def test_catalog_refresh_wakes_on_main_roll(monkeypatch):
             task.cancel()
             await asyncio.gather(task,return_exceptions=True)
     asyncio.run(run())
+
+
+def test_explicit_new_subscription_depth_and_warm_isolation(tmp_path):
+    async def run():
+        warm=("CZCE.MA701",900)
+        deep=("CZCE.PX701",300)
+        app=create_app(Config((warm,),"x"*32,Path("unused"),tmp_path/"db"),
+                       start_feed=False,live_wait=None,sdk_authoritative=True)
+        store=app.state.snapshots
+        bar=dict(time=100,open=1.,high=2.,low=1.,close=2.,volume=10)
+        store.publish(warm,(bar,))
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                base_url="http://test",headers={"X-Qihui-Market-Access":"x"*32}) as client:
+            params=dict(symbol=deep[0],period=deep[1],count=7000)
+            pending=asyncio.create_task(client.get("/v1/klines",params=params))
+            async with asyncio.timeout(2):
+                while app.state.subscription_requests.empty():
+                    await asyncio.sleep(.001)
+            assert app.state.subscription_requests.get_nowait()==(deep,7000)
+            rows=tuple(dict(bar,time=i+100) for i in range(7000))
+            store.publish(deep,rows)
+            reply=await asyncio.wait_for(pending,2)
+            assert reply.status_code==200 and len(reply.json()["bars"])==7000
+            # No second SDK serial or eviction for existing warm/explicit keys.
+            assert (await client.get("/v1/klines",params=dict(symbol=warm[0],period=warm[1],count=10000))).json()["bars"]==[bar]
+            assert (await client.get("/v1/klines",params=dict(params,count=10000))).status_code==200
+            assert app.state.subscription_requests.empty()
+            assert store.rows[warm]==(bar,)
+            assert (await client.get("/v1/klines",params=dict(params,count=10001))).status_code==422
+    asyncio.run(run())
