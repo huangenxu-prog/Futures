@@ -179,3 +179,13 @@ def test_quote_first_sdk_report_option_retry_and_disconnected_waiter():
             raise AssertionError("disconnect not handled")
         assert closed.is_set()
     asyncio.run(run())
+
+
+def test_recovery_backoff_immediate_then_paces_repeated_failures():
+    from market import RecoveryBackoff
+    retry = RecoveryBackoff()
+    assert [retry.next_delay() for _ in range(9)] == [0., .25, .5, 1., 2., 4., 8., 8., 8.]
+    retry.reset()
+    assert retry.next_delay() == 0.
+    # Independent subscriptions cannot delay one another.
+    assert RecoveryBackoff().next_delay() == 0.
