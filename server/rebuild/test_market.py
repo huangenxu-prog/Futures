@@ -716,7 +716,7 @@ def test_production_capacity_config_and_interactive_reserve(tmp_path, monkeypatc
     asyncio.run(run())
 
 
-def test_all_main_warm_six_periods_and_capacity():
+def test_all_main_warm_five_periods_and_capacity():
     from market import main_warm_batch, MAIN_WARM_PERIODS
     # 89 distinct product identifiers; no real SDK connection.
     codes = ["DCE."+chr(97+i//26)+chr(97+i%26)+"2701" for i in range(89)]
@@ -736,8 +736,8 @@ def test_all_main_warm_six_periods_and_capacity():
     for _ in range(100):
         main_warm_batch(board,catalog,tracked,admitted,register,1024,534)
     assert admitted == {(s,p) for s in codes for p in MAIN_WARM_PERIODS}
-    assert len(tracked)==535
-    assert len(added)==528
+    assert len(tracked)==446
+    assert len(added)==440
     assert main_warm_batch(board,catalog,tracked,admitted,register,1024,534)==0
     assert len(tracked)<1024
     # Unverified quote must not create a subscription.
