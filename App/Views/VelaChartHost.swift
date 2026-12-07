@@ -159,6 +159,27 @@ struct VelaChartHost: View {
     }
     private func chooseDrawing(_ action:String){drawingCommand = .init(action:action)}
     private var drawingMenu:some View {
+        StableVelaDrawingMenu(
+            immersive: immersiveControls != nil,
+            themeMode: ThemePalette.storedMode,
+            chooseDrawing: chooseDrawing,
+            confirmClear: { confirmClearDrawings = true }
+        ).equatable()
+    }
+}
+
+// Keep the native drawing menu stable while the chart receives new bars.
+private struct StableVelaDrawingMenu: View, Equatable {
+    let immersive: Bool
+    let themeMode: String
+    let chooseDrawing: (String) -> Void
+    let confirmClear: () -> Void
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.immersive == rhs.immersive && lhs.themeMode == rhs.themeMode
+    }
+
+    var body: some View {
         Menu {
             Section("画线工具"){
                 Button("水平线",systemImage:"minus"){chooseDrawing("hline")}
@@ -176,7 +197,7 @@ struct VelaChartHost: View {
                 Button("多空仓位测算（上多下空）",systemImage:"arrow.up.arrow.down"){chooseDrawing("position")}
             }
             Section {
-                if immersiveControls != nil {
+                if immersive {
                     Button("编辑已有画线",systemImage:"cursorarrow.rays"){chooseDrawing("edit")}
                     Button("返回浏览",systemImage:"cursorarrow"){chooseDrawing("cancel")}
                 } else {
@@ -185,10 +206,17 @@ struct VelaChartHost: View {
                 Button("橡皮擦",systemImage:"eraser"){chooseDrawing("eraser")}
                 Button("撤销",systemImage:"arrow.uturn.backward"){chooseDrawing("undo")}
                 Button("重做",systemImage:"arrow.uturn.forward"){chooseDrawing("redo")}
-                Button("清空当前合约画线",systemImage:"trash.slash",role:.destructive){confirmClearDrawings=true}
+                Button("清空当前合约画线",systemImage:"trash.slash",role:.destructive){confirmClear()}
             }
         } label:{
-            if let controls = immersiveControls { controls.icon("pencil") }
+            if immersive {
+                Image(systemName: "pencil")
+                    .font(.system(size: 19, weight: .regular))
+                    .foregroundStyle(ImmersivePalette.ink)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 42)
+                    .contentShape(Rectangle())
+            }
             else {
                 Image(systemName:"pencil")
                     .font(.system(size:16,weight:.medium)).foregroundStyle(MarketPalette.ink)
