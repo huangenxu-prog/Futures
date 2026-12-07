@@ -141,16 +141,26 @@ async def discover(api):
         raise RuntimeError("incomplete SDK contract metadata")
     return dict(sorted(products.items())),dict(sorted(contracts.items()))
 
-async def refresh_catalog(api, catalog, send, on_products=None):
+async def refresh_catalog(api, catalog, send, on_products=None, refresh_event=None):
     recovery = RecoveryBackoff()
     while True:
         try:
+            if refresh_event is not None:
+                refresh_event.clear()
             products,contracts = await discover(api)
             send(catalog.replace,products,contracts)
             if on_products:
                 on_products(products)
             recovery.reset()
-            await asyncio.sleep(3600)
+            # A main-contract roll is an observed change, not a periodic poll.
+            # Keep a reconciliation fallback for new listings with no prior main.
+            if refresh_event is None:
+                await asyncio.sleep(3600)
+            else:
+                try:
+                    await asyncio.wait_for(refresh_event.wait(), timeout=3600)
+                except asyncio.TimeoutError:
+                    pass
         except asyncio.CancelledError:
             raise
         except Exception as exc:
