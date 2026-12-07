@@ -155,6 +155,17 @@ private final class CloudTradeSession: ObservableObject {
         }
         await login(address: address, record: record)
     }
+    func recoverAutomatically(address: String) async {
+        var retry = TradeReconnectBackoff()
+        while !Task.isCancelled && !signedIn && !manualLogout && !loginRejected {
+            guard !busy, !recovering, let record = TradeKeychain.saved(address),
+                  record.complete, !record.manuallyLoggedOut, validEndpoint(address) != nil else { return }
+            retry.begin()
+            await recover(address: address)
+            guard !Task.isCancelled, !signedIn, !manualLogout, !loginRejected else { return }
+            do { try await Task.sleep(for: .seconds(retry.failureDelay())) } catch { return }
+        }
+    }
     @Published private(set) var actionMessage: String?
     private var mutating = false
     var canTrade: Bool { signedIn && snapshot?.order_submission_enabled == true && snapshot?.maintenance != true && !busy && !mutating }
@@ -236,14 +247,19 @@ private final class CloudTradeSession: ObservableObject {
         do {
             let reply = try await request(base: url, action: .login, key: record.key, token: nil,
                 body: TradeWireV1.login(record))
+            try Task.checkCancellation()
             guard let session = reply.token, !session.isEmpty, let data = reply.snapshot, data.supportsV1 else {
                 throw CloudTradeError.incompatible
             }
             install(data, token: session, url: url, address: address, key: record.key)
         } catch {
+            guard !Task.isCancelled else { return }
             self.error = error.localizedDescription
-            if let failure = error as? CloudTradeError, case .rejected = failure {
-                loginRejected = true
+            if let failure = error as? CloudTradeError {
+                switch failure {
+                case .rejected, .incompatible: loginRejected = true
+                default: break
+                }
             }
         }
     }
@@ -299,8 +315,9 @@ private final class CloudTradeSession: ObservableObject {
     }
     func followSnapshots() async {
         let current = generation
-        var retry = 1.0
+        var retry = TradeReconnectBackoff()
         while !Task.isCancelled && signedIn && generation == current {
+            retry.begin()
             let started = ProcessInfo.processInfo.systemUptime
             var first = true
             do {
@@ -311,7 +328,7 @@ private final class CloudTradeSession: ObservableObject {
                         latencyMS = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
                         first = false
                     }
-                    retry = 1
+                    retry.delivered()
                     reconcile(data)
                 }
             } catch {
@@ -322,19 +339,19 @@ private final class CloudTradeSession: ObservableObject {
                 }
                 snapshot = nil; latencyMS = nil
                 self.error = error.localizedDescription
-                do { try await Task.sleep(for: .seconds(retry)) } catch { return }
-                retry = min(retry * 2, 8)
+                do { try await Task.sleep(for: .seconds(retry.failureDelay())) } catch { return }
             }
         }
     }
     func followTicket(_ fields: [String:String], onTicket: (CloudTicket?) -> Void) async {
         let current = generation
-        var retry = 1.0
+        var retry = TradeReconnectBackoff()
         while !Task.isCancelled && signedIn && generation == current {
+            retry.begin()
             do {
                 try await events(path: "ticket", fields: fields) { reply in
                     guard let ticket = reply.ticket else { throw CloudTradeError.incompatible }
-                    retry = 1
+                    retry.delivered()
                     onTicket(ticket)
                 }
             } catch {
@@ -344,8 +361,7 @@ private final class CloudTradeSession: ObservableObject {
                     return
                 }
                 onTicket(nil)
-                do { try await Task.sleep(for: .seconds(retry)) } catch { return }
-                retry = min(retry * 2, 8)
+                do { try await Task.sleep(for: .seconds(retry.failureDelay())) } catch { return }
             }
         }
     }
@@ -588,7 +604,7 @@ struct TradingCenterView: View {
                 }
             }
             .navigationDestination(isPresented: $showConnectionSettings) { TradeConnectionSettingsView().environment(\.qihuiInPageStack,true) }
-            .task(id: "\(address)-\(scenePhase)-\(session.signedIn)") {
+            .task(id: "\(address)-\(scenePhase)-\(session.signedIn)-\(!session.signedIn && showConnectionSettings)") {
                 guard scenePhase == .active else { return }
                 if session.signedIn { await session.followSnapshots() }
                 else if !showConnectionSettings { await connectDefault() }
@@ -599,7 +615,8 @@ struct TradingCenterView: View {
         if address == "https://8.153.96.190" || address == "https://8.153.96.190/" {
             address = "https://43.143.5.184"
         }
-        await session.recover(address: address, manual: manual)
+        if manual { await session.recover(address: address, manual: true) }
+        else { await session.recoverAutomatically(address: address) }
     }
     private var loginPanel: some View {
         VStack(spacing: 16) {
@@ -1085,19 +1102,20 @@ struct TradingCenterView: View {
         }
     }
     @MainActor private func followHoldingQuote(_ item: PaperContract) async {
-        var retry = 1.0
+        var retry = TradeReconnectBackoff()
         while !Task.isCancelled && session.signedIn && scenePhase == .active {
+            retry.begin()
             do {
                 if let option = item.option {
                     try await MarketDataService.streamOptionQuote(symbol: item.symbol, underlying: option.underlying) { q in
                         guard !Task.isCancelled, session.signedIn, heldSymbols.contains(item.symbol), q.code == item.symbol else { return }
-                        retry = 1
+                        retry.delivered()
                         recentTradeQuotes[item.symbol] = CachedTradeQuote(contract: q.paperContract(underlying: option.underlying, name: item.name), details: nil, optionDetails: q, received: Date())
                     }
                 } else {
                     try await MarketDataService.streamContractQuote(symbol: item.symbol) { q in
                         guard !Task.isCancelled, session.signedIn, heldSymbols.contains(item.symbol), q.code == item.symbol else { return }
-                        retry = 1
+                        retry.delivered()
                         let contract = PaperContract(symbol: q.code, name: item.name, tick: q.priceTick, multiplier: q.volumeMultiple, last: q.last, bid: q.bid, ask: q.ask)
                         recentTradeQuotes[item.symbol] = CachedTradeQuote(contract: contract, details: q, optionDetails: nil, received: Date())
                     }
@@ -1105,33 +1123,32 @@ struct TradingCenterView: View {
             } catch {
                 guard !Task.isCancelled, session.signedIn else { return }
                 recentTradeQuotes.removeValue(forKey: item.symbol)
-                do { try await Task.sleep(for: .seconds(retry)) } catch { return }
-                retry = min(retry * 2, 8)
+                do { try await Task.sleep(for: .seconds(retry.failureDelay())) } catch { return }
             }
         }
     }
     @MainActor private func followQuote(_ c: PaperContract, request: UUID) async {
-        var retry = 1.0
+        var retry = TradeReconnectBackoff()
         while !Task.isCancelled && session.signedIn && selectionRequest == request {
+            retry.begin()
             do {
                 if let option = c.option {
                     try await MarketDataService.streamOptionQuote(symbol: c.symbol, underlying: option.underlying) { q in
                         guard q.code == c.symbol else { return }
-                        retry = 1
+                        retry.delivered()
                         applyQuote(q.paperContract(underlying: option.underlying, name: c.name), details: nil, optionDetails: q, request: request)
                     }
                 } else {
                     try await MarketDataService.streamContractQuote(symbol: c.symbol) { q in
                         guard q.code == c.symbol else { return }
-                        retry = 1
+                        retry.delivered()
                         let next = PaperContract(symbol: q.code, name: c.name, tick: q.priceTick, multiplier: q.volumeMultiple, last: q.last, bid: q.bid, ask: q.ask)
                         applyQuote(next, details: q, optionDetails: nil, request: request)
                     }
                 }
             } catch {
                 guard !Task.isCancelled, selectionRequest == request, session.signedIn else { return }
-                do { try await Task.sleep(for: .seconds(retry)) } catch { return }
-                retry = min(retry * 2, 8)
+                do { try await Task.sleep(for: .seconds(retry.failureDelay())) } catch { return }
             }
         }
     }
