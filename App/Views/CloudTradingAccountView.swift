@@ -98,31 +98,16 @@ private final class CloudTradeSession: ObservableObject {
     private var accessKey = ""
     private var endpoint: URL?
     private var generation = UUID()
-    private var refreshRequest: UUID?
-    private var lastPollStarted: TimeInterval?
     var snapshotUsable: Bool { snapshot?.snapshot_ready == true }
     private var activeAddress = ""
     private var recovering = false
-    private var retryAfter = Date.distantPast
+    private var loginRejected = false
     private var manualLogout = false
-    func allowManualLogin() { manualLogout = false; retryAfter = .distantPast }
+    func allowManualLogin() { manualLogout = false; loginRejected = false }
     private var awaitingCancelID: String?
     private var trackedOrderID: String?
     private var trackedFeedbackKey: String?
     private var feedbackTask: Task<Void, Never>?
-    private var mutationRefreshTask: Task<Void, Never>?
-    private func reconcileSoon() {
-        mutationRefreshTask?.cancel()
-        let current = generation
-        mutationRefreshTask = Task { [weak self] in
-            let until = ProcessInfo.processInfo.systemUptime + 3
-            while !Task.isCancelled && ProcessInfo.processInfo.systemUptime < until {
-                do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
-                guard let self, self.generation == current, self.signedIn else { return }
-                await self.refresh(fast: true)
-            }
-        }
-    }
     @Published private(set) var successNotice = false
     private func showFeedback(_ message: String, transient: Bool = false, notice: Bool = false) {
         feedbackTask?.cancel()
@@ -150,7 +135,7 @@ private final class CloudTradeSession: ObservableObject {
     }
     private func install(_ data: CloudSnapshot, token: String, url: URL, address: String, key: String) {
         self.token = token; endpoint = url; accessKey = key; activeAddress = address
-        generation = UUID(); refreshRequest = nil; lastPollStarted = nil
+        generation = UUID()
         feedbackTask?.cancel(); actionMessage = nil; successNotice = false; awaitingCancelID = nil
         trackedOrderID = nil; trackedFeedbackKey = nil
         reconcile(data)
@@ -159,11 +144,10 @@ private final class CloudTradeSession: ObservableObject {
     }
     func recover(address: String, manual: Bool = false) async {
         if manual { allowManualLogin() }
-        guard !manualLogout, !busy, !signedIn, !recovering, Date() >= retryAfter else { return }
+        guard !manualLogout, !busy, !signedIn, !recovering, !loginRejected else { return }
         guard var record = manual ? TradeKeychain.settings(address) : TradeKeychain.saved(address),
               record.complete, manual || !record.manuallyLoggedOut else { return }
         recovering = true
-        retryAfter = Date().addingTimeInterval(20)
         defer { recovering = false }
         record.manuallyLoggedOut = false
         if manual && !TradeKeychain.remember(record, address: address) {
@@ -193,35 +177,32 @@ private final class CloudTradeSession: ObservableObject {
             showFeedback("交易连接不可用，未发送委托"); return
         }
         mutating = true; busy = true
-        refreshRequest = nil
         defer { mutating = false; busy = false }
         trackedOrderID = draft.order_id; trackedFeedbackKey = nil
         showFeedback("正在提交委托")
         do {
             let reply = try await request(base: url, action: .confirm, key: accessKey, token: token,
                                           body: TradeWireV1.confirm(draft.id))
-            showFeedback(reply.message ?? "网关已接收指令，等待SDK回报")
+            if trackedFeedbackKey == nil {
+                showFeedback(reply.message ?? "网关已接收指令，等待SDK回报")
+            }
         } catch {
             showFeedback("提交结果未确认，请查看委托列表，勿重复下单。编号：" + draft.order_id)
         }
-        await refresh(afterMutation: true)
-        reconcileSoon()
     }
     func cancel(_ id: String) async {
         guard signedIn, snapshot?.maintenance != true, !busy, !mutating, let url = endpoint, let token else { return }
         mutating = true; busy = true
-        // Invalidate pre-mutation reads; a fresh snapshot follows the command.
-        refreshRequest = nil
         defer { mutating = false; busy = false }
+        awaitingCancelID = id
         do {
             let reply = try await request(base: url, action: .cancel, key: accessKey, token: token, body: TradeWireV1.cancel(id))
-            awaitingCancelID = id
-            showFeedback(reply.message ?? "网关已接收撤单指令，等待SDK回报")
+            if awaitingCancelID == id {
+                showFeedback(reply.message ?? "网关已接收撤单指令，等待SDK回报")
+            }
         } catch {
             showFeedback("撤单结果未确认，请核对委托状态")
         }
-        await refresh(afterMutation: true)
-        reconcileSoon()
     }
     private let http: URLSession = {
         let config = URLSessionConfiguration.ephemeral
@@ -262,40 +243,109 @@ private final class CloudTradeSession: ObservableObject {
         } catch {
             self.error = error.localizedDescription
             if let failure = error as? CloudTradeError, case .rejected = failure {
-                retryAfter = .distantFuture
+                loginRejected = true
             }
         }
     }
-    func refresh(afterMutation: Bool = false, fast: Bool = false) async {
-        guard let url = endpoint, let token, signedIn, !Task.isCancelled else { return }
-        let started = ProcessInfo.processInfo.systemUptime
-        guard TradeQuotePolicy.shouldPoll(afterMutation: afterMutation, mutating: mutating,
-            inFlight: refreshRequest != nil, lastStarted: lastPollStarted, now: started, minimumInterval: fast ? 0.2 : 0.8) else { return }
+    // No fixed polling. Server events are the source of account and ticket state.
+    // Reconnect delays apply only after a broken connection, not data delivery.
+    private let streamHTTP: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.httpShouldSetCookies = false
+        config.timeoutIntervalForRequest = 45
+        config.timeoutIntervalForResource = 7 * 24 * 3600
+        return URLSession(configuration: config, delegate: TradeRedirectGuard(), delegateQueue: nil)
+    }()
+    private func events(path: String, fields: [String:String]?,
+                        onReply: (CloudReply) throws -> Void) async throws {
+        guard signedIn, let url = endpoint, let token else { throw CloudTradeError.expired }
         let current = generation
-        let requestID = UUID()
-        refreshRequest = requestID
-        lastPollStarted = started
-        defer {
-            if refreshRequest == requestID { refreshRequest = nil }
+        var req = URLRequest(url: url.appendingPathComponent("v1/trade/stream").appendingPathComponent(path))
+        req.httpMethod = fields == nil ? "GET" : "POST"
+        req.setValue(accessKey, forHTTPHeaderField: "X-Qihui-Access")
+        req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        req.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        if let fields {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONEncoder().encode(fields)
         }
-        do {
-            let reply = try await request(base: url, action: .snapshot, key: accessKey, token: token, body: nil)
-            guard current == generation, refreshRequest == requestID, !Task.isCancelled else { return }
-            guard let data = reply.snapshot, data.supportsV1 else { throw CloudTradeError.incompatible }
-            snapshot = data; error = nil
-            latencyMS = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
-            reconcile(data)
-        } catch {
-            guard current == generation, refreshRequest == requestID, !Task.isCancelled else { return }
-            snapshot = nil; latencyMS = nil
-            if let failure = error as? CloudTradeError, case .expired = failure {
-                generation = UUID(); refreshRequest = nil; lastPollStarted = nil
-                retryAfter = .distantPast
-                self.token = nil; self.endpoint = nil; self.accessKey = ""
-                signedIn = false
-                self.error = "交易会话已失效，请重新登录。网关密钥已保留。"
-            } else {
+        let (bytes,response) = try await streamHTTP.bytes(for: req)
+        guard let http = response as? HTTPURLResponse else { throw CloudTradeError.unavailable }
+        if http.statusCode == 401 { throw CloudTradeError.expired }
+        if http.statusCode == 403 { throw CloudTradeError.rejected }
+        guard http.statusCode == 200,
+              http.value(forHTTPHeaderField: "Content-Type")?.hasPrefix("text/event-stream") == true else {
+            throw CloudTradeError.unavailable
+        }
+        // The gateway emits one complete JSON object on each SSE data line.
+        for try await line in bytes.lines {
+            try Task.checkCancellation()
+            guard generation == current, signedIn else { throw CancellationError() }
+            guard line.hasPrefix("data:") else { continue }
+            let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+            let reply = try JSONDecoder().decode(CloudReply.self, from: Data(payload.utf8))
+            try onReply(reply)
+        }
+        try Task.checkCancellation()
+        throw CloudTradeError.unavailable
+    }
+    private func expireSession() {
+        generation = UUID()
+        token = nil; endpoint = nil; accessKey = ""
+        snapshot = nil; latencyMS = nil; signedIn = false
+        error = "交易会话已失效，请重新登录。网关密钥已保留。"
+    }
+    func followSnapshots() async {
+        let current = generation
+        var retry = 1.0
+        while !Task.isCancelled && signedIn && generation == current {
+            let started = ProcessInfo.processInfo.systemUptime
+            var first = true
+            do {
+                try await events(path: "snapshot", fields: nil) { reply in
+                    guard let data = reply.snapshot, data.supportsV1 else { throw CloudTradeError.incompatible }
+                    snapshot = data; error = nil
+                    if first {
+                        latencyMS = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
+                        first = false
+                    }
+                    retry = 1
+                    reconcile(data)
+                }
+            } catch {
+                guard !Task.isCancelled, generation == current else { return }
+                if let failure = error as? CloudTradeError, case .expired = failure {
+                    expireSession()
+                    return
+                }
+                snapshot = nil; latencyMS = nil
                 self.error = error.localizedDescription
+                do { try await Task.sleep(for: .seconds(retry)) } catch { return }
+                retry = min(retry * 2, 8)
+            }
+        }
+    }
+    func followTicket(_ fields: [String:String], onTicket: (CloudTicket?) -> Void) async {
+        let current = generation
+        var retry = 1.0
+        while !Task.isCancelled && signedIn && generation == current {
+            do {
+                try await events(path: "ticket", fields: fields) { reply in
+                    guard let ticket = reply.ticket else { throw CloudTradeError.incompatible }
+                    retry = 1
+                    onTicket(ticket)
+                }
+            } catch {
+                guard !Task.isCancelled, generation == current else { return }
+                if let failure = error as? CloudTradeError, case .expired = failure {
+                    expireSession()
+                    return
+                }
+                onTicket(nil)
+                do { try await Task.sleep(for: .seconds(retry)) } catch { return }
+                retry = min(retry * 2, 8)
             }
         }
     }
@@ -310,7 +360,7 @@ private final class CloudTradeSession: ObservableObject {
             stored = TradeKeychain.remember(record, address: activeAddress)
             if !stored { stored = TradeKeychain.clear(activeAddress) }
         }
-        generation = UUID(); refreshRequest = nil; lastPollStarted = nil; snapshot = nil; signedIn = false; latencyMS = nil
+        generation = UUID(); snapshot = nil; signedIn = false; latencyMS = nil
         feedbackTask?.cancel(); actionMessage = nil; successNotice = false; trackedOrderID = nil; trackedFeedbackKey = nil; awaitingCancelID = nil
         token = nil; endpoint = nil; accessKey = ""; error = nil
         defer { busy = false }
@@ -522,13 +572,11 @@ struct TradingCenterView: View {
                 tradeTicket = nil; loadedTicketKey = ""; ticketUnavailable = false
                 guard scenePhase == .active, session.signedIn, selected != nil else { return }
                 let key = ticketKey
-                while !Task.isCancelled {
-                    let reply = await session.tradeEvent(.ticket, ticketInput)
+                await session.followTicket(ticketInput) { ticket in
                     guard !Task.isCancelled, ticketKey == key, session.signedIn else { return }
-                    tradeTicket = reply?.ticket
-                    loadedTicketKey = reply?.ticket?.symbol == selected?.symbol ? key : ""
+                    tradeTicket = ticket
+                    loadedTicketKey = ticket?.symbol == selected?.symbol ? key : ""
                     ticketUnavailable = loadedTicketKey.isEmpty
-                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
                 }
             }
             .onAppear {
@@ -546,13 +594,10 @@ struct TradingCenterView: View {
                 }
             }
             .navigationDestination(isPresented: $showConnectionSettings) { TradeConnectionSettingsView().environment(\.qihuiInPageStack,true) }
-            .task(id: "\(address)-\(scenePhase)") {
+            .task(id: "\(address)-\(scenePhase)-\(session.signedIn)") {
                 guard scenePhase == .active else { return }
-                while !Task.isCancelled {
-                    if session.signedIn { await session.refresh() }
-                    else if !showConnectionSettings { await connectDefault() }
-                    do { try await Task.sleep(for: .seconds(session.signedIn ? 1 : 3)) } catch { return }
-                }
+                if session.signedIn { await session.followSnapshots() }
+                else if !showConnectionSettings { await connectDefault() }
             }
         }.tint(MarketPalette.accent)
     }
