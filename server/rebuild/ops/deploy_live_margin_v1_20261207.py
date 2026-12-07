@@ -174,6 +174,10 @@ def main():
                 return
         except (subprocess.SubprocessError,ValueError):
             pass
+        except RuntimeError as exc:
+            if str(exc)=="MARKET_PID_CHANGED":
+                raise
+            # The service may be starting and not yet listening on loopback.
         time.sleep(1)
     raise RuntimeError("NEW_SERVICE_HEALTH_NOT_VERIFIED")
 
