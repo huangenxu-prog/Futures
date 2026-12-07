@@ -17,6 +17,16 @@ import Foundation
         """
         let frame=try await runtime.evaluate(.init(source:source,symbol:"TEST:SYN",timeframe:"1",bars:bars,symbolInfo:info))
         let outputs=try PineBacktestSignals.outputs(frame:frame,timestamps:bars.map(\.openTime))
+        for invalid in [[Int64](),[0,1],[2,1],[1,1]] {
+            do {
+                _=try PineBacktestSignals.outputs(frame:frame,timestamps:invalid)
+                preconditionFailure("Invalid timestamp sequence accepted")
+            } catch is FormulaFailure {}
+        }
+        let checkpoints=try PineBacktestSignals.causalCheckpoints(count:700,startIndex:500)
+        precondition(checkpoints == [501,600,699])
+        let shortCheckpoints=try PineBacktestSignals.causalCheckpoints(count:2,startIndex:0)
+        precondition(shortCheckpoints == [1])
         let signals=try FuturesBacktest.formulaSignals(outputs:outputs,count:bars.count)
         for i in 1..<bars.count {
             precondition(signals[i].long == (bars[i].close>bars[i-1].close))
@@ -43,6 +53,13 @@ import Foundation
                 preconditionFailure("Repainting stop accepted")
             } catch is FormulaFailure {}
         }
+        // The late signal lies beyond both old checkpoints (501 and 600).
+        var late=Array(audited.prefix(699))
+        late[698].short.toggle()
+        do {
+            try PineBacktestSignals.verifyPrefix(full:audited,prefix:late,startIndex:500)
+            preconditionFailure("Late repainting decision accepted")
+        } catch is FormulaFailure {}
         let oldOutputs=try FormulaProgram(luaSource:"local f=EMA(C,20) local s=EMA(C,50) plot('LONG',CROSS(f,s),'auto',1) plot('SHORT',CROSS(s,f),'auto',1)").evaluate(bars.map{.init(open:$0.open,high:$0.high,low:$0.low,close:$0.close,volume:$0.volume)})
         let legacy=try FuturesBacktest.formulaSignals(outputs:oldOutputs,count:bars.count)
         let native=try PineBacktestSignals.defaultSignals(bars.map(\.close))

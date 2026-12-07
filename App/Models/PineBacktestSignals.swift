@@ -7,7 +7,10 @@ enum PineBacktestSignals {
     static let warmup=500
 
     static func outputs(frame:PinePlotFrame,timestamps:[Int64]) throws -> [FormulaOutput] {
-        guard Set(timestamps).count==timestamps.count else{throw FormulaFailure("回测时间戳重复")}
+        guard timestamps.first.map({$0>0}) == true,
+              zip(timestamps,timestamps.dropFirst()).allSatisfy({$0.0<$0.1}) else {
+            throw FormulaFailure("回测时间戳无效或未严格递增")
+        }
         let allowed:Set<String>=["style_line","style_linebr","style_stepline","style_steplinebr","style_histogram","style_columns","style_circles","style_cross","shape","char"]
         var outputs=[FormulaOutput]()
         let index=Dictionary(uniqueKeysWithValues:timestamps.enumerated().map{($0.element,$0.offset)})
@@ -54,6 +57,16 @@ enum PineBacktestSignals {
         }
     }
 
+    /// The last input bar cannot drive a next-open entry. Check a prefix
+    /// ending at the penultimate bar as well, so late historical decisions
+    /// are compared before and after the final input becomes available.
+    static func causalCheckpoints(count:Int,startIndex:Int) throws -> [Int] {
+        guard count>=2,startIndex>=0,startIndex<count-1 else {
+            throw FormulaFailure("回测因果校验样本无效")
+        }
+        return Set([startIndex+1,startIndex+(count-startIndex)/2,count-1]).sorted()
+    }
+
     static func auditedSignals(request:PineRuntimeRequest,startIndex:Int,
                                assetDirectory:URL?=nil,
                                map:([FormulaOutput],Int) throws -> [BacktestSignal]) async throws -> [BacktestSignal] {
@@ -63,12 +76,12 @@ enum PineBacktestSignals {
             let output=try outputs(frame:frame,timestamps:input.bars.map(\.openTime))
             return try map(output,input.bars.count)
         }
+        let checkpoints=try causalCheckpoints(count:request.bars.count,startIndex:startIndex)
         let full=try await evaluate(request)
-        guard full.count==request.bars.count,startIndex>=0,startIndex<full.count-1 else {
-            throw FormulaFailure("回测因果校验样本无效")
+        guard full.count==request.bars.count else {
+            throw FormulaFailure("回测因果校验长度不一致")
         }
-        let checkpoints=Set([startIndex+1,(startIndex+full.count)/2]).sorted()
-        for count in checkpoints where count<full.count {
+        for count in checkpoints {
             let input=PineRuntimeRequest(source:request.source,symbol:request.symbol,
                 timeframe:request.timeframe,bars:Array(request.bars.prefix(count)),
                 inputJSON:request.inputJSON,symbolInfo:request.symbolInfo)
