@@ -14,6 +14,7 @@ class ColdHistory:
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="qihui-history")
         self.api = None
         self.pending = {}
+        self.readers = {}
 
     def load(self, key, before, count, depth):
         from tqsdk import TqApi, TqAuth, TqSim
@@ -49,15 +50,28 @@ class ColdHistory:
 
     async def page(self, key, before, count, depth):
         request = key, before, count, depth
-        if request not in self.pending:
-            future = asyncio.get_running_loop().run_in_executor(self.pool, self.load, *request)
-            self.pending[request] = future
-            def finished(done):
-                self.pending.pop(request, None)
-                if not done.cancelled():
-                    done.exception()
-            future.add_done_callback(finished)
-        return await asyncio.shield(self.pending[request])
+        self.readers[request] = self.readers.get(request, 0) + 1
+        try:
+            if request not in self.pending:
+                native = self.pool.submit(self.load, *request)
+                future = asyncio.wrap_future(native)
+                self.pending[request] = (future, native)
+                def finished(done):
+                    current = self.pending.get(request)
+                    if current is not None and current[0] is done:
+                        self.pending.pop(request, None)
+                    if not done.cancelled():
+                        done.exception()
+                future.add_done_callback(finished)
+            future, _ = self.pending[request]
+            return await asyncio.shield(future)
+        finally:
+            self.readers[request] -= 1
+            if not self.readers[request]:
+                self.readers.pop(request)
+                current = self.pending.get(request)
+                if current is not None and current[1].cancel():
+                    self.pending.pop(request, None)
 
     async def close(self):
         def disconnect():
