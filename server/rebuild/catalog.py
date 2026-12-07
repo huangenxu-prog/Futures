@@ -86,6 +86,11 @@ class Catalog:
             code for code, row in self.quotes.items()
             if code in contracts and row.get("month") != contracts[code].get("month")
         )
+        # A pending first-quote request belongs to the old delivery identity.
+        # Wake it on rollover as well as removal; the HTTP handler rechecks
+        # identity before replying. A new request gets a fresh event.
+        changed = {symbol for symbol, meta in self.contracts.items()
+                   if symbol not in contracts or contracts[symbol].get("month") != meta.get("month")}
         self.quote_seen.intersection_update(retained)
         self.products = products
         self.contracts = contracts
@@ -94,7 +99,7 @@ class Catalog:
             code: row for code, row in self.quotes.items()
             if code in contracts and row.get("month") == contracts[code].get("month")
         }
-        for symbol in self.quote_events.keys() - contracts.keys():
+        for symbol in set(self.quote_events) & (changed | (self.quote_events.keys() - contracts.keys())):
             self.quote_events.pop(symbol).set()
         self.error = None
         self.notify()

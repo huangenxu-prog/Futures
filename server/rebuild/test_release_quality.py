@@ -157,6 +157,41 @@ def test_exact_quote_rejects_reused_delivery_identity(tmp_path, monkeypatch):
     asyncio.run(run())
 
 
+def test_pending_exact_quote_wakes_on_delivery_rollover(tmp_path):
+    async def run():
+        symbol="CZCE.MA701"
+        app=market.create_app(market.Config(((symbol,900),),"x"*32,Path("unused"),tmp_path/"db"),
+                              start_feed=False,sdk_authoritative=True)
+        catalog=app.state.catalog
+        def replace(month):
+            catalog.replace({"CZCE.MA":{}},{symbol:dict(code=symbol,month=month,priceTick=1.,volumeMultiple=10.)})
+        replace("2701")
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url="http://fixture",
+                headers={"X-Qihui-Market-Access":"x"*32}) as client:
+            pending=asyncio.create_task(client.get("/v1/quote",params={"symbol":symbol}))
+            async with asyncio.timeout(2):
+                while symbol not in catalog.quote_events:
+                    assert not pending.done()
+                    await asyncio.sleep(.001)
+            old=catalog.quote_events[symbol]
+            replace("3701")
+            reply=await asyncio.wait_for(pending,2)
+            assert reply.status_code==503 and reply.json()["detail"]=="contract_delivery_changed"
+            assert old.is_set() and symbol not in catalog.quote_seen
+            fresh=asyncio.create_task(client.get("/v1/quote",params={"symbol":symbol}))
+            async with asyncio.timeout(2):
+                while symbol not in catalog.quote_events:
+                    assert not fresh.done()
+                    await asyncio.sleep(.001)
+            assert catalog.quote_events[symbol] is not old
+            catalog.quote(symbol,dict(code=symbol,month="2701",time="2026-12-07 10:00:00",last=2500.))
+            assert not catalog.quote_events[symbol].is_set()
+            catalog.quote(symbol,dict(code=symbol,month="3701",time="2036-12-07 10:00:00",last=2600.))
+            reply=await asyncio.wait_for(fresh,2)
+            assert reply.status_code==200 and reply.json()["last"]==2600.
+    asyncio.run(run())
+
+
 def test_exact_stream_stops_on_delivery_rollover(tmp_path):
     import json
     async def run():

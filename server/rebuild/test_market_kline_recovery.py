@@ -17,7 +17,12 @@ def test_slow_first_subscription_and_shared_wait(tmp_path):
                                      headers={"X-Qihui-Market-Access":"x"*32}) as client:
             route="/v1/klines?symbol=CZCE.PX701&period=300&count=5"
             jobs=[asyncio.create_task(client.get(route)) for _ in range(3)]
-            await asyncio.sleep(.05)
+            # Runner scheduling is not a market-service timing guarantee.
+            # Wait for observed registration, with a bounded failure deadline.
+            async with asyncio.timeout(2):
+                while app.state.subscription_requests.empty():
+                    assert not any(j.done() for j in jobs)
+                    await asyncio.sleep(.001)
             assert app.state.subscription_requests.get_nowait()==slow
             assert app.state.subscription_requests.empty()
             store.mark(slow,"await_serial")
@@ -30,6 +35,7 @@ def test_slow_first_subscription_and_shared_wait(tmp_path):
             store.mark(slow,"await_serial")
             store.publish(slow,(bar,))
             assert all(r.status_code==200 for r in await asyncio.gather(*jobs))
+            assert app.state.subscription_requests.empty()
             assert key in store.rows and slow in store.rows
             health=(await client.get("/health")).json()["kline_cache"]
             assert health["errors"]==0 and health["pending"]==[]
