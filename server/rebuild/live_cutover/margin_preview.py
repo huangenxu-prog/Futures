@@ -19,6 +19,7 @@ class MarginPreview:
         self.pending = None
         self.cache = {}
         self.wanted = {}
+        self.contexts = {}
 
     def configure(self, api, account):
         try:
@@ -48,8 +49,9 @@ class MarginPreview:
 
     def request(self, symbol, q, now=None):
         ctx = self.context(q,symbol)
-        if not self.enabled or ctx is None:
+        if not self.enabled:
             return {}
+        self.contexts[symbol] = ctx
         # Session cache, invalidated when settlement or multiplier changes.
         for key in list(self.cache):
             if key[0][0] == symbol and key[0] != ctx:
@@ -57,6 +59,8 @@ class MarginPreview:
         for key in list(self.wanted):
             if key[0][0] == symbol and key[0] != ctx:
                 self.wanted.pop(key)
+        if ctx is None:
+            return {}
         directions = ("SELL",) if ctx[1] else ("BUY","SELL")
         for direction in directions:
             key = ctx,direction
@@ -85,7 +89,10 @@ class MarginPreview:
         except Exception as exc:
             self.enabled = False
             self.audit("margin_preview_cleanup_failed",error_type=type(exc).__name__)
-        if amount is not None:
+        # A late reply must not repopulate a context invalidated by a newer quote.
+        if self.contexts.get(ctx[0]) != ctx:
+            amount = None
+        if amount is not None and self.enabled:
             self.cache[(ctx,direction)] = (amount,now)
         self.audit("margin_preview_result",symbol=ctx[0],direction=direction,
                    source="otg_pre_margin",status="returned" if amount is not None else "unavailable",
@@ -96,7 +103,7 @@ class MarginPreview:
         if self.pending is not None:
             ctx,direction,pack,deadline,stale = self.pending
             amount = None
-            if not stopping and now < deadline and updated:
+            if not stopping and self.contexts.get(ctx[0]) == ctx and updated:
                 row = self.row(api,pack)
                 if self.match(row,pack):
                     # The official request id is stable within an account.
@@ -106,7 +113,8 @@ class MarginPreview:
                         raw = row.get("pre_margin")
                         if not isinstance(raw,bool):
                             amount = positive(raw)
-            if stopping or amount is not None or now >= deadline:
+            if (stopping or self.contexts.get(ctx[0]) != ctx
+                    or amount is not None or now >= deadline):
                 self.finish(api,amount,now)
             else:
                 return
