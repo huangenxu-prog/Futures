@@ -45,3 +45,40 @@ def test_missing_page_uses_separate_sdk_once_and_persists(tmp_path, monkeypatch)
                 assert (await c.get(url)).status_code == 200
         assert calls == ["open", "page", "close"]
     asyncio.run(run())
+
+
+def test_history_http_disconnect_cancels_page_waiter(tmp_path,monkeypatch):
+    from cold_history import ColdHistory
+    from history import Archive
+    monkeypatch.setattr(Archive,"read",lambda *args:[])
+    async def run():
+        entered=asyncio.Event()
+        cancelled=asyncio.Event()
+        async def page(*args):
+            entered.set()
+            try:
+                await asyncio.Future()
+            finally:
+                cancelled.set()
+        monkeypatch.setattr(ColdHistory,"page",page)
+        cfg=Config((KEY,),ACCESS,Path("unused"),tmp_path/"absent",
+                   pilot_archive=tmp_path/"wal",history_auth=tmp_path/"unused")
+        app=create_app(cfg,start_feed=False)
+        app.state.catalog.replace({}, {KEY[0]: {}})
+        async def wrapped(scope,receive,send):
+            first=True
+            async def disconnect_after_page():
+                nonlocal first
+                if first:
+                    first=False
+                    return await receive()
+                await entered.wait()
+                return {"type":"http.disconnect"}
+            await app(scope,disconnect_after_page,send)
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=wrapped),
+                                         base_url="http://test",headers=HEADERS) as c:
+                r=await asyncio.wait_for(c.get("/v1/history?symbol=CZCE.MA2701&period=900&before=110&count=5"),2)
+                assert r.status_code==499 and r.json()["detail"]=="client_disconnected"
+                assert cancelled.is_set()
+    asyncio.run(run())
