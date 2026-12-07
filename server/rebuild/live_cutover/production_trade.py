@@ -314,6 +314,20 @@ def create_app(access, ledger_path, *, audit_path=None):
         wait(attempt)
         return {"message":"网关已接收撤单请求，等待柜台回报"}
 
+    @app.get("/v1/trade/bank-transfer/capability")
+    def bank_transfer_capability(authorization: str = Header(default="")):
+        with sdk.LOCK:
+            if sdk.MAINTENANCE.is_set():
+                raise HTTPException(503)
+            s = authenticated(authorization)
+            current(s)
+            attempt = enqueue(s, "bank_transfer_capability", None)
+        result = wait(attempt)
+        with sdk.LOCK:
+            if authenticated(authorization) is not s or sdk.MAINTENANCE.is_set():
+                raise HTTPException(503)
+        return result["reply"]
+
     @app.get("/v1/trade/health")
     def health():
         with sdk.LOCK:
