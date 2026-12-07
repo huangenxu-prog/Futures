@@ -19,7 +19,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.sse import EventSourceResponse, ServerSentEvent
-from quotes import QuoteBoard, product_for, watch_main
+from quotes import QuoteBoard, product_for, watch_main, RecoveryBackoff
 from quotes import finite
 from catalog import Catalog, refresh_catalog, watch_exact
 from options import OptionBook, collect_chain, option_underlying
@@ -245,20 +245,6 @@ class WakeQueue(queue.SimpleQueue):
     def put_nowait(self, item):
         self.put(item)
 
-
-class RecoveryBackoff:
-    """Immediate first recovery; pace only consecutive failures, never normal requests."""
-    def __init__(self):
-        self.failures = 0
-
-    def reset(self):
-        self.failures = 0
-
-    def next_delay(self):
-        self.failures += 1
-        if self.failures == 1:
-            return 0.0
-        return min(8.0, 0.25 * 2 ** min(self.failures - 2, 5))
 
 
 def collect(config, store, board, catalog, requests, quote_requests, options, option_requests, average_requests, archive, loop, stop):
