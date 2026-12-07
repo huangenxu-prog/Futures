@@ -55,6 +55,7 @@ private struct CloudSnapshot: Decodable {
         let float_profit: Double?
         let close_profit: Double?
         let commission, market_value, risk_ratio, frozen_margin, frozen_commission, premium: Double?
+        let risk_text: String
     }
     struct Position: Decodable, Identifiable {
         let symbol: String
@@ -66,6 +67,9 @@ private struct CloudSnapshot: Decodable {
         let split_close_capacity_supported: Bool?
         let close_long_today, close_long_his, close_short_today, close_short_his: Int?
         let margin_long, margin_short, market_value_long, market_value_short: Double?
+        let closable_long, closable_short: Int?
+        let default_quantity_long, default_quantity_short: Int
+        let profit_long_display, profit_short_display: Double?
         var id: String { symbol }
     }
     let account: Account
@@ -84,26 +88,17 @@ private struct CloudSnapshot: Decodable {
         let trade_price: Double?
         let exchange_order_id: String?
         let is_dead, is_online, is_error: Bool?
-        var terminal: Bool { status == "FINISHED" || is_dead == true }
-        var potentiallyOpen: Bool {
-            status == "ALIVE" && !terminal && quantity > 0 && remaining > 0 && remaining <= quantity
-        }
-        var presentationState: String? {
-            TradeQuotePolicy.confirmedWorkingDisplay(display: display_state, status: status, quantity: quantity,
-                remaining: remaining, isOnline: is_online, isDead: is_dead, isError: is_error)
-        }
-        var stateText: String {
-            guard quantity > 0, remaining >= 0, remaining <= quantity else { return "数量异常" }
-            switch presentationState {
-            case "ALIVE": return "未成"
-            case "PARTIAL": return "部分成交"
-            case "FILLED": return "已成"
-            case "CANCELED": return "已撤"
-            case "PARTIAL_CANCELED": return "部成部撤"
-            case "REJECTED": return "废单"
-            default: return terminal ? "已结束" : "待确认"
-            }
-        }
+        let terminal: Bool
+        let potentiallyOpen: Bool
+        let state_text: String
+        let action_text: String
+        let filled_quantity: Int?
+        let canceled_quantity: Int?
+        let rejection_reason: String?
+        let feedback_key: String
+        let feedback_text: String
+        let feedback_notice: Bool
+        var stateText: String { state_text }
     }
     struct Fill: Decodable, Identifiable {
         let id: String
@@ -114,7 +109,19 @@ private struct CloudSnapshot: Decodable {
         let quantity: Int
         let time_ns: Int64
         let commission: Double?
+        let action_text: String
     }
+    struct Totals: Decodable {
+        let lots: Int
+        let closable: Int?
+        let profit: Double?
+    }
+    let protocol_version: Int
+    let snapshot_ready: Bool
+    let position_totals: Totals
+    let working_orders: [Order]
+    let fill_total: Int?
+    let held_symbols: [String]
     let positions: [Position]
     let orders: [Order]?
     let fills: [Fill]?
@@ -124,24 +131,49 @@ private struct CloudSnapshot: Decodable {
     let maintenance: Bool?
     let snapshot_age_ms: Int?
 }
-private struct CloudFunding: Decodable {
+private struct CloudTicket: Decodable {
+    struct Action: Decodable {
+        let title: String
+        let price: Double?
+        let enabled: Bool
+    }
     let symbol: String
-    let source: String
-    let enabled: Bool
-    let buy_per_lot, sell_per_lot: Double?
-    let buy_age_ms, sell_age_ms: Int?
+    let buy, sell, close_long, close_short: Action
+    let close_sides: [String]
+    let preferred_close_side: String?
+    let buy_capacity_text, sell_capacity_text, funding_text: String
+    let quote_warning: String?
+    let notices: [String]
+    let limit_notices: [String]
+    let can_step_price: Bool
+    let quote_change: Double?
+    let quote_change_text: String
+}
+private struct CloudDraft: Decodable {
+    struct CloseType: Decodable, Identifiable {
+        let key, title: String
+        var id: String { key }
+    }
+    let id, order_id, symbol, price_text, action_text: String
+    let can_confirm: Bool
+    let notices: [String]
+    let close_types: [CloseType]
+    let close_type: String?
 }
 private struct CloudReply: Decodable {
     let token: String?
     let snapshot: CloudSnapshot?
-    let funding: CloudFunding?
+    let ticket: CloudTicket?
+    let draft: CloudDraft?
+    let limit_price: String?
+    let message: String?
 }
 private enum CloudTradeError: LocalizedError {
     case invalidURL, rejected, unavailable, expired, conflict
     var errorDescription: String? {
         switch self {
         case .invalidURL: return "请输入有效的 HTTPS 交易网关地址"
-        case .rejected: return "登录或授权失败，请检查快期账户及网关访问密钥"
+        case .rejected: return "登录或授权失败，请检查快期账户、银河期货账户及网关访问密钥"
         case .unavailable: return "交易网关或快期服务暂不可用"
         case .expired: return "会话已失效，请退出后重新登录"
         case .conflict: return "交易会话正在处理或关闭，请稍后重试"
@@ -160,7 +192,7 @@ private final class CloudTradeSession: ObservableObject {
     private var token: String?
     private let expectedMode = "live"
     private func accepts(_ data: CloudSnapshot, mode: String) -> Bool {
-        return mode == "live" && data.trade_mode == mode && data.simulation_orders == false && data.order_submission_enabled != nil
+        return mode == "live" && data.trade_mode == mode && data.simulation_orders == false && data.order_submission_enabled != nil && data.protocol_version == 1
     }
     private var accessKey = ""
     private var endpoint: URL?
@@ -168,11 +200,7 @@ private final class CloudTradeSession: ObservableObject {
     private var refreshRequest: UUID?
     private var lastPollStarted: TimeInterval?
     private var snapshotRequestStarted: TimeInterval?
-    var snapshotUsable: Bool {
-        guard let snapshot else { return false }
-        return TradeQuotePolicy.accountSnapshotUsable(serverAgeMS: snapshot.snapshot_age_ms,
-            requestStarted: snapshotRequestStarted, now: ProcessInfo.processInfo.systemUptime)
-    }
+    var snapshotUsable: Bool { snapshot?.snapshot_ready == true }
     private var activeAddress = ""
     private var recovering = false
     private var retryAfter = Date.distantPast
@@ -218,41 +246,14 @@ private final class CloudTradeSession: ObservableObject {
     private func reconcile(_ data: CloudSnapshot) {
         if let id = awaitingCancelID, let order = data.orders?.first(where: { $0.id == id }), order.terminal {
             awaitingCancelID = nil
-            switch order.presentationState {
-            case "CANCELED", "PARTIAL_CANCELED":
-                showFeedback("撤单通知,合约:\(order.symbol),手数:\(order.remaining)", transient: true, notice: true)
-            case "FILLED" where order.quantity > 0 && order.remaining == 0:
-                showFeedback("成交通知,合约:\(order.symbol),手数:\(order.quantity)", transient: true, notice: true)
-            default: showFeedback("委托状态：" + order.stateText)
-            }
+            showFeedback(order.feedback_text, transient: order.feedback_notice, notice: order.feedback_notice)
         }
         guard let id = trackedOrderID,
-              let order = data.orders?.first(where: { $0.id == id }) else { return }
-        trackedOrderID = id
-        let filled = max(0, order.quantity - order.remaining)
-        let key = "\(id)|\(order.presentationState ?? order.status)|\(filled)|\(order.message)"
-        guard trackedFeedbackKey != key else { return }
-        trackedFeedbackKey = key
-        let prefix = "委托：" + order.symbol + " "
-        switch order.presentationState {
-        case "FILLED" where order.quantity > 0 && order.remaining == 0:
-            lastFilledOrderID = id
-            trackedOrderID = nil
-            showFeedback("成交通知,合约:\(order.symbol),手数:\(filled)", transient: true, notice: true)
-        case "PARTIAL":
-            showFeedback("部分成交,合约:\(order.symbol),手数:\(filled)", transient: true, notice: true)
-        case "ALIVE":
-            showFeedback("挂单通知,合约:\(order.symbol),手数:\(order.quantity)", transient: true, notice: true)
-        case "REJECTED":
-            trackedOrderID = nil
-            showFeedback(prefix + "拒单" + (order.message.isEmpty ? "" : " · " + order.message))
-        case "CANCELED", "PARTIAL_CANCELED":
-            trackedOrderID = nil
-            showFeedback("撤单通知,合约:\(order.symbol),手数:\(order.remaining)", transient: true, notice: true)
-        default:
-            if order.terminal { trackedOrderID = nil }
-            showFeedback(prefix + order.stateText + (order.message.isEmpty ? "" : " · " + order.message))
-        }
+              let order = data.orders?.first(where: { $0.id == id }),
+              trackedFeedbackKey != order.feedback_key else { return }
+        trackedFeedbackKey = order.feedback_key
+        if order.terminal { trackedOrderID = nil }
+        showFeedback(order.feedback_text, transient: order.feedback_notice, notice: order.feedback_notice)
     }
     private func install(_ data: CloudSnapshot, token: String, url: URL, address: String, key: String, username: String, requestStarted: TimeInterval) {
         self.token = token; endpoint = url; accessKey = key; activeAddress = address
@@ -280,30 +281,36 @@ private final class CloudTradeSession: ObservableObject {
     @Published private(set) var actionMessage: String?
     private var mutating = false
     var canTrade: Bool { signedIn && snapshot?.order_submission_enabled == true && snapshot?.maintenance != true && !busy && !mutating }
-    @discardableResult
-    func submit(symbol: String, direction: String, offset: String, price: String, quantity: String) async -> String? {
-        guard canTrade, let url = endpoint, let token else { return nil }
-        mutating = true; busy = true
-        // Invalidate pre-mutation reads; a fresh snapshot follows the command.
-        refreshRequest = nil; snapshotRequestStarted = nil
-        defer { mutating = false; busy = false }
-        let id = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
-        guard let exactQuantity = Int(quantity), exactQuantity > 0, let exactPrice = Double(price), exactPrice.isFinite, exactPrice > 0 else {
-            showFeedback("委托格式无效，未发送委托")
+    func tradeEvent(_ action: String, _ fields: [String: String]) async -> CloudReply? {
+        guard signedIn, let url = endpoint, let token else { return nil }
+        let current = generation
+        do {
+            let reply = try await request(base: url, action: action, key: accessKey, token: token, body: fields)
+            guard generation == current, signedIn, !Task.isCancelled else { return nil }
+            return reply
+        } catch {
+            if generation == current && !Task.isCancelled && action != "ticket" {
+                self.error = error.localizedDescription
+            }
             return nil
         }
-        trackedOrderID = id; trackedFeedbackKey = nil; lastFilledOrderID = nil
+    }
+    func confirm(_ draft: CloudDraft) async {
+        guard canTrade, let url = endpoint, let token else { return }
+        mutating = true; busy = true
+        refreshRequest = nil; snapshotRequestStarted = nil
+        defer { mutating = false; busy = false }
+        trackedOrderID = draft.order_id; trackedFeedbackKey = nil; lastFilledOrderID = nil
         showFeedback("正在提交委托")
         do {
-            _ = try await request(base: url, action: "order", key: accessKey, token: token,
-                                  body: ["id": id, "symbol": symbol, "direction": direction, "offset": offset, "price": price, "quantity": quantity])
-            showFeedback("网关已接收指令，等待SDK回报")
+            let reply = try await request(base: url, action: "confirm", key: accessKey, token: token,
+                                          body: ["confirmation_id": draft.id])
+            showFeedback(reply.message ?? "网关已接收指令，等待SDK回报")
         } catch {
-            showFeedback("提交结果未确认，请查看委托列表，勿重复下单。编号：" + id)
+            showFeedback("提交结果未确认，请查看委托列表，勿重复下单。编号：" + draft.order_id)
         }
         await refresh(afterMutation: true)
         reconcileSoon()
-        return id
     }
     func cancel(_ id: String) async {
         guard signedIn, snapshot?.maintenance != true, !busy, !mutating, let url = endpoint, let token else { return }
@@ -415,17 +422,6 @@ private final class CloudTradeSession: ObservableObject {
             }
         }
     }
-    // An unavailable preview must not affect order/cancel or login state.
-    func openingFunding(symbol: String) async -> CloudFunding? {
-        guard let url = endpoint, let token, signedIn, !Task.isCancelled else { return nil }
-        let current = generation
-        do {
-            let reply = try await request(base: url, action: "funding", key: accessKey, token: token, body: ["symbol":symbol])
-            guard generation == current, signedIn, !Task.isCancelled,
-                  let value = reply.funding, value.symbol == symbol, ["otg_pre_margin", "commodity_margin_estimate"].contains(value.source), value.enabled else { return nil }
-            return value
-        } catch { return nil }
-    }
     func logout() async {
         guard !busy else { return }
         busy = true
@@ -451,12 +447,7 @@ private final class CloudTradeSession: ObservableObject {
         if let token { req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            if action == "order" {
-                guard let quantity = body["quantity"].flatMap(Int.init), let price = body["price"].flatMap(Double.init), price.isFinite else { throw CloudTradeError.rejected }
-                var payload: [String: Any] = body.mapValues { $0 as Any }
-                payload["quantity"] = quantity; payload["price"] = price
-                req.httpBody = try JSONSerialization.data(withJSONObject: payload)
-            } else { req.httpBody = try JSONEncoder().encode(body) }
+            req.httpBody = try JSONEncoder().encode(body)
         }
         let (data, response) = try await http.data(for: req)
         guard let status = (response as? HTTPURLResponse)?.statusCode else { throw CloudTradeError.unavailable }
@@ -509,17 +500,14 @@ struct TradingCenterView: View {
     private enum PriceMode: String, CaseIterable {
         case opponent = "对手价", queued = "排队价", latest = "最新价", limit = "限价"
     }
-    private struct OpeningDraft {
-        let symbol: String
-        let action: String
-        let title: String
-        let price: String
-        let quantity: Int
-        let priceMode: PriceMode
-        let sourceStamp: TradeQuotePolicy.Stamp?
-    }
+    @State private var tradeTicket: CloudTicket?
+    @State private var loadedTicketKey = ""
+    @State private var preparing = false
+    @State private var prepareGeneration = UUID()
+    @State private var preparedDraft: CloudDraft?
+    @State private var pendingCloseType: String?
     @State private var priceMode: PriceMode = .opponent
-    @State private var openingDraft: OpeningDraft?
+    @State private var openingDraft: CloudDraft?
     @State private var selectedPrice = ""
     @FocusState private var priceInputFocused: Bool
     @State private var selectedQuantityText = "1"
@@ -529,25 +517,12 @@ struct TradingCenterView: View {
     }
     @State private var pendingAction: String?
     @State private var chooseCloseSide = false
-    @State private var closeToday = false
     @State private var closingSide: Bool? = nil
     @State private var closingSymbol: String?
-    @State private var closePrice = ""
-    @State private var closeQuantityText = "1"
-    private var closeQuantity: Int {
-        get { Int(closeQuantityText) ?? 0 }
-        nonmutating set { closeQuantityText = String(newValue) }
-    }
-    @State private var closeConfirm = false
     @State private var tab = "持仓"
     @State private var quoteStamp: TradeQuotePolicy.Stamp?
     @State private var quoteFromSSE = false
-    @State private var fundingStamp: TradeQuotePolicy.Stamp?
-    @State private var previewFunding: CloudFunding?
-    @State private var previewFundingStarted: TimeInterval?
-    @State private var tradeMetadataReady = false
     @State private var quoteError = false
-    @State private var selectedQuoteCompleted = false
     @State private var showAccount = false
     @State private var openedInitial = false
     var favoriteIDs: [String] = []
@@ -565,7 +540,7 @@ struct TradingCenterView: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .disabled(pendingAction != nil || cancelID != nil || closingSide != nil)
+            .disabled(pendingAction != nil || cancelID != nil || closingSide != nil || preparing)
             .overlay {
                 if pendingAction != nil || cancelID != nil || closingSide != nil {
                     ZStack {
@@ -660,17 +635,16 @@ struct TradingCenterView: View {
                     do { try await Task.sleep(for: .seconds(2)) } catch { return }
                 }
             }
-            .task(id: "funding-\(selectionRequest)-\(scenePhase)-\(session.signedIn)") {
-                previewFunding = nil; previewFundingStarted = nil
-                guard scenePhase == .active, session.signedIn, let symbol = selected?.symbol else { return }
-                let selection = selectionRequest
+            .task(id: "ticket-\(ticketKey)-\(scenePhase)-\(session.signedIn)") {
+                tradeTicket = nil; loadedTicketKey = ""
+                guard scenePhase == .active, session.signedIn, selected != nil else { return }
+                let key = ticketKey
                 while !Task.isCancelled {
-                    let started = ProcessInfo.processInfo.systemUptime
-                    let value = await session.openingFunding(symbol: symbol)
-                    guard !Task.isCancelled, selectionRequest == selection, selected?.symbol == symbol, session.signedIn else { return }
-                    previewFunding = value
-                    previewFundingStarted = value == nil ? nil : started
-                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                    let reply = await session.tradeEvent("ticket", ticketInput)
+                    guard !Task.isCancelled, ticketKey == key, session.signedIn else { return }
+                    tradeTicket = reply?.ticket
+                    loadedTicketKey = reply?.ticket?.symbol == selected?.symbol ? key : ""
+                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
                 }
             }
             .onAppear {
@@ -680,10 +654,10 @@ struct TradingCenterView: View {
                 if signedIn {
                     openInitialIfReady()
                 } else {
-                    pendingAction = nil; openingDraft = nil; cancelID = nil; closingSide = nil; closingSymbol = nil; closeConfirm = false
+                    pendingAction = nil; openingDraft = nil; cancelID = nil; closingSide = nil; closingSymbol = nil; preparedDraft = nil; prepareGeneration = UUID(); preparing = false; tradeTicket = nil; loadedTicketKey = ""
                     recentTradeQuotes.removeAll(); expandedHolding = nil
-                    quoteStamp = nil; quoteFromSSE = false; fundingStamp = nil; tradeMetadataReady = false; quoteError = false
-                    selectedQuoteCompleted = false
+                    quoteStamp = nil; quoteFromSSE = false; quoteError = false
+
                     selected = nil; detailedQuote = nil; optionQuote = nil; openedInitial = false
                 }
             }
@@ -818,11 +792,7 @@ struct TradingCenterView: View {
                 .foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.65)
         }.frame(maxWidth: .infinity)
     }
-    private var usage: String {
-        guard let a = session.snapshot?.account, let b = a.balance, let m = a.margin,
-              b.isFinite, m.isFinite, b > 0 else { return "--" }
-        return String(format: "%.2f%%", m / b * 100)
-    }
+    private var usage: String { session.snapshot?.account.risk_text ?? "--" }
     private func metric(_ title: String, _ value: String, tint: Color = MarketPalette.ink) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.system(size: 10)).foregroundStyle(MarketPalette.muted)
@@ -831,63 +801,39 @@ struct TradingCenterView: View {
                 .monospacedDigit().foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.6)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
-    private var requiresSplit: Bool {
-        selected?.symbol.hasPrefix("SHFE.") == true || selected?.symbol.hasPrefix("INE.") == true
-    }
-    private func effectivePrice(buy: Bool) -> Double? {
-        let value: Double?
+    private var priceModeKey: String {
         switch priceMode {
-        case .opponent: value = buy ? selected?.ask : selected?.bid
-        case .queued: value = buy ? selected?.bid : selected?.ask
-        case .latest: value = selected?.last
-        case .limit: value = Double(selectedPrice)
+        case .opponent: return "opponent"
+        case .queued: return "queued"
+        case .latest: return "latest"
+        case .limit: return "limit"
         }
-        guard let value, value.isFinite, value > 0 else { return nil }
-        return value
     }
+    private var ticketInput: [String:String] {
+        ["symbol": selected?.symbol ?? "", "price_mode": priceModeKey,
+         "limit_price": selectedPrice, "quantity": selectedQuantityText,
+         "holding_side": expandedHolding?.hasSuffix("/long") == true ? "long" : (expandedHolding?.hasSuffix("/short") == true ? "short" : ""),
+         "change_basis": changeBasis]
+    }
+    private var ticketKey: String {
+        ticketInput.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value.utf8.count):\($0.value)" }.joined(separator: "|")
+    }
+    private var currentTicket: CloudTicket? {
+        guard loadedTicketKey == ticketKey, tradeTicket?.symbol == selected?.symbol else { return nil }
+        return tradeTicket
+    }
+    private func effectivePrice(buy: Bool) -> Double? { buy ? currentTicket?.buy.price : currentTicket?.sell.price }
     private func priceText(_ price: Double?) -> String {
         guard let price, price.isFinite, price > 0 else { return "--" }
         return String(format: "%.8f", price).replacingOccurrences(of: #"\.?0+$"#, with: "", options: .regularExpression)
     }
-    private func validPrice(_ price: Double?) -> Bool {
-        guard let price else { return false }
-        return price.isFinite && price > 0
-    }
-    private var openingMinimum: Int? {
-        guard let c = selected else { return nil }
-        return c.isOption ? optionQuote?.openMinLimitVolume : detailedQuote?.openMinLimitVolume
-    }
-    private var openingMaximum: Int? {
-        guard let c = selected else { return nil }
-        return c.isOption ? optionQuote?.openMaxLimitVolume : detailedQuote?.openMaxLimitVolume
-    }
-    private var dailyOpeningLimit: Int? {
-        guard let c = selected else { return nil }
-        return c.isOption ? optionQuote?.dailyOpenLimit : detailedQuote?.dailyOpenLimit
-    }
-    private func openingQuantityAllowed(_ quantity: Int) -> Bool {
-        quantity > 0
-    }
-    private func closingQuantityAllowed(_ quantity: Int) -> Bool {
-        quantity > 0
-    }
     @ViewBuilder private var openingLimitNotice: some View {
-        if let minimum = openingMinimum, minimum > 1, selectedQuantity < minimum {
-            Text("最小开仓 \(minimum)手").font(.caption).foregroundStyle(Color.yellow)
-        }
-        if let maximum = openingMaximum, maximum > 0, selectedQuantity > maximum {
-            Text("单笔最多开仓 \(maximum)手").font(.caption).foregroundStyle(Color.yellow)
+        ForEach(currentTicket?.limit_notices ?? [], id: \.self) { notice in
+            Text(notice).font(.caption).foregroundStyle(Color.yellow)
         }
     }
     private func validOrder(_ action: String) -> Bool {
-        guard action == "开多" || action == "开空", session.canTrade,
-              selected != nil, openingQuantityAllowed(selectedQuantity) else { return false }
-        return validPrice(effectivePrice(buy: action == "开多"))
-    }
-    private func validDraft(_ action: String) -> Bool {
-        guard let draft = openingDraft, draft.action == action, draft.symbol == selected?.symbol,
-              session.canTrade, openingQuantityAllowed(draft.quantity) else { return false }
-        return validPrice(Double(draft.price))
+        session.canTrade && !preparing && (action == "开多" ? currentTicket?.buy.enabled : currentTicket?.sell.enabled) == true
     }
     private var priceModePicker: some View {
         HStack(spacing: 4) {
@@ -911,7 +857,7 @@ struct TradingCenterView: View {
         HStack(spacing: 2) {
             Button { stepPrice(-1) } label: { Image(systemName: "minus").font(.system(size: 19, weight: .medium)).frame(width: 32, height: 36)
                     .background(MarketPalette.tradeControl(Color(red: 40.0 / 255, green: 43.0 / 255, blue: 56.0 / 255)), in: RoundedRectangle(cornerRadius: 6)) }
-                .buttonStyle(.plain).disabled(selected?.tick == nil)
+                .buttonStyle(.plain).disabled(currentTicket?.can_step_price != true)
             if priceMode == .limit {
                 TextField("限价", text: $selectedPrice).keyboardType(.decimalPad).multilineTextAlignment(.center).font(.system(size: 13)).monospacedDigit()
                     .focused($priceInputFocused)
@@ -928,7 +874,7 @@ struct TradingCenterView: View {
             }
             Button { stepPrice(1) } label: { Image(systemName: "plus").font(.system(size: 19, weight: .medium)).frame(width: 32, height: 36)
                     .background(MarketPalette.tradeControl(Color(red: 40.0 / 255, green: 43.0 / 255, blue: 56.0 / 255)), in: RoundedRectangle(cornerRadius: 6)) }
-                .buttonStyle(.plain).disabled(selected?.tick == nil)
+                .buttonStyle(.plain).disabled(currentTicket?.can_step_price != true)
         }.frame(height: 44).overlay(RoundedRectangle(cornerRadius: 6).stroke(MarketPalette.divider))
             .contextMenu {
                 ForEach(PriceMode.allCases, id: \.self) { mode in
@@ -958,28 +904,6 @@ struct TradingCenterView: View {
             }.buttonStyle(.plain).accessibilityLabel("增加手数")
         }.frame(height: 44).overlay(RoundedRectangle(cornerRadius: 6).stroke(MarketPalette.divider))
     }
-    private var fundingIsFresh: Bool {
-        guard !quoteError, tradeMetadataReady, selectedQuantity > 0 else { return false }
-        return quoteCurrentOrPaused(fundingStamp) && quoteCurrentOrPaused(quoteStamp)
-    }
-    private var ticketMargin: String {
-        guard fundingIsFresh, let c = selected else { return "--" }
-        // For options this field refers only to seller margin; unavailable is unknown.
-        if c.isOption { return "--" }
-        guard let q = detailedQuote, q.code == c.symbol, let value = q.referenceMargin,
-              value.isFinite, value > 0 else { return "--" }
-        return money(value * Double(selectedQuantity))
-    }
-    private var ticketFeeOrPremium: String {
-        guard fundingIsFresh, let c = selected else { return "--" }
-        if c.isOption {
-            guard let amount = TradeQuotePolicy.premium(price: effectivePrice(buy: true), multiplier: c.multiplier, quantity: selectedQuantity) else { return "--" }
-            return money(amount)
-        }
-        guard let q = detailedQuote, q.code == c.symbol, let fee = q.referenceCommission,
-              fee.isFinite, fee > 0 else { return "--" }
-        return money(fee) + "/手"
-    }
     private func ticketInfo(_ label: String, _ value: String) -> some View {
         HStack(spacing: 3) {
             Text(label).font(.system(size: 13)).foregroundStyle(MarketPalette.muted).fixedSize()
@@ -987,22 +911,9 @@ struct TradingCenterView: View {
             Text(value).font(.system(size: 13)).foregroundStyle(MarketPalette.ink).lineLimit(1)
         }.font(.system(size: 13)).monospacedDigit()
     }
-    private func quoteCurrentOrPaused(_ stamp: TradeQuotePolicy.Stamp?) -> Bool {
-        TradeQuotePolicy.isFresh(stamp) || (!quoteError && TradeQuotePolicy.isNormalSessionPause(stamp, symbol: selected?.symbol ?? ""))
-    }
     @ViewBuilder private var tradeQuoteNotice: some View {
-        if selected != nil {
-            if quoteError {
-                Text("HTTP报价查询失败，保留最近有效行情").font(.caption).foregroundStyle(Color.yellow)
-            }
-            if quoteStamp == nil {
-                Text("原始报价时间未知，请核对委托价格").font(.caption).foregroundStyle(Color.yellow)
-            } else if !quoteCurrentOrPaused(quoteStamp) {
-                Text("报价陈旧或时间异常，请核对委托价格").font(.caption).foregroundStyle(Color.yellow)
-            }
-            if !tradeMetadataReady {
-                Text("合约参数尚未完整取得，委托以SDK回报为准").font(.caption).foregroundStyle(Color.yellow)
-            }
+        ForEach(currentTicket?.notices ?? [], id: \.self) { notice in
+            Text(notice).font(.caption).foregroundStyle(Color.yellow)
         }
     }
 
@@ -1039,12 +950,7 @@ struct TradingCenterView: View {
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(MarketPalette.divider))
         }.buttonStyle(.plain)
     }
-    private var ticketQuoteWarning: String? {
-        guard selected != nil else { return nil }
-        return TradeQuotePolicy.ticketWarning(completed: selectedQuoteCompleted,
-            failed: quoteError, timestampKnown: quoteStamp != nil,
-            currentOrPaused: quoteCurrentOrPaused(quoteStamp), metadataReady: tradeMetadataReady)
-    }
+    private var ticketQuoteWarning: String? { currentTicket?.quote_warning }
     private var tradeLatestLine: some View {
         let warning = ticketQuoteWarning
         return HStack(spacing: 4) {
@@ -1100,47 +1006,10 @@ struct TradingCenterView: View {
             openingLimitNotice
         }
     }
-    private func estimatedMargin(buy: Bool, quantity: Int? = nil) -> Double? {
-        guard session.signedIn, scenePhase == .active, let symbol = selected?.symbol,
-              let value = previewFunding, value.symbol == symbol else { return nil }
-        return TradeQuotePolicy.openingMargin(perLot: buy ? value.buy_per_lot : value.sell_per_lot,
-            quantity: quantity ?? selectedQuantity, serverAgeMS: buy ? value.buy_age_ms : value.sell_age_ms,
-            requestStarted: previewFundingStarted, now: ProcessInfo.processInfo.systemUptime)
-    }
-    // Indicative capacity; unavailable unless real funding inputs are verified. No position offset, fee, or
-    // broker-specific remaining daily quota is inferred. Never gates orders.
     private func openingCapacityText(buy: Bool) -> String {
-        guard session.snapshotUsable, let c = selected else { return "—" }
-        let perLot = c.isOption && buy
-            ? (fundingIsFresh ? TradeQuotePolicy.premium(price: effectivePrice(buy: true), multiplier: c.multiplier, quantity: 1) : nil)
-            : estimatedMargin(buy: buy, quantity: 1)
-        let fee = c.isOption ? nil : detailedQuote?.referenceCommission
-        guard let capacity = TradeQuotePolicy.referenceOpeningCapacity(
-            available: session.snapshot?.account.available, perLot: perLot,
-            perLotFee: fee, maximum: openingMaximum, minimum: openingMinimum,
-            dailyLimit: dailyOpeningLimit) else { return "—" }
-        return "≈" + String(capacity)
+        (buy ? currentTicket?.buy_capacity_text : currentTicket?.sell_capacity_text) ?? "—"
     }
-    private var openingFundingText: String {
-        guard let c = selected, selectedQuantity > 0 else { return "--" }
-        let buy = c.isOption
-            ? (fundingIsFresh ? TradeQuotePolicy.premium(price: effectivePrice(buy: true), multiplier: c.multiplier, quantity: selectedQuantity) : nil)
-            : estimatedMargin(buy: true)
-        let sell = estimatedMargin(buy: false)
-        func compact(_ amount: Double?) -> String {
-            guard let amount, amount.isFinite else { return "--" }
-            return amount.formatted(.number.precision(.fractionLength(0...2)))
-        }
-        // Both futures and options show a single amount for the selected
-        // holding direction. A CALL/PUT is not itself a buy/sell direction.
-        let amount: Double?
-        if expandedHolding == c.symbol + "/long" { amount = buy }
-        else if expandedHolding == c.symbol + "/short" { amount = sell }
-        else if !c.isOption, let buy, let sell, abs(buy - sell) < 0.005 { amount = buy }
-        else { amount = nil }
-        let approximate = c.isOption && expandedHolding == c.symbol + "/short" && previewFunding?.source == "commodity_margin_estimate"
-        return amount.map { (approximate ? "≈" : "") + compact($0) + "元" } ?? "--"
-    }
+    private var openingFundingText: String { currentTicket?.funding_text ?? "--" }
     private func quoteColor(_ value: Double?) -> Color {
         guard let value, value.isFinite else { return MarketPalette.muted }
         guard let reference = quoteReference,
@@ -1151,78 +1020,39 @@ struct TradingCenterView: View {
     private var quoteReference: Double? {
         changeBasis == "open" ? (optionQuote?.opening ?? detailedQuote?.opening) : (optionQuote?.settlement ?? detailedQuote?.settlement)
     }
-    private var quoteChange: Double? {
-        guard let last = selected?.last, let reference = quoteReference, last.isFinite, reference.isFinite, reference > 0 else { return nil }
-        return last - reference
-    }
-    private var quoteChangeText: String {
-        guard let change = quoteChange, let reference = quoteReference else { return "--" }
-        return String(format: "%+.2f%%", change / reference * 100)
-    }
+    private var quoteChange: Double? { currentTicket?.quote_change }
+    private var quoteChangeText: String { currentTicket?.quote_change_text ?? "--" }
     private var orderPanel: some View { sharedTradeControls.padding(.vertical, 6) }
 
     private func openingButtonTitle(buy: Bool) -> String {
-        if session.snapshotUsable, let side = preferredCloseSide {
-            return buy == side ? (buy ? "加多" : "加空") : "锁仓"
-        }
-        return buy ? "买多" : "卖空"
+        (buy ? currentTicket?.buy.title : currentTicket?.sell.title) ?? (buy ? "买多" : "卖空")
     }
-
     private var closeCandidates: [Bool] {
-        guard let position = selectedPosition else { return [] }
-        return [true, false].filter { $0 ? position.long > 0 : position.short > 0 }
+        (currentTicket?.close_sides ?? []).compactMap { $0 == "long" ? true : ($0 == "short" ? false : nil) }
     }
-
     private var preferredCloseSide: Bool? {
-        if let symbol = selected?.symbol {
-            if expandedHolding == symbol + "/long", closeCandidates.contains(true) { return true }
-            if expandedHolding == symbol + "/short", closeCandidates.contains(false) { return false }
-        }
-        return closeCandidates.count == 1 ? closeCandidates.first : nil
+        guard let side = currentTicket?.preferred_close_side else { return nil }
+        return side == "long" ? true : (side == "short" ? false : nil)
     }
-
     private var unifiedCloseButton: some View {
         let side = preferredCloseSide
-        let enabled = session.canTrade && !closeCandidates.isEmpty
+        let enabled = session.canTrade && !preparing && !closeCandidates.isEmpty
         return Button {
-            guard enabled, let p = session.snapshot?.positions.first(where: { $0.symbol == selected?.symbol }) else { return }
-            if let side { beginClose(p, long: side) }
+            if let side { beginClose(long: side) }
             else { chooseCloseSide = true }
         } label: {
             VStack(spacing: 5) {
-                Text(side == nil ? (closeCandidates.isEmpty ? "--" : "选择方向") : tradePrice(side.flatMap { effectivePrice(buy: !$0) }, option: selected?.isOption == true)).font(.system(size: 19).monospacedDigit())
+                Text(side == nil ? (closeCandidates.isEmpty ? "--" : "选择方向") : tradePrice(side == true ? currentTicket?.close_long.price : currentTicket?.close_short.price, option: selected?.isOption == true)).font(.system(size: 19).monospacedDigit())
                 Text("平仓").font(.system(size: 16, weight: .medium))
             }.foregroundStyle(.white)
                 .frame(maxWidth: .infinity).frame(height: 64)
                 .background(quickClose.opacity(enabled ? 1 : 0.45), in: RoundedRectangle(cornerRadius: 8))
         }.buttonStyle(.plain).disabled(!enabled)
             .confirmationDialog("选择平仓方向", isPresented: $chooseCloseSide) {
-                if let p = session.snapshot?.positions.first(where: { $0.symbol == selected?.symbol }) {
-                    Button("平多") { beginClose(p, long: true) }.disabled(p.long <= 0)
-                    Button("平空") { beginClose(p, long: false) }.disabled(p.short <= 0)
-                }
+                Button("平多") { beginClose(long: true) }.disabled(!closeCandidates.contains(true))
+                Button("平空") { beginClose(long: false) }.disabled(!closeCandidates.contains(false))
                 Button("取消", role: .cancel) {}
             }
-    }
-    private func closeActionButton(long: Bool) -> some View {
-        let tint = long ? MarketPalette.down : MarketPalette.up
-        let position = session.snapshot?.positions.first { $0.symbol == selected?.symbol }
-        let available = availableToClose(long)
-        let enabled = session.canTrade && (long ? (position?.long ?? 0) : (position?.short ?? 0)) > 0
-        let title = selected?.isOption == true ? (long ? "卖平" : "买平") : (long ? "平多" : "平空")
-        return Button {
-            guard enabled, let position else { return }
-            beginClose(position, long: long)
-        } label: {
-            HStack(spacing: 4) {
-                Text(title).font(.system(size: 14, weight: .semibold))
-                Text(available.map { "可平 \($0)" } ?? "可平 --").font(.caption2)
-            }
-            .foregroundStyle(tint.opacity(enabled ? 1 : 0.45))
-            .frame(maxWidth: .infinity).frame(height: 35)
-            .background(MarketPalette.surface, in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(tint.opacity(enabled ? 0.8 : 0.2)))
-        }.buttonStyle(.plain).disabled(!enabled)
     }
     private func quoteLine(_ title: String, _ value: Double?, volume: Double? = nil) -> some View {
         Button {
@@ -1248,10 +1078,11 @@ struct TradingCenterView: View {
     }
     private func tradeButton(_ action: String, color: Color, title: String? = nil) -> some View {
         Button {
-            guard validOrder(action), let c = selected, let price = effectivePrice(buy: action == "开多") else { return }
+            guard validOrder(action) else { return }
             IndicatorKeyboard.dismiss()
-            openingDraft = OpeningDraft(symbol: c.symbol, action: action, title: title ?? openingTitle(action), price: priceMode == .limit ? selectedPrice : String(price), quantity: selectedQuantity, priceMode: priceMode, sourceStamp: quoteStamp)
-            pendingAction = action
+            prepare(action: action == "开多" ? "open_long" : "open_short") { draft in
+                openingDraft = draft; pendingAction = action
+            }
         } label: {
             VStack(spacing: 3) {
                 Text(tradePrice(effectivePrice(buy: action == "开多"), option: selected?.isOption == true)).font(.system(size: 22, weight: .semibold).monospacedDigit())
@@ -1262,16 +1093,24 @@ struct TradingCenterView: View {
         }.buttonStyle(.borderless).disabled(!validOrder(action))
     }
     private func stepPrice(_ delta: Int) {
-        guard let c = selected, let t = c.tick, t.isFinite, t > 0, let p = (priceMode == .limit ? Double(selectedPrice) : c.last), p.isFinite else { return }
-        let next = ((p / t).rounded() + Double(delta)) * t
-        if next > 0 { priceMode = .limit; selectedPrice = priceText(next) }
+        guard !preparing else { return }
+        let key = ticketKey
+        var fields = ticketInput
+        fields["delta"] = String(delta)
+        preparing = true
+        Task {
+            defer { preparing = false }
+            let reply = await session.tradeEvent("price_step", fields)
+            guard ticketKey == key, let price = reply?.limit_price else { return }
+            selectedPrice = price; priceMode = .limit
+        }
     }
     private func choose(_ c: PaperContract) {
-        selectedQuoteCompleted = false
+
         detailedQuote = nil; optionQuote = nil; expandedHolding = nil
-        previewFunding = nil; previewFundingStarted = nil
+        tradeTicket = nil; loadedTicketKey = ""
         selected = c; selectedPrice = c.last.flatMap { $0.isFinite && $0 > 0 ? String($0) : nil } ?? ""
-        priceMode = .opponent; selectedQuantity = 1; closeToday = false; quoteStamp = nil; quoteFromSSE = false; fundingStamp = nil; tradeMetadataReady = false; quoteError = false; selectionRequest = UUID()
+        priceMode = .opponent; selectedQuantity = 1; quoteStamp = nil; quoteFromSSE = false; quoteError = false; selectionRequest = UUID()
     }
     // A display-only seed must never authorize a new order or reuse another
     // month's prices. The existing network refresh supplies tradable metadata.
@@ -1356,9 +1195,7 @@ struct TradingCenterView: View {
         seedHoldingQuote(contract)
     }
 
-    private var heldSymbols: [String] {
-        Array(Set((session.snapshot?.positions ?? []).filter { $0.long > 0 || $0.short > 0 }.map { $0.symbol })).sorted()
-    }
+    private var heldSymbols: [String] { session.snapshot?.held_symbols ?? [] }
 
     @MainActor private func warmHoldingQuotes(_ symbols: [String]) async {
         // Futures use exact symbols; options retain grouped underlying queries.
@@ -1414,8 +1251,6 @@ struct TradingCenterView: View {
             guard next.symbol == c.symbol else { throw MarketDataError.noData }
             let incoming = TradeQuotePolicy.stamp(optionDetails?.time ?? details?.time)
             let acceptPrices = TradeQuotePolicy.accepts(incoming, over: quoteStamp, allowEqual: !quoteFromSSE)
-            tradeMetadataReady = next.hasMetadata
-            fundingStamp = incoming
             if acceptPrices {
                 selected = next
                 detailedQuote = details
@@ -1454,13 +1289,13 @@ struct TradingCenterView: View {
                                                                optionDetails: optionQuote, received: received)
             }
             quoteError = false
-            selectedQuoteCompleted = true
+
             if priceMode != .limit, selectedPrice.isEmpty, let last = selected?.last, last.isFinite, last > 0 { selectedPrice = String(last) }
             // Never replace a confirmed limit price on a quote update.
         } catch {
             guard !Task.isCancelled, selectionRequest == request, selected?.symbol == c.symbol else { return }
             quoteError = true
-            selectedQuoteCompleted = true
+
         }
     }
     private let frozenContractWidth: CGFloat = 100
@@ -1510,7 +1345,7 @@ struct TradingCenterView: View {
                                 Text(item).font(.subheadline.weight(tab == item ? .semibold : .regular))
                                     .foregroundStyle(tab == item ? MarketPalette.ink : MarketPalette.muted)
                                 if item == "挂单" {
-                                    let count = (session.snapshot?.orders ?? []).filter { $0.potentiallyOpen }.count
+                                    let count = session.snapshot?.working_orders.count ?? 0
                                     if count > 0 {
                                         Text(String(count)).font(.system(size: 10, weight: .semibold))
                                             .foregroundStyle(.white).padding(3)
@@ -1531,11 +1366,9 @@ struct TradingCenterView: View {
                             if tab == "持仓" {
                                 compactPositions(snapshot.positions, width: geometry.size.width)
                             } else if tab == "成交" {
-                                compactFills((snapshot.fills ?? []).sorted { $0.time_ns > $1.time_ns }, width: geometry.size.width)
+                                compactFills(snapshot.fills ?? [], width: geometry.size.width)
                             } else {
-                                compactOrders((snapshot.orders ?? []).filter { tab != "挂单" || $0.potentiallyOpen }.sorted {
-                                    ($0.time_ns ?? 0) == ($1.time_ns ?? 0) ? $0.id > $1.id : ($0.time_ns ?? 0) > ($1.time_ns ?? 0)
-                                }, width: geometry.size.width)
+                                compactOrders(tab == "挂单" ? snapshot.working_orders : (snapshot.orders ?? []), width: geometry.size.width)
                             }
                         } else {
                             Text("账户数据暂不可用").font(.caption).foregroundStyle(.secondary)
@@ -1565,7 +1398,7 @@ struct TradingCenterView: View {
     }
     private func compactPositions(_ positions: [CloudSnapshot.Position], width: CGFloat) -> some View {
         let layout = RecordLayout(width: width, weights: [112, 66, 80, 88])
-        let held = positions.filter { $0.long > 0 || $0.short > 0 }
+        let held = positions
         return VStack(spacing: 0) {
             recordBand(height: recordHeaderHeight) {
                 recordGrid(layout, ["合约 / 多空", "手数/可平", "开仓均价", "浮盈"], header: true)
@@ -1574,15 +1407,15 @@ struct TradingCenterView: View {
                 if p.long > 0 { compactPositionRow(p, long: true, layout: layout) }
                 if p.short > 0 { compactPositionRow(p, long: false, layout: layout) }
             }
-            compactPositionTotal(held, layout: layout)
+            compactPositionTotal(layout: layout)
             if held.isEmpty { Text("暂无持仓").font(.caption).foregroundStyle(.secondary) }
         }
     }
     private func compactPositionRow(_ p: CloudSnapshot.Position, long: Bool, layout: RecordLayout) -> some View {
         let qty = long ? p.long : p.short
-        let frozen = long ? p.frozen_long : p.frozen_short
+        let closable = long ? p.closable_long : p.closable_short
         let average = long ? p.open_price_long : p.open_price_short
-        let profit = (long ? p.float_profit_long : p.float_profit_short) ?? ((p.long == 0 || p.short == 0) ? p.float_profit : nil)
+        let profit = long ? p.profit_long_display : p.profit_short_display
         let selectedRow = expandedHolding == p.symbol + (long ? "/long" : "/short")
         return recordBand(height: recordRowHeight, selected: selectedRow) {
             Button { selectPosition(p, long: long) } label: {
@@ -1593,7 +1426,7 @@ struct TradingCenterView: View {
                         Text(long ? "多" : "空").font(.system(size: 13))
                             .foregroundStyle(long ? MarketPalette.up : MarketPalette.down).fixedSize()
                     }.frame(width: layout.widths[0], alignment: .leading)
-                    Text(String(qty) + "/" + (frozen.map { String(max(0, qty-$0)) } ?? "--"))
+                    Text(String(qty) + "/" + (closable.map { String($0) } ?? "--"))
                         .frame(width: layout.widths[1])
                     Text(average.map { $0.formatted(.number.grouping(.never).precision(.fractionLength(2))) } ?? "--")
                         .frame(width: layout.widths[2])
@@ -1604,26 +1437,10 @@ struct TradingCenterView: View {
             }.buttonStyle(.plain).accessibilityLabel(contractName(p.symbol) + (long ? " 多" : " 空"))
         }
     }
-    private func compactPositionTotal(_ positions: [CloudSnapshot.Position], layout: RecordLayout) -> some View {
-        let lots = positions.reduce(0) { $0 + $1.long + $1.short }
-        var closable = 0
-        var completeClosable = true
-        var profit = 0.0
-        var completeProfit = true
-        for p in positions {
-            for long in [true, false] {
-                let qty = long ? p.long : p.short
-                guard qty > 0 else { continue }
-                if let frozen = long ? p.frozen_long : p.frozen_short {
-                    closable += max(0, qty - frozen)
-                } else { completeClosable = false }
-                let sideProfit = (long ? p.float_profit_long : p.float_profit_short)
-                    ?? ((p.long == 0 || p.short == 0) ? p.float_profit : nil)
-                if let sideProfit, sideProfit.isFinite { profit += sideProfit } else { completeProfit = false }
-            }
-        }
-        let total: Double? = completeProfit && profit.isFinite ? profit : nil
-        let quantity = String(lots) + "/" + (completeClosable ? String(closable) : "--")
+    private func compactPositionTotal(layout: RecordLayout) -> some View {
+        let totals = session.snapshot?.position_totals
+        let quantity = (totals.map { String($0.lots) } ?? "--") + "/" + (totals?.closable.map { String($0) } ?? "--")
+        let total = totals?.profit
         return recordBand(height: recordRowHeight) {
             recordGrid(layout, ["合计", quantity, "", money(total, suffix: false)],
                        colors: [nil, nil, nil, MarketPalette.movement(total)], bold: true)
@@ -1637,7 +1454,7 @@ struct TradingCenterView: View {
             }
             ForEach(fills) { f in
                 recordBand(height: recordRowHeight) {
-                    recordGrid(layout, [tradeContractName(f.symbol), recordAction(f.direction, f.offset),
+                    recordGrid(layout, [tradeContractName(f.symbol), f.action_text,
                         tradePrice(f.price, option: false), String(f.quantity),
                         recordTime(f.time_ns)], colors: [nil, f.direction == "BUY" ? MarketPalette.up : MarketPalette.down,
                         nil, nil, nil])
@@ -1645,17 +1462,13 @@ struct TradingCenterView: View {
             }
             if !fills.isEmpty {
                 recordBand(height: recordRowHeight) {
-                    recordGrid(layout, ["合计", "", "", String(fills.reduce(0) { $0 + $1.quantity }), ""], bold: true)
+                    recordGrid(layout, ["合计", "", "", session.snapshot?.fill_total.map { String($0) } ?? "--", ""], bold: true)
                 }
             } else { Text("暂无成交或未取得数据").font(.caption).foregroundStyle(.secondary) }
         }
     }
 
-    private func rejectionReason(_ order: CloudSnapshot.Order) -> String? {
-        guard order.display_state == "REJECTED" || order.display_state == "FINISHED" else { return nil }
-        let message = order.message.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-        return message.isEmpty ? nil : message
-    }
+    private func rejectionReason(_ order: CloudSnapshot.Order) -> String? { order.rejection_reason }
 
     private func compactOrders(_ orders: [CloudSnapshot.Order], width: CGFloat) -> some View {
         let pending = tab == "挂单"
@@ -1698,9 +1511,9 @@ struct TradingCenterView: View {
                 }
                 ForEach(orders) { order in
                     recordBand(height: recordRowHeight) {
-                        recordGrid(layout, [order.stateText, recordAction(order.direction, order.offset),
+                        recordGrid(layout, [order.stateText, order.action_text,
                             tradePrice(order.price, option: false),
-                            "\(max(0, order.quantity - order.remaining))/\(order.quantity)",
+                            (order.filled_quantity.map { String($0) } ?? "--") + "/" + String(order.quantity),
                             recordTime(order.time_ns)],
                             colors: [nil, order.direction == "BUY" ? MarketPalette.up : MarketPalette.down, nil, nil, nil])
                     }
@@ -1717,9 +1530,9 @@ struct TradingCenterView: View {
         }
     }
     private func compactOrderRow(_ o: CloudSnapshot.Order, layout: RecordLayout, pending: Bool) -> some View {
-        let common = [tradeContractName(o.symbol), o.stateText, recordAction(o.direction, o.offset),
+        let common = [tradeContractName(o.symbol), o.stateText, o.action_text,
                       tradePrice(o.price, option: false), String(o.quantity)]
-        let values = common + (pending ? ["撤单"] : [String(max(0, o.quantity - o.remaining)), String(max(0, o.remaining))])
+        let values = common + (pending ? ["撤单"] : [o.filled_quantity.map { String($0) } ?? "--", String(o.remaining)])
         return HStack(spacing: layout.gap) {
             ForEach(values.indices, id: \.self) { i in
                 if pending && i == 5 {
@@ -1738,20 +1551,10 @@ struct TradingCenterView: View {
         }
     }
 
-    private func canceledQuantity(_ order: CloudSnapshot.Order) -> String {
-        switch order.display_state {
-        case "CANCELED", "PARTIAL_CANCELED": return String(max(0, order.remaining))
-        case "FILLED", "ALIVE", "PARTIAL": return "0"
-        default: return "--"
-        }
-    }
     private func recordCell(_ value: String, width: CGFloat? = nil, alignment: Alignment = .leading) -> some View {
         Text(value).font(.system(size: 13)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.72)
             .frame(width: width, alignment: alignment)
             .frame(maxWidth: width == nil ? .infinity : nil, alignment: alignment)
-    }
-    private func recordAction(_ direction: String, _ offset: String) -> String {
-        (direction == "BUY" ? "买" : "卖") + (offset == "OPEN" ? "开" : (offset == "CLOSETODAY" ? "平今" : "平"))
     }
     private func recordTime(_ ns: Int64?) -> String {
         guard let ns, ns > 0 else { return "--" }
@@ -1760,45 +1563,35 @@ struct TradingCenterView: View {
         formatter.dateFormat = "HH:mm:ss"
         return formatter.string(from: Date(timeIntervalSince1970: Double(ns) / 1e9))
     }
-    private func beginClose(_ p: CloudSnapshot.Position, long: Bool) {
+    private func prepare(action: String, closeType: String? = nil, completion: @escaping (CloudDraft) -> Void) {
+        guard !preparing, session.canTrade, let symbol = selected?.symbol else { return }
+        let request = UUID()
+        let inputKey = ticketKey
+        prepareGeneration = request; preparing = true
+        var fields = ticketInput
+        fields["action"] = action
+        fields["close_type"] = closeType ?? ""
+        Task {
+            let reply = await session.tradeEvent("prepare", fields)
+            guard prepareGeneration == request else { return }
+            preparing = false
+            guard session.signedIn, selected?.symbol == symbol, ticketKey == inputKey,
+                  let draft = reply?.draft, draft.symbol == symbol else { return }
+            completion(draft)
+        }
+    }
+    private func beginClose(long: Bool) {
         IndicatorKeyboard.dismiss()
-        if selected?.symbol != p.symbol { selectHolding(p.symbol) }
-        closePrice = effectivePrice(buy: !long).map { String($0) } ?? ""
-        closeQuantity = max(1, selectedQuantity)
-        let yesterday = long ? p.close_long_his : p.close_short_his
-        let today = long ? p.close_long_today : p.close_short_today
-        closeToday = (p.symbol.hasPrefix("SHFE.") || p.symbol.hasPrefix("INE."))
-            && p.split_close_capacity_supported == true
-            && (yesterday ?? 0) < closeQuantity && (today ?? 0) >= closeQuantity
-        closeConfirm = false
-        closingSymbol = p.symbol
-        closingSide = long
+        prepare(action: long ? "close_long" : "close_short") { draft in
+            preparedDraft = draft
+            closingSymbol = draft.symbol
+            pendingCloseType = draft.close_type
+            closingSide = long
+        }
     }
-    private func availableToClose(_ long: Bool) -> Int? {
-        guard let symbol = selected?.symbol,
-              let p = session.snapshot?.positions.first(where: { $0.symbol == symbol }),
-              let frozen = long ? p.frozen_long : p.frozen_short else { return nil }
-        return TradeQuotePolicy.totalCloseCapacity(held: long ? p.long : p.short, frozen: frozen)
-    }
-    private var selectedPosition: CloudSnapshot.Position? {
-        session.snapshot?.positions.first(where: { $0.symbol == selected?.symbol })
-    }
-    private func reportedCloseCapacity(_ long: Bool, today: Bool) -> Int? {
-        guard let p = selectedPosition else { return nil }
-        return long ? (today ? p.close_long_today : p.close_long_his)
-                    : (today ? p.close_short_today : p.close_short_his)
-    }
-    private func availableForCloseOffset(_ long: Bool) -> Int? {
-        TradeQuotePolicy.closeCapacity(total: availableToClose(long), requiresSplit: requiresSplit,
-            splitSupported: selectedPosition?.split_close_capacity_supported == true,
-            bucket: reportedCloseCapacity(long, today: closeToday))
-    }
-    private func validClose(_ long: Bool) -> Bool {
-        guard closingSide == long, session.canTrade,
-              TradeQuotePolicy.matchesConfirmedContract(confirmed: closingSymbol, selected: selected?.symbol),
-              closingQuantityAllowed(closeQuantity) else { return false }
-        if let available = availableForCloseOffset(long), closeQuantity > available { return false }
-        return validPrice(Double(closePrice))
+    private func clearClose() {
+        prepareGeneration = UUID(); preparing = false
+        closingSide = nil; closingSymbol = nil; preparedDraft = nil; pendingCloseType = nil
     }
     @ViewBuilder private var confirmationContent: some View {
         if let side = closingSide { closingBar(side) }
@@ -1845,43 +1638,35 @@ struct TradingCenterView: View {
         }
     }
     private func closingBar(_ long: Bool) -> some View {
-        let available = availableForCloseOffset(long)
-        let closeType = requiresSplit ? (closeToday ? "平今" : "平昨") : "平仓"
+        let draft = preparedDraft
         return confirmationPanel("是否确认下单") {
             confirmationCard {
-                Text(tradeContractName(closingSymbol ?? "--") + "，" + priceModeDetail(priceMode, tradePrice(Double(closePrice), option: selected?.isOption == true)))
+                Text(tradeContractName(closingSymbol ?? "--") + "，" + (draft?.price_text ?? "--"))
                     .font(.system(size: 15))
-                Text((long ? "卖出" : "买入") + closeType + "，\(closeQuantity)手")
+                Text(draft?.action_text ?? "委托信息不可用")
                     .font(.system(size: 15)).foregroundStyle(long ? quickSell : quickBuy)
-                if requiresSplit {
-                    Picker("平仓类型", selection: $closeToday) {
-                        Text("平昨").tag(false)
-                        Text("平今").tag(true)
-                    }.pickerStyle(.segmented)
-                    if selectedPosition?.split_close_capacity_supported != true {
-                        Text("分类可平量未知，以柜台校验为准").font(.caption).foregroundStyle(Color.yellow)
-                    }
+                if let draft, !draft.close_types.isEmpty {
+                    Picker("平仓类型", selection: Binding(get: { pendingCloseType ?? "" }, set: { value in
+                        pendingCloseType = value
+                        prepare(action: long ? "close_long" : "close_short", closeType: value) { next in
+                            preparedDraft = next; pendingCloseType = next.close_type
+                        }
+                    })) {
+                        ForEach(draft.close_types) { item in Text(item.title).tag(item.key) }
+                    }.pickerStyle(.segmented).disabled(preparing)
                 }
-                if let available, closeQuantity > available {
-                    Text("可平\(available)手，请取消后调整手数").font(.caption).foregroundStyle(Color.yellow)
+                ForEach(draft?.notices ?? [], id: \.self) { notice in
+                    Text(notice).font(.caption).foregroundStyle(Color.yellow)
                 }
-                tradeQuoteNotice
             }
             confirmationButtons("确认", tint: quickDialogRed,
-                                enabled: validClose(long), cancel: { closingSide = nil; closingSymbol = nil; closeConfirm = false }) {
+                                enabled: draft?.can_confirm == true && draft?.close_type == pendingCloseType && session.canTrade && !preparing,
+                                cancel: { clearClose() }) {
+                guard let draft = preparedDraft, draft.close_type == pendingCloseType else { return }
                 IndicatorKeyboard.dismiss()
-                submitClose(long)
+                clearClose()
+                Task { await session.confirm(draft) }
             }
-        }
-    }
-    private func submitClose(_ long: Bool) {
-        guard validClose(long), let symbol = closingSymbol else { return }
-        let direction = long ? "SELL" : "BUY"
-        let offset = requiresSplit && closeToday ? "CLOSETODAY" : "CLOSE"
-        let price = closePrice, qty = String(closeQuantity)
-        closingSide = nil; closingSymbol = nil; closeConfirm = false
-        Task {
-            _ = await session.submit(symbol: symbol, direction: direction, offset: offset, price: price, quantity: qty)
         }
     }
     private func cancelConfirmationBar(_ id: String) -> some View {
@@ -1890,7 +1675,7 @@ struct TradingCenterView: View {
             confirmationCard {
                 if let order {
                     Text(tradeContractName(order.symbol) + "，" + tradePrice(order.price, option: false)).font(.system(size: 15))
-                    Text("撤销" + recordAction(order.direction, order.offset) + "，\(order.remaining)手")
+                    Text("撤销" + order.action_text + "，\(order.remaining)手")
                         .font(.system(size: 15)).foregroundStyle(order.direction == "BUY" ? quickBuy : quickSell)
                 } else { Text("委托状态暂不可用").font(.subheadline) }
             }
@@ -1906,129 +1691,28 @@ struct TradingCenterView: View {
         confirmationPanel("是否确认下单") {
             confirmationCard {
                 if let draft = openingDraft {
-                    Text(tradeContractName(draft.symbol) + "，" + priceModeDetail(draft.priceMode, tradePrice(Double(draft.price), option: selected?.isOption == true)))
+                    Text(tradeContractName(draft.symbol) + "，" + draft.price_text)
                         .font(.system(size: 15))
-                    Text((draft.action == "开多" ? "买入开仓" : "卖出开仓") + "，\(draft.quantity)手")
-                        .font(.system(size: 15)).foregroundStyle(draft.action == "开多" ? quickBuy : quickSell)
-                    if draft.priceMode != .limit && !quoteCurrentOrPaused(draft.sourceStamp) {
-                        Text("取价时行情陈旧或未知，请核对价格").font(.caption).foregroundStyle(Color.yellow)
+                    Text(draft.action_text)
+                        .font(.system(size: 15)).foregroundStyle(action == "开多" ? quickBuy : quickSell)
+                    ForEach(draft.notices, id: \.self) { notice in
+                        Text(notice).font(.caption).foregroundStyle(Color.yellow)
                     }
                 } else { Text("委托信息不可用").font(.subheadline) }
-                tradeQuoteNotice
             }
             confirmationButtons("确认", tint: quickDialogRed,
-                                enabled: validDraft(action), cancel: { pendingAction = nil; openingDraft = nil }) {
-                submitConfirmed(action)
+                                enabled: openingDraft?.can_confirm == true && session.canTrade,
+                                cancel: { pendingAction = nil; openingDraft = nil }) {
+                guard let draft = openingDraft else { return }
+                pendingAction = nil; openingDraft = nil
+                Task { await session.confirm(draft) }
             }
-        }
-    }
-    private func submitConfirmed(_ action: String) {
-        guard pendingAction == action, let draft = openingDraft, validDraft(action) else { return }
-        let direction = action == "开多" ? "BUY" : "SELL"
-        pendingAction = nil; openingDraft = nil
-        Task {
-            _ = await session.submit(symbol: draft.symbol, direction: direction, offset: "OPEN", price: draft.price, quantity: String(draft.quantity))
-        }
-    }
-    private func openingTitle(_ action: String) -> String {
-        selected?.option != nil ? (action == "开多" ? "买开" : "卖开") : action
-    }
-    private func orderConfirmationText(_ action: String) -> String {
-        guard let draft = openingDraft, draft.action == action else { return "委托信息不可用" }
-        return "\(contractName(draft.symbol)) \(draft.title) \(draft.quantity) 手 @ \(draft.price)"
-    }
-    private func fillQuantityText(_ fill: CloudSnapshot.Fill) -> String {
-        let price = fill.price?.formatted() ?? "--"
-        return "\(price) × \(fill.quantity)"
-    }
-    private func orderQuantityText(_ order: CloudSnapshot.Order) -> String {
-        let price = order.price?.formatted() ?? "--"
-        let filled = order.quantity - order.remaining
-        return "\(price) · \(filled)/\(order.quantity)手"
-    }
-    private var positionSummaryUnavailable: some View {
-        Text("合计 --").font(.system(size: 13)).foregroundStyle(MarketPalette.muted)
-    }
-    private func positionSummary(_ positions: [CloudSnapshot.Position]) -> some View {
-        let lots = positions.reduce(0) { $0 + $1.long + $1.short }
-        var closable = 0
-        var completeClosable = true
-        var profit = 0.0
-        var completeProfit = true
-        for p in positions {
-            for long in [true, false] {
-                let qty = long ? p.long : p.short
-                guard qty > 0 else { continue }
-                if let frozen = long ? p.frozen_long : p.frozen_short {
-                    closable += max(0, qty - frozen)
-                } else { completeClosable = false }
-                let sideProfit = (long ? p.float_profit_long : p.float_profit_short)
-                    ?? ((p.long == 0 || p.short == 0) ? p.float_profit : nil)
-                if let sideProfit, sideProfit.isFinite {
-                    profit += sideProfit
-                } else { completeProfit = false }
-            }
-        }
-        let totalProfit: Double? = completeProfit && profit.isFinite ? profit : nil
-        return positionSummaryBar(lots: lots,
-                                  closable: completeClosable ? closable : nil, profit: totalProfit)
-    }
-    private func positionSummaryBar(lots: Int?, closable: Int?, profit: Double?) -> some View {
-        recordBand(height: recordRowHeight) {
-            HStack(spacing: 5) {
-                Text((lots.map { String($0) } ?? "--") + "/" + (closable.map { String($0) } ?? "--"))
-                    .lineLimit(1).frame(width: 72)
-                Color.clear.frame(width: 70)
-                Text(money(profit, suffix: false))
-                    .foregroundStyle(MarketPalette.movement(profit))
-                    .lineLimit(1).frame(width: 75, alignment: .trailing)
-                Color.clear.frame(width: 85)
-                Color.clear.frame(width: 85)
-            }.font(.system(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(MarketPalette.ink)
         }
     }
     private func selectPosition(_ p: CloudSnapshot.Position, long: Bool) {
-        let qty = long ? p.long : p.short
-        let frozen = long ? p.frozen_long : p.frozen_short
         selectHolding(p.symbol)
         expandedHolding = p.symbol + (long ? "/long" : "/short")
-        selectedQuantity = frozen.map { max(1, qty - $0) } ?? 1
-    }
-    private func frozenPositionName(_ p: CloudSnapshot.Position, long: Bool) -> some View {
-        let selectedRow = expandedHolding == p.symbol + (long ? "/long" : "/short")
-        return recordBand(height: recordRowHeight, selected: selectedRow) {
-            Button { selectPosition(p, long: long) } label: {
-                HStack(spacing: 3) {
-                    Text(contractName(p.symbol)).font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.tail)
-                    Text(long ? "多" : "空").font(.system(size: 13))
-                        .foregroundStyle(long ? MarketPalette.up : MarketPalette.down).fixedSize()
-                }.frame(width: frozenContractWidth, alignment: .leading)
-                    .frame(height: recordRowHeight).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel(contractName(p.symbol) + (long ? " 多" : " 空"))
-        }
-    }
-    private func positionRow(_ p: CloudSnapshot.Position, long: Bool) -> some View {
-        let qty = long ? p.long : p.short
-        let frozen = long ? p.frozen_long : p.frozen_short
-        let average = long ? p.open_price_long : p.open_price_short
-        let profit = (long ? p.float_profit_long : p.float_profit_short) ?? ((p.long == 0 || p.short == 0) ? p.float_profit : nil)
-        let selectedRow = expandedHolding == p.symbol + (long ? "/long" : "/short")
-        return recordBand(height: recordRowHeight, selected: selectedRow) {
-            Button { selectPosition(p, long: long) } label: {
-                HStack(spacing: 5) {
-                    Text(String(qty) + "/" + (frozen.map { String(max(0, qty-$0)) } ?? "--")).frame(width: 72)
-                    Text(average.map { $0.formatted(.number.precision(.fractionLength(2))) } ?? "--").frame(width: 70, alignment: .trailing)
-                    Text(money(profit, suffix: false)).foregroundStyle(MarketPalette.movement(profit)).frame(width: 75, alignment: .trailing)
-                    Text(money(long ? p.margin_long : p.margin_short, suffix: false)).frame(width: 85, alignment: .trailing)
-                    Text(money(long ? p.market_value_long : p.market_value_short, suffix: false)).frame(width: 85, alignment: .trailing)
-                }.font(.system(size: 13)).monospacedDigit().foregroundStyle(MarketPalette.ink).lineLimit(1)
-                    .frame(height: recordRowHeight).contentShape(Rectangle())
-            }.buttonStyle(.plain)
-        }
-    }
-    private func actionName(_ direction: String, _ offset: String) -> String {
-        if offset == "OPEN" { return direction == "BUY" ? "开多" : "开空" }
-        return (direction == "BUY" ? "平空" : "平多") + (offset == "CLOSETODAY" ? "今" : "")
+        selectedQuantity = long ? p.default_quantity_long : p.default_quantity_short
     }
     private func money(_ value: Double?, suffix: Bool = true) -> String {
         guard let value, value.isFinite else { return "--" }
