@@ -196,7 +196,30 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
         # Rotation of a session token invalidates its unconfirmed drafts.
         old_draft=prepare(fields,"open_long")
         monkeypatch.setattr(sdk,"LAST_LOGIN",0.)
-        new=c.post(base+"login",headers=headers,json=creds)
+        # Hold an admitted command while re-login is waiting; token rotation
+        # may not precede its completion or release the admission lock in between.
+        session=sdk.SESSION
+        entered=threading.Event()
+        original_wait=sdk.IDLE.wait_for
+        def observed_wait(predicate,timeout=None):
+            entered.set()
+            return original_wait(predicate,timeout)
+        with monkeypatch.context() as patch:
+            patch.setattr(sdk.IDLE,"wait_for",observed_wait)
+            with sdk.IDLE:
+                session.inflight+=1
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                login_task=pool.submit(c.post,base+"login",headers=headers,json=creds)
+                try:
+                    assert entered.wait(3)
+                    with sdk.IDLE:
+                        assert not login_task.done()
+                        assert session.token==auth["Authorization"].split(" ",1)[1]
+                finally:
+                    with sdk.IDLE:
+                        session.inflight-=1
+                        sdk.IDLE.notify_all()
+                new=login_task.result(timeout=5)
         assert new.status_code==200,new.text
         newauth=dict(headers,Authorization="Bearer "+new.json()["token"])
         assert confirm(old_draft).status_code==401
