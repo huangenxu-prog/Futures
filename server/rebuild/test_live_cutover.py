@@ -22,7 +22,7 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
     class API:
         def __init__(self,account,auth,loop):
             self.loop=loop
-            assert account==("Y银河期货","fixture","fixture-pass")
+            assert account in (("Y银河期货","fixture","fixture-pass"),("Y银河期货","fixture-2","fixture-pass-2"))
             assert auth==("fixture-user","fixture-auth")
             self.owner=threading.get_ident()
             calls.append(("connect",))
@@ -185,10 +185,16 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
         newauth=dict(headers,Authorization="Bearer "+new.json()["token"])
         assert confirm(old_draft).status_code==401
         assert confirm(old_draft,newauth).status_code==409
-        assert c.post(base+"logout",headers=newauth,json={}).status_code==200
+        switched=c.post(base+"login",headers=headers,json=dict(creds,broker_account="fixture-2",broker_password="fixture-pass-2"))
+        assert switched.status_code==200,switched.text
         assert c.get(base+"snapshot",headers=newauth).status_code==401
+        secondauth=dict(headers,Authorization="Bearer "+switched.json()["token"])
+        assert c.get(base+"snapshot",headers=secondauth).status_code==200
+        assert sdk.SESSION.broker_account=="fixture-2"
+        assert c.post(base+"logout",headers=secondauth,json={}).status_code==200
+        assert c.get(base+"snapshot",headers=secondauth).status_code==401
     assert calls[-1]==("close",)
-    assert len([x for x in calls if x[0]=="connect"])==1
+    assert len([x for x in calls if x[0]=="connect"])==2
     assert len([x for x in calls if x[0]=="insert"])==4
 
 def test_live_intent_survives_worker_restart(monkeypatch,tmp_path):
@@ -423,3 +429,30 @@ def test_audit_queue_flushes_on_close(tmp_path):
         sdk.close_audit()
     assert json.loads(path.read_text())["event"]=="fixture_event"
     assert path.stat().st_mode & 0o777 == 0o600
+
+def test_logout_drain_is_event_driven():
+    from types import SimpleNamespace
+    stopped=threading.Event()
+    notices=[]
+    s=SimpleNamespace(inflight=1,closing=False,stop=stopped,
+                      notify_updates=lambda:notices.append(True),
+                      worker=SimpleNamespace(join=lambda timeout:None,is_alive=lambda:False))
+    closed=threading.Event()
+    def finish():
+        assert sdk.close_session(s)
+        closed.set()
+    thread=threading.Thread(target=finish)
+    thread.start()
+    try:
+        with sdk.IDLE:
+            assert sdk.IDLE.wait_for(lambda:s.closing,timeout=1)
+            assert not stopped.is_set() and not closed.is_set()
+            s.inflight=0
+            sdk.IDLE.notify_all()
+        assert closed.wait(1)
+        assert stopped.is_set() and notices
+    finally:
+        with sdk.IDLE:
+            s.inflight=0
+            sdk.IDLE.notify_all()
+        thread.join(1)

@@ -22,6 +22,7 @@ from datetime import datetime, timezone, timedelta
 
 PREFIX = "/v1/trade/"
 LOCK = threading.Lock()
+IDLE = threading.Condition(LOCK)
 MAINTENANCE = threading.Event()
 SESSION = None
 LAST_LOGIN = 0.0
@@ -425,6 +426,7 @@ class Session:
         self.verifier = self.password_digest(password)
         self.broker_verifier = self.password_digest(broker_password)
         self.inflight = 0
+        self.closing = False
         self.stop = threading.Event()
         self.ready = threading.Event()
         self.data_lock = threading.Lock()
@@ -525,6 +527,7 @@ class Session:
                 with LOCK:
                     if result.get("abandoned"):
                         self.inflight -= 1
+                        IDLE.notify_all()
                         active.pop(id(result),None)
                         done.set()
                         return
@@ -587,6 +590,7 @@ class Session:
                     with LOCK:
                         if not done.is_set():
                             self.inflight -= 1
+                            IDLE.notify_all()
                             active.pop(id(result),None)
                             done.set()
             def dispatch_commands():
@@ -606,6 +610,7 @@ class Session:
                             active.pop(id(command[3]),None)
                             command[3]["status"] = 503
                             self.inflight -= 1
+                            IDLE.notify_all()
                             command[2].set()
             with LOCK:
                 self.command_dispatch = (sdk_loop, dispatch_commands)
@@ -658,6 +663,7 @@ class Session:
                     if not done.is_set():
                         result["status"] = 503
                         self.inflight -= 1
+                        IDLE.notify_all()
                         done.set()
                 active.clear()
                 # No command can be admitted after stop is set under LOCK.
@@ -668,6 +674,7 @@ class Session:
                         break
                     result["status"] = 503
                     self.inflight -= 1
+                    IDLE.notify_all()
                     done.set()
             with self.data_lock:
                 self.data = None
@@ -752,33 +759,34 @@ class Session:
             # Neither timestamp proves an authenticated broker connection.
             result["broker_connection_verified"] = False
             result["maintenance"] = MAINTENANCE.is_set()
-            if MAINTENANCE.is_set():
+            if MAINTENANCE.is_set() or self.closing:
                 result["order_submission_enabled"] = False
             result["snapshot_age_ms"] = (int((time.monotonic() - self.snapshot_monotonic) * 1000)
                                          if self.snapshot_monotonic is not None else None)
             return result
 
+def close_session(s, timeout=None):
+    """Finish admitted commands, then close their SDK owner. No polling."""
+    deadline = None if timeout is None else time.monotonic() + timeout
+    with IDLE:
+        s.closing = True
+        s.notify_updates()
+        if not IDLE.wait_for(lambda: not s.inflight,timeout=timeout):
+            return False
+        s.stop.set()
+    s.notify_updates()
+    remaining = None if deadline is None else max(0.,deadline-time.monotonic())
+    s.worker.join(remaining)
+    return not s.worker.is_alive()
+
+
 def drain_session(timeout=30):
-    """Stop admission, wait for local command processing, then close SDK worker.
-    This is not a broker acknowledgement; durable intents remain authoritative
-    for replay protection when the outcome is uncertain.
-    """
+    # Maintenance stops admission before waiting for already admitted commands.
+    # A worker's completion does not prove the broker has acknowledged an order.
     with LOCK:
         MAINTENANCE.set()
         s = SESSION
-    deadline = time.monotonic() + timeout
-    while True:
-        with LOCK:
-            if s is None:
-                return True
-            if not s.inflight:
-                s.stop.set()
-                break
-        if time.monotonic() >= deadline:
-            return False
-        time.sleep(0.05)
-    s.worker.join(max(0.0, deadline - time.monotonic()))
-    return not s.worker.is_alive()
+    return True if s is None else close_session(s,timeout)
 
 
 if __name__ == "__main__":

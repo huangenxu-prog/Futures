@@ -23,21 +23,23 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from . import trade_gateway as sdk, client_v1
 
+MAX_TRADE_BODY = 65536
+
 
 class Body(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
 
 
 class Login(Body):
-    username: str = Field(min_length=1, max_length=512)
-    password: SecretStr = Field(min_length=1, max_length=512)
-    broker_account: str = Field(min_length=1, max_length=512)
-    broker_password: SecretStr = Field(min_length=1, max_length=512)
+    username: str = Field(min_length=1, max_length=4096)
+    password: SecretStr = Field(min_length=1, max_length=4096)
+    broker_account: str = Field(min_length=1, max_length=4096)
+    broker_password: SecretStr = Field(min_length=1, max_length=4096)
     mode: Literal["live"]
 
 
 class Ticket(Body):
-    symbol: str = Field(min_length=1,max_length=64)
+    symbol: str = Field(min_length=1,max_length=256)
     price_mode: Literal["opponent","queued","latest","limit"]
     limit_price: str = Field(max_length=128)
     quantity: str = Field(max_length=128)
@@ -91,6 +93,7 @@ def create_app(access, ledger_path, *, audit_path=None):
                 await asyncio.to_thread(sdk.close_audit)
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    transition = threading.Lock()  # session lifecycle only; never held by trade commands
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
@@ -99,7 +102,7 @@ def create_app(access, ledger_path, *, audit_path=None):
         if request.method == "POST":
             size = request.headers.get("content-length", "")
             if (request.headers.get("transfer-encoding") or not size.isdecimal()
-                    or len(size) > 4 or not 0 < int(size) <= 8192):
+                    or len(size) > len(str(MAX_TRADE_BODY)) or not 0 < int(size) <= MAX_TRADE_BODY):
                 return JSONResponse(status_code=400, content={}, headers={"Cache-Control":"no-store"})
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
@@ -112,7 +115,7 @@ def create_app(access, ledger_path, *, audit_path=None):
     def authenticated(bearer):
         # All callers hold the SDK admission lock.
         s = sdk.SESSION
-        if s is None or s.stop.is_set() or not equal(bearer, "Bearer "+s.token):
+        if s is None or s.stop.is_set() or getattr(s,"closing",False) or not equal(bearer, "Bearer "+s.token):
             raise HTTPException(401)
         return s
 
@@ -124,35 +127,39 @@ def create_app(access, ledger_path, *, audit_path=None):
 
     @app.post("/v1/trade/login")
     def login(body: Login):
-        with sdk.LOCK:
-            if sdk.MAINTENANCE.is_set():
-                raise HTTPException(503)
-            now = time.monotonic()
+        # A login is an explicit account selection. Same credentials reuse
+        # the SDK session; different credentials replace it after drain.
+        with transition:
             password = body.password.get_secret_value()
             broker_password = body.broker_password.get_secret_value()
-            s = sdk.SESSION
-            if s is not None and s.worker.is_alive():
-                if s.stop.is_set() or s.inflight:
-                    raise HTTPException(409)
-                if not s.matches(body.username,password,body.broker_account,broker_password):
-                    raise HTTPException(403)
-                s.last_access = now
-            else:
-                s = sdk.SESSION = sdk.Session(body.username,password,body.broker_account,broker_password)
-            del password, broker_password
-        s.ready.wait()  # native SDK completion or worker termination
-        with sdk.LOCK:
-            if sdk.MAINTENANCE.is_set() or s is not sdk.SESSION or s.stop.is_set():
-                raise HTTPException(503)
-            if s.inflight:
-                raise HTTPException(409)
-            data = current(s)
-            s.token = secrets.token_urlsafe(32)
-            s.drafts.clear()
-            s.notify_updates()
-            s.last_access = time.monotonic()
-            sdk.AUTO_RECOVERY_PAUSED.clear()
-            return {"token":s.token,"snapshot":data}
+            with sdk.LOCK:
+                if sdk.MAINTENANCE.is_set():
+                    raise HTTPException(503)
+                s = sdk.SESSION
+                active = s is not None and s.worker.is_alive() and not s.stop.is_set() and not s.closing
+            reuse = active and s.matches(body.username,password,body.broker_account,broker_password)
+            if s is not None and not reuse and s.worker.is_alive():
+                sdk.close_session(s)
+            with sdk.IDLE:
+                if sdk.MAINTENANCE.is_set():
+                    raise HTTPException(503)
+                if reuse:
+                    # Rotate the HTTP token only after already admitted calls.
+                    sdk.IDLE.wait_for(lambda: not s.inflight or s.stop.is_set())
+                else:
+                    s = sdk.SESSION = sdk.Session(body.username,password,body.broker_account,broker_password)
+                del password,broker_password
+            s.ready.wait()
+            with sdk.LOCK:
+                if sdk.MAINTENANCE.is_set() or s is not sdk.SESSION or s.stop.is_set() or s.closing:
+                    raise HTTPException(503)
+                data = current(s)
+                s.token = secrets.token_urlsafe(32)
+                s.drafts.clear()
+                s.notify_updates()
+                s.last_access = time.monotonic()
+                sdk.AUTO_RECOVERY_PAUSED.clear()
+                return {"token":s.token,"snapshot":data}
 
     @app.get("/v1/trade/snapshot")
     def snapshot(authorization: str = Header(default="")):
@@ -163,13 +170,12 @@ def create_app(access, ledger_path, *, audit_path=None):
 
     @app.post("/v1/trade/logout")
     def logout(authorization: str = Header(default="")):
-        with sdk.LOCK:
-            s = authenticated(authorization)
-            if s.inflight:
-                raise HTTPException(409)
-            sdk.AUTO_RECOVERY_PAUSED.set()
-            s.stop.set()
-            s.notify_updates()
+        with transition:
+            with sdk.LOCK:
+                s = authenticated(authorization)
+                s.closing = True
+                sdk.AUTO_RECOVERY_PAUSED.set()
+            sdk.close_session(s)
         return {}
 
     # Drafts are session-scoped. No extra wall-clock expiry.
@@ -227,7 +233,7 @@ def create_app(access, ledger_path, *, audit_path=None):
             while True:
                 event.clear()
                 with sdk.LOCK:
-                    if (session is not sdk.SESSION or session.stop.is_set()
+                    if (session is not sdk.SESSION or session.stop.is_set() or getattr(session,"closing",False)
                             or not equal(authorization,"Bearer "+session.token)):
                         return
                 try:
@@ -312,7 +318,7 @@ def create_app(access, ledger_path, *, audit_path=None):
     def health():
         with sdk.LOCK:
             s = sdk.SESSION
-            active = bool(s is not None and s.worker.is_alive() and not s.stop.is_set())
+            active = bool(s is not None and s.worker.is_alive() and not s.stop.is_set() and not s.closing)
             data = client_v1.project_snapshot(s.read()) if active else None
             return {"mode":"live","transport":"fastapi-uvicorn","protocol_version":1,
                     "maintenance":sdk.MAINTENANCE.is_set(),"session_active":active,
