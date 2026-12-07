@@ -575,7 +575,12 @@ class Session:
                                 if task is not None:
                                     await task
                                 quote = self.quotes.get(payload["symbol"])
-                            data = client_v1.project_snapshot(self.read()) or data
+                            # Quote acquisition can suspend the owner task. Do not
+                            # reuse an earlier account snapshot after invalidation.
+                            data = client_v1.project_snapshot(self.read())
+                            if data is None:
+                                result["status"] = 503
+                                return
                             if action == "ticket":
                                 margins = {}
                                 try:
