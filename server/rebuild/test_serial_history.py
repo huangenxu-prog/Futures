@@ -277,13 +277,9 @@ def test_concurrent_same_depth_boundary_miss_is_loaded_once(tmp_path):
             tasks=[asyncio.create_task(history.page(SYMBOL,300,MONTH,3,1,5000)) for _ in range(2)]
             assert await asyncio.to_thread(entered.wait,3)
             assert await asyncio.to_thread(reads.wait,3)
-            # Wait until both page coroutines have joined the pending load.
-            for _ in range(100):
-                if all(task._fut_waiter is not None and not task._fut_waiter.done()
-                       for task in tasks):
-                    break
-                await asyncio.sleep(.001)
-            await asyncio.sleep(.01)
+            # Both requests belong to the same active read wave, even if
+            # one is still resuming from its initial database read.
+            assert history.readers[(IDENTITY,300)]==2
             release.set()
             result=await asyncio.gather(*tasks,return_exceptions=True)
             assert all(isinstance(x,ValueError) and str(x)=="history_boundary_outside_serial" for x in result)
