@@ -353,7 +353,7 @@ const wait=()=>new Promise(r=>setImmediate(r));
  pager.events['viewport:changed']({from:pager.rows.at(-20).time,to:pager.rows.at(-1).time});
  pager.events['viewport:changed']({from:pager.rows[0].time,to:pager.rows[50].time});
  await wait();assert.equal(messages.filter(m=>m.type==='history').length,responded);
- // Exercise the immersive bridge state and edge timing without replacing the chart.
+ // Exercise the immersive bridge state without replacing the chart; UIKit owns return.
  const immersive={...pagePayload,symbol:'SHFE.rb2705',historyLimit:0,drawingPersistence:true,
    immersiveNavigation:true,drawingDocument:null,drawingCommand:null};
  await ctx.window.qihuiUpdate(immersive);
@@ -368,21 +368,36 @@ const wait=()=>new Promise(r=>setImmediate(r));
  touch('touchend',[],[finger(100,80)]);
  assert.equal(countSwipes(),beforeHeldVertical,'Held vertical movement must not turn contract page');
  gesture([[5,200],[22,201],[100,201]]);
- assert.equal(backs(),backCount+1);
  gesture([[90,200],[120,201],[190,201]]);
- assert.equal(backs(),backCount+1);
- gesture([[16,200],[40,200],[110,200]]);
- assert.equal(backs(),backCount+1,'Non-edge start must not navigate');
- gesture([[15,200],[0,200],[100,200]]);
- assert.equal(backs(),backCount+1,'Initial leftward pan cannot become back');
- touch('touchstart',[finger(5,200)]);
- await new Promise(r=>setTimeout(r,230));
- touch('touchmove',[finger(30,200)]);touch('touchend',[],[finger(100,200)]);
- assert.equal(backs(),backCount+1);
+ assert.equal(backs(),backCount,'WebKit never navigates back');
+ const canvas={tagName:'CANVAS',style:{touchAction:'none'}};
+ function pointer(type,x,y,id=1){
+   let stopped=false;
+   const e={pointerId:id,pointerType:'touch',target:canvas,clientX:x,clientY:y,
+     preventDefault(){},stopImmediatePropagation(){stopped=true}};
+   for(const handler of touchHandlers.get(type)||[]){handler(e);if(stopped)break}
+   return stopped;
+ }
+ pointer('pointerdown',100,200);
+ assert.equal(pointer('pointermove',105,201),true,'Small horizontal movement is buffered');
+ assert.equal(pointer('pointermove',113,201),false,'Pan starts at 12px');
+ assert.equal(pointer('pointermove',115,201),false,'Established pan stays responsive');
+ pointer('pointerup',115,201);
+ pointer('pointerdown',100,200);
+ assert.equal(pointer('pointermove',101,205),false,'Vertical movement is not buffered');
+ pointer('pointerup',101,205);
+ pointer('pointerdown',100,200);
+ pointer('pointerdown',110,210,2);
+ assert.equal(pointer('pointermove',105,201),false,'Pinch not buffered');
+ pointer('pointerup',105,201);pointer('pointerup',110,210,2);
  await ctx.window.qihuiUpdate({...immersive,drawingCommand:{id:'immersive-draw',action:'hline'}});
  assert.equal(owner.drawingsInteractive,true);assert.equal(owner.tool,'hline');
  gesture([[5,200],[30,200],[100,200]]);
- assert.equal(backs(),backCount+1);
+ assert.equal(backs(),backCount);
+ assert.equal(messages.filter(x=>x.type==='drawingInput').at(-1).active,true);
+ pointer('pointerdown',100,200);
+ assert.equal(pointer('pointermove',105,201),false,'Drawing is not buffered');
+ pointer('pointerup',105,201);
  owner.document={version:1,drawings:[{id:'kept-line',type:'hline'}]};
  owner.emit('drawing:created');await wait();
  assert.equal(owner.drawingsInteractive,false);assert.equal(owner.tool,null);
@@ -392,5 +407,6 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(owner.drawingsInteractive,true);
  await ctx.window.qihuiUpdate({...immersive,drawingCommand:{id:'immersive-browse',action:'cancel'}});
  assert.equal(owner.drawingsInteractive,false);assert.equal(chart,owner);
+ assert.equal(messages.filter(x=>x.type==='drawingInput').at(-1).active,false);
  console.log('Native snapshot provider: tail, append, studies, history overlap, coalescing, stale contract, 5000 depth and immersive gestures passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

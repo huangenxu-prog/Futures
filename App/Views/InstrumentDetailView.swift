@@ -47,6 +47,9 @@ struct InstrumentDetailView: View {
     }
 }
 
+// A native, location-gated pan gives us a wider edge than the system's fixed edge.
+private final class ImmersiveBackPan: UIPanGestureRecognizer {}
+
 private struct DetailPager: UIViewControllerRepresentable {
     let pages: [FuturesInstrument]
     let initial: FuturesInstrument
@@ -79,10 +82,11 @@ private struct DetailPager: UIViewControllerRepresentable {
             pager.view.addGestureRecognizer(drag)
         }
         if backAction != nil {
-            let back = UIScreenEdgePanGestureRecognizer(target: coordinator, action: #selector(Coordinator.edgeBack(_:)))
-            back.edges = .left
+            let back = ImmersiveBackPan(target: coordinator, action: #selector(Coordinator.edgeBack(_:)))
+            back.minimumNumberOfTouches = 1
             back.maximumNumberOfTouches = 1
-            back.cancelsTouchesInView = false
+            back.cancelsTouchesInView = true
+            back.delaysTouchesBegan = false
             back.delegate = coordinator
             pager.view.addGestureRecognizer(back)
         }
@@ -121,9 +125,9 @@ private struct DetailPager: UIViewControllerRepresentable {
             activeID = parent.initial.id
         }
 
-        @objc func edgeBack(_ gesture: UIScreenEdgePanGestureRecognizer) {
+        @objc func edgeBack(_ gesture: ImmersiveBackPan) {
             let movement = gesture.translation(in: gesture.view)
-            if gesture.state == .ended, movement.x > 55, movement.x > abs(movement.y) * 1.5 {
+            if gesture.state == .ended, movement.x >= 40, movement.x > abs(movement.y) * 1.5 {
                 parent.backAction?()
             }
         }
@@ -158,17 +162,28 @@ private struct DetailPager: UIViewControllerRepresentable {
             }
         }
 
-        // Only one recognizer owns a touch. WKWebView retains horizontal
-        // pan, pinch, crosshair and drawing interactions without native
-        // paging competing with them.
+        // Reserve native navigation only for a touch that starts at the left edge.
+        // All other chart contacts remain in WebKit, including vertical paging.
         func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard !transitioning else { return false }
+            if gesture is ImmersiveBackPan {
+                guard let window = gesture.view?.window else { return false }
+                let x = touch.location(in: window).x - window.bounds.minX
+                guard x >= 0, x <= 25 else { return false }
+                var hit = touch.view
+                while let view = hit {
+                    if let chart = view as? QihuiVelaWebView, chart.drawingOwnsInput { return false }
+                    hit = view.superview
+                }
+                edgeTouchStarted = touch.timestamp
+                return true
+            }
             var hit = touch.view
             while let view = hit {
                 if view is WKWebView { return false }
                 hit = view.superview
             }
-            if gesture is UIScreenEdgePanGestureRecognizer { edgeTouchStarted = touch.timestamp }
-            return !transitioning
+            return true
         }
 
         func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
@@ -176,16 +191,26 @@ private struct DetailPager: UIViewControllerRepresentable {
             let delta = pan.translation(in: pan.view)
             let v = pan.velocity(in: pan.view)
             let direction = max(abs(delta.x),abs(delta.y)) >= 12 ? delta : v
-            if gesture is UIScreenEdgePanGestureRecognizer {
-                return ProcessInfo.processInfo.systemUptime - edgeTouchStarted <= 0.20 &&
-                    direction.x > abs(direction.y) * 2.5
+            if gesture is ImmersiveBackPan {
+                return ProcessInfo.processInfo.systemUptime - edgeTouchStarted <= 0.35 &&
+                    direction.x > abs(direction.y) * 1.5
             }
             return abs(direction.y) > abs(direction.x) * 2.5
         }
 
+        // Descendant pans must yield to the native edge recognizer; no global
+        // failure dependency on pinch, long press, taps or unrelated views.
+        func gestureRecognizer(_ gesture: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            guard gesture is ImmersiveBackPan, other is UIPanGestureRecognizer,
+                  let root = gesture.view, let child = other.view else { return false }
+            return child === root || child.isDescendant(of: root)
+        }
+
         func gestureRecognizer(_ gesture: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-            other.view is UIScrollView
+            if gesture is ImmersiveBackPan || other is ImmersiveBackPan { return false }
+            return other.view is UIScrollView
         }
 
         @objc func trackPageDrag(_ pan: UIPanGestureRecognizer) {
@@ -568,16 +593,22 @@ private struct InstrumentDetailPage: View {
         HStack(spacing: 4) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 7) {
-                    Button { showTermStructure = true } label: {
-                        HStack(spacing: 6) {
+                    HStack(spacing: 6) {
+                        Button { goBack() } label: {
                             ExchangeLetterBadge(instrument: instrument, size: 20)
+                                .frame(height: 22).contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("返回首页")
+                        .accessibilityIdentifier("immersive.detail.back")
+                        Button { showTermStructure = true } label: {
                             Text(instrument.name + (selectedContract?.month ?? quote?.month ?? ""))
                                 .font(.system(size: 15, weight: .regular))
                                 .lineLimit(1).minimumScaleFactor(0.7)
-                        }.frame(height: 22).contentShape(Rectangle())
+                                .frame(height: 22).contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("期限结构")
+                        .accessibilityIdentifier("detail.contract." + instrument.id)
                     }
-                    .accessibilityLabel("期限结构")
-                    .accessibilityIdentifier("detail.contract." + instrument.id)
                     Rectangle().fill(ImmersivePalette.divider).frame(width: 0.5, height: 14)
                     Menu {
                         ForEach(QihuiPeriods.all, id: \.self) { item in

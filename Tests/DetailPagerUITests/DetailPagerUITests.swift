@@ -102,6 +102,27 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(app.buttons["切换行情列表"].waitForExistence(timeout: 8))
     }
 
+    func testImmersiveNativeReturnAndBadge() {
+        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive"]
+        app.launch()
+        app.buttons["切换行情列表"].tap()
+        app.buttons["全部商品"].tap()
+        let row = element("immersive.home.CZCE.SR")
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        row.tap()
+        let title = app.buttons["detail.contract.CZCE.SR"]
+        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        drag(0.20, 0.45, to: 0.60, 0.45)
+        XCTAssertTrue(title.exists, "Interior chart pan must not return")
+        drag(0.04, 0.45, to: 0.25, 0.45)
+        XCTAssertTrue(row.waitForExistence(timeout: 8), "Native edge pan must return from chart")
+        row.tap()
+        let badge = app.buttons["immersive.detail.back"]
+        XCTAssertTrue(badge.waitForExistence(timeout: 8))
+        badge.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 8), "Badge must return")
+    }
+
     func testImmersiveFavoriteReorder() {
         app.launchArguments = ["-detail-pager-ui-test", "-test-immersive"]
         app.launch()

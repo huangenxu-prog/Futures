@@ -2,6 +2,11 @@ import SwiftUI
 import WebKit
 import UIKit
 
+// Native edge navigation consults only this host-owned drawing interaction flag.
+final class QihuiVelaWebView: WKWebView {
+    var drawingOwnsInput = false
+}
+
 /// Vela is the single live chart surface. Native code owns market transport,
 /// contract identity, history budget and settings; the official renderer and
 /// PineWorkerEngine own computation and drawing.
@@ -244,7 +249,7 @@ struct VelaSurface:UIViewRepresentable {
         let c=WKWebViewConfiguration()
         c.websiteDataStore = .nonPersistent()
         c.userContentController.add(context.coordinator,name:"qihuiVela")
-        let view=WKWebView(frame:.zero,configuration:c)
+        let view=QihuiVelaWebView(frame:.zero,configuration:c)
         view.navigationDelegate=context.coordinator
         view.scrollView.isScrollEnabled=false
         view.isOpaque=false
@@ -353,7 +358,8 @@ struct VelaSurface:UIViewRepresentable {
                 parent.onViewport?(from.int64Value,to.int64Value)
             case "error":parent.onError(event["message"] as? String)
             case "swipe":if parent.interactive,let n=event["direction"] as? Int {parent.onSwipe(n)}
-            case "back":if parent.interactive,parent.payload.immersiveNavigation {parent.onBack?()}
+            case "drawingInput":
+                if let view=web as? QihuiVelaWebView {view.drawingOwnsInput=event["active"] as? Bool ?? false}
             case "drawings":
                 guard parent.interactive,parent.payload.drawingPersistence,
                       let symbol=event["symbol"] as? String,symbol==parent.payload.symbol,

@@ -399,6 +399,7 @@ function browseDrawings(owner){
   // The official native renderer lets drawings remain visible but stops them
   // claiming the first touch of a pinch. No document mutation or rebuild.
   owner.renderer.set('drawingsInteractive',false);
+  post('drawingInput',{active:false});
 }
 function installImmersiveDrawingPolicy(owner){
   browseDrawings(owner);
@@ -474,7 +475,8 @@ function installHistoryPaging(owner,initial){
 }
 async function build(p,restoreRange=null,restoreDrawings=null){
   hideDetailOHLC();detailPointerX=null;
-  paneContact=null;panePointers.clear();start=null;edgeContact=null;edgePointers.clear();
+  paneContact=null;panePointers.clear();start=null;panContact=null;panPointers.clear();
+  post('drawingInput',{active:false});
   if(chart){chart.destroy();chart=null}
   drawingEditOwner=null;
   subscribers.clear();studies.clear();
@@ -530,6 +532,7 @@ function applyDrawingCommand(p){
       chart.renderer.set('drawingsInteractive',true);
       d.setStayMode?.(false);
       drawingEditOwner=chart;
+      post('drawingInput',{active:true});
     }
   }
   if(cmd.action==='edit'){d.setTool(null);d.setMode(null)}
@@ -607,7 +610,6 @@ window.qihuiAccept=(p,id)=>{
 };
 
 let start=null;
-const backEdgeWidth=15;
 const element=document.getElementById('chart');
 // Capture coordinates before Vela handles the same gesture. No interception.
 for(const type of ['pointerdown','pointermove'])element.addEventListener(type,e=>{detailPointerX=e.clientX},{passive:true,capture:true});
@@ -619,14 +621,14 @@ function trackPageTouch(a,touch){
   a.maxX=Math.max(a.maxX,Math.abs(dx));
   if(a.axis===null&&Math.max(Math.abs(dx),Math.abs(dy))>=12){
     a.movedAt=performance.now()-a.t;
-    a.axis=a.edge&&a.movedAt<=200&&dx>Math.abs(dy)*2.5?'back':Math.abs(dy)>Math.abs(dx)*2.5?'vertical':'rejected';
+    a.axis=Math.abs(dy)>Math.abs(dx)*2.5?'vertical':'rejected';
   }
   return dy;
 }
 element.addEventListener('touchstart',e=>{
   const t=e.touches[0];
   start=e.touches.length===1&&chart&&!drawingOwnsGesture(chart)
-    ?{id:t.identifier,x:t.clientX,y:t.clientY,t:performance.now(),edge:current?.immersiveNavigation&&t.clientX>=0&&t.clientX<=backEdgeWidth,axis:null,maxX:0,movedAt:null}:null;
+    ?{id:t.identifier,x:t.clientX,y:t.clientY,t:performance.now(),axis:null,maxX:0,movedAt:null}:null;
 },{passive:true,capture:true});
 element.addEventListener('touchmove',e=>{
   if(!start)return;
@@ -639,60 +641,39 @@ element.addEventListener('touchend',e=>{
   if(!a||e.touches.length||!chart||drawingOwnsGesture(chart))return;
   const touch=Array.from(e.changedTouches).find(t=>t.identifier===a.id);
   if(!touch)return;
-  const dy=trackPageTouch(a,touch),dx=touch.clientX-a.x;
-  // Ownership is determined by the initial screen-edge contact and first direction.
-  if(current?.immersiveNavigation&&a.axis==='back'&&dx>=65&&dx>Math.abs(dy)*2.5){
-    post('back',{});return;
-  }
+  const dy=trackPageTouch(a,touch);
   if(a.axis==='vertical'&&(!current?.immersiveNavigation||a.movedAt<250)&&performance.now()-a.t<700&&Math.abs(dy)>=100&&Math.abs(dy)>a.maxX*2.5)
     post('swipe',{direction:dy<0?1:-1});
 },{passive:true,capture:true});
-// Reserve a quick rightward edge gesture before the renderer sees its pan.
-// Other directions, held touches and multi-touch retain normal chart input.
-let edgeContact=null,edgePointers=new Set(),edgeCancelling=false;
-const eatEdge=e=>{e.preventDefault();e.stopImmediatePropagation()};
+// Native UIKit owns back navigation. Buffer only tiny, quick horizontal
+// touch motion in browse mode; once past 12px forward normal renderer events.
+// Pinch, held crosshair, vertical motion and drawing input are not buffered.
+let panContact=null,panPointers=new Set();
 element.addEventListener('pointerdown',e=>{
   if(!current?.immersiveNavigation||e.pointerType!=='touch')return;
-  edgePointers.add(e.pointerId);
-  if(edgeContact?.locked){eatEdge(e);return}
-  if(edgePointers.size!==1||drawingOwnsGesture(chart)){edgeContact=null;return}
-  if(e.clientX>=0&&e.clientX<=backEdgeWidth&&e.target?.tagName==='CANVAS'&&e.target.style.touchAction==='none')
-    edgeContact={id:e.pointerId,surface:e.target,x:e.clientX,y:e.clientY,t:performance.now(),locked:false};
-  else edgeContact=null;
+  panPointers.add(e.pointerId);
+  if(panPointers.size!==1||drawingOwnsGesture(chart)||e.target?.tagName!=='CANVAS'||e.target.style.touchAction!=='none'){
+    panContact=null;return;
+  }
+  panContact={id:e.pointerId,x:e.clientX,y:e.clientY,t:performance.now()};
 },{capture:true});
 element.addEventListener('pointermove',e=>{
-  const a=edgeContact;if(!a)return;
-  if(a.locked){eatEdge(e);return}
-  if(e.pointerId!==a.id)return;
-  if(edgePointers.size!==1||drawingOwnsGesture(chart)){edgeContact=null;return}
-  const dx=e.clientX-a.x,dy=e.clientY-a.y;
-  if(Math.max(Math.abs(dx),Math.abs(dy))<12){
-    if(performance.now()-a.t<=200)eatEdge(e);
-    return;
+  const a=panContact;
+  if(!a||e.pointerId!==a.id)return;
+  const dx=Math.abs(e.clientX-a.x),dy=Math.abs(e.clientY-a.y);
+  if(panPointers.size!==1||drawingOwnsGesture(chart)||performance.now()-a.t>=250||dx>=12||dy>=dx){
+    panContact=null;return;
   }
-  if(performance.now()-a.t>200||dx<=Math.abs(dy)*2.5){edgeContact=null;return}
-  a.locked=true;
-  edgeCancelling=true;
-  try{
-    a.surface.dispatchEvent(new PointerEvent('pointercancel',{pointerId:e.pointerId,
-      pointerType:'touch',isPrimary:e.isPrimary,clientX:e.clientX,clientY:e.clientY,bubbles:true}));
-    try{a.surface.setPointerCapture(e.pointerId)}catch{}
-  }finally{edgeCancelling=false}
-  eatEdge(e);
+  e.preventDefault();e.stopImmediatePropagation();
 },{capture:true});
-function finishEdgePointer(e){
-  if(edgeCancelling||e.pointerType!=='touch')return;
-  edgePointers.delete(e.pointerId);
-  const a=edgeContact;if(!a)return;
-  if(a.locked){
-    eatEdge(e);
-    if(e.pointerId===a.id){try{a.surface.releasePointerCapture(e.pointerId)}catch{}}
-    if(edgePointers.size===0)edgeContact=null;
-  }else if(e.pointerId===a.id)edgeContact=null;
+function finishPanContact(e){
+  if(e.pointerType!=='touch')return;
+  panPointers.delete(e.pointerId);
+  if(panContact?.id===e.pointerId)panContact=null;
 }
-element.addEventListener('pointerup',finishEdgePointer,{capture:true});
-element.addEventListener('pointercancel',finishEdgePointer,{capture:true});
-window.addEventListener('blur',()=>{edgeContact=null;edgePointers.clear()});
+element.addEventListener('pointerup',finishPanContact,{capture:true});
+element.addEventListener('pointercancel',finishPanContact,{capture:true});
+window.addEventListener('blur',()=>{panContact=null;panPointers.clear()});
 // Immersive held vertical drag. Use the public pane control surface; no
 // vendor patch, indicator rebuild, new chart, or data/price scale mutation.
 const paneHoldMS=250,paneMoveSlop=12,paneMinHeight=40;
