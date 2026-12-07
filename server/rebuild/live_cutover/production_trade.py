@@ -30,6 +30,8 @@ class Body(BaseModel):
 class Login(Body):
     username: str = Field(min_length=1, max_length=512)
     password: SecretStr = Field(min_length=1, max_length=512)
+    broker_account: str = Field(min_length=1, max_length=512)
+    broker_password: SecretStr = Field(min_length=1, max_length=512)
     mode: Literal["live"]
 
 
@@ -54,26 +56,11 @@ def equal(a, b):
     return hmac.compare_digest(a.encode(), b.encode())
 
 
-def create_app(access, ledger_path, *, owner_username, audit_path=None, auto_login=False):
+def create_app(access, ledger_path, *, audit_path=None):
     if not isinstance(access, str) or len(access) < 32 or not access.isascii():
         raise ValueError("private trade access required")
-    if not isinstance(owner_username, str) or not owner_username:
-        raise ValueError("private owner account required")
     if sdk.TRADE_MODE != "live":
         raise ValueError("live only")
-
-    async def recover(stop):
-        supervisor = sdk.RecoverySupervisor()
-        while not stop.is_set():
-            if not sdk.MAINTENANCE.is_set():
-                try:
-                    await asyncio.to_thread(supervisor.tick, time.monotonic())
-                except Exception as exc:
-                    sdk.audit("recovery_error", error_type=type(exc).__name__)
-            try:
-                await asyncio.wait_for(stop.wait(), timeout=.5)
-            except TimeoutError:
-                pass
 
     @asynccontextmanager
     async def lifespan(app):
@@ -86,18 +73,10 @@ def create_app(access, ledger_path, *, owner_username, audit_path=None, auto_log
         sdk.ORDER_LEDGER = sdk.OrderIntentLedger(ledger_path)
         if audit_path is not None:
             sdk.configure_audit(str(audit_path))
-        if auto_login:
-            if sdk.startup_credentials() is None or sdk.startup_credentials()[0] != owner_username:
-                raise RuntimeError("configured live credentials required")
-        stop = asyncio.Event()
-        recovery = asyncio.create_task(recover(stop)) if auto_login else None
         try:
             yield
         finally:
             sdk.MAINTENANCE.set()
-            stop.set()
-            if recovery is not None:
-                await recovery
             sdk.audit("maintenance_started")
             while not await asyncio.to_thread(sdk.drain_session):
                 sdk.audit("maintenance_drain_pending")
@@ -140,23 +119,22 @@ def create_app(access, ledger_path, *, owner_username, audit_path=None, auto_log
         with sdk.LOCK:
             if sdk.MAINTENANCE.is_set():
                 raise HTTPException(503)
-            if not equal(body.username, owner_username):
-                raise HTTPException(403)
             now = time.monotonic()
             if now-sdk.LAST_LOGIN < 5:
                 raise HTTPException(429)
             sdk.LAST_LOGIN = now
             password = body.password.get_secret_value()
+            broker_password = body.broker_password.get_secret_value()
             s = sdk.SESSION
             if s is not None and s.worker.is_alive():
                 if s.stop.is_set() or s.inflight:
                     raise HTTPException(409)
-                if not s.matches(body.username,password):
+                if not s.matches(body.username,password,body.broker_account,broker_password):
                     raise HTTPException(403)
                 s.last_access = now
             else:
-                s = sdk.SESSION = sdk.Session(body.username,password)
-            del password
+                s = sdk.SESSION = sdk.Session(body.username,password,body.broker_account,broker_password)
+            del password, broker_password
         if not s.ready.wait(60):
             raise HTTPException(503)
         with sdk.LOCK:
@@ -267,9 +245,5 @@ def app_factory():
     path = Path(os.environ["QIHUI_LIVE_INTENT_DB"]).resolve()
     if not path.is_file():
         raise RuntimeError("live intent ledger is missing")
-    if os.environ.get("QIHUI_LIVE_BROKER") != "Y银河期货" or not all(os.environ.get(k) for k in ("QIHUI_LIVE_ACCOUNT","QIHUI_LIVE_PASSWORD")):
-        raise RuntimeError("Galaxy account configuration missing")
     return create_app(os.environ["QIHUI_TRADE_ACCESS_KEY"], path,
-                      owner_username=os.environ["QIHUI_LIVE_TQ_USERNAME"],
-                      audit_path=path.parent/"trade-audit.jsonl",
-                      auto_login=os.environ.get("QIHUI_TRADE_AUTO_LOGIN")=="1")
+                      audit_path=path.parent/"live-trade-audit.jsonl")

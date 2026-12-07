@@ -26,14 +26,11 @@ AUTO_RECOVERY_PAUSED = threading.Event()
 TRADE_MODE = "live"
 
 
-def make_account(mode):
+def make_account(mode, broker_account, broker_password):
     if mode != "live":
         raise ValueError("unsupported trade mode")
     from tqsdk import TqAccount
-    values = [os.environ.get(k, "") for k in ("QIHUI_LIVE_BROKER", "QIHUI_LIVE_ACCOUNT", "QIHUI_LIVE_PASSWORD")]
-    if not all(values) or values[0] != "Y银河期货":
-        raise RuntimeError("Galaxy account configuration missing")
-    return TqAccount(*values)
+    return TqAccount("Y银河期货", broker_account, broker_password)
 
 AUDIT = logging.getLogger("qihui.trade.audit")
 AUDIT.propagate = False
@@ -607,13 +604,14 @@ class FundingPreview:
 
 
 class Session:
-    def __init__(self, username, password, keepalive=False):
-        self.keepalive = keepalive
+    def __init__(self, username, password, broker_account, broker_password):
         self.token = secrets.token_urlsafe(32)
         self.username = username
+        self.broker_account = broker_account
         self.mode = TRADE_MODE
         self.salt = secrets.token_bytes(16)
         self.verifier = self.password_digest(password)
+        self.broker_verifier = self.password_digest(broker_password)
         self.inflight = 0
         self.stop = threading.Event()
         self.ready = threading.Event()
@@ -626,20 +624,23 @@ class Session:
         self.snapshot_monotonic = None
         self.sdk_update_monotonic = None
         self.last_access = time.monotonic()
-        self.worker = threading.Thread(target=self.run, args=(username, password), daemon=True)
+        self.worker = threading.Thread(target=self.run, args=(username, password, broker_password), daemon=True)
         self.worker.start()
 
     def password_digest(self, password):
         return hashlib.scrypt(password.encode('utf-8'), salt=self.salt, n=16384, r=8, p=1)
 
-    def matches(self, username, password):
-        return equal(self.username, username) and hmac.compare_digest(self.verifier, self.password_digest(password))
+    def matches(self, username, password, broker_account, broker_password):
+        return (equal(self.username, username) and equal(self.broker_account, broker_account)
+                and hmac.compare_digest(self.verifier, self.password_digest(password))
+                and hmac.compare_digest(self.broker_verifier, self.password_digest(broker_password)))
 
-    def run(self, username, password):
+    def run(self, username, password, broker_password):
         api = None
         try:
             from tqsdk import TqApi, TqAuth
-            sdk_account = make_account(self.mode)
+            sdk_account = make_account(self.mode, self.broker_account, broker_password)
+            broker_password = None
             api = TqApi(sdk_account, auth=TqAuth(username, password))
             # Private simulation OTG margin preview is not verified for Galaxy.
             # Its existing response stays explicitly unavailable.
@@ -748,7 +749,7 @@ class Session:
                     pass
 
     def ledger_namespace(self):
-        identity = "TqAccount:" + os.environ.get("QIHUI_LIVE_BROKER", "") + ":" + os.environ.get("QIHUI_LIVE_ACCOUNT", "")
+        identity = "TqAccount:Y银河期货:" + self.broker_account
         return hashlib.sha256(identity.encode("utf-8")).hexdigest()
 
     def submit_order(self, api, orders, payload, positions=None):
@@ -844,55 +845,6 @@ def drain_session(timeout=30):
         time.sleep(0.05)
     s.worker.join(max(0.0, deadline - time.monotonic()))
     return not s.worker.is_alive()
-
-
-def startup_credentials():
-    """Explicit opt-in; credentials supplied by private service configuration."""
-    if os.environ.get("QIHUI_TRADE_AUTO_LOGIN", "0") != "1":
-        return None
-    username = os.environ.get("QIHUI_TQ_USERNAME", "")
-    password = os.environ.get("QIHUI_TQ_PASSWORD", "")
-    if not all(0 < len(value) <= 512 for value in (username, password)):
-        raise RuntimeError("automatic login credentials missing or invalid")
-    return username, password
-
-
-def start_configured_session():
-    global SESSION
-    credentials = startup_credentials()
-    if credentials is None:
-        return False
-    with LOCK:
-        if MAINTENANCE.is_set() or AUTO_RECOVERY_PAUSED.is_set() or (SESSION is not None and SESSION.worker.is_alive()):
-            return False
-        SESSION = Session(*credentials, keepalive=True)
-    audit("configured_session_started")
-    return True
-
-
-class RecoverySupervisor:
-    """Retry terminated configured sessions, never replay queued commands."""
-    def __init__(self, minimum=30, maximum=300):
-        self.minimum = minimum
-        self.maximum = maximum
-        self.delay = minimum
-        self.next_attempt = 0.0
-
-    def tick(self, now):
-        if MAINTENANCE.is_set() or AUTO_RECOVERY_PAUSED.is_set():
-            return False
-        with LOCK:
-            s = SESSION
-            if s is not None and s.worker.is_alive():
-                if s.ready.is_set() and not s.stop.is_set():
-                    self.delay = self.minimum
-                return False
-        if now < self.next_attempt:
-            return False
-        self.next_attempt = now + self.delay
-        self.delay = min(self.maximum, self.delay * 2)
-        return start_configured_session()
-
 
 
 if __name__ == "__main__":

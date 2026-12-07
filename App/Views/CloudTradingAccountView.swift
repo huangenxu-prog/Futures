@@ -269,11 +269,13 @@ private final class CloudTradeSession: ObservableObject {
         let key = TradeKeychain.load(address)
         let user = TradeKeychain.load(address, kind: "username")
         let password = TradeKeychain.load(address, kind: "password")
-        guard !key.isEmpty, !user.isEmpty, !password.isEmpty else { return }
+        let brokerAccount = TradeKeychain.load(address, kind: "broker-account")
+        let brokerPassword = TradeKeychain.load(address, kind: "broker-password")
+        guard !key.isEmpty, !user.isEmpty, !password.isEmpty, !brokerAccount.isEmpty, !brokerPassword.isEmpty else { return }
         recovering = true
         retryAfter = Date().addingTimeInterval(20)
         defer { recovering = false }
-        await login(address: address, key: key, username: user, password: password, mode: mode)
+        await login(address: address, key: key, username: user, password: password, brokerAccount: brokerAccount, brokerPassword: brokerPassword, mode: mode)
     }
     @Published private(set) var actionMessage: String?
     private var mutating = false
@@ -327,7 +329,7 @@ private final class CloudTradeSession: ObservableObject {
         config.timeoutIntervalForResource = 85
         return URLSession(configuration: config, delegate: TradeRedirectGuard(), delegateQueue: nil)
     }()
-    func login(address: String, key: String, username: String, password: String, mode: String = "live") async {
+    func login(address: String, key: String, username: String, password: String, brokerAccount: String, brokerPassword: String, mode: String = "live") async {
         guard !busy, !signedIn else { return }
         guard let parts = URLComponents(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
               parts.scheme == "https", parts.host != nil, parts.user == nil, parts.password == nil,
@@ -337,11 +339,13 @@ private final class CloudTradeSession: ObservableObject {
         busy = true; error = nil
         defer { busy = false }
         do {
-            guard mode == expectedMode else { throw CloudTradeError.rejected }
+            guard mode == expectedMode, !brokerAccount.isEmpty, !brokerPassword.isEmpty else { throw CloudTradeError.rejected }
             let previous = TradeKeychain.load(address, kind: "session-live")
             if !previous.isEmpty,
                TradeKeychain.load(address, kind: "username") == username,
-               TradeKeychain.load(address, kind: "password") == password {
+               TradeKeychain.load(address, kind: "password") == password,
+               TradeKeychain.load(address, kind: "broker-account") == brokerAccount,
+               TradeKeychain.load(address, kind: "broker-password") == brokerPassword {
                 do {
                     let started = ProcessInfo.processInfo.systemUptime
                     let reply = try await request(base: url, action: "snapshot", key: key, token: previous, body: nil)
@@ -355,13 +359,15 @@ private final class CloudTradeSession: ObservableObject {
             }
             let started = ProcessInfo.processInfo.systemUptime
             let reply = try await request(base: url, action: "login", key: key, token: nil,
-                                          body: ["username": username, "password": password, "mode": mode])
+                                          body: ["username": username, "password": password, "broker_account": brokerAccount, "broker_password": brokerPassword, "mode": mode])
             guard let session = reply.token, !session.isEmpty, let data = reply.snapshot, accepts(data, mode: mode) else { throw CloudTradeError.rejected }
             install(data, token: session, url: url, address: address, key: key, username: username, requestStarted: started)
             let saved = [
                 TradeKeychain.save(key, address: address),
                 TradeKeychain.save(username, address: address, kind: "username"),
                 TradeKeychain.save(password, address: address, kind: "password"),
+                TradeKeychain.save(brokerAccount, address: address, kind: "broker-account"),
+                TradeKeychain.save(brokerPassword, address: address, kind: "broker-password"),
                 TradeKeychain.save(session, address: address, kind: "session-live")
             ]
             if saved.contains(false) {
@@ -2051,6 +2057,8 @@ struct TradeConnectionFields: View {
     @State private var draftAddress = ""
     @State private var username = ""
     @State private var password = ""
+    @State private var brokerAccount = ""
+    @State private var brokerPassword = ""
     @State private var key = ""
     @State private var message: String?
     var body: some View {
@@ -2069,6 +2077,10 @@ struct TradeConnectionFields: View {
                         TextField("手机号 / 用户名", text: $username)
                         SecureField("快期账户密码", text: $password)
                     }.disabled(session.signedIn || session.busy)
+                    Section("银河期货账户") {
+                        TextField("资金账号", text: $brokerAccount)
+                        SecureField("交易密码", text: $brokerPassword)
+                    }.disabled(session.signedIn || session.busy)
                     Section("交易网关") {
                         TextField("HTTPS 网关地址", text: $draftAddress).keyboardType(.URL)
                         SecureField("网关访问密钥", text: $key)
@@ -2078,16 +2090,16 @@ struct TradeConnectionFields: View {
                             let user = username.trimmingCharacters(in: .whitespacesAndNewlines)
                             session.allowManualLogin()
                             Task {
-                                await session.login(address: target, key: key, username: user, password: password)
+                                await session.login(address: target, key: key, username: user, password: password, brokerAccount: brokerAccount.trimmingCharacters(in: .whitespacesAndNewlines), brokerPassword: brokerPassword)
                                 if session.signedIn {
                                     address = target
                                     message = "账户已连接"
-                                    password = ""; key = ""
+                                    password = ""; brokerPassword = ""; key = ""
                                 }
                             }
-                        }.disabled(draftAddress.isEmpty || username.isEmpty || password.isEmpty || key.isEmpty)
+                        }.disabled(draftAddress.isEmpty || username.isEmpty || password.isEmpty || brokerAccount.isEmpty || brokerPassword.isEmpty || key.isEmpty)
                         Button("清除已保存登录信息", role: .destructive) {
-                            let results = ["gateway", "username", "password", "session", "session-live"].map { TradeKeychain.remove(address, kind: $0) }
+                            let results = ["gateway", "username", "password", "broker-account", "broker-password", "session", "session-live"].map { TradeKeychain.remove(address, kind: $0) }
                             message = results.allSatisfy { $0 } ? "已清除登录信息" : "部分登录信息清除失败"
                             loadSaved()
                         }
@@ -2100,7 +2112,7 @@ struct TradeConnectionFields: View {
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .onAppear { loadSaved() }
-            .onDisappear { password = ""; key = "" }
+            .onDisappear { password = ""; brokerPassword = ""; key = "" }
     }
     private func loadSaved() {
         if address == "https://8.153.96.190" || address == "https://8.153.96.190/" {
@@ -2109,6 +2121,8 @@ struct TradeConnectionFields: View {
         draftAddress = address
         username = TradeKeychain.load(address, kind: "username")
         password = TradeKeychain.load(address, kind: "password")
+        brokerAccount = TradeKeychain.load(address, kind: "broker-account")
+        brokerPassword = TradeKeychain.load(address, kind: "broker-password")
         key = TradeKeychain.load(address)
     }
 }

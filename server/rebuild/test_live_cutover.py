@@ -8,9 +8,6 @@ from server.rebuild.live_cutover import trade_gateway as sdk
 from server.rebuild.live_cutover.production_trade import create_app
 
 def test_galaxy_live_api(monkeypatch,tmp_path):
-    for k,v in {"QIHUI_LIVE_BROKER":"Y银河期货","QIHUI_LIVE_ACCOUNT":"fixture",
-                "QIHUI_LIVE_PASSWORD":"fixture-pass"}.items():
-        monkeypatch.setenv(k,v)
     monkeypatch.setattr(sdk,"SESSION",None)
     monkeypatch.setattr(sdk,"MAINTENANCE",threading.Event())
     monkeypatch.setattr(sdk,"AUTO_RECOVERY_PAUSED",threading.Event())
@@ -48,16 +45,16 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
             calls.append(("close",))
     monkeypatch.setitem(sys.modules,"tqsdk",NS(TqApi=API,TqAccount=lambda *a:a,TqAuth=lambda *a:a))
     key="x"*48
-    app=create_app(key,tmp_path/"live.sqlite3",owner_username="fixture-user")
+    app=create_app(key,tmp_path/"live.sqlite3")
     base="/v1/trade/"
     headers={"X-Qihui-Access":key}
-    creds={"username":"fixture-user","password":"fixture-auth","mode":"live"}
+    creds={"username":"fixture-user","password":"fixture-auth","broker_account":"fixture","broker_password":"fixture-pass","mode":"live"}
     with TestClient(app) as c:
         assert c.get(base+"health").status_code==403
         assert c.get(base+"health",headers=headers).json()["mode"]=="live"
         for mode in ("simulation","live_readonly"):
             assert c.post(base+"login",headers=headers,json=dict(creds,mode=mode)).status_code==400
-        assert c.post(base+"login",headers=headers,json=dict(creds,username="other")).status_code==403
+        assert c.post(base+"login",headers=headers,json={k:v for k,v in creds.items() if k!="broker_password"}).status_code==400
         assert not calls
         login=c.post(base+"login",headers=headers,json=creds)
         assert login.status_code==200, login.text
@@ -68,6 +65,9 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
         assert data["account"]["balance"]==12345.
         assert data["positions"][0]["long"]==2
         auth=dict(headers,Authorization="Bearer "+login.json()["token"])
+        assert sdk.SESSION.matches("fixture-user","fixture-auth","fixture","fixture-pass")
+        assert not sdk.SESSION.matches("fixture-user","fixture-auth","other","fixture-pass")
+        assert not sdk.SESSION.matches("fixture-user","fixture-auth","fixture","wrong")
         req=dict(id="a"*32,symbol="DCE.m2701",direction="BUY",offset="OPEN",quantity=1,price=2000.)
         assert c.post(base+"order",headers=headers,json=req).status_code==401
         assert c.post(base+"order",headers=auth,json=req).status_code==200
@@ -91,14 +91,12 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
 
 def test_live_intent_survives_worker_restart(monkeypatch,tmp_path):
     # No SDK instance: exercise the existing durable replay guard directly.
-    monkeypatch.setenv("QIHUI_LIVE_BROKER","Y银河期货")
-    monkeypatch.setenv("QIHUI_LIVE_ACCOUNT","fixture")
     ledger=sdk.OrderIntentLedger(tmp_path/"live.sqlite3")
     monkeypatch.setattr(sdk,"ORDER_LEDGER",ledger)
     payload=("a"*32,"DCE.m2701","BUY","OPEN",1,2000.)
     def session():
         s=object.__new__(sdk.Session)
-        s.mode="live";s.seen={};s.submitted=set()
+        s.mode="live";s.broker_account="fixture";s.seen={};s.submitted=set()
         return s
     first=session()
     sent=[]
