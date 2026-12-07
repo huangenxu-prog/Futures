@@ -104,6 +104,7 @@ def run(request:Request):
             self.equity=[]
             self.rejected=0
             self.ambiguous=0
+            self.entryBarProtectionTouches=0
             self.marginCalls=0
 
         def index(self):
@@ -219,6 +220,15 @@ def run(request:Request):
         def notify_trade(self,trade):
             if not trade.isclosed: return
             r=self.records[trade.tradeid]
+            # Independently reconcile the reported trade against its actual
+            # executed entry/exit prices and fixed per-side commission.
+            net=float(trade.pnlcomm)
+            fees=float(trade.commission)
+            expected=(r["exit"]-r["entry"])*r["side"]*unit-2*fee
+            if not (math.isfinite(net) and math.isfinite(fees)
+                    and math.isclose(fees,2*fee,rel_tol=1e-9,abs_tol=1e-6)
+                    and math.isclose(net,expected,rel_tol=1e-9,abs_tol=1e-6)):
+                raise RuntimeError("trade P&L does not reconcile with actual broker fills")
             # Native broker supplies realized P&L, commission and actual fills.
             self.trades.append({k:r[k] for k in ("id","side","entryIndex","exitIndex","entry","exit","initialStop","initialTarget","plannedRisk","reason")} |
                                {"net":float(trade.pnlcomm),"fees":float(trade.commission)})
@@ -229,6 +239,15 @@ def run(request:Request):
             self.equity.append(float(self.broker.getvalue()))
             r=self.active
             if r and self.position and not r["closing"] and "entry" in r and i<last:
+                # Report entry-bar OHLC touches that cannot execute under the
+                # current next-bar protection model. Diagnostic only.
+                if i==r["entryIndex"]:
+                    high,low=float(self.data.high[0]),float(self.data.low[0])
+                    stop_hit=low<=r["initialStop"] if r["side"]>0 else high>=r["initialStop"]
+                    target=r["initialTarget"]
+                    target_hit=target is not None and (high>=target if r["side"]>0 else low<=target)
+                    if stop_hit or target_hit:
+                        self.entryBarProtectionTouches+=1
                 # The strategy still decides when to liquidate; the official
                 # commission model defines required margin for actual size.
                 required=self.broker.getcommissioninfo(self.data).getvaluesize(
@@ -249,7 +268,9 @@ def run(request:Request):
     if result.position or result.active is not None:
         raise RuntimeError("backtest ended without flat broker position")
     final=float(broker.getvalue())
-    if not math.isfinite(final) or len(result.equity)!=len(bars)-request.startIndex:
+    if (not math.isfinite(final) or len(result.equity)!=len(bars)-request.startIndex
+            or not all(math.isfinite(value) for value in result.equity)
+            or not math.isclose(result.equity[-1],final,rel_tol=1e-9,abs_tol=1e-6)):
         raise RuntimeError("invalid broker result")
     if not math.isclose(final,p.initial+sum(t["net"] for t in result.trades),rel_tol=1e-9,abs_tol=1e-6):
         raise RuntimeError("realized P&L does not reconcile with broker")
@@ -257,4 +278,8 @@ def run(request:Request):
                 trades=result.trades,equity=result.equity,
                 maxDrawdown=float(result.analyzers.drawdown.get_analysis().max.drawdown)/100,
                 rejected=result.rejected,ambiguous=result.ambiguous,marginCalls=result.marginCalls,
-                note="Backtrader broker: entry on next open; protective orders active on the next bar; final exit at last open; research margin still subject to broker cash constraints.")
+                entryBarProtectionTouches=result.entryBarProtectionTouches,
+                note=("Backtrader broker: entry on next open; protective orders active on the next bar; "
+                      "final exit at last open; research margin still subject to broker cash constraints. "
+                      f"Entry bars touching inactive protection: {result.entryBarProtectionTouches}; "
+                      f"ambiguous stop/target bars: {result.ambiguous}."))
