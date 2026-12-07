@@ -227,3 +227,45 @@ def test_quote_and_catalog_first_failure_retries_without_fixed_delay(monkeypatch
                 raise AssertionError("expected cancellation")
             assert waits == [0., .25]
     asyncio.run(run())
+
+
+def test_live_depth_configuration_respects_sdk_limit(tmp_path, monkeypatch):
+    from market import Config
+    from serial_history import MAX_DEPTH
+    import pytest
+    for k,v in {"QIHUI_REBUILD_KEYS": '[["CZCE.MA701",900]]',
+                "QIHUI_MARKET_ACCESS_KEY": "x"*32,
+                "TQ_AUTH_FILE": str(tmp_path/"auth"),
+                "QIHUI_REBUILD_ARCHIVE": str(tmp_path/"source"),
+                "QIHUI_REBUILD_PILOT_ARCHIVE": str(tmp_path/"pilot")}.items():
+        monkeypatch.setenv(k,v)
+    monkeypatch.setenv("QIHUI_MARKET_LIVE_DEPTH",str(MAX_DEPTH))
+    cfg=Config.from_env()
+    assert cfg.live_depth==MAX_DEPTH
+    monkeypatch.setenv("QIHUI_MARKET_LIVE_DEPTH",str(MAX_DEPTH+1))
+    with pytest.raises(ValueError,match="live Kline depth"):
+        Config.from_env()
+
+
+def test_catalog_refresh_wakes_on_main_roll(monkeypatch):
+    import catalog
+    from types import SimpleNamespace
+    async def run():
+        refresh=asyncio.Event()
+        reports=asyncio.Queue()
+        async def discover(api):
+            return {"CZCE.MA":{}},{"CZCE.MA701":{}}
+        monkeypatch.setattr(catalog,"discover",discover)
+        book=SimpleNamespace(replace=lambda *args: None,fail=lambda *args: None)
+        def send(fn,*args):
+            reports.put_nowait(args)
+        task=asyncio.create_task(catalog.refresh_catalog(None,book,send,refresh_event=refresh))
+        try:
+            await asyncio.wait_for(reports.get(),1)
+            refresh.set()
+            await asyncio.wait_for(reports.get(),1)
+            assert reports.empty()
+        finally:
+            task.cancel()
+            await asyncio.gather(task,return_exceptions=True)
+    asyncio.run(run())
