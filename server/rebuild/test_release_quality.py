@@ -8,6 +8,65 @@ import market
 from catalog import Catalog, exact_row
 
 
+def test_history_rechecks_delivery_after_async_page(tmp_path,monkeypatch):
+    from fastapi.testclient import TestClient
+    from test_serial_history import config, get, SYMBOL, MONTH, YEAR, HEADERS
+    from serial_history import SerialHistory
+    app=market.create_app(config(tmp_path,[900]),start_feed=False)
+    catalog=app.state.catalog
+    calls=[]
+    async def page(self,symbol,period,month,before,count,depth):
+        calls.append((symbol,month))
+        catalog.replace({}, {SYMBOL:{"month":f"{(YEAR+10)%100:02d}01"}})
+        return [dict(time=100,open=1.,high=2.,low=1.,close=2.,volume=1)],"page"
+    monkeypatch.setattr(SerialHistory,"page",page)
+    with TestClient(app) as client:
+        client.portal.call(catalog.replace,{}, {SYMBOL:{"month":MONTH}})
+        response=get(client,900,200,count=1)
+        assert response.status_code==503
+        assert response.json()["detail"]=="history_identity_unverified"
+        assert calls==[(SYMBOL,MONTH)]
+        # A conflicting four-digit alias is rejected even if there is a
+        # complete live page with the requested boundary.
+        client.portal.call(app.state.snapshots.publish,(SYMBOL,900),(
+            dict(time=100,open=1.,high=2.,low=1.,close=2.,volume=1),
+            dict(time=200,open=1.,high=2.,low=1.,close=2.,volume=1)))
+        response=client.get("/v1/history",params=dict(symbol="CZCE.MA"+MONTH,period=900,before=200,count=1),headers=HEADERS)
+        assert response.status_code==503
+        assert response.json()["detail"]=="history_identity_unverified"
+        assert calls==[(SYMBOL,MONTH)]
+
+
+def test_sdk_candle_discrete_fields_not_coerced():
+    class Frame:
+        def __init__(self, rows):
+            self.rows=rows
+        def itertuples(self,index=False):
+            return iter(self.rows)
+    def row(i, ts):
+        return SimpleNamespace(id=i,datetime=ts*1000000000,open=1.,high=2.,low=1.,close=2.,
+                               volume=10,open_oi=12.,close_oi=13.)
+    first=row(1,100)
+    for field,value in (("id",True),("id","2"),("datetime",None),
+                        ("datetime",200000000000.5),("volume",True),
+                        ("volume","10"),("close",None),("close","2")):
+        invalid=row(2,200)
+        setattr(invalid,field,value)
+        assert not market.convert(Frame([first,invalid]))
+    for value in (True,12.5,"12",None,float("nan"),-1):
+        current=row(2,200)
+        current.open_oi=value
+        bars=market.convert(Frame([first,current]))
+        assert len(bars)==2 and "openInterest" not in bars[-1]
+        assert bars[-1]["closeInterest"]==13
+    assert not market.convert(Frame([row(-1,100)]))
+    # NaN leading SDK padding and real session gaps remain supported.
+    pad=row(-1,0)
+    pad.open=float("nan")
+    bars=market.convert(Frame([pad,first,row(2,90000)]))
+    assert [b["time"] for b in bars]==[100,90000]
+
+
 def test_invalidation_after_cold_wait(tmp_path, monkeypatch):
     async def run():
         key = ("DCE.m2701", 900)

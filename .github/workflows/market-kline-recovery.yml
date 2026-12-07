@@ -2,7 +2,7 @@ name: Market Kline Recovery
 on:
   push:
     branches: [rebuild/pinets-pilot]
-    paths: ['server/rebuild/market.py', 'server/rebuild/quotes.py', 'server/rebuild/catalog.py', 'server/rebuild/test_market_switches.py', 'server/rebuild/test_market_kline_recovery.py', 'docs/ops/market_kline_recovery_candidate.py', '.github/workflows/market-kline-recovery.yml']
+    paths: ['server/rebuild/market.py', 'server/rebuild/quotes.py', 'server/rebuild/catalog.py', 'server/rebuild/test_market_switches.py', 'server/rebuild/test_market_kline_recovery.py', 'server/rebuild/test_release_quality.py', 'server/rebuild/test_serial_history.py', 'docs/ops/market_kline_recovery_candidate.py', '.github/workflows/market-kline-recovery.yml']
   workflow_dispatch:
 jobs:
   recovery:
@@ -14,7 +14,7 @@ jobs:
           python-version: '3.11'
       - run: pip install -r server/rebuild/requirements.txt -r server/rebuild/requirements-backtest.txt pytest httpx
       - name: Verify canonical market
-        run: python -m pytest -q server/rebuild/test_market_kline_recovery.py server/rebuild/test_market.py server/rebuild/test_market_switches.py server/rebuild/test_serial_history.py
+        run: python -m pytest -q server/rebuild/test_market_kline_recovery.py server/rebuild/test_market.py server/rebuild/test_market_switches.py server/rebuild/test_serial_history.py server/rebuild/test_release_quality.py
       - name: Verify production-derived candidate
         run: |
           tmp="$(mktemp -d)"

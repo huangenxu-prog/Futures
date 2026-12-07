@@ -16,6 +16,7 @@ import time
 from contextlib import asynccontextmanager, closing
 from dataclasses import dataclass
 from pathlib import Path
+from numbers import Real
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.sse import EventSourceResponse, ServerSentEvent
@@ -88,18 +89,29 @@ class Config:
                    serial_history=os.environ.get("QIHUI_REBUILD_SERIAL_HISTORY") == "1",
                    live_depth=int(os.environ.get("QIHUI_MARKET_LIVE_DEPTH", "1200")))
 
+def sdk_finite(value):
+    # Accept Python/numpy real numbers, not strings, booleans, or NA.
+    if isinstance(value, bool) or not isinstance(value, Real):
+        return False
+    try:
+        return math.isfinite(value)
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
 def convert(serial):
     """Reject interior gaps, duplicate times and incomplete SDK windows."""
     result = []
     last_id = None
     for row in serial.itertuples(index=False):
         values = (row.datetime, row.id, row.open, row.high, row.low, row.close, row.volume)
-        if not all(math.isfinite(float(v)) for v in values) or row.datetime <= 0:
+        if not all(sdk_finite(v) for v in values) or row.datetime <= 0:
             if result:
                 return ()
             continue
         ident, ts = int(row.id), int(row.datetime) // 1_000_000_000
-        if (ts <= 0 or ident != row.id or row.volume < 0 or int(row.volume) != row.volume
+        if (ts <= 0 or int(row.datetime) != row.datetime or ident < 0 or ident != row.id
+                or row.volume < 0 or int(row.volume) != row.volume
                 or row.high < max(row.open, row.close) or row.low > min(row.open, row.close)
                 or (last_id is not None and
                     (ident != last_id + 1 or ts <= result[-1]["time"]))):
@@ -108,7 +120,7 @@ def convert(serial):
                    low=float(row.low), close=float(row.close), volume=int(row.volume))
         for name, source in (("openInterest", "open_oi"), ("closeInterest", "close_oi")):
             v = getattr(row, source, None)
-            if v is not None and math.isfinite(float(v)) and v >= 0:
+            if sdk_finite(v) and v >= 0 and int(v) == v:
                 bar[name] = int(v)
         last_id = ident
         result.append(bar)
