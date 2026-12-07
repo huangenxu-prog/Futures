@@ -49,9 +49,34 @@ enum PineBacktestSignals {
                 }
             }
             guard sameDecision && sameStop else {
-                throw FormulaFailure("历史信号随后续K线变化，存在重绘或数据依赖风险（样本\\(i+1)）")
+                throw FormulaFailure("历史信号随后续K线变化，存在重绘或数据依赖风险（样本\(i+1)）")
             }
         }
+    }
+
+    static func auditedSignals(request:PineRuntimeRequest,startIndex:Int,
+                               assetDirectory:URL?=nil,
+                               map:([FormulaOutput],Int) throws -> [BacktestSignal]) async throws -> [BacktestSignal] {
+        func evaluate(_ input:PineRuntimeRequest) async throws -> [BacktestSignal] {
+            try Task.checkCancellation()
+            let frame=try await PineFormulaRuntime(assetDirectory:assetDirectory).evaluate(input)
+            let output=try outputs(frame:frame,timestamps:input.bars.map(\.openTime))
+            return try map(output,input.bars.count)
+        }
+        let full=try await evaluate(request)
+        guard full.count==request.bars.count,startIndex>=0,startIndex<full.count-1 else {
+            throw FormulaFailure("回测因果校验样本无效")
+        }
+        let checkpoints=Set([startIndex+1,(startIndex+full.count)/2]).sorted()
+        for count in checkpoints where count<full.count {
+            let input=PineRuntimeRequest(source:request.source,symbol:request.symbol,
+                timeframe:request.timeframe,bars:Array(request.bars.prefix(count)),
+                inputJSON:request.inputJSON,symbolInfo:request.symbolInfo)
+            let prefix=try await evaluate(input)
+            guard prefix.count==count else {throw FormulaFailure("回测因果校验长度不一致")}
+            try verifyPrefix(full:full,prefix:prefix,startIndex:startIndex)
+        }
+        return full
     }
 
     static func defaultSignals(_ closes:[Double]) throws -> [BacktestSignal] {
