@@ -105,9 +105,7 @@ private final class CloudTradeSession: ObservableObject {
     private var manualLogout = false
     func allowManualLogin() { manualLogout = false; loginRejected = false }
     private var feedbackScope: TradeFeedbackScope?
-    private var awaitingCancelID: String?
-    private var trackedOrderID: String?
-    private var trackedFeedbackKey: String?
+    private var feedbackTracker = TradeFeedbackTracker()
     private var feedbackTask: Task<Void, Never>?
     @Published private(set) var successNotice = false
     private func showFeedback(_ message: String, transient: Bool = false, notice: Bool = false) {
@@ -123,22 +121,17 @@ private final class CloudTradeSession: ObservableObject {
         }
     }
     private func reconcile(_ data: CloudSnapshot) {
-        if let id = awaitingCancelID, let order = data.orders?.first(where: { $0.id == id }), order.terminal {
-            awaitingCancelID = nil
-            showFeedback(order.feedback_text, transient: order.feedback_notice, notice: order.feedback_notice)
-        }
-        guard let id = trackedOrderID,
-              let order = data.orders?.first(where: { $0.id == id }),
-              trackedFeedbackKey != order.feedback_key else { return }
-        trackedFeedbackKey = order.feedback_key
-        if order.terminal { trackedOrderID = nil }
+        let updates = feedbackTracker.reconcile(data.orders ?? [])
+        // Keep the existing single notice. Prefer a terminal update, then the
+        // server's newest-first order. All orders remain in the account list.
+        guard let order = updates.first(where: { $0.terminal }) ?? updates.first else { return }
         showFeedback(order.feedback_text, transient: order.feedback_notice, notice: order.feedback_notice)
     }
     private func install(_ data: CloudSnapshot, token: String, url: URL, address: String, record: TradeSavedLogin) {
         let scope = TradeFeedbackScope(endpoint: url, record: record)
         if feedbackScope != scope {
-            feedbackTask?.cancel(); actionMessage = nil; successNotice = false; awaitingCancelID = nil
-            trackedOrderID = nil; trackedFeedbackKey = nil
+            feedbackTask?.cancel(); actionMessage = nil; successNotice = false
+            feedbackTracker = TradeFeedbackTracker()
         }
         feedbackScope = scope
         self.token = token; endpoint = url; accessKey = record.key; activeAddress = address
@@ -205,20 +198,20 @@ private final class CloudTradeSession: ObservableObject {
         let current = generation
         mutating = true; busy = true
         defer { mutating = false; busy = false }
-        trackedOrderID = draft.order_id; trackedFeedbackKey = nil
+        feedbackTracker.trackOrder(draft.order_id)
         showFeedback("正在提交委托")
         do {
             let reply = try await request(base: url, action: .confirm, key: accessKey, token: token,
                                           body: TradeWireV1.confirm(draft.id))
             guard generation == current, signedIn else { return }
-            if trackedFeedbackKey == nil {
+            if feedbackTracker.waitingForOrderFeedback(draft.order_id) {
                 showFeedback(reply.message ?? "网关已接收指令，等待SDK回报")
             }
         } catch {
             guard generation == current, signedIn else { return }
             // An HTTP failure must not overwrite a newer authoritative
             // order-stream result that has already been displayed.
-            if trackedOrderID == draft.order_id && trackedFeedbackKey == nil {
+            if feedbackTracker.waitingForOrderFeedback(draft.order_id) {
                 showFeedback("提交结果未确认，请查看委托列表，勿重复下单。编号：" + draft.order_id)
             }
             if let failure = error as? CloudTradeError, case .expired = failure {
@@ -231,16 +224,16 @@ private final class CloudTradeSession: ObservableObject {
         let current = generation
         mutating = true; busy = true
         defer { mutating = false; busy = false }
-        awaitingCancelID = id
+        feedbackTracker.trackCancel(id)
         do {
             let reply = try await request(base: url, action: .cancel, key: accessKey, token: token, body: TradeWireV1.cancel(id))
             guard generation == current, signedIn else { return }
-            if awaitingCancelID == id {
+            if feedbackTracker.waitingForCancel(id) {
                 showFeedback(reply.message ?? "网关已接收撤单指令，等待SDK回报")
             }
         } catch {
             guard generation == current, signedIn else { return }
-            if awaitingCancelID == id {
+            if feedbackTracker.waitingForCancel(id) {
                 showFeedback("撤单结果未确认，请核对委托状态")
             }
             if let failure = error as? CloudTradeError, case .expired = failure {
@@ -410,7 +403,8 @@ private final class CloudTradeSession: ObservableObject {
             if !stored { stored = TradeKeychain.clear(activeAddress) }
         }
         generation = UUID(); snapshot = nil; signedIn = false; latencyMS = nil
-        feedbackTask?.cancel(); actionMessage = nil; successNotice = false; trackedOrderID = nil; trackedFeedbackKey = nil; awaitingCancelID = nil
+        feedbackTask?.cancel(); actionMessage = nil; successNotice = false
+        feedbackTracker = TradeFeedbackTracker()
         feedbackScope = nil
         token = nil; endpoint = nil; accessKey = ""; error = nil
         defer { busy = false }

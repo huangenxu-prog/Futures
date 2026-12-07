@@ -90,6 +90,27 @@ import Foundation
         let other = TradeSavedLogin(key:"fixture-key",username:"fixture-user",password:"fixture-auth",brokerAccount:"other",brokerPassword:"fixture-trade")
         precondition(scope != TradeFeedbackScope(endpoint:url,record:other))
         precondition(scope != TradeFeedbackScope(endpoint:URL(string:"https://other.example")!,record:credentials))
+        // Independent tracking across overlapping orders and cancellations.
+        func feedbackRow(_ id: String, _ key: String, terminal: Bool = false) throws -> CloudSnapshot.Order {
+            var row = order
+            row["id"] = id; row["feedback_key"] = key; row["terminal"] = terminal
+            return try decoder.decode(CloudSnapshot.Order.self, from: JSONSerialization.data(withJSONObject: row))
+        }
+        let a = try feedbackRow("a","a1")
+        let b = try feedbackRow("b","b1")
+        let aDone = try feedbackRow("a","a2",terminal:true)
+        let bDone = try feedbackRow("b","b2",terminal:true)
+        var tracker = TradeFeedbackTracker()
+        tracker.trackOrder("a"); tracker.trackOrder("b")
+        precondition(tracker.waitingForOrderFeedback("a") && tracker.waitingForOrderFeedback("b"))
+        precondition(tracker.reconcile([a,b]).map { $0.id } == ["a","b"])
+        precondition(!tracker.waitingForOrderFeedback("a") && !tracker.waitingForOrderFeedback("b"))
+        precondition(tracker.reconcile([a,b]).isEmpty)
+        tracker.trackCancel("a"); tracker.trackCancel("b")
+        precondition(tracker.reconcile([aDone,b]).map { $0.id } == ["a"])
+        precondition(!tracker.waitingForCancel("a") && tracker.waitingForCancel("b"))
+        precondition(tracker.reconcile([aDone,bDone]).map { $0.id } == ["b"])
+        precondition(!tracker.waitingForCancel("b") && tracker.reconcile([aDone,bDone]).isEmpty)
         var retry = TradeReconnectBackoff()
         let delays = [0.0,0.25,0.5,1,2,4,8,8]
         for (i,expected) in delays.enumerated() {

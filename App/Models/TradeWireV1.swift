@@ -147,6 +147,43 @@ struct TradeFeedbackScope: Equatable {
     }
 }
 
+/// Tracks user-initiated actions by server order ID. Does not submit orders.
+struct TradeFeedbackTracker {
+    private var orders: Set<String> = []
+    private var feedbackKeys: [String: String] = [:]
+    private var cancellations: Set<String> = []
+
+    mutating func trackOrder(_ id: String) {
+        if orders.insert(id).inserted { feedbackKeys.removeValue(forKey: id) }
+    }
+
+    mutating func trackCancel(_ id: String) { cancellations.insert(id) }
+
+    func waitingForOrderFeedback(_ id: String) -> Bool {
+        orders.contains(id) && feedbackKeys[id] == nil
+    }
+
+    func waitingForCancel(_ id: String) -> Bool { cancellations.contains(id) }
+
+    mutating func reconcile(_ rows: [CloudSnapshot.Order]) -> [CloudSnapshot.Order] {
+        var updates: [CloudSnapshot.Order] = []
+        for row in rows {
+            let cancelFinished = row.terminal && cancellations.remove(row.id) != nil
+            let orderChanged = orders.contains(row.id) && feedbackKeys[row.id] != row.feedback_key
+            if orderChanged {
+                if row.terminal {
+                    orders.remove(row.id)
+                    feedbackKeys.removeValue(forKey: row.id)
+                } else {
+                    feedbackKeys[row.id] = row.feedback_key
+                }
+            }
+            if cancelFinished || orderChanged { updates.append(row) }
+        }
+        return updates
+    }
+}
+
 enum TradeRoute: String {
     case login, logout, snapshot, ticket, prepare, confirm, cancel
     case priceStep = "price_step"
