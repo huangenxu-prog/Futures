@@ -149,20 +149,24 @@ struct ImmersiveDetailControls {
                 .immersiveGlass()
                 HStack(spacing: 0) {
                     Button(action: onOptions) {
-                        HStack(spacing: 4) {
-                            Text("期权").font(.system(size: 13))
-                            Image(systemName: "chevron.down").font(.system(size: 10))
-                        }.frame(maxWidth: .infinity).frame(height: 42)
+                        Text("期权").font(.system(size: 13))
+                            .foregroundStyle(ImmersivePalette.ink)
+                            .frame(maxWidth: .infinity).frame(height: 42)
                             .contentShape(Rectangle())
                     }.disabled(!contractReady).accessibilityLabel("期权")
                     separator
-                    Button(action: onTrade) { icon("arrow.left.arrow.right") }
+                    Button(action: onTrade) {
+                        Text("交易").font(.system(size: 13))
+                            .foregroundStyle(ImmersivePalette.ink)
+                            .frame(maxWidth: .infinity).frame(height: 42)
+                            .contentShape(Rectangle())
+                    }
                         .disabled(!contractReady)
                         .accessibilityLabel("进入交易")
                 }
                 .buttonStyle(.plain)
                 .padding(.horizontal, 5)
-                .frame(width: max(0, (geo.size.width - 16) * 0.46))
+                .frame(width: max(0, (geo.size.width - 16) * 0.40))
                 .immersiveGlass()
             }
         }
