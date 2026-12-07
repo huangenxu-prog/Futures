@@ -129,10 +129,12 @@ class VerifiedWindows:
             raise ValueError("insufficient_verified_window")
         # Last SDK candle is potentially forming, so keep its boundary in
         # metadata but persist only completed predecessors.
+        # Serialize before acquiring the SQLite write lock; readers still see
+        # the old complete window until the atomic replacement commits.
+        records = [(*key,b["time"],json.dumps(b,separators=(",",":"),allow_nan=False)) for b in bars[:-1]]
         with closing(sqlite3.connect(self.path,timeout=2)) as conn,conn:
             conn.execute("DELETE FROM serial_bars WHERE identity=? AND period=?",key)
-            conn.executemany("INSERT INTO serial_bars VALUES(?,?,?,?)",
-                [(*key,b["time"],json.dumps(b,separators=(",",":"),allow_nan=False)) for b in bars[:-1]])
+            conn.executemany("INSERT INTO serial_bars VALUES(?,?,?,?)",records)
             conn.execute("INSERT INTO serial_windows VALUES(?,?,?,?,?,?,?) "
                 "ON CONFLICT(identity,period) DO UPDATE SET oldest=excluded.oldest,"
                 "newest=excluded.newest,requested=excluded.requested,"
@@ -155,7 +157,9 @@ class VerifiedWindows:
                 # A previous source-window boundary is not evidence of a
                 # complete exchange archive. Do not jump a missing interval.
                 return ([], "source_window_start") if observed_end else None
-            if before > newest and not fresh:
+            if before > newest:
+                # Even a freshly fetched SDK window cannot prove continuity
+                # beyond its observed last candle.
                 return None
             rows = conn.execute("SELECT body FROM serial_bars WHERE identity=? AND period=? "
                 "AND ts<? ORDER BY ts DESC LIMIT ?",(*key,before,count)).fetchall()
@@ -211,7 +215,9 @@ class SerialHistory:
     async def page(self,symbol,period,month,before,count,depth):
         identity,_=identity_for(symbol,month)
         key=identity,period
-        requested=max(CHART_DEPTH,min(MAX_DEPTH,depth))
+        # One SDK row is potentially forming and is excluded from storage.
+        # Honor the requested page size as well as the requested history depth.
+        requested=min(MAX_DEPTH,max(CHART_DEPTH,depth,count+1))
         found=await asyncio.to_thread(self.cache.read,key,before,count,requested)
         if found is not None:
             return found
