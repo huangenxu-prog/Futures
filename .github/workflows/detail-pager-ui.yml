@@ -14,7 +14,7 @@ jobs:
   simulator:
     if: github.ref == 'refs/heads/rebuild/pinets-pilot'
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -35,9 +35,17 @@ jobs:
           xcrun simctl bootstatus "$udid" -b
           args=(-project Futures.xcodeproj -scheme Futures -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO INFOPLIST_KEY_QIHUI_API_BASE_URL=https://127.0.0.1:1)
           xcodebuild build-for-testing "${args[@]}"
-          for method in testImmersiveSharedEntries testImmersiveFavoriteReorder testImmersiveDrawingPinch testDeliberateVerticalPagingOnly testChartInputAndPaging testHomeEntriesAndImmediateSheet; do
-            xcodebuild test-without-building "${args[@]}" "-only-testing:DetailPagerUITests/DetailPagerUITests/$method" -resultBundlePath "$method.xcresult"
+          failed=()
+          for method in testImmersiveSharedEntries testImmersiveNativeReturnAndBadge testImmersiveFavoriteReorder testImmersiveDrawingPinch testDeliberateVerticalPagingOnly testChartInputAndPaging testHomeEntriesAndImmediateSheet; do
+            if ! xcodebuild test-without-building "${args[@]}" "-only-testing:DetailPagerUITests/DetailPagerUITests/$method" -resultBundlePath "$method.xcresult"; then
+              failed+=("$method")
+              echo "::error::Detail pager regression failed: $method"
+            fi
           done
+          if (( ${#failed[@]} )); then
+            printf 'Failed detail pager tests: %s\n' "${failed[*]}"
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

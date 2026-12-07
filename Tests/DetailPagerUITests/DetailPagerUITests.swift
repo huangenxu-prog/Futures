@@ -25,6 +25,25 @@ final class DetailPagerUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
     }
 
+    private func requireDetailTitle(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
+        let title = app.buttons["detail.contract." + id]
+        let found = title.waitForExistence(timeout: 8)
+        if !found {
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "Missing detail title: " + id
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            let tree = app.debugDescription
+            let hierarchy = XCTAttachment(string: tree)
+            hierarchy.name = "Accessibility hierarchy: " + id
+            hierarchy.lifetime = .keepAlways
+            add(hierarchy)
+            print("DETAIL_TITLE_MISSING id=\(id) viewport=\(element("detail.viewport").exists) home=\(element("immersive.home.list").exists)")
+            print(tree)
+        }
+        XCTAssertTrue(found, "Missing exact contract detail button: " + id, file: file, line: line)
+    }
+
     private func verify(_ index: Int, file: StaticString = #filePath, line: UInt = #line) {
         let title = app.buttons["detail.contract." + ids[index]]
         XCTAssertTrue(title.exists || title.waitForExistence(timeout: 5), "Wrong contract", file: file, line: line)
@@ -68,9 +87,10 @@ final class DetailPagerUITests: XCTestCase {
         // Use the explicit row identity; grouped sections may be represented as cells.
         let row = element("immersive.home.CZCE.SR")
         XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.isHittable)
         row.tap()
         let title = app.buttons["detail.contract.CZCE.SR"]
-        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        requireDetailTitle("CZCE.SR")
         XCTAssertTrue(app.buttons["展开行情明细"].exists)
         app.buttons["展开行情明细"].tap()
         XCTAssertTrue(app.buttons["收起行情明细"].exists)
@@ -111,7 +131,7 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 8))
         row.tap()
         let title = app.buttons["detail.contract.CZCE.SR"]
-        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        requireDetailTitle("CZCE.SR")
         drag(0.20, 0.45, to: 0.60, 0.45)
         XCTAssertTrue(title.exists, "Interior chart pan must not return")
         drag(0.04, 0.45, to: 0.25, 0.45)
