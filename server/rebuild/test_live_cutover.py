@@ -579,6 +579,42 @@ def test_native_trade_sse_wire_and_update_delivery(monkeypatch,tmp_path):
     asyncio.run(exercise("snapshot"))
     asyncio.run(exercise("ticket"))
 
+    async def invalidate_during_read(kind, reason):
+        s.token="fixture-token"
+        s.closing=False
+        original=asyncio.to_thread
+        observed=[]
+        async def rotate_after_read(fn,*args,**kwargs):
+            payload=await original(fn,*args,**kwargs)
+            if isinstance(payload,dict) and kind in payload:
+                observed.append(kind)
+                with sdk.LOCK:
+                    if reason=="rotation":
+                        s.token="replacement-token"
+                    else:
+                        s.closing=True
+                s.notify_updates()
+            return payload
+        try:
+            with monkeypatch.context() as patch:
+                patch.setattr(asyncio,"to_thread",rotate_after_read)
+                async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url="http://test") as client:
+                    path="/v1/trade/stream/"+kind
+                    fields=dict(symbol="DCE.m2701",price_mode="opponent",limit_price="",quantity="1",
+                                holding_side="",change_basis="settlement")
+                    call=client.get(path,headers=headers) if kind=="snapshot" else client.post(path,headers=headers,json=fields)
+                    reply=await asyncio.wait_for(call,timeout=3)
+                    assert reply.status_code==200
+                    assert observed==[kind]
+                    assert not any(line.startswith("data:") for line in reply.text.splitlines())
+                    assert not s.subscribers
+        finally:
+            s.closing=False
+            s.token="fixture-token"
+    for kind in ("snapshot","ticket"):
+        for reason in ("rotation","logout"):
+            asyncio.run(invalidate_during_read(kind,reason))
+
 
 def test_audit_queue_flushes_on_close(tmp_path):
     import json

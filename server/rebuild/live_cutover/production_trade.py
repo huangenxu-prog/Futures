@@ -247,6 +247,12 @@ def create_app(access, ledger_path, *, audit_path=None):
                     if exc.status_code in (401,403,503):
                         return
                     raise
+                # Reading on the worker can suspend across logout or token
+                # rotation. Revalidate before publishing any resulting frame.
+                with sdk.LOCK:
+                    if (session is not sdk.SESSION or session.stop.is_set() or getattr(session,"closing",False)
+                            or not equal(authorization,"Bearer "+session.token)):
+                        return
                 # Timestamp ages are diagnostics, not changes in broker data.
                 comparable=payload
                 if snapshot:
