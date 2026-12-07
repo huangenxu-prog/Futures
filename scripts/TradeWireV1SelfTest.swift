@@ -83,6 +83,22 @@ import Foundation
         let fields = TradeWireV1.login(credentials)
         precondition(Set(fields.keys) == Set(["username","password","broker_account","broker_password","mode"]))
         precondition(fields["broker_account"] == "fixture-account" && fields["mode"] == "live")
+        var retry = TradeReconnectBackoff()
+        let delays = [0.0,0.25,0.5,1,2,4,8,8]
+        for (i,expected) in delays.enumerated() {
+            retry.begin(now: Double(i))
+            // A short-lived stream with one initial frame is not stable.
+            retry.delivered()
+            precondition(retry.failureDelay(now: Double(i)+0.1)==expected)
+        }
+        retry.begin(now: 20)
+        retry.delivered()
+        precondition(retry.failureDelay(now:26)==0)
+        retry.begin(now:27)
+        precondition(retry.failureDelay(now:27)==0.25)
+        var independent = TradeReconnectBackoff()
+        independent.begin(now:28)
+        precondition(independent.failureDelay(now:28)==0)
         print("TRADE_CLIENT_V1_CONTRACT_OK")
     }
 }
