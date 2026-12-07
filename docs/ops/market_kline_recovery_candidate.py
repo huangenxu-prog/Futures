@@ -808,8 +808,11 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
         return dict(payload(symbol, period, rows[-count:]), source="live")
 
     @app.get("/v1/history", dependencies=[Depends(authorize)])
-    async def history(symbol: str, period: int, before: int = Query(gt=0),
+    async def history(symbol: str, period: int, request: Request, before: int = Query(gt=0),
                       count: int = Query(300, ge=1, le=10000), depth: int = Query(1100, ge=1, le=10000)):
+        return await until_disconnect(request, history_page(symbol,period,before,count,depth))
+
+    async def history_page(symbol,period,before,count,depth):
         key = key_for(symbol, period)
         # Prefer a complete page from the current official SDK serial.
         # A requested boundary must actually belong to that serial.
