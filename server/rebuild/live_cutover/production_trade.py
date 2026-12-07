@@ -140,17 +140,8 @@ def create_app(access, ledger_path, *, audit_path=None):
             reuse = active and s.matches(body.username,password,body.broker_account,broker_password)
             if s is not None and not reuse and s.worker.is_alive():
                 sdk.close_session(s)
-            with sdk.IDLE:
-                if sdk.MAINTENANCE.is_set():
-                    raise HTTPException(503)
-                if reuse:
-                    # Rotate the HTTP token only after already admitted calls.
-                    sdk.IDLE.wait_for(lambda: not s.inflight or s.stop.is_set())
-                else:
-                    s = sdk.SESSION = sdk.Session(body.username,password,body.broker_account,broker_password)
-                del password,broker_password
-            s.ready.wait()
-            with sdk.LOCK:
+            def issue_token():
+                # Caller holds the admission lock for the complete transition.
                 if sdk.MAINTENANCE.is_set() or s is not sdk.SESSION or s.stop.is_set() or s.closing:
                     raise HTTPException(503)
                 data = current(s)
@@ -160,6 +151,20 @@ def create_app(access, ledger_path, *, audit_path=None):
                 s.last_access = time.monotonic()
                 sdk.AUTO_RECOVERY_PAUSED.clear()
                 return {"token":s.token,"snapshot":data}
+
+            with sdk.IDLE:
+                if sdk.MAINTENANCE.is_set():
+                    raise HTTPException(503)
+                if not reuse:
+                    s = sdk.SESSION = sdk.Session(body.username,password,body.broker_account,broker_password)
+                del password,broker_password
+            s.ready.wait()
+            with sdk.IDLE:
+                if reuse:
+                    # Keep the zero-inflight predicate and token rotation in
+                    # the same lock acquisition. No old request can slip in.
+                    sdk.IDLE.wait_for(lambda: not s.inflight or s.stop.is_set())
+                return issue_token()
 
     @app.get("/v1/trade/snapshot")
     def snapshot(authorization: str = Header(default="")):
