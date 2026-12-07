@@ -7,15 +7,6 @@ on:
         description: 'Optional isolated HTTPS gateway origin; blank keeps project default'
         required: false
         type: string
-  push:
-    branches: [rebuild/pinets-pilot]
-    paths:
-      - '.github/workflows/ios-device-ipa.yml'
-      - 'App/**'
-      - 'ChartAssets/**'
-      - 'Vendor/**'
-      - 'scripts/**'
-      - 'project.yml'
 
 # A newer commit supersedes older builds of the same branch and workflow.
 concurrency:
@@ -24,6 +15,7 @@ concurrency:
 
 jobs:
   build-unsigned-ipa:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/rebuild/pinets-pilot'
     runs-on: macos-26
     steps:
       - name: Checkout
