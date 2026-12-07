@@ -64,6 +64,23 @@ struct KlineStartupMergeSelfTest {
         precondition(MarketLastDisplay.value(quote:3325,candle:3316)==3325)
         precondition(MarketLastDisplay.value(quote:3324,candle:3319)==3324)
         precondition(MarketLastDisplay.value(quote:nil,candle:3316)==3316)
+        func candle(_ time:Int64, open:Double=1, high:Double=2, low:Double=0, close:Double=1, volume:Int64=1)->MarketBar {
+            MarketBar(time:time,open:open,high:high,low:low,close:close,preSettlement:nil,volume:volume)
+        }
+        let bars=[candle(10),candle(20)]
+        precondition(KlineStartupMerge.validHTTPWindow(bars,count:2,before:21))
+        precondition(!KlineStartupMerge.validHTTPWindow(bars,count:1))
+        precondition(!KlineStartupMerge.validHTTPWindow(bars,count:2,before:20))
+        precondition(!KlineStartupMerge.validHTTPWindow([bars[1],bars[0]],count:2))
+        precondition(!KlineStartupMerge.validHTTPWindow([bars[0],bars[0]],count:2))
+        precondition(!KlineStartupMerge.validHTTPWindow([],count:2))
+        precondition(KlineStartupMerge.validHTTPWindow([],count:2,allowEmpty:true))
+        precondition(!KlineStartupMerge.validHTTPWindow([candle(0)],count:1))
+        precondition(!KlineStartupMerge.validBar(candle(10,high:0)))
+        precondition(!KlineStartupMerge.validBar(candle(10,low:2)))
+        precondition(!KlineStartupMerge.validBar(candle(10,volume:-1)))
+        precondition(!KlineStartupMerge.validBar(candle(10,close:.infinity)))
+        precondition(KlineStartupMerge.validBar(candle(10,open:-3,high:-1,low:-5,close:-2)))
         print("SSE authoritative full/tail window and quote display checks OK")
     }
 }
