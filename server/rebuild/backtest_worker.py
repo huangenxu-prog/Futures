@@ -3,14 +3,17 @@ import json
 import sys
 from ohlc_backtest import Request, run
 
+MAX_BODY=32*1024*1024  # keep aligned with authenticated HTTP transport
+
 def main():
     try:
-        data=sys.stdin.buffer.read(8*1024*1024+1)
-        if len(data)>8*1024*1024:
+        data=sys.stdin.buffer.read(MAX_BODY+1)
+        if len(data)>MAX_BODY:
             raise ValueError("oversize")
         request=Request.model_validate_json(data)
         result=run(request)
-        sys.stdout.write(json.dumps(result,ensure_ascii=False,allow_nan=False))
+        for chunk in json.JSONEncoder(ensure_ascii=False,allow_nan=False,separators=(",",":")).iterencode(result):
+            sys.stdout.write(chunk)
     except Exception as exc:
         sys.stderr.write(type(exc).__name__+"\n")
         raise SystemExit(1) from None
