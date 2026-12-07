@@ -13,6 +13,9 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install -r server/rebuild/requirements.txt -r server/rebuild/requirements-backtest.txt pytest httpx
+      - name: Verify complete staged production dependency group
+        if: github.ref == 'refs/heads/rebuild/pinets-pilot'
+        run: python server/rebuild/ops/verify_staging.py . server/rebuild/ops/phase19-staging-manifest.json
       - name: Verify current gateway contracts and retired entrypoints
         run: |
           python -m pytest -q server/rebuild
