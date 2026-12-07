@@ -39,6 +39,7 @@ private struct KlineResponse: Decodable {
     let period: Int?
     let bars: [MarketBar]
     let source: String?
+    let history_status: String?
 }
 
 enum MarketDataError: LocalizedError {
@@ -449,13 +450,22 @@ enum MarketDataService {
         symbol: String, period: Int, before: Int64,
         count: Int = 300, depth: Int = 1100
     ) async throws -> [MarketBar] {
+        let page = try await historyPage(symbol:symbol,period:period,before:before,count:count,depth:depth)
+        // Chart callers retain their existing nonempty page contract.
+        guard !page.bars.isEmpty else { throw MarketDataError.noData }
+        return page.bars
+    }
+
+    private static func historyPage(symbol:String,period:Int,before:Int64,
+                                    count:Int,depth:Int) async throws -> KlineResponse {
+        guard count>0,depth>0 else {throw MarketDataError.invalidResponse}
         let url = try baseURL().appendingPathComponent("v1/history")
             .appending(queryItems: [
                 URLQueryItem(name: "symbol", value: symbol),
                 URLQueryItem(name: "period", value: String(period)),
                 URLQueryItem(name: "before", value: String(before)),
-                URLQueryItem(name: "count", value: String(min(300, max(5, count)))),
-                URLQueryItem(name: "depth", value: String(min(8964, max(500, depth))))
+                URLQueryItem(name: "count", value: String(min(10_000, count))),
+                URLQueryItem(name: "depth", value: String(min(10_000, depth)))
             ])
         var request = authorizedRequest(url: url)
         request.timeoutInterval = 35
@@ -468,11 +478,13 @@ enum MarketDataService {
                 requestedSymbol: symbol, requestedPeriod: period, requirePeriod: true) else {
             throw MarketDataError.invalidResponse
         }
-        guard !result.bars.isEmpty, result.bars.allSatisfy({ $0.time < before }),
+        let windowEnded = result.history_status == "source_window_start" || result.history_status == "rolling_window_limit"
+        guard (!result.bars.isEmpty || windowEnded), result.bars.count <= min(10_000,count),
+              result.bars.allSatisfy({ $0.time < before }),
               zip(result.bars, result.bars.dropFirst()).allSatisfy({ $0.0.time < $0.1.time }) else {
             throw MarketDataError.invalidResponse
         }
-        return result.bars
+        return result
     }
 
     /// Read-only backtest: seed with the gateway SDK snapshot, then page the archive.
@@ -498,15 +510,24 @@ enum MarketDataService {
     }
 
     static func backtestHistory(symbol: String, period: Int, count: Int) async throws -> [MarketBar] {
-        let wanted = max(1, count)
-        var history = try await fetch(symbol:symbol,period:period,count:min(500,max(5,wanted)))
-        let depth = min(8964, max(1200, wanted))
+        guard count>0 else {throw MarketDataError.invalidResponse}
+        let wanted = count
+        var history = try await fetch(symbol:symbol,period:period,count:min(10_000,wanted),requirePeriod:true)
+        guard zip(history,history.dropFirst()).allSatisfy({$0.0.time<$0.1.time}) else {
+            throw MarketDataError.invalidResponse
+        }
+        let depth = min(10_000, max(1200, wanted))
         while history.count < wanted {
             try Task.checkCancellation()
             guard let before = history.first?.time else { throw MarketDataError.noData }
-            let older = try await fetchOlder(symbol:symbol,period:period,before:before,
-                count:min(300,max(5,wanted-history.count)),depth:depth)
-            history.insert(contentsOf: older, at: 0)
+            // Keep ordinary chart prefetch small; explicit backtests may ask
+            // for the whole remaining page within the native SDK boundary.
+            let page = try await historyPage(symbol:symbol,period:period,before:before,
+                count:min(10_000,wanted-history.count),depth:depth)
+            history.insert(contentsOf: page.bars, at: 0)
+            if page.history_status == "source_window_start" || page.history_status == "rolling_window_limit" {
+                break
+            }
         }
         return Array(history.suffix(wanted))
     }
