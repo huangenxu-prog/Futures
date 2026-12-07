@@ -5,7 +5,7 @@
 
 ## 1. 传输及兼容性
 
-沿用 HTTPS、原 /v1/trade 路由、X-Qihui-Access 及 Bearer 会话令牌。禁止重定向、禁止缓存、禁止日志输出凭据。login 包含 username、password、broker_account、broker_password、mode=live。四项账户数据仅从客户端 Keychain 输入，不配置于服务端环境。响应统一 JSON；登录与快照必有 snapshot.protocol_version=1。旧版快照不能作为本客户端交易数据。v1 已发布字段名称、类型和语义不可改变；可追加客户端忽略的新字段。业务策略修改只部署服务端。
+沿用 HTTPS、原 /v1/trade 路由、X-Qihui-Access 及 Bearer 会话令牌。禁止重定向、禁止缓存、禁止日志输出凭据。login 包含 username、password、broker_account、broker_password、mode=live。四项账户数据和网关访问密钥以一个 Keychain 记录原子保存，不配置于服务端环境。会话令牌仅保存在当前进程内存，不写入 Keychain；App 重启重新调用 login，服务端复用已匹配的会话。显式退出状态持久化，手动重新连接才恢复。旧分项记录仅允许设置页预填，不作为自动登录授权。响应统一 JSON；登录与快照必有 snapshot.protocol_version=1。旧版快照不能作为本客户端交易数据。v1 已发布字段名称、类型和语义不可改变；可追加客户端忽略的新字段。业务策略修改只部署服务端。
 
 ## 2. 账户快照
 
@@ -40,3 +40,7 @@ POST cancel：保留 {id:string}。由服务器检查归属、当前委托和 SD
 
 客户端仅保留 UI、编辑手数、手势、页面选择、数字格式化、网络请求与缓存/连接状态、Keychain、用户确认和按 server id 追踪反馈。服务端响应是唯一交易业务标准。行情图表、指标、其他页面不在本次改造范围。UI 缓存行情仅展示，不作为实际委托价格依据。
 未实现协议或协议错误时 App 不允许发送旧版委托。必须测试 v1 fixture 解码、空字段、不兼容版本、四项登录凭据、平今平昨、期货与期权、价格步进、准备不下单、重复确认、确认价格不变、跨会话拒绝、断线恢复、状态回报以及界面截图对比。客户端需真机验收后冻结。后续仅在 UI/交互、用户明确新增功能或不可避免的兼容性/安全缺陷时调整客户端。
+
+## 6. 客户端代码冻结检查
+
+`App/Models/TradeWireV1.swift` 集中定义 v1 DTO、路由及请求字段。`scripts/TradeWireV1SelfTest.swift` 通过固定数据测试协议解码、未知字段、null、旧版拒绝、确认事件、凭据原子结构；`scripts/check-trade-client-v1.py` 防止重新引入本地交易算法。客户端保留网络轮询、行情展示缓存及时间顺序校验，不承担交易时段判断。真实服务端联调另行执行，不允许以客户端 fixture 代替真实柜台验收。

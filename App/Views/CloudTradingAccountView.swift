@@ -39,6 +39,29 @@ private enum TradeKeychain {
         item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
     }
+    private static let bundleKind = "credentials-v1"
+    private static let legacyKinds = ["gateway", "username", "password", "broker-account", "broker-password", "session", "session-live"]
+    static func saved(_ address: String) -> TradeSavedLogin? {
+        let item = read(address, kind: bundleKind)
+        guard item.readable, let value = item.value else { return nil }
+        return try? JSONDecoder().decode(TradeSavedLogin.self, from: Data(value.utf8))
+    }
+    static func settings(_ address: String) -> TradeSavedLogin {
+        if let record = saved(address) { return record }
+        // Older settings may prefill the form, but never silently authorize login.
+        return TradeSavedLogin(key: load(address), username: load(address, kind: "username"),
+            password: load(address, kind: "password"), brokerAccount: load(address, kind: "broker-account"),
+            brokerPassword: load(address, kind: "broker-password"), manuallyLoggedOut: true)
+    }
+    static func remember(_ record: TradeSavedLogin, address: String) -> Bool {
+        guard record.complete, let bytes = try? JSONEncoder().encode(record),
+              let value = String(data: bytes, encoding: .utf8), save(value, address: address, kind: bundleKind) else { return false }
+        for kind in legacyKinds { _ = remove(address, kind: kind) }
+        return true
+    }
+    static func clear(_ address: String) -> Bool {
+        ([bundleKind] + legacyKinds).map { remove(address, kind: $0) }.allSatisfy { $0 }
+    }
     static func remove(_ address: String, kind: String = "gateway") -> Bool {
         guard let q = query(address, kind: kind) else { return false }
         let status = SecItemDelete(q as CFDictionary)
@@ -47,129 +70,8 @@ private enum TradeKeychain {
 }
 
 
-private struct CloudSnapshot: Decodable {
-    struct Account: Decodable {
-        let balance: Double?
-        let available: Double?
-        let margin: Double?
-        let float_profit: Double?
-        let close_profit: Double?
-        let commission, market_value, risk_ratio, frozen_margin, frozen_commission, premium: Double?
-        let risk_text: String
-    }
-    struct Position: Decodable, Identifiable {
-        let symbol: String
-        let long: Int
-        let short: Int
-        let float_profit: Double?
-        let open_price_long, open_price_short, float_profit_long, float_profit_short: Double?
-        let frozen_long, frozen_short: Int?
-        let split_close_capacity_supported: Bool?
-        let close_long_today, close_long_his, close_short_today, close_short_his: Int?
-        let margin_long, margin_short, market_value_long, market_value_short: Double?
-        let closable_long, closable_short: Int?
-        let default_quantity_long, default_quantity_short: Int
-        let profit_long_display, profit_short_display: Double?
-        var id: String { symbol }
-    }
-    let account: Account
-    struct Order: Decodable, Identifiable {
-        let id: String
-        let symbol: String
-        let direction: String
-        let offset: String
-        let price: Double?
-        let quantity: Int
-        let remaining: Int
-        let status: String
-        let message: String
-        let time_ns: Int64?
-        let display_state: String?
-        let trade_price: Double?
-        let exchange_order_id: String?
-        let is_dead, is_online, is_error: Bool?
-        let terminal: Bool
-        let potentiallyOpen: Bool
-        let state_text: String
-        let action_text: String
-        let filled_quantity: Int?
-        let canceled_quantity: Int?
-        let rejection_reason: String?
-        let feedback_key: String
-        let feedback_text: String
-        let feedback_notice: Bool
-        var stateText: String { state_text }
-    }
-    struct Fill: Decodable, Identifiable {
-        let id: String
-        let symbol: String
-        let direction: String
-        let offset: String
-        let price: Double?
-        let quantity: Int
-        let time_ns: Int64
-        let commission: Double?
-        let action_text: String
-    }
-    struct Totals: Decodable {
-        let lots: Int
-        let closable: Int?
-        let profit: Double?
-    }
-    let protocol_version: Int
-    let snapshot_ready: Bool
-    let position_totals: Totals
-    let working_orders: [Order]
-    let fill_total: Int?
-    let held_symbols: [String]
-    let positions: [Position]
-    let orders: [Order]?
-    let fills: [Fill]?
-    let simulation_orders: Bool?
-    let trade_mode: String?
-    let order_submission_enabled: Bool?
-    let maintenance: Bool?
-    let snapshot_age_ms: Int?
-}
-private struct CloudTicket: Decodable {
-    struct Action: Decodable {
-        let title: String
-        let price: Double?
-        let enabled: Bool
-    }
-    let symbol: String
-    let buy, sell, close_long, close_short: Action
-    let close_sides: [String]
-    let preferred_close_side: String?
-    let buy_capacity_text, sell_capacity_text, funding_text: String
-    let quote_warning: String?
-    let notices: [String]
-    let limit_notices: [String]
-    let can_step_price: Bool
-    let quote_change: Double?
-    let quote_change_text: String
-}
-private struct CloudDraft: Decodable {
-    struct CloseType: Decodable, Identifiable {
-        let key, title: String
-        var id: String { key }
-    }
-    let id, order_id, symbol, price_text, action_text: String
-    let can_confirm: Bool
-    let notices: [String]
-    let close_types: [CloseType]
-    let close_type: String?
-}
-private struct CloudReply: Decodable {
-    let token: String?
-    let snapshot: CloudSnapshot?
-    let ticket: CloudTicket?
-    let draft: CloudDraft?
-    let limit_price: String?
-    let message: String?
-}
 private enum CloudTradeError: LocalizedError {
-    case invalidURL, rejected, unavailable, expired, conflict
+    case invalidURL, rejected, unavailable, expired, conflict, incompatible, storage
     var errorDescription: String? {
         switch self {
         case .invalidURL: return "请输入有效的 HTTPS 交易网关地址"
@@ -177,6 +79,8 @@ private enum CloudTradeError: LocalizedError {
         case .unavailable: return "交易网关或快期服务暂不可用"
         case .expired: return "会话已失效，请退出后重新登录"
         case .conflict: return "交易会话正在处理或关闭，请稍后重试"
+        case .incompatible: return "交易服务协议不匹配，请更新服务端"
+        case .storage: return "登录信息未能安全保存，请检查设备钥匙串"
         }
     }
 }
@@ -190,16 +94,12 @@ private final class CloudTradeSession: ObservableObject {
     @Published private(set) var latencyMS: Int?
     @Published private(set) var error: String?
     private var token: String?
-    private let expectedMode = "live"
-    private func accepts(_ data: CloudSnapshot, mode: String) -> Bool {
-        return mode == "live" && data.trade_mode == mode && data.simulation_orders == false && data.order_submission_enabled != nil && data.protocol_version == 1
-    }
+
     private var accessKey = ""
     private var endpoint: URL?
     private var generation = UUID()
     private var refreshRequest: UUID?
     private var lastPollStarted: TimeInterval?
-    private var snapshotRequestStarted: TimeInterval?
     var snapshotUsable: Bool { snapshot?.snapshot_ready == true }
     private var activeAddress = ""
     private var recovering = false
@@ -211,12 +111,6 @@ private final class CloudTradeSession: ObservableObject {
     private var trackedFeedbackKey: String?
     private var feedbackTask: Task<Void, Never>?
     private var mutationRefreshTask: Task<Void, Never>?
-    var actionFeedbackTint: Color {
-        guard let message = actionMessage else { return MarketPalette.raised }
-        if message.contains("全部成交") || message.contains("部分成交") { return MarketPalette.up }
-        if message.contains("拒单") || message.contains("未确认") { return MarketPalette.up }
-        return MarketPalette.raised
-    }
     private func reconcileSoon() {
         mutationRefreshTask?.cancel()
         let current = generation
@@ -229,7 +123,6 @@ private final class CloudTradeSession: ObservableObject {
             }
         }
     }
-    @Published private(set) var lastFilledOrderID: String?
     @Published private(set) var successNotice = false
     private func showFeedback(_ message: String, transient: Bool = false, notice: Bool = false) {
         feedbackTask?.cancel()
@@ -255,33 +148,33 @@ private final class CloudTradeSession: ObservableObject {
         if order.terminal { trackedOrderID = nil }
         showFeedback(order.feedback_text, transient: order.feedback_notice, notice: order.feedback_notice)
     }
-    private func install(_ data: CloudSnapshot, token: String, url: URL, address: String, key: String, username: String, requestStarted: TimeInterval) {
+    private func install(_ data: CloudSnapshot, token: String, url: URL, address: String, key: String) {
         self.token = token; endpoint = url; accessKey = key; activeAddress = address
         generation = UUID(); refreshRequest = nil; lastPollStarted = nil
         feedbackTask?.cancel(); actionMessage = nil; successNotice = false; awaitingCancelID = nil
-        trackedOrderID = nil; trackedFeedbackKey = nil; lastFilledOrderID = nil
+        trackedOrderID = nil; trackedFeedbackKey = nil
         reconcile(data)
-        snapshotRequestStarted = requestStarted
         snapshot = data; signedIn = true
         error = nil
     }
-    func recover(address: String, mode: String = "live") async {
+    func recover(address: String, manual: Bool = false) async {
+        if manual { allowManualLogin() }
         guard !manualLogout, !busy, !signedIn, !recovering, Date() >= retryAfter else { return }
-        let key = TradeKeychain.load(address)
-        let user = TradeKeychain.load(address, kind: "username")
-        let password = TradeKeychain.load(address, kind: "password")
-        let brokerAccount = TradeKeychain.load(address, kind: "broker-account")
-        let brokerPassword = TradeKeychain.load(address, kind: "broker-password")
-        guard !key.isEmpty, !user.isEmpty, !password.isEmpty, !brokerAccount.isEmpty, !brokerPassword.isEmpty else { return }
+        guard var record = manual ? TradeKeychain.settings(address) : TradeKeychain.saved(address),
+              record.complete, manual || !record.manuallyLoggedOut else { return }
         recovering = true
         retryAfter = Date().addingTimeInterval(20)
         defer { recovering = false }
-        await login(address: address, key: key, username: user, password: password, brokerAccount: brokerAccount, brokerPassword: brokerPassword, mode: mode)
+        record.manuallyLoggedOut = false
+        if manual && !TradeKeychain.remember(record, address: address) {
+            error = CloudTradeError.storage.localizedDescription; return
+        }
+        await login(address: address, record: record)
     }
     @Published private(set) var actionMessage: String?
     private var mutating = false
     var canTrade: Bool { signedIn && snapshot?.order_submission_enabled == true && snapshot?.maintenance != true && !busy && !mutating }
-    func tradeEvent(_ action: String, _ fields: [String: String]) async -> CloudReply? {
+    func tradeEvent(_ action: TradeRoute, _ fields: [String: String]) async -> CloudReply? {
         guard signedIn, let url = endpoint, let token else { return nil }
         let current = generation
         do {
@@ -289,22 +182,24 @@ private final class CloudTradeSession: ObservableObject {
             guard generation == current, signedIn, !Task.isCancelled else { return nil }
             return reply
         } catch {
-            if generation == current && !Task.isCancelled && action != "ticket" {
-                self.error = error.localizedDescription
+            if generation == current && !Task.isCancelled && action != .ticket {
+                showFeedback(error.localizedDescription)
             }
             return nil
         }
     }
     func confirm(_ draft: CloudDraft) async {
-        guard canTrade, let url = endpoint, let token else { return }
+        guard canTrade, let url = endpoint, let token else {
+            showFeedback("交易连接不可用，未发送委托"); return
+        }
         mutating = true; busy = true
-        refreshRequest = nil; snapshotRequestStarted = nil
+        refreshRequest = nil
         defer { mutating = false; busy = false }
-        trackedOrderID = draft.order_id; trackedFeedbackKey = nil; lastFilledOrderID = nil
+        trackedOrderID = draft.order_id; trackedFeedbackKey = nil
         showFeedback("正在提交委托")
         do {
-            let reply = try await request(base: url, action: "confirm", key: accessKey, token: token,
-                                          body: ["confirmation_id": draft.id])
+            let reply = try await request(base: url, action: .confirm, key: accessKey, token: token,
+                                          body: TradeWireV1.confirm(draft.id))
             showFeedback(reply.message ?? "网关已接收指令，等待SDK回报")
         } catch {
             showFeedback("提交结果未确认，请查看委托列表，勿重复下单。编号：" + draft.order_id)
@@ -316,12 +211,12 @@ private final class CloudTradeSession: ObservableObject {
         guard signedIn, snapshot?.maintenance != true, !busy, !mutating, let url = endpoint, let token else { return }
         mutating = true; busy = true
         // Invalidate pre-mutation reads; a fresh snapshot follows the command.
-        refreshRequest = nil; snapshotRequestStarted = nil
+        refreshRequest = nil
         defer { mutating = false; busy = false }
         do {
-            _ = try await request(base: url, action: "cancel", key: accessKey, token: token, body: ["id": id])
+            let reply = try await request(base: url, action: .cancel, key: accessKey, token: token, body: TradeWireV1.cancel(id))
             awaitingCancelID = id
-            showFeedback("网关已接收撤单指令，等待SDK回报")
+            showFeedback(reply.message ?? "网关已接收撤单指令，等待SDK回报")
         } catch {
             showFeedback("撤单结果未确认，请核对委托状态")
         }
@@ -336,50 +231,34 @@ private final class CloudTradeSession: ObservableObject {
         config.timeoutIntervalForResource = 85
         return URLSession(configuration: config, delegate: TradeRedirectGuard(), delegateQueue: nil)
     }()
-    func login(address: String, key: String, username: String, password: String, brokerAccount: String, brokerPassword: String, mode: String = "live") async {
-        guard !busy, !signedIn else { return }
-        guard let parts = URLComponents(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
-              parts.scheme == "https", parts.host != nil, parts.user == nil, parts.password == nil,
-              parts.query == nil, parts.fragment == nil, let url = parts.url else {
-            error = CloudTradeError.invalidURL.localizedDescription; return
+    func saveAndConnect(address: String, record: TradeSavedLogin) async -> Bool {
+        guard !busy, !signedIn, record.complete, validEndpoint(address) != nil else {
+            error = CloudTradeError.invalidURL.localizedDescription; return false
         }
+        allowManualLogin()
+        guard TradeKeychain.remember(record, address: address) else {
+            error = CloudTradeError.storage.localizedDescription; return false
+        }
+        await login(address: address, record: record)
+        return true
+    }
+    private func validEndpoint(_ address: String) -> URL? {
+        guard let parts = URLComponents(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
+              parts.scheme?.lowercased() == "https", parts.host != nil, parts.user == nil, parts.password == nil,
+              parts.query == nil, parts.fragment == nil else { return nil }
+        return parts.url
+    }
+    private func login(address: String, record: TradeSavedLogin) async {
+        guard !busy, !signedIn, record.complete, let url = validEndpoint(address) else { return }
         busy = true; error = nil
         defer { busy = false }
         do {
-            guard mode == expectedMode, !brokerAccount.isEmpty, !brokerPassword.isEmpty else { throw CloudTradeError.rejected }
-            let previous = TradeKeychain.load(address, kind: "session-live")
-            if !previous.isEmpty,
-               TradeKeychain.load(address, kind: "username") == username,
-               TradeKeychain.load(address, kind: "password") == password,
-               TradeKeychain.load(address, kind: "broker-account") == brokerAccount,
-               TradeKeychain.load(address, kind: "broker-password") == brokerPassword {
-                do {
-                    let started = ProcessInfo.processInfo.systemUptime
-                    let reply = try await request(base: url, action: "snapshot", key: key, token: previous, body: nil)
-                    guard let data = reply.snapshot, accepts(data, mode: mode) else { throw CloudTradeError.rejected }
-                    install(data, token: previous, url: url, address: address, key: key, username: username, requestStarted: started)
-                    return
-                } catch let failure as CloudTradeError {
-                    guard case .expired = failure else { throw failure }
-                    _ = TradeKeychain.remove(address, kind: "session-live")
-                }
+            let reply = try await request(base: url, action: .login, key: record.key, token: nil,
+                body: TradeWireV1.login(record))
+            guard let session = reply.token, !session.isEmpty, let data = reply.snapshot, data.supportsV1 else {
+                throw CloudTradeError.incompatible
             }
-            let started = ProcessInfo.processInfo.systemUptime
-            let reply = try await request(base: url, action: "login", key: key, token: nil,
-                                          body: ["username": username, "password": password, "broker_account": brokerAccount, "broker_password": brokerPassword, "mode": mode])
-            guard let session = reply.token, !session.isEmpty, let data = reply.snapshot, accepts(data, mode: mode) else { throw CloudTradeError.rejected }
-            install(data, token: session, url: url, address: address, key: key, username: username, requestStarted: started)
-            let saved = [
-                TradeKeychain.save(key, address: address),
-                TradeKeychain.save(username, address: address, kind: "username"),
-                TradeKeychain.save(password, address: address, kind: "password"),
-                TradeKeychain.save(brokerAccount, address: address, kind: "broker-account"),
-                TradeKeychain.save(brokerPassword, address: address, kind: "broker-password"),
-                TradeKeychain.save(session, address: address, kind: "session-live")
-            ]
-            if saved.contains(false) {
-                self.error = "登录成功，但设备安全存储未能完整保存登录信息"
-            }
+            install(data, token: session, url: url, address: address, key: record.key)
         } catch {
             self.error = error.localizedDescription
             if let failure = error as? CloudTradeError, case .rejected = failure {
@@ -400,19 +279,17 @@ private final class CloudTradeSession: ObservableObject {
             if refreshRequest == requestID { refreshRequest = nil }
         }
         do {
-            let reply = try await request(base: url, action: "snapshot", key: accessKey, token: token, body: nil)
+            let reply = try await request(base: url, action: .snapshot, key: accessKey, token: token, body: nil)
             guard current == generation, refreshRequest == requestID, !Task.isCancelled else { return }
-            guard let data = reply.snapshot, accepts(data, mode: expectedMode) else { throw CloudTradeError.rejected }
-            snapshotRequestStarted = started
+            guard let data = reply.snapshot, data.supportsV1 else { throw CloudTradeError.incompatible }
             snapshot = data; error = nil
             latencyMS = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
             reconcile(data)
         } catch {
             guard current == generation, refreshRequest == requestID, !Task.isCancelled else { return }
-            snapshotRequestStarted = nil; snapshot = nil; latencyMS = nil
+            snapshot = nil; latencyMS = nil
             if let failure = error as? CloudTradeError, case .expired = failure {
                 generation = UUID(); refreshRequest = nil; lastPollStarted = nil
-                _ = TradeKeychain.remove(activeAddress, kind: "session-live")
                 retryAfter = .distantPast
                 self.token = nil; self.endpoint = nil; self.accessKey = ""
                 signedIn = false
@@ -427,22 +304,26 @@ private final class CloudTradeSession: ObservableObject {
         busy = true
         let url = endpoint, session = token, key = accessKey
         manualLogout = true
-        if !activeAddress.isEmpty {
-            _ = TradeKeychain.remove(activeAddress, kind: "session-live")
+        var stored = true
+        if !activeAddress.isEmpty, var record = TradeKeychain.saved(activeAddress) {
+            record.manuallyLoggedOut = true
+            stored = TradeKeychain.remember(record, address: activeAddress)
+            if !stored { stored = TradeKeychain.clear(activeAddress) }
         }
-        generation = UUID(); refreshRequest = nil; lastPollStarted = nil; snapshotRequestStarted = nil; snapshot = nil; signedIn = false; latencyMS = nil
-        feedbackTask?.cancel(); actionMessage = nil; successNotice = false; trackedOrderID = nil; trackedFeedbackKey = nil; lastFilledOrderID = nil; awaitingCancelID = nil
+        generation = UUID(); refreshRequest = nil; lastPollStarted = nil; snapshot = nil; signedIn = false; latencyMS = nil
+        feedbackTask?.cancel(); actionMessage = nil; successNotice = false; trackedOrderID = nil; trackedFeedbackKey = nil; awaitingCancelID = nil
         token = nil; endpoint = nil; accessKey = ""; error = nil
         defer { busy = false }
         if let url, let session {
-            _ = try? await request(base: url, action: "logout", key: key, token: session, body: [:])
+            do { _ = try await request(base: url, action: .logout, key: key, token: session, body: [:]) }
+            catch { self.error = "已退出本机账户，服务端退出结果未确认" }
         }
+        if !stored { error = "退出成功，但本机安全存储清理失败，请检查交易设置" }
     }
-    private func request(base: URL, action: String, key: String, token: String?, body: [String:String]?) async throws -> CloudReply {
-        var req = URLRequest(url: base.appendingPathComponent("v1/trade").appendingPathComponent(action))
-        req.httpMethod = body == nil ? "GET" : "POST"
-        if action == "snapshot" { req.timeoutInterval = 10 }
-        if action == "funding" { req.timeoutInterval = 4 }
+    private func request(base: URL, action: TradeRoute, key: String, token: String?, body: [String:String]?) async throws -> CloudReply {
+        var req = URLRequest(url: base.appendingPathComponent("v1/trade").appendingPathComponent(action.rawValue))
+        req.httpMethod = action.isRead ? "GET" : "POST"
+        if action.shortRequest { req.timeoutInterval = 10 }
         req.setValue(key, forHTTPHeaderField: "X-Qihui-Access")
         if let token { req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         if let body {
@@ -452,12 +333,14 @@ private final class CloudTradeSession: ObservableObject {
         let (data, response) = try await http.data(for: req)
         guard let status = (response as? HTTPURLResponse)?.statusCode else { throw CloudTradeError.unavailable }
         switch status {
-        case 200: return try JSONDecoder().decode(CloudReply.self, from: data)
+        case 200:
+            do { return try JSONDecoder().decode(CloudReply.self, from: data) }
+            catch { throw CloudTradeError.incompatible }
         case 401: throw token == nil ? CloudTradeError.rejected : CloudTradeError.expired
         case 403: throw CloudTradeError.rejected
         case 409: throw CloudTradeError.conflict
         case 429: throw CloudTradeError.conflict
-        default: throw NSError(domain: "QihuiTrade", code: status, userInfo: [NSLocalizedDescriptionKey: "交易服务 HTTP " + String(status) + "，请重试"])
+        default: throw NSError(domain: "QihuiTrade", code: status, userInfo: [NSLocalizedDescriptionKey: (try? JSONDecoder().decode(CloudReply.self, from: data).message) ?? ("交易服务 HTTP " + String(status) + "，请重试")])
         }
     }
 }
@@ -502,6 +385,7 @@ struct TradingCenterView: View {
     }
     @State private var tradeTicket: CloudTicket?
     @State private var loadedTicketKey = ""
+    @State private var ticketUnavailable = false
     @State private var preparing = false
     @State private var prepareGeneration = UUID()
     @State private var preparedDraft: CloudDraft?
@@ -522,7 +406,6 @@ struct TradingCenterView: View {
     @State private var tab = "持仓"
     @State private var quoteStamp: TradeQuotePolicy.Stamp?
     @State private var quoteFromSSE = false
-    @State private var quoteError = false
     @State private var showAccount = false
     @State private var openedInitial = false
     var favoriteIDs: [String] = []
@@ -636,14 +519,15 @@ struct TradingCenterView: View {
                 }
             }
             .task(id: "ticket-\(ticketKey)-\(scenePhase)-\(session.signedIn)") {
-                tradeTicket = nil; loadedTicketKey = ""
+                tradeTicket = nil; loadedTicketKey = ""; ticketUnavailable = false
                 guard scenePhase == .active, session.signedIn, selected != nil else { return }
                 let key = ticketKey
                 while !Task.isCancelled {
-                    let reply = await session.tradeEvent("ticket", ticketInput)
+                    let reply = await session.tradeEvent(.ticket, ticketInput)
                     guard !Task.isCancelled, ticketKey == key, session.signedIn else { return }
                     tradeTicket = reply?.ticket
                     loadedTicketKey = reply?.ticket?.symbol == selected?.symbol ? key : ""
+                    ticketUnavailable = loadedTicketKey.isEmpty
                     do { try await Task.sleep(for: .seconds(1)) } catch { return }
                 }
             }
@@ -656,7 +540,7 @@ struct TradingCenterView: View {
                 } else {
                     pendingAction = nil; openingDraft = nil; cancelID = nil; closingSide = nil; closingSymbol = nil; preparedDraft = nil; prepareGeneration = UUID(); preparing = false; tradeTicket = nil; loadedTicketKey = ""
                     recentTradeQuotes.removeAll(); expandedHolding = nil
-                    quoteStamp = nil; quoteFromSSE = false; quoteError = false
+                    quoteStamp = nil; quoteFromSSE = false
 
                     selected = nil; detailedQuote = nil; optionQuote = nil; openedInitial = false
                 }
@@ -672,11 +556,11 @@ struct TradingCenterView: View {
             }
         }.tint(MarketPalette.accent)
     }
-    private func connectDefault() async {
+    private func connectDefault(manual: Bool = false) async {
         if address == "https://8.153.96.190" || address == "https://8.153.96.190/" {
             address = "https://43.143.5.184"
         }
-        await session.recover(address: address, mode: "live")
+        await session.recover(address: address, manual: manual)
     }
     private var loginPanel: some View {
         VStack(spacing: 16) {
@@ -687,8 +571,7 @@ struct TradingCenterView: View {
                 ProgressView()
             } else {
                 Button("重新连接") {
-                    session.allowManualLogin()
-                    Task { await connectDefault() }
+                    Task { await connectDefault(manual: true) }
                 }
                 .buttonStyle(.borderedProminent)
             }
@@ -793,14 +676,6 @@ struct TradingCenterView: View {
         }.frame(maxWidth: .infinity)
     }
     private var usage: String { session.snapshot?.account.risk_text ?? "--" }
-    private func metric(_ title: String, _ value: String, tint: Color = MarketPalette.ink) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.system(size: 10)).foregroundStyle(MarketPalette.muted)
-                .lineLimit(1).minimumScaleFactor(0.8)
-            Text(value).font(.system(size: 13, weight: .semibold, design: .rounded))
-                .monospacedDigit().foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.6)
-        }.frame(maxWidth: .infinity, alignment: .leading)
-    }
     private var priceModeKey: String {
         switch priceMode {
         case .opponent: return "opponent"
@@ -810,10 +685,10 @@ struct TradingCenterView: View {
         }
     }
     private var ticketInput: [String:String] {
-        ["symbol": selected?.symbol ?? "", "price_mode": priceModeKey,
-         "limit_price": selectedPrice, "quantity": selectedQuantityText,
-         "holding_side": expandedHolding?.hasSuffix("/long") == true ? "long" : (expandedHolding?.hasSuffix("/short") == true ? "short" : ""),
-         "change_basis": changeBasis]
+        TradeWireV1.ticket(symbol: selected?.symbol ?? "", priceMode: priceModeKey,
+            limitPrice: selectedPrice, quantity: selectedQuantityText,
+            holdingSide: expandedHolding?.hasSuffix("/long") == true ? "long" : (expandedHolding?.hasSuffix("/short") == true ? "short" : ""),
+            changeBasis: changeBasis)
     }
     private var ticketKey: String {
         ticketInput.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value.utf8.count):\($0.value)" }.joined(separator: "|")
@@ -834,24 +709,6 @@ struct TradingCenterView: View {
     }
     private func validOrder(_ action: String) -> Bool {
         session.canTrade && !preparing && (action == "开多" ? currentTicket?.buy.enabled : currentTicket?.sell.enabled) == true
-    }
-    private var priceModePicker: some View {
-        HStack(spacing: 4) {
-            ForEach(PriceMode.allCases, id: \.self) { mode in
-                Button {
-                    IndicatorKeyboard.dismiss()
-                    if mode == .limit && priceMode != .limit {
-                        selectedPrice = selected?.last.map { priceText($0) } ?? ""
-                    }
-                    priceMode = mode
-                } label: {
-                    Text(mode.rawValue).font(.caption2.weight(.medium))
-                        .frame(maxWidth: .infinity).padding(.vertical, 6)
-                        .foregroundStyle(priceMode == mode ? MarketPalette.accent : MarketPalette.muted)
-                        .background(priceMode == mode ? MarketPalette.accent.opacity(0.12) : MarketPalette.raised, in: RoundedRectangle(cornerRadius: 4))
-                }.buttonStyle(.plain)
-            }
-        }
     }
     private var priceInput: some View {
         HStack(spacing: 2) {
@@ -904,13 +761,6 @@ struct TradingCenterView: View {
             }.buttonStyle(.plain).accessibilityLabel("增加手数")
         }.frame(height: 44).overlay(RoundedRectangle(cornerRadius: 6).stroke(MarketPalette.divider))
     }
-    private func ticketInfo(_ label: String, _ value: String) -> some View {
-        HStack(spacing: 3) {
-            Text(label).font(.system(size: 13)).foregroundStyle(MarketPalette.muted).fixedSize()
-            Spacer(minLength: 0)
-            Text(value).font(.system(size: 13)).foregroundStyle(MarketPalette.ink).lineLimit(1)
-        }.font(.system(size: 13)).monospacedDigit()
-    }
     @ViewBuilder private var tradeQuoteNotice: some View {
         ForEach(currentTicket?.notices ?? [], id: \.self) { notice in
             Text(notice).font(.caption).foregroundStyle(Color.yellow)
@@ -950,7 +800,7 @@ struct TradingCenterView: View {
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(MarketPalette.divider))
         }.buttonStyle(.plain)
     }
-    private var ticketQuoteWarning: String? { currentTicket?.quote_warning }
+    private var ticketQuoteWarning: String? { currentTicket?.quote_warning ?? (ticketUnavailable ? "交易数据暂不可用" : nil) }
     private var tradeLatestLine: some View {
         let warning = ticketQuoteWarning
         return HStack(spacing: 4) {
@@ -1066,16 +916,6 @@ struct TradingCenterView: View {
             }.font(.system(size: 13)).monospacedDigit().lineLimit(1)
         }.buttonStyle(.plain).disabled(value == nil)
     }
-    private func priceButton(_ title: String, _ value: Double?) -> some View {
-        Button {
-            if let value, value.isFinite, value > 0 { priceMode = .limit; selectedPrice = priceText(value) }
-        } label: {
-            VStack(spacing: 4) {
-                Text(title).font(.caption2).foregroundStyle(Color.secondary)
-                Text(value.map { $0.formatted() } ?? "--").font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(quoteColor(value))
-            }.frame(maxWidth: .infinity).padding(.vertical, 7)
-        }.buttonStyle(.borderless).disabled(value == nil)
-    }
     private func tradeButton(_ action: String, color: Color, title: String? = nil) -> some View {
         Button {
             guard validOrder(action) else { return }
@@ -1095,12 +935,11 @@ struct TradingCenterView: View {
     private func stepPrice(_ delta: Int) {
         guard !preparing else { return }
         let key = ticketKey
-        var fields = ticketInput
-        fields["delta"] = String(delta)
+        let fields = TradeWireV1.step(ticketInput, delta: delta)
         preparing = true
         Task {
             defer { preparing = false }
-            let reply = await session.tradeEvent("price_step", fields)
+            let reply = await session.tradeEvent(.priceStep, fields)
             guard ticketKey == key, let price = reply?.limit_price else { return }
             selectedPrice = price; priceMode = .limit
         }
@@ -1108,9 +947,9 @@ struct TradingCenterView: View {
     private func choose(_ c: PaperContract) {
 
         detailedQuote = nil; optionQuote = nil; expandedHolding = nil
-        tradeTicket = nil; loadedTicketKey = ""
+        tradeTicket = nil; loadedTicketKey = ""; ticketUnavailable = false
         selected = c; selectedPrice = c.last.flatMap { $0.isFinite && $0 > 0 ? String($0) : nil } ?? ""
-        priceMode = .opponent; selectedQuantity = 1; quoteStamp = nil; quoteFromSSE = false; quoteError = false; selectionRequest = UUID()
+        priceMode = .opponent; selectedQuantity = 1; quoteStamp = nil; quoteFromSSE = false; selectionRequest = UUID()
     }
     // A display-only seed must never authorize a new order or reuse another
     // month's prices. The existing network refresh supplies tradable metadata.
@@ -1153,9 +992,6 @@ struct TradingCenterView: View {
     private func tradePrice(_ value: Double?, option: Bool) -> String {
         guard let value, value.isFinite else { return "--" }
         return value.formatted(.number.locale(Locale(identifier: "en_US_POSIX")).grouping(.never).precision(.fractionLength((option ? 1 : 0)...12)))
-    }
-    private func priceModeDetail(_ mode: PriceMode, _ value: String) -> String {
-        (mode == .opponent ? "对价" : mode.rawValue) + "(" + value + ")"
     }
     private func contractName(_ symbol: String) -> String {
         guard let p = product(symbol) else { return symbol }
@@ -1288,13 +1124,12 @@ struct TradingCenterView: View {
                 recentTradeQuotes[c.symbol] = CachedTradeQuote(contract: selected, details: detailedQuote,
                                                                optionDetails: optionQuote, received: received)
             }
-            quoteError = false
 
             if priceMode != .limit, selectedPrice.isEmpty, let last = selected?.last, last.isFinite, last > 0 { selectedPrice = String(last) }
             // Never replace a confirmed limit price on a quote update.
         } catch {
             guard !Task.isCancelled, selectionRequest == request, selected?.symbol == c.symbol else { return }
-            quoteError = true
+            // Keep the latest display-only quote; ticket controls business state.
 
         }
     }
@@ -1568,11 +1403,9 @@ struct TradingCenterView: View {
         let request = UUID()
         let inputKey = ticketKey
         prepareGeneration = request; preparing = true
-        var fields = ticketInput
-        fields["action"] = action
-        fields["close_type"] = closeType ?? ""
+        let fields = TradeWireV1.prepare(ticketInput, action: action, closeType: closeType)
         Task {
-            let reply = await session.tradeEvent("prepare", fields)
+            let reply = await session.tradeEvent(.prepare, fields)
             guard prepareGeneration == request else { return }
             preparing = false
             guard session.signedIn, selected?.symbol == symbol, ticketKey == inputKey,
@@ -1768,23 +1601,23 @@ struct TradeConnectionFields: View {
                     Section("交易网关") {
                         TextField("HTTPS 网关地址", text: $draftAddress).keyboardType(.URL)
                         SecureField("网关访问密钥", text: $key)
-                        Text("账户登录成功后，密码、密钥及会话保存在本机钥匙串，交易入口自动恢复。").font(.caption)
+                        Text("账户和密码保存在本机钥匙串，交易入口自动恢复连接。").font(.caption)
                         Button("保存并连接") {
                             let target = draftAddress.trimmingCharacters(in: .whitespacesAndNewlines)
                             let user = username.trimmingCharacters(in: .whitespacesAndNewlines)
-                            session.allowManualLogin()
+                            let record = TradeSavedLogin(key: key, username: user, password: password,
+                                brokerAccount: brokerAccount.trimmingCharacters(in: .whitespacesAndNewlines), brokerPassword: brokerPassword)
                             Task {
-                                await session.login(address: target, key: key, username: user, password: password, brokerAccount: brokerAccount.trimmingCharacters(in: .whitespacesAndNewlines), brokerPassword: brokerPassword)
-                                if session.signedIn {
+                                if await session.saveAndConnect(address: target, record: record) {
                                     address = target
-                                    message = "账户已连接"
-                                    password = ""; brokerPassword = ""; key = ""
+                                    message = session.signedIn ? "账户已连接" : "登录信息已保存"
+                                    if session.signedIn { password = ""; brokerPassword = ""; key = "" }
                                 }
                             }
                         }.disabled(draftAddress.isEmpty || username.isEmpty || password.isEmpty || brokerAccount.isEmpty || brokerPassword.isEmpty || key.isEmpty)
                         Button("清除已保存登录信息", role: .destructive) {
-                            let results = ["gateway", "username", "password", "broker-account", "broker-password", "session", "session-live"].map { TradeKeychain.remove(address, kind: $0) }
-                            message = results.allSatisfy { $0 } ? "已清除登录信息" : "部分登录信息清除失败"
+                            let cleared = TradeKeychain.clear(address)
+                            message = cleared ? "已清除登录信息" : "部分登录信息清除失败"
                             loadSaved()
                         }
                     }.disabled(session.signedIn || session.busy)
@@ -1803,10 +1636,11 @@ struct TradeConnectionFields: View {
             address = "https://43.143.5.184"
         }
         draftAddress = address
-        username = TradeKeychain.load(address, kind: "username")
-        password = TradeKeychain.load(address, kind: "password")
-        brokerAccount = TradeKeychain.load(address, kind: "broker-account")
-        brokerPassword = TradeKeychain.load(address, kind: "broker-password")
-        key = TradeKeychain.load(address)
+        let record = TradeKeychain.settings(address)
+        username = record.username
+        password = record.password
+        brokerAccount = record.brokerAccount
+        brokerPassword = record.brokerPassword
+        key = record.key
     }
 }

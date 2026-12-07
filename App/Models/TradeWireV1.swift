@@ -1,0 +1,170 @@
+import Foundation
+
+// Server-authoritative immutable wire contract. No financial calculations.
+struct CloudSnapshot: Decodable {
+    struct Account: Decodable {
+        let balance: Double?
+        let available: Double?
+        let margin: Double?
+        let float_profit: Double?
+        let close_profit: Double?
+        let commission, market_value, risk_ratio, frozen_margin, frozen_commission, premium: Double?
+        let risk_text: String
+    }
+    struct Position: Decodable, Identifiable {
+        let symbol: String
+        let long: Int
+        let short: Int
+        let float_profit: Double?
+        let open_price_long, open_price_short, float_profit_long, float_profit_short: Double?
+        let frozen_long, frozen_short: Int?
+        let split_close_capacity_supported: Bool?
+        let close_long_today, close_long_his, close_short_today, close_short_his: Int?
+        let margin_long, margin_short, market_value_long, market_value_short: Double?
+        let closable_long, closable_short: Int?
+        let default_quantity_long, default_quantity_short: Int
+        let profit_long_display, profit_short_display: Double?
+        var id: String { symbol }
+    }
+    let account: Account
+    struct Order: Decodable, Identifiable {
+        let id: String
+        let symbol: String
+        let direction: String
+        let offset: String
+        let price: Double?
+        let quantity: Int
+        let remaining: Int
+        let status: String
+        let message: String
+        let time_ns: Int64?
+        let display_state: String?
+        let trade_price: Double?
+        let exchange_order_id: String?
+        let is_dead, is_online, is_error: Bool?
+        let terminal: Bool
+        let potentiallyOpen: Bool
+        let state_text: String
+        let action_text: String
+        let filled_quantity: Int?
+        let canceled_quantity: Int?
+        let rejection_reason: String?
+        let feedback_key: String
+        let feedback_text: String
+        let feedback_notice: Bool
+        var stateText: String { state_text }
+    }
+    struct Fill: Decodable, Identifiable {
+        let id: String
+        let symbol: String
+        let direction: String
+        let offset: String
+        let price: Double?
+        let quantity: Int
+        let time_ns: Int64
+        let commission: Double?
+        let action_text: String
+    }
+    struct Totals: Decodable {
+        let lots: Int
+        let closable: Int?
+        let profit: Double?
+    }
+    let protocol_version: Int
+    let snapshot_ready: Bool
+    let position_totals: Totals
+    let working_orders: [Order]
+    let fill_total: Int?
+    let held_symbols: [String]
+    let positions: [Position]
+    let orders: [Order]?
+    let fills: [Fill]?
+    let simulation_orders: Bool?
+    let trade_mode: String?
+    let order_submission_enabled: Bool?
+    let maintenance: Bool?
+    let snapshot_age_ms: Int?
+    var supportsV1: Bool {
+        protocol_version == TradeWireV1.version && trade_mode == "live" && simulation_orders == false && order_submission_enabled != nil
+    }
+}
+struct CloudTicket: Decodable {
+    struct Action: Decodable {
+        let title: String
+        let price: Double?
+        let enabled: Bool
+    }
+    let symbol: String
+    let buy, sell, close_long, close_short: Action
+    let close_sides: [String]
+    let preferred_close_side: String?
+    let buy_capacity_text, sell_capacity_text, funding_text: String
+    let quote_warning: String?
+    let notices: [String]
+    let limit_notices: [String]
+    let can_step_price: Bool
+    let quote_change: Double?
+    let quote_change_text: String
+}
+struct CloudDraft: Decodable {
+    struct CloseType: Decodable, Identifiable {
+        let key, title: String
+        var id: String { key }
+    }
+    let id, order_id, symbol, price_text, action_text: String
+    let can_confirm: Bool
+    let notices: [String]
+    let close_types: [CloseType]
+    let close_type: String?
+}
+struct CloudReply: Decodable {
+    let token: String?
+    let snapshot: CloudSnapshot?
+    let ticket: CloudTicket?
+    let draft: CloudDraft?
+    let limit_price: String?
+    let message: String?
+}
+// Store all credentials as one Keychain record. Session tokens are memory-only.
+struct TradeSavedLogin: Codable, Equatable {
+    let key, username, password, brokerAccount, brokerPassword: String
+    var manuallyLoggedOut: Bool = false
+    var complete: Bool {
+        !key.isEmpty && !username.isEmpty && !password.isEmpty && !brokerAccount.isEmpty && !brokerPassword.isEmpty
+    }
+}
+
+enum TradeRoute: String {
+    case login, logout, snapshot, ticket, prepare, confirm, cancel
+    case priceStep = "price_step"
+    var isRead: Bool { self == .snapshot }
+    var shortRequest: Bool {
+        self == .snapshot || self == .ticket || self == .prepare || self == .priceStep
+    }
+}
+
+enum TradeWireV1 {
+    static let version = 1
+    static func login(_ record: TradeSavedLogin) -> [String:String] {
+        ["username": record.username, "password": record.password,
+         "broker_account": record.brokerAccount, "broker_password": record.brokerPassword, "mode": "live"]
+    }
+    static func ticket(symbol: String, priceMode: String, limitPrice: String, quantity: String,
+                       holdingSide: String, changeBasis: String) -> [String:String] {
+        ["symbol": symbol, "price_mode": priceMode, "limit_price": limitPrice, "quantity": quantity,
+         "holding_side": holdingSide, "change_basis": changeBasis]
+    }
+    static func prepare(_ input: [String:String], action: String, closeType: String?) -> [String:String] {
+        var fields = input
+        fields["action"] = action
+        fields["close_type"] = closeType ?? ""
+        return fields
+    }
+    static func step(_ input: [String:String], delta: Int) -> [String:String] {
+        var fields = input
+        fields["delta"] = String(delta)
+        return fields
+    }
+    static func confirm(_ id: String) -> [String:String] { ["confirmation_id": id] }
+    static func cancel(_ id: String) -> [String:String] { ["id": id] }
+}

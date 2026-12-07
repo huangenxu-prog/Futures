@@ -1,0 +1,88 @@
+import Foundation
+@main struct TradeWireV1SelfTest {
+    static func main() throws {
+        let decoder = JSONDecoder()
+        func decode(_ json: [String:Any]) throws -> CloudReply {
+            try decoder.decode(CloudReply.self, from: JSONSerialization.data(withJSONObject: json))
+        }
+        let null = NSNull()
+        let order: [String:Any] = [
+            "id":"fixture-order", "symbol":"SHFE.rb2701", "direction":"BUY", "offset":"OPEN",
+            "quantity":4, "remaining":2, "status":"ALIVE", "message":"fixture",
+            "terminal":false, "potentiallyOpen":true, "state_text":"服务端状态",
+            "action_text":"服务端开平", "filled_quantity":1, "canceled_quantity":null,
+            "feedback_key":"stable", "feedback_text":"服务端回报", "feedback_notice":true
+        ]
+        let position: [String:Any] = [
+            "symbol":"SHFE.rb2701", "long":3, "short":1, "frozen_long":1,
+            "closable_long":1, "closable_short":null,
+            "default_quantity_long":1, "default_quantity_short":1,
+            "profit_long_display":null, "profit_short_display":2.5
+        ]
+        var snapshot: [String:Any] = [
+            "protocol_version":1, "trade_mode":"live", "simulation_orders":false,
+            "order_submission_enabled":true, "snapshot_ready":true,
+            "account":["balance":1000,"margin":12,"risk_text":"服务器风险率"],
+            "position_totals":["lots":4,"closable":null,"profit":null],
+            "positions":[position],"orders":[order],"working_orders":[order],"fills":[],
+            "held_symbols":["SHFE.rb2701"],"fill_total":0,
+            "future_additive_field":["ignored":true]
+        ]
+        let login = try decode(["snapshot":snapshot,"token":"fixture-token"])
+        guard let data = login.snapshot else { fatalError("snapshot missing") }
+        precondition(data.supportsV1 && data.snapshot_ready)
+        precondition(data.account.risk_text == "服务器风险率")
+        precondition(data.positions[0].closable_long == 1 && data.positions[0].closable_short == nil)
+        precondition(data.positions[0].profit_long_display == nil && data.position_totals.profit == nil)
+        precondition(data.working_orders[0].stateText == "服务端状态")
+        precondition(data.working_orders[0].filled_quantity == 1) // never infer from raw quantity and remaining
+        precondition(data.working_orders[0].feedback_text == "服务端回报")
+        snapshot["protocol_version"] = 2
+        let newer = try decode(["snapshot":snapshot])
+        precondition(newer.snapshot?.supportsV1 == false)
+        snapshot["protocol_version"] = 1
+        snapshot["simulation_orders"] = true
+        let simulated = try decode(["snapshot":snapshot])
+        precondition(simulated.snapshot?.supportsV1 == false)
+        snapshot["simulation_orders"] = false
+        snapshot.removeValue(forKey:"position_totals")
+        do { _ = try decode(["snapshot":snapshot]); fatalError("missing required snapshot field accepted") }
+        catch is DecodingError { }
+        let action: [String:Any] = ["title":"服务端按钮","price":null,"enabled":false]
+        let ticket: [String:Any] = [
+            "symbol":"SHFE.rb2701","buy":action,"sell":action,"close_long":action,"close_short":action,
+            "close_sides":["long","short"],"preferred_close_side":null,
+            "buy_capacity_text":"—","sell_capacity_text":"—","funding_text":"--",
+            "quote_warning":"服务端提示","notices":["未知"],"limit_notices":[],
+            "can_step_price":false,"quote_change":null,"quote_change_text":"--"
+        ]
+        let t = try decode(["ticket":ticket])
+        precondition(t.ticket?.buy.price == nil && t.ticket?.buy.enabled == false)
+        precondition(t.ticket?.close_sides == ["long","short"] && t.ticket?.preferred_close_side == nil)
+        let draft: [String:Any] = [
+            "id":"fixture-confirm","order_id":"fixture-order","symbol":"SHFE.rb2701",
+            "price_text":"限价(100)","action_text":"卖出平今，1手","can_confirm":true,"notices":[],
+            "close_types":[["key":"today","title":"平今"],["key":"his","title":"平昨"]],
+            "close_type":"today"
+        ]
+        let d = try decode(["draft":draft])
+        precondition(d.draft?.close_type == "today" && d.draft?.close_types.count == 2)
+        precondition(TradeWireV1.confirm(d.draft!.id) == ["confirmation_id":"fixture-confirm"])
+        precondition(TradeWireV1.cancel("fixture-order") == ["id":"fixture-order"])
+        let input = TradeWireV1.ticket(symbol:"SHFE.rb2701",priceMode:"opponent",limitPrice:"",quantity:"3",holdingSide:"long",changeBasis:"settlement")
+        precondition(Set(input.keys) == Set(["symbol","price_mode","limit_price","quantity","holding_side","change_basis"]))
+        let p = TradeWireV1.prepare(input,action:"close_long",closeType:"today")
+        precondition(p["action"] == "close_long" && p["close_type"] == "today" && p["quantity"] == "3")
+        precondition(TradeWireV1.step(input,delta:-1)["delta"] == "-1")
+        precondition(TradeRoute.priceStep.rawValue == "price_step" && TradeRoute.snapshot.isRead)
+        var credentials = TradeSavedLogin(key:"fixture-key",username:"fixture-user",password:"fixture-auth",brokerAccount:"fixture-account",brokerPassword:"fixture-trade")
+        precondition(credentials.complete)
+        credentials.manuallyLoggedOut = true
+        let restored = try decoder.decode(TradeSavedLogin.self,from:JSONEncoder().encode(credentials))
+        precondition(restored == credentials && restored.manuallyLoggedOut)
+        let fields = TradeWireV1.login(credentials)
+        precondition(Set(fields.keys) == Set(["username","password","broker_account","broker_password","mode"]))
+        precondition(fields["broker_account"] == "fixture-account" && fields["mode"] == "live")
+        print("TRADE_CLIENT_V1_CONTRACT_OK")
+    }
+}

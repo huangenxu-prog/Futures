@@ -85,6 +85,9 @@ jobs:
         run: |
           swiftc App/Models/TradeQuotePolicy.swift scripts/TradeQuotePolicySelfTest.swift -o /tmp/trade-quote-policy-test
           /tmp/trade-quote-policy-test
+          swiftc App/Models/TradeWireV1.swift scripts/TradeWireV1SelfTest.swift -o /tmp/trade-wire-v1-test
+          /tmp/trade-wire-v1-test
+          python3 scripts/check-trade-client-v1.py
 
 
       - name: Verify immediate SSE line parsing
