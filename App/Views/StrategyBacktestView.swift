@@ -365,6 +365,7 @@ struct StrategyBacktestView: View {
         }
     }
     private func start() {
+        guard !running else { return }
         dismissInput()
         guard let chosen, let m = chosen.volumeMultiple, let t = chosen.priceTick else {
             error = "缺少合约乘数或最小变动价位，请核对合约数据。"; return
@@ -394,6 +395,7 @@ struct StrategyBacktestView: View {
             defer { running = false }
             do {
                 let history = try await MarketDataService.backtestHistory(symbol:executionSymbol,period:executionPeriod,count:requested+warmup+1)
+                try Task.checkCancellation()
                 // Exclude newest bar conservatively, including when market
                 // is closed, to avoid accidental unfinished-bar signals.
                 let closed = Array(history.dropLast().suffix(requested + warmup))
@@ -440,7 +442,9 @@ struct StrategyBacktestView: View {
                 if let first = closed.dropFirst(startIndex).first, let last = closed.last {
                     coverage = "目标样本\(requested)根，实际\(testCount)根，预热\(startIndex)/\(warmup)根，排除最新一根。\(formatter.string(from:Date(timeIntervalSince1970:Double(first.time)))) 至 \(formatter.string(from:Date(timeIntervalSince1970:Double(last.time))))。预热为估算，动态引用及递推初值仍可能受历史覆盖影响。样本内结果，不代表未来收益。\(researchNote)"
                 }
-            } catch is CancellationError {} catch { self.error = error.localizedDescription }
+            } catch is CancellationError {} catch {
+                if !Task.isCancelled { self.error = error.localizedDescription }
+            }
         }
     }
 }
