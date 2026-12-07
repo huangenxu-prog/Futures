@@ -134,6 +134,19 @@ struct TradeSavedLogin: Codable, Equatable {
     }
 }
 
+// In-memory feedback ownership, not authentication or order authority.
+struct TradeFeedbackScope: Equatable {
+    let endpoint: URL
+    let username: String
+    let brokerAccount: String
+
+    init(endpoint: URL, record: TradeSavedLogin) {
+        self.endpoint = endpoint
+        username = record.username
+        brokerAccount = record.brokerAccount
+    }
+}
+
 enum TradeRoute: String {
     case login, logout, snapshot, ticket, prepare, confirm, cancel
     case priceStep = "price_step"

@@ -39,6 +39,17 @@ for method, next_method in (("func confirm(_ draft:", "func cancel(_ id:"),
     body = view.split(method,1)[1].split(next_method,1)[0]
     assert "let current = generation" in body
     assert body.count("guard generation == current, signedIn else { return }") == 2
+install = view.split("private func install(",1)[1].split("func recover(",1)[0]
+assert "if feedbackScope != scope {" in install
+assert install.index("if feedbackScope != scope {") < install.index("trackedOrderID = nil") < install.index("feedbackScope = scope")
+expiry = view.split("private func expireSession()",1)[1].split("func followSnapshots()",1)[0]
+assert "trackedOrderID = nil" not in expiry and "feedbackScope = nil" not in expiry
+logout = view.split("func logout()",1)[1].split("private func request(",1)[0]
+assert "feedbackScope = nil" in logout
+confirm = view.split("func confirm(_ draft:",1)[1].split("func cancel(_ id:",1)[0]
+assert "if trackedOrderID == draft.order_id && trackedFeedbackKey == nil" in confirm
+cancel = view.split("func cancel(_ id:",1)[1].split("private let http:",1)[0]
+assert cancel.count("if awaitingCancelID == id") == 2
 step = view.split("private func stepPrice(",1)[1].split("private func choose(",1)[0]
 assert "prepareGeneration = request" in step
 assert step.index("guard prepareGeneration == request") < step.index("preparing = false")

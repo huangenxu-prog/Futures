@@ -104,6 +104,7 @@ private final class CloudTradeSession: ObservableObject {
     private var loginRejected = false
     private var manualLogout = false
     func allowManualLogin() { manualLogout = false; loginRejected = false }
+    private var feedbackScope: TradeFeedbackScope?
     private var awaitingCancelID: String?
     private var trackedOrderID: String?
     private var trackedFeedbackKey: String?
@@ -133,11 +134,15 @@ private final class CloudTradeSession: ObservableObject {
         if order.terminal { trackedOrderID = nil }
         showFeedback(order.feedback_text, transient: order.feedback_notice, notice: order.feedback_notice)
     }
-    private func install(_ data: CloudSnapshot, token: String, url: URL, address: String, key: String) {
-        self.token = token; endpoint = url; accessKey = key; activeAddress = address
+    private func install(_ data: CloudSnapshot, token: String, url: URL, address: String, record: TradeSavedLogin) {
+        let scope = TradeFeedbackScope(endpoint: url, record: record)
+        if feedbackScope != scope {
+            feedbackTask?.cancel(); actionMessage = nil; successNotice = false; awaitingCancelID = nil
+            trackedOrderID = nil; trackedFeedbackKey = nil
+        }
+        feedbackScope = scope
+        self.token = token; endpoint = url; accessKey = record.key; activeAddress = address
         generation = UUID()
-        feedbackTask?.cancel(); actionMessage = nil; successNotice = false; awaitingCancelID = nil
-        trackedOrderID = nil; trackedFeedbackKey = nil
         reconcile(data)
         snapshot = data; signedIn = true
         error = nil
@@ -211,7 +216,14 @@ private final class CloudTradeSession: ObservableObject {
             }
         } catch {
             guard generation == current, signedIn else { return }
-            showFeedback("提交结果未确认，请查看委托列表，勿重复下单。编号：" + draft.order_id)
+            // An HTTP failure must not overwrite a newer authoritative
+            // order-stream result that has already been displayed.
+            if trackedOrderID == draft.order_id && trackedFeedbackKey == nil {
+                showFeedback("提交结果未确认，请查看委托列表，勿重复下单。编号：" + draft.order_id)
+            }
+            if let failure = error as? CloudTradeError, case .expired = failure {
+                expireSession()
+            }
         }
     }
     func cancel(_ id: String) async {
@@ -228,7 +240,12 @@ private final class CloudTradeSession: ObservableObject {
             }
         } catch {
             guard generation == current, signedIn else { return }
-            showFeedback("撤单结果未确认，请核对委托状态")
+            if awaitingCancelID == id {
+                showFeedback("撤单结果未确认，请核对委托状态")
+            }
+            if let failure = error as? CloudTradeError, case .expired = failure {
+                expireSession()
+            }
         }
     }
     private let http: URLSession = {
@@ -267,7 +284,7 @@ private final class CloudTradeSession: ObservableObject {
             guard let session = reply.token, !session.isEmpty, let data = reply.snapshot, data.supportsV1 else {
                 throw CloudTradeError.incompatible
             }
-            install(data, token: session, url: url, address: address, key: record.key)
+            install(data, token: session, url: url, address: address, record: record)
         } catch {
             guard !Task.isCancelled else { return }
             self.error = error.localizedDescription
@@ -394,6 +411,7 @@ private final class CloudTradeSession: ObservableObject {
         }
         generation = UUID(); snapshot = nil; signedIn = false; latencyMS = nil
         feedbackTask?.cancel(); actionMessage = nil; successNotice = false; trackedOrderID = nil; trackedFeedbackKey = nil; awaitingCancelID = nil
+        feedbackScope = nil
         token = nil; endpoint = nil; accessKey = ""; error = nil
         defer { busy = false }
         if let url, let session {

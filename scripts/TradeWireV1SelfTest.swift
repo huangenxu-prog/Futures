@@ -83,6 +83,13 @@ import Foundation
         let fields = TradeWireV1.login(credentials)
         precondition(Set(fields.keys) == Set(["username","password","broker_account","broker_password","mode"]))
         precondition(fields["broker_account"] == "fixture-account" && fields["mode"] == "live")
+        let url = URL(string:"https://fixture.example")!
+        let scope = TradeFeedbackScope(endpoint:url,record:credentials)
+        credentials.manuallyLoggedOut = false
+        precondition(scope == TradeFeedbackScope(endpoint:url,record:credentials))
+        let other = TradeSavedLogin(key:"fixture-key",username:"fixture-user",password:"fixture-auth",brokerAccount:"other",brokerPassword:"fixture-trade")
+        precondition(scope != TradeFeedbackScope(endpoint:url,record:other))
+        precondition(scope != TradeFeedbackScope(endpoint:URL(string:"https://other.example")!,record:credentials))
         var retry = TradeReconnectBackoff()
         let delays = [0.0,0.25,0.5,1,2,4,8,8]
         for (i,expected) in delays.enumerated() {
