@@ -197,7 +197,7 @@ enum MarketDataService {
         }
     }
 
-    struct ContractQuote: Decodable, Identifiable {
+    struct ContractQuote: Decodable, Identifiable, Sendable {
         let code: String
         let month: String
         let last, settlement, bid, ask, volume, interest, priceTick, volumeMultiple: Double?
@@ -269,7 +269,7 @@ enum MarketDataService {
         return try JSONDecoder().decode([ContractQuote].self, from: data)
     }
 
-    struct OptionQuote: Decodable, Identifiable {
+    struct OptionQuote: Decodable, Identifiable, Sendable {
         let code, side: String
         let strike: Double
         let last, ask, bid, volume, interest: Double?
@@ -390,6 +390,20 @@ enum MarketDataService {
         }
         try Task.checkCancellation()
         throw MarketDataError.invalidResponse
+    }
+
+    static func streamContractQuote(symbol: String,
+                                    onEvent: @MainActor @escaping (ContractQuote) -> Void) async throws {
+        let url = try baseURL().appendingPathComponent("v1/stream/quote")
+            .appending(queryItems: [URLQueryItem(name: "symbol", value: symbol)])
+        try await events(from: url, onEvent: onEvent)
+    }
+
+    static func streamOptionQuote(symbol: String, underlying: String,
+                                  onEvent: @MainActor @escaping (OptionQuote) -> Void) async throws {
+        let url = try baseURL().appendingPathComponent("v1/stream/option-quote")
+            .appending(queryItems: [URLQueryItem(name: "symbol", value: symbol), URLQueryItem(name: "underlying", value: underlying)])
+        try await events(from: url, onEvent: onEvent)
     }
 
     static func streamQuotes(

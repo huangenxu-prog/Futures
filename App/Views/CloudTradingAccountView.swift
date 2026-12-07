@@ -546,10 +546,7 @@ struct TradingCenterView: View {
             .task(id: "\(heldSymbols.joined(separator: ","))-\(scenePhase)-\(session.signedIn)") {
                 let symbols = heldSymbols
                 guard scenePhase == .active, session.signedIn, !symbols.isEmpty else { return }
-                while !Task.isCancelled && session.signedIn {
-                    await warmHoldingQuotes(symbols)
-                    do { try await Task.sleep(for: .seconds(8)) } catch { return }
-                }
+                await followHoldingQuotes(symbols)
             }
             .onReceive(NotificationCenter.default.publisher(for: .qihuiLiveQuotes)) { notification in
                 guard scenePhase == .active, let updates = notification.object as? [String: MarketDataService.MainContract], let c = selected, c.option == nil, let p = product(c.symbol), let q = updates[p.id], q.code == c.symbol, let last = q.last, last.isFinite, last > 0 else { return }
@@ -563,10 +560,7 @@ struct TradingCenterView: View {
             .task(id: "\(selectionRequest)-\(scenePhase)-\(session.signedIn)") {
                 guard scenePhase == .active, session.signedIn, let c = selected else { return }
                 let request = selectionRequest
-                while !Task.isCancelled {
-                    await refreshQuote(c, request: request)
-                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
-                }
+                await followQuote(c, request: request)
             }
             .task(id: "ticket-\(ticketKey)-\(scenePhase)-\(session.signedIn)") {
                 tradeTicket = nil; loadedTicketKey = ""; ticketUnavailable = false
@@ -1078,104 +1072,82 @@ struct TradingCenterView: View {
 
     private var heldSymbols: [String] { session.snapshot?.held_symbols ?? [] }
 
-    @MainActor private func warmHoldingQuotes(_ symbols: [String]) async {
-        // Futures use exact symbols; options retain grouped underlying queries.
-        let now = Date()
-        let contracts = symbols.filter { symbol in
-            symbol != selected?.symbol &&
-                !TradeQuotePolicy.isRecentCache(received: recentTradeQuotes[symbol]?.received, now: now, maxAge: 15)
-        }.map { holdingContract($0) }
-        let futures = contracts.filter { $0.option == nil }
-        let options = Dictionary(grouping: contracts.filter { $0.option != nil }) { $0.option?.underlying ?? "" }
-        for item in futures {
-            guard !Task.isCancelled, session.signedIn else { return }
-            do {
-                let q = try await MarketDataService.contractQuote(symbol: item.symbol)
-                guard !Task.isCancelled, session.signedIn, scenePhase == .active else { return }
-                guard item.symbol != selected?.symbol else { continue }
-                let contract = PaperContract(symbol: q.code, name: item.name, tick: q.priceTick, multiplier: q.volumeMultiple, last: q.last, bid: q.bid, ask: q.ask)
-                recentTradeQuotes[item.symbol] = CachedTradeQuote(contract: contract, details: q, optionDetails: nil, received: Date())
-            } catch { /* Selected-contract refresh remains independent. */ }
-        }
-        for (underlying, items) in options.sorted(by: { $0.key < $1.key }) {
-            guard !Task.isCancelled, session.signedIn else { return }
-            guard !underlying.isEmpty else { continue }
-            do {
-                let quotes = try await MarketDataService.options(for: underlying)
-                guard !Task.isCancelled, session.signedIn, scenePhase == .active else { return }
-                let received = Date()
-                for item in items {
-                    guard item.symbol != selected?.symbol,
-                          let q = quotes.first(where: { $0.code == item.symbol }) else { continue }
-                    recentTradeQuotes[item.symbol] = CachedTradeQuote(contract: q.paperContract(underlying: underlying, name: item.name), details: nil, optionDetails: q, received: received)
+    @MainActor private func followHoldingQuotes(_ symbols: [String]) async {
+        let contracts = symbols.map { holdingContract($0) }
+        recentTradeQuotes = recentTradeQuotes.filter { symbols.contains($0.key) || $0.key == selected?.symbol }
+        await withTaskGroup(of: Void.self) { group in
+            for item in contracts {
+                group.addTask { @MainActor in
+                    await followHoldingQuote(item)
                 }
-            } catch { /* Keep any existing display cache until expiry. */ }
+            }
+            await group.waitForAll()
         }
-        recentTradeQuotes = recentTradeQuotes.filter { Date().timeIntervalSince($0.value.received) <= 30 }
     }
-    @MainActor private func refreshQuote(_ c: PaperContract, request: UUID) async {
-        do {
-            let next: PaperContract
-            var details: MarketDataService.ContractQuote?
-            var optionDetails: MarketDataService.OptionQuote?
-            if let option = c.option {
-                let q = try await MarketDataService.optionQuote(symbol: c.symbol, underlying: option.underlying)
-                optionDetails = q
-                next = q.paperContract(underlying: option.underlying, name: c.name)
-            } else {
-                guard let p = product(c.symbol) else { throw MarketDataError.noData }
-                let q = try await MarketDataService.contractQuote(symbol: c.symbol)
-                details = q
-                next = PaperContract(symbol: q.code, name: p.name, tick: q.priceTick, multiplier: q.volumeMultiple, last: q.last, bid: q.bid, ask: q.ask)
-            }
-            guard !Task.isCancelled, selectionRequest == request, selected?.symbol == c.symbol else { return }
-            guard next.symbol == c.symbol else { throw MarketDataError.noData }
-            let incoming = TradeQuotePolicy.stamp(optionDetails?.time ?? details?.time)
-            let acceptPrices = TradeQuotePolicy.accepts(incoming, over: quoteStamp, allowEqual: !quoteFromSSE)
-            if acceptPrices {
-                selected = next
-                detailedQuote = details
-                optionQuote = optionDetails
-                quoteStamp = incoming
-                quoteFromSSE = false
-            } else if let current = selected {
-                selected = PaperContract(symbol: next.symbol, name: next.name, tick: next.tick,
-                                         multiplier: next.multiplier, last: current.last, bid: current.bid,
-                                         ask: current.ask, option: next.option)
-                if let latest = detailedQuote, let metadata = details {
-                    detailedQuote = MarketDataService.ContractQuote(
-                        code: latest.code, month: latest.month, last: latest.last, settlement: latest.settlement,
-                        bid: latest.bid, ask: latest.ask, volume: latest.volume, interest: latest.interest,
-                        priceTick: metadata.priceTick, volumeMultiple: metadata.volumeMultiple,
-                        bidVolume: latest.bidVolume, askVolume: latest.askVolume,
-                        opening: latest.opening, highest: latest.highest, lowest: latest.lowest,
-                        upperLimit: metadata.upperLimit, lowerLimit: metadata.lowerLimit,
-                        referenceMargin: metadata.referenceMargin, referenceCommission: metadata.referenceCommission,
-                        openMinLimitVolume: metadata.openMinLimitVolume, openMaxLimitVolume: metadata.openMaxLimitVolume,
-                        minLimitVolume: metadata.minLimitVolume, maxLimitVolume: metadata.maxLimitVolume,
-                        dailyOpenLimit: metadata.dailyOpenLimit, time: latest.time)
-                } else if var latest = optionQuote, let metadata = optionDetails {
-                    latest.openMinLimitVolume = metadata.openMinLimitVolume
-                    latest.openMaxLimitVolume = metadata.openMaxLimitVolume
-                    latest.minLimitVolume = metadata.minLimitVolume
-                    latest.maxLimitVolume = metadata.maxLimitVolume
-                    latest.dailyOpenLimit = metadata.dailyOpenLimit
-                    optionQuote = latest
+    @MainActor private func followHoldingQuote(_ item: PaperContract) async {
+        var retry = 1.0
+        while !Task.isCancelled && session.signedIn && scenePhase == .active {
+            do {
+                if let option = item.option {
+                    try await MarketDataService.streamOptionQuote(symbol: item.symbol, underlying: option.underlying) { q in
+                        guard !Task.isCancelled, session.signedIn, heldSymbols.contains(item.symbol), q.code == item.symbol else { return }
+                        retry = 1
+                        recentTradeQuotes[item.symbol] = CachedTradeQuote(contract: q.paperContract(underlying: option.underlying, name: item.name), details: nil, optionDetails: q, received: Date())
+                    }
+                } else {
+                    try await MarketDataService.streamContractQuote(symbol: item.symbol) { q in
+                        guard !Task.isCancelled, session.signedIn, heldSymbols.contains(item.symbol), q.code == item.symbol else { return }
+                        retry = 1
+                        let contract = PaperContract(symbol: q.code, name: item.name, tick: q.priceTick, multiplier: q.volumeMultiple, last: q.last, bid: q.bid, ask: q.ask)
+                        recentTradeQuotes[item.symbol] = CachedTradeQuote(contract: contract, details: q, optionDetails: nil, received: Date())
+                    }
                 }
+            } catch {
+                guard !Task.isCancelled, session.signedIn else { return }
+                recentTradeQuotes.removeValue(forKey: item.symbol)
+                do { try await Task.sleep(for: .seconds(retry)) } catch { return }
+                retry = min(retry * 2, 8)
             }
-            let received = Date()
-            recentTradeQuotes = recentTradeQuotes.filter { received.timeIntervalSince($0.value.received) <= 30 }
-            if let selected {
-                recentTradeQuotes[c.symbol] = CachedTradeQuote(contract: selected, details: detailedQuote,
-                                                               optionDetails: optionQuote, received: received)
+        }
+    }
+    @MainActor private func followQuote(_ c: PaperContract, request: UUID) async {
+        var retry = 1.0
+        while !Task.isCancelled && session.signedIn && selectionRequest == request {
+            do {
+                if let option = c.option {
+                    try await MarketDataService.streamOptionQuote(symbol: c.symbol, underlying: option.underlying) { q in
+                        guard q.code == c.symbol else { return }
+                        retry = 1
+                        applyQuote(q.paperContract(underlying: option.underlying, name: c.name), details: nil, optionDetails: q, request: request)
+                    }
+                } else {
+                    try await MarketDataService.streamContractQuote(symbol: c.symbol) { q in
+                        guard q.code == c.symbol else { return }
+                        retry = 1
+                        let next = PaperContract(symbol: q.code, name: c.name, tick: q.priceTick, multiplier: q.volumeMultiple, last: q.last, bid: q.bid, ask: q.ask)
+                        applyQuote(next, details: q, optionDetails: nil, request: request)
+                    }
+                }
+            } catch {
+                guard !Task.isCancelled, selectionRequest == request, session.signedIn else { return }
+                do { try await Task.sleep(for: .seconds(retry)) } catch { return }
+                retry = min(retry * 2, 8)
             }
-
-            if priceMode != .limit, selectedPrice.isEmpty, let last = selected?.last, last.isFinite, last > 0 { selectedPrice = String(last) }
-            // Never replace a confirmed limit price on a quote update.
-        } catch {
-            guard !Task.isCancelled, selectionRequest == request, selected?.symbol == c.symbol else { return }
-            // Keep the latest display-only quote; ticket controls business state.
-
+        }
+    }
+    @MainActor private func applyQuote(_ next: PaperContract, details: MarketDataService.ContractQuote?,
+                                      optionDetails: MarketDataService.OptionQuote?, request: UUID) {
+        guard !Task.isCancelled, selectionRequest == request, selected?.symbol == next.symbol else { return }
+        let incoming = TradeQuotePolicy.stamp(optionDetails?.time ?? details?.time)
+        guard TradeQuotePolicy.accepts(incoming, over: quoteStamp, allowEqual: true) else { return }
+        selected = next
+        detailedQuote = details
+        optionQuote = optionDetails
+        quoteStamp = incoming
+        quoteFromSSE = true
+        recentTradeQuotes[next.symbol] = CachedTradeQuote(contract: next, details: details, optionDetails: optionDetails, received: Date())
+        if priceMode != .limit, selectedPrice.isEmpty, let last = next.last, last.isFinite, last > 0 {
+            selectedPrice = String(last)
         }
     }
     private let frozenContractWidth: CGFloat = 100

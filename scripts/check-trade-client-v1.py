@@ -22,4 +22,10 @@ assert 'TradeKeychain.save(session' not in view
 assert 'action: "order"' not in view
 assert 'action: "funding"' not in view
 assert 'session.submit(' not in view
+for required in ('session.followSnapshots()', 'session.followTicket(ticketInput)',
+                 'await followQuote(c, request: request)', 'await followHoldingQuotes(symbols)'):
+    assert required in view, required
+for retired in ('shouldPoll(', 'reconcileSoon(', 'mutationRefreshTask', 'lastPollStarted',
+                'session.refresh()', 'warmHoldingQuotes(', 'refreshQuote('):
+    assert retired not in view and retired not in policy, retired
 print("TRADE_CLIENT_EVENT_ONLY_OK")
