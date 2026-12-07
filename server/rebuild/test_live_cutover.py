@@ -1,106 +1,211 @@
-"""Offline transport and SDK-call contract; no brokerage credentials/network."""
+"""527 client wire contract against an isolated fake SDK. Never logs in to a broker."""
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 import sys
 import threading
 import time
 from types import SimpleNamespace as NS
+
 from fastapi.testclient import TestClient
-from server.rebuild.live_cutover import trade_gateway as sdk
+from server.rebuild.live_cutover import client_v1, trade_gateway as sdk
 from server.rebuild.live_cutover.production_trade import create_app
 
 def test_galaxy_live_api(monkeypatch,tmp_path):
     monkeypatch.setattr(sdk,"SESSION",None)
     monkeypatch.setattr(sdk,"MAINTENANCE",threading.Event())
     monkeypatch.setattr(sdk,"AUTO_RECOVERY_PAUSED",threading.Event())
-    calls=[]
-    orders={}
+    calls,orders,tasks=[],{},[]
+    q = NS(ask_price1=2001.,bid_price1=1999.,last_price=2000.,price_tick=1.,
+           datetime=datetime.now(client_v1.TZ).strftime("%Y-%m-%d %H:%M:%S"),
+           pre_settlement=1980.,open=1990.,volume_multiple=10,expired=False)
     class API:
         def __init__(self,account,auth):
             assert account==("Y银河期货","fixture","fixture-pass")
             assert auth==("fixture-user","fixture-auth")
+            self.owner=threading.get_ident()
             calls.append(("connect",))
         def get_account(self):
-            return NS(balance=12345.,available=10000.,margin=2345.)
+            return NS(balance=12345.,available=10000.,margin=2345.,risk_ratio=.25)
         def get_position(self):
-            return {"DCE.m2701": NS(pos_long=2,pos_short=0,float_profit=20.)}
-        def get_order(self):
-            return orders
-        def get_trade(self):
-            return {}
+            return {
+                "DCE.m2701":NS(pos_long=2,pos_short=0,float_profit=20.,volume_long_frozen=0),
+                "SHFE.rb2701":NS(pos_long=4,pos_short=1,pos_long_his=1,pos_long_today=3,
+                    pos_short_his=1,pos_short_today=0,volume_long_frozen=1,volume_long_frozen_his=1,
+                    volume_long_frozen_today=0,volume_short_frozen=0,volume_short_frozen_his=0,
+                    volume_short_frozen_today=0,float_profit_long=10.,float_profit_short=-2.)
+            }
+        def get_order(self): return orders
+        def get_trade(self): return {}
+        async def get_quote(self,symbol):
+            assert threading.get_ident()==self.owner
+            return q
+        def create_task(self,coro):
+            assert threading.get_ident()==self.owner
+            tasks.append(coro)
+            return coro
         def wait_update(self,deadline):
+            while tasks: asyncio.run(tasks.pop(0))
             time.sleep(.01)
             return True
         def insert_order(self,**kw):
+            assert threading.get_ident()==self.owner
             calls.append(("insert",kw))
             exchange,instrument=kw["symbol"].split(".")
             orders[kw["order_id"]]=NS(exchange_id=exchange,instrument_id=instrument,
                 direction=kw["direction"],offset=kw["offset"],limit_price=kw["limit_price"],
                 volume_orign=kw["volume"],volume_left=kw["volume"],status="ALIVE",
-                last_msg="",insert_date_time=1,exchange_order_id="fixture-exchange",
-                is_online=True)
+                last_msg="",insert_date_time=1,exchange_order_id="fixture-exchange",is_online=True)
         def cancel_order(self,order):
+            assert threading.get_ident()==self.owner
             calls.append(("cancel",))
-            order.status="FINISHED"
-            order.last_msg="撤单成功"
-        def close(self):
-            calls.append(("close",))
+            order.status="FINISHED";order.last_msg="撤单成功"
+        def close(self): calls.append(("close",))
     monkeypatch.setitem(sys.modules,"tqsdk",NS(TqApi=API,TqAccount=lambda *a:a,TqAuth=lambda *a:a))
     key="x"*48
     app=create_app(key,tmp_path/"live.sqlite3")
     base="/v1/trade/"
     headers={"X-Qihui-Access":key}
     creds={"username":"fixture-user","password":"fixture-auth","broker_account":"fixture","broker_password":"fixture-pass","mode":"live"}
+    fields=dict(symbol="DCE.m2701",price_mode="opponent",limit_price="",quantity="1",holding_side="",change_basis="settlement")
     with TestClient(app) as c:
         assert c.get(base+"health").status_code==403
         assert c.get(base+"health",headers=headers).json()["mode"]=="live"
         for mode in ("simulation","live_readonly"):
             assert c.post(base+"login",headers=headers,json=dict(creds,mode=mode)).status_code==400
-        assert c.post(base+"login",headers=headers,json={k:v for k,v in creds.items() if k!="broker_password"}).status_code==400
+        missing={k:v for k,v in creds.items() if k!="broker_password"}
+        assert c.post(base+"login",headers=headers,json=missing).status_code==400
         assert not calls
         login=c.post(base+"login",headers=headers,json=creds)
-        assert login.status_code==200, login.text
+        assert login.status_code==200,login.text
         data=login.json()["snapshot"]
-        assert data["trade_mode"]=="live"
-        assert data["simulation_orders"] is False
-        assert data["order_submission_enabled"] is True
-        assert data["account"]["balance"]==12345.
-        assert data["positions"][0]["long"]==2
+        assert data["protocol_version"]==1 and data["snapshot_ready"]
+        assert data["trade_mode"]=="live" and data["simulation_orders"] is False
+        assert data["order_submission_enabled"] is True and data["account"]["balance"]==12345.
+        assert data["account"]["risk_text"]=="25.00%"
+        assert data["position_totals"]==dict(lots=7,closable=6,profit=28.)
+        assert data["held_symbols"]==["DCE.m2701","SHFE.rb2701"]
+        assert data["working_orders"]==[] and data["fill_total"]==0
         auth=dict(headers,Authorization="Bearer "+login.json()["token"])
         assert sdk.SESSION.matches("fixture-user","fixture-auth","fixture","fixture-pass")
         assert not sdk.SESSION.matches("fixture-user","fixture-auth","other","fixture-pass")
         assert not sdk.SESSION.matches("fixture-user","fixture-auth","fixture","wrong")
-        req=dict(id="a"*32,symbol="DCE.m2701",direction="BUY",offset="OPEN",quantity=1,price=2000.)
-        assert c.post(base+"order",headers=headers,json=req).status_code==401
-        assert c.post(base+"order",headers=auth,json=req).status_code==200
-        assert c.post(base+"order",headers=auth,json=req).status_code==200
-        assert len([x for x in calls if x[0]=="insert"])==1
-        assert c.post(base+"order",headers=auth,json=dict(req,quantity=2)).status_code==409
-        assert c.post(base+"cancel",headers=auth,json={"id":req["id"]}).status_code==200
+        assert c.post(base+"ticket",headers=headers,json=fields).status_code==401
+        assert c.post(base+"order",headers=auth,json={}).status_code==404
+        assert c.post(base+"funding",headers=auth,json={}).status_code==404
+        assert c.post(base+"ticket",headers=auth,json=dict(fields,symbol="invalid")).status_code==400
+        assert c.post(base+"ticket",headers=auth,json=dict(fields,quantity=1)).status_code==400
+
+        def ticket(f):
+            # An async SDK quote subscription may not be ready on the first read.
+            for _ in range(30):
+                r=c.post(base+"ticket",headers=auth,json=f)
+                assert r.status_code==200,r.text
+                t=r.json()["ticket"]
+                if t["buy"]["price"] is not None: return t
+                time.sleep(.02)
+            raise AssertionError("quote not ready")
+        def prepare(f,action,close_type=""):
+            r=c.post(base+"prepare",headers=auth,json=dict(f,action=action,close_type=close_type))
+            assert r.status_code==200,r.text
+            return r.json()["draft"]
+        def confirm(d,h=None):
+            return c.post(base+"confirm",headers=h or auth,json={"confirmation_id":d["id"]})
+        t=ticket(fields)
+        assert t["buy"]["price"]==2001 and t["sell"]["price"]==1999
+        assert t["buy"]["title"]=="加多" and t["sell"]["title"]=="锁仓"
+        assert t["close_sides"]==["long"] and t["preferred_close_side"]=="long"
+        assert t["funding_text"]=="--" and t["buy_capacity_text"]=="—"
+        assert ticket(dict(fields,price_mode="queued"))["buy"]["price"]==1999
+        assert ticket(dict(fields,price_mode="latest"))["sell"]["price"]==2000
+        assert ticket(dict(fields,price_mode="limit",limit_price="1950"))["buy"]["price"]==1950
+        assert not ticket(dict(fields,quantity="1.2"))["buy"]["enabled"]
+        step=c.post(base+"price_step",headers=auth,json=dict(fields,delta="1"))
+        assert float(step.json()["limit_price"])==2001
+        d=prepare(fields,"open_long")
+        assert d["can_confirm"] and d["action_text"]=="买入开仓，1手"
+        assert not [x for x in calls if x[0]=="insert"]
+        assert confirm(d,headers).status_code==401
+        assert c.post(base+"confirm",headers=auth,json={"confirmation_id":d["id"],"price":1}).status_code==400
+        # Confirmation preserves exactly the price and quantity that were shown.
+        q.ask_price1=2010.
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            result=list(pool.map(lambda _:confirm(d).status_code,range(4)))
+        assert result==[200]*4,result
+        sent=[x[1] for x in calls if x[0]=="insert"]
+        assert len(sent)==1 and sent[0]["limit_price"]==2001. and sent[0]["volume"]==1
+        assert sent[0]["order_id"]==d["order_id"]
+        assert confirm(d).status_code==200
+        # Broker data, not HTTP success, drives display state.
+        for _ in range(30):
+            snapshot=c.get(base+"snapshot",headers=auth).json()["snapshot"]
+            if snapshot["working_orders"]: break
+            time.sleep(.02)
+        row=snapshot["working_orders"][0]
+        assert row["state_text"]=="未成" and row["filled_quantity"]==0 and row["potentiallyOpen"]
+        assert c.post(base+"cancel",headers=auth,json={"id":d["order_id"]}).status_code==200
         assert len([x for x in calls if x[0]=="cancel"])==1
-        option=dict(req,id="b"*32,symbol="DCE.m2701-C-2000",direction="SELL")
-        assert c.post(base+"order",headers=auth,json=option).status_code==200
-        close=dict(req,id="c"*32,direction="SELL",offset="CLOSE")
-        assert c.post(base+"order",headers=auth,json=close).status_code==200
-        split=dict(req,id="d"*32,symbol="SHFE.rb2701",offset="CLOSETODAY")
-        assert c.post(base+"order",headers=auth,json=split).status_code==200
-        assert c.post(base+"funding",headers=auth,json={"symbol":req["symbol"]}).json()["funding"]["enabled"] is False
-        assert c.post(base+"logout",headers=auth,json={}).status_code==200
-        assert c.get(base+"snapshot",headers=auth).status_code==401
+        for _ in range(30):
+            snapshot=c.get(base+"snapshot",headers=auth).json()["snapshot"]
+            if not snapshot["working_orders"]: break
+            time.sleep(.02)
+        assert snapshot["orders"][0]["state_text"]=="已撤"
+        assert snapshot["orders"][0]["canceled_quantity"]==1
+        opt=dict(fields,symbol="DCE.m2701-C-2000")
+        assert "权利金" in ticket(opt)["funding_text"]
+        assert confirm(prepare(opt,"open_short")).status_code==200
+        close=prepare(fields,"close_long")
+        assert close["close_type"] is None and close["can_confirm"]
+        assert confirm(close).status_code==200
+        split=dict(fields,symbol="SHFE.rb2701",quantity="2")
+        assert ticket(split)["close_sides"]==["long","short"]
+        today=prepare(split,"close_long")
+        assert today["close_type"]=="today" and "平今" in today["action_text"]
+        his=prepare(split,"close_long","his")
+        assert his["close_type"]=="his" and his["id"]!=today["id"]
+        assert confirm(today).status_code==200
+        sent=[x[1] for x in calls if x[0]=="insert"]
+        assert len(sent)==4 and sent[-1]["offset"]=="CLOSETODAY"
+        assert sent[-1]["direction"]=="SELL" and sent[-1]["volume"]==2
+        # Rotation of a session token invalidates its unconfirmed drafts.
+        old_draft=prepare(fields,"open_long")
+        monkeypatch.setattr(sdk,"LAST_LOGIN",0.)
+        new=c.post(base+"login",headers=headers,json=creds)
+        assert new.status_code==200,new.text
+        newauth=dict(headers,Authorization="Bearer "+new.json()["token"])
+        assert confirm(old_draft).status_code==401
+        assert confirm(old_draft,newauth).status_code==409
+        assert c.post(base+"logout",headers=newauth,json={}).status_code==200
+        assert c.get(base+"snapshot",headers=newauth).status_code==401
     assert calls[-1]==("close",)
     assert len([x for x in calls if x[0]=="connect"])==1
     assert len([x for x in calls if x[0]=="insert"])==4
 
 def test_live_intent_survives_worker_restart(monkeypatch,tmp_path):
-    # No SDK instance: exercise the existing durable replay guard directly.
     ledger=sdk.OrderIntentLedger(tmp_path/"live.sqlite3")
     monkeypatch.setattr(sdk,"ORDER_LEDGER",ledger)
     payload=("a"*32,"DCE.m2701","BUY","OPEN",1,2000.)
-    def session():
+    def session(account="fixture"):
         s=object.__new__(sdk.Session)
-        s.mode="live";s.broker_account="fixture";s.seen={};s.submitted=set()
+        s.mode="live";s.broker_account=account;s.seen={};s.submitted=set()
         return s
-    first=session()
     sent=[]
     api=NS(insert_order=lambda **kw:sent.append(kw))
-    assert first.submit_order(api,{},payload)==200
+    assert session().submit_order(api,{},payload)==200
     assert session().submit_order(api,{},payload)==503
+    assert session("another").ledger_namespace()!=session().ledger_namespace()
     assert len(sent)==1
+
+def test_missing_fields_do_not_become_fake_values():
+    d=dict(account=dict(risk_ratio=None),positions=[dict(symbol="DCE.m2701",long=1,short=1)],
+           orders=[],fills=[],snapshot_age_ms=100)
+    r=client_v1.project_snapshot(d)
+    assert r["account"]["risk_text"]=="--"
+    assert r["position_totals"]==dict(lots=2,closable=None,profit=None)
+    assert r["positions"][0]["closable_long"] is None
+    row=dict(id="pending",symbol="DCE.m2701",direction="BUY",offset="OPEN",quantity=2,
+             remaining=2,status="ALIVE",display_state="ALIVE",message="",is_online=None)
+    out=client_v1.project_order(row)
+    assert out["state_text"]=="待确认" and out["potentiallyOpen"] and not out["feedback_notice"]
+    row.update(status="FINISHED",display_state="FINISHED")
+    assert client_v1.project_order(row)["canceled_quantity"] is None

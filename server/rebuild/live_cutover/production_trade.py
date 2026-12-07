@@ -20,7 +20,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from . import trade_gateway as sdk
+from . import trade_gateway as sdk, client_v1
 
 
 class Body(BaseModel):
@@ -35,18 +35,23 @@ class Login(Body):
     mode: Literal["live"]
 
 
-class Order(Body):
-    id: str = Field(pattern=r"^[a-f0-9]{32}$")
-    symbol: str = Field(min_length=1, max_length=64)
-    direction: Literal["BUY", "SELL"]
-    offset: Literal["OPEN", "CLOSE", "CLOSETODAY"]
-    quantity: int = Field(gt=0)
-    price: float = Field(gt=0)
+class Ticket(Body):
+    symbol: str = Field(min_length=1,max_length=64)
+    price_mode: Literal["opponent","queued","latest","limit"]
+    limit_price: str = Field(max_length=128)
+    quantity: str = Field(max_length=128)
+    holding_side: Literal["long","short",""]
+    change_basis: Literal["open","settlement"]
 
+class Prepare(Ticket):
+    action: Literal["open_long","open_short","close_long","close_short"]
+    close_type: str = Field(max_length=32)
 
-class Funding(Body):
-    symbol: str = Field(min_length=1, max_length=64)
+class PriceStep(Ticket):
+    delta: Literal["-1","1"]
 
+class Confirm(Body):
+    confirmation_id: str = Field(min_length=1,max_length=128)
 
 class Cancel(Body):
     id: str = Field(min_length=1, max_length=128)
@@ -112,7 +117,7 @@ def create_app(access, ledger_path, *, audit_path=None):
         data = s.read()
         if not data or data.get("trade_mode") != "live" or data.get("simulation_orders") is not False:
             raise HTTPException(503)
-        return data
+        return client_v1.project_snapshot(data)
 
     @app.post("/v1/trade/login")
     def login(body: Login):
@@ -144,6 +149,7 @@ def create_app(access, ledger_path, *, audit_path=None):
                 raise HTTPException(409)
             data = current(s)
             s.token = secrets.token_urlsafe(32)
+            s.drafts.clear()
             s.last_access = time.monotonic()
             sdk.AUTO_RECOVERY_PAUSED.clear()
             return {"token":s.token,"snapshot":data}
@@ -165,68 +171,104 @@ def create_app(access, ledger_path, *, audit_path=None):
             s.stop.set()
         return {}
 
-    def dispatch(action,payload,authorization):
-        done,result = threading.Event(),{}
-        with sdk.LOCK:
-            if sdk.MAINTENANCE.is_set():
-                raise HTTPException(503)
-            s = authenticated(authorization)
-            if s.mode != "live":
-                raise HTTPException(403)
-            data = current(s)
-            # Snapshot freshness is NOT proof of broker connectivity. Do not
-            # treat the absence of SDK changes in a closed market as a fault.
-            age = data.get("snapshot_age_ms")
-            if data.get("order_submission_enabled") is not True or age is None or not 0 <= age <= 5000:
-                raise HTTPException(503)
-            s.last_access = time.monotonic()
-            if s.inflight:
-                raise HTTPException(409)
-            try:
-                s.commands.put_nowait((action,payload,done,result))
-            except queue.Full:
-                raise HTTPException(429)
-            s.inflight += 1
-        if not done.wait(12):
+    # Unconfirmed tickets are short-lived and scoped to the authorized session.
+    # Completed/attempted confirmations remain cached for that session, including
+    # uncertain outcomes. The durable intent ledger prevents replay on restart.
+    DRAFT_TTL = 600
+
+    def prune_drafts(s, now):
+        for key, record in list(s.drafts.items()):
+            if record["attempt"] is None and now > record["expires"]:
+                del s.drafts[key]
+
+    def enqueue(s, action, payload):
+        # Caller holds LOCK; SDK objects are accessed only by its owner thread.
+        done, result = threading.Event(), {}
+        s.commands.put_nowait((action,payload,done,result))
+        s.inflight += 1
+        return done,result
+
+    def wait(attempt):
+        done,result = attempt
+        if not done.wait(8):
             with sdk.LOCK:
                 if not done.is_set():
                     if not result.get("started"):
                         result["abandoned"] = True
-                    sdk.audit("command_wait_timeout",action=action,id=payload[0] if action=="order" else payload)
                     raise HTTPException(503)
         status = result.get("status",503)
         if status != 200:
             raise HTTPException(status)
-        return {"broker_acknowledged":False,"local_request_processed":True}
+        return result
 
-    @app.post("/v1/trade/funding")
-    def funding(body: Funding, authorization: str = Header(default="")):
-        try:
-            sdk.validate_order({"id":"0"*32,"symbol":body.symbol,"direction":"BUY",
-                                "offset":"OPEN","quantity":1,"price":1.0})
-        except (ValueError,TypeError,OverflowError):
+    def read_event(action, fields, authorization):
+        if not client_v1.SYMBOL.fullmatch(fields["symbol"]):
             raise HTTPException(400)
         with sdk.LOCK:
             if sdk.MAINTENANCE.is_set():
                 raise HTTPException(503)
             s = authenticated(authorization)
-            if s.mode != "live":
-                raise HTTPException(403)
             current(s)
             s.last_access = time.monotonic()
-            return {"funding":s.funding.request(body.symbol)}
+            attempt = enqueue(s,action,fields)
+        result = wait(attempt)
+        with sdk.LOCK:
+            if authenticated(authorization) is not s or sdk.MAINTENANCE.is_set():
+                raise HTTPException(503)
+            if action == "prepare" and result.get("draft_payload") is not None:
+                now = time.monotonic()
+                prune_drafts(s,now)
+                public = result["reply"]["draft"]
+                s.drafts[public["id"]] = {"payload":result["draft_payload"],"expires":now+DRAFT_TTL,
+                                           "attempt":None}
+        return result["reply"]
 
-    @app.post("/v1/trade/order")
-    def order(body: Order, authorization: str = Header(default="")):
-        try:
-            payload = sdk.validate_order(body.model_dump())
-        except (ValueError,TypeError,OverflowError):
-            raise HTTPException(400)
-        return dispatch("order",payload,authorization)
+    @app.post("/v1/trade/ticket")
+    def ticket(body: Ticket, authorization: str = Header(default="")):
+        return read_event("ticket",body.model_dump(),authorization)
+
+    @app.post("/v1/trade/price_step")
+    def price_step(body: PriceStep, authorization: str = Header(default="")):
+        return read_event("price_step",body.model_dump(),authorization)
+
+    @app.post("/v1/trade/prepare")
+    def prepare(body: Prepare, authorization: str = Header(default="")):
+        return read_event("prepare",body.model_dump(),authorization)
+
+    @app.post("/v1/trade/confirm")
+    def confirm(body: Confirm, authorization: str = Header(default="")):
+        with sdk.LOCK:
+            if sdk.MAINTENANCE.is_set():
+                raise HTTPException(503)
+            s = authenticated(authorization)
+            now = time.monotonic()
+            prune_drafts(s,now)
+            record = s.drafts.get(body.confirmation_id)
+            if record is None:
+                raise HTTPException(409)
+            attempt = record["attempt"]
+            if attempt is None:
+                data = current(s)
+                if data.get("order_submission_enabled") is not True or not data.get("snapshot_ready"):
+                    raise HTTPException(503)
+                # Atomic claim before queue admission. Never re-price, re-size,
+                # change offset, or create a replacement order on retry.
+                attempt = record["attempt"] = enqueue(s,"order",record["payload"])
+                s.last_access = now
+        wait(attempt)
+        return {"message":"网关已接收委托，等待柜台回报"}
 
     @app.post("/v1/trade/cancel")
     def cancel(body: Cancel, authorization: str = Header(default="")):
-        return dispatch("cancel",body.id,authorization)
+        with sdk.LOCK:
+            if sdk.MAINTENANCE.is_set():
+                raise HTTPException(503)
+            s = authenticated(authorization)
+            current(s)
+            s.last_access = time.monotonic()
+            attempt = enqueue(s,"cancel",body.id)
+        wait(attempt)
+        return {"message":"网关已接收撤单请求，等待柜台回报"}
 
     @app.get("/v1/trade/health")
     def health():
