@@ -15,7 +15,14 @@ jobs:
       - run: pip install -r server/rebuild/requirements.txt -r server/rebuild/requirements-backtest.txt pytest httpx
       - name: Verify complete staged production dependency group
         if: github.ref == 'refs/heads/rebuild/pinets-pilot'
-        run: python server/rebuild/ops/verify_staging.py . server/rebuild/ops/phase19-staging-manifest.json
+        run: |
+          manifest=server/rebuild/ops/phase19-staging-manifest.json
+          source=$(python -c 'import json; print(json.load(open("server/rebuild/ops/phase19-staging-manifest.json"))["source_commit"])')
+          git fetch --no-tags --depth=1 origin "$source"
+          stage=$(mktemp -d)
+          trap 'rm -rf "$stage"' EXIT
+          git archive "$source" server/rebuild | tar -x -C "$stage"
+          python server/rebuild/ops/verify_staging.py "$stage" "$manifest"
       - name: Verify current gateway contracts and retired entrypoints
         run: |
           python -m pytest -q server/rebuild
