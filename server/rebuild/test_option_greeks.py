@@ -32,3 +32,71 @@ def test_cache_coalesces():
         assert a == b and await s.get(ROOT,"PUT",[CODE]) == a
         assert len(calls) == 1
     asyncio.run(check())
+
+
+@pytest.mark.parametrize("side,strike,days,vol", [
+    ("CALL", 1800, 15, .24), ("PUT", 1800, 15, .24),
+    ("CALL", 2000, 45, .30), ("PUT", 2000, 45, .30),
+    ("CALL", 2200, 120, .38), ("PUT", 2200, 120, .38),
+])
+@pytest.mark.parametrize("implied", [True, False])
+def test_sdk_greeks_against_independent_price_derivatives(side, strike, days, vol, implied):
+    """Actual pinned SDK computation and production conversion, no account/network."""
+    import math
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+    from tqsdk import TqApi
+    from option_greeks import RATE
+
+    spot = 2000.0
+    t = days / 360.0
+    r = RATE
+    code = ROOT + side[0] + str(strike)
+    direction = 1 if side == "CALL" else -1
+
+    # Independent scalar Black-Scholes price; not the SDK's Greek functions.
+    def price(s=spot, v=vol, tau=t, rate=r):
+        d1 = (math.log(s / strike) + (rate + v*v/2)*tau) / (v*math.sqrt(tau))
+        d2 = d1 - v*math.sqrt(tau)
+        def cdf(x):
+            return (1 + math.erf(x/math.sqrt(2))) / 2
+        return direction * (s*cdf(direction*d1) -
+            strike*math.exp(-rate*tau)*cdf(direction*d2))
+
+    h = .05
+    e = 1e-5
+    expected = {
+        "delta": (price(s=spot+h)-price(s=spot-h))/(2*h),
+        "gamma": (price(s=spot+h)-2*price()+price(s=spot-h))/(h*h),
+        "theta": (price(tau=t-e)-price(tau=t+e))/(2*e*360),
+        "vega": (price(v=vol+e)-price(v=vol-e))/(2*e*100),
+        "rho": (price(rate=r+e)-price(rate=r-e))/(2*e*100),
+    }
+    stamp = datetime(2026,12,8,10,tzinfo=timezone(timedelta(hours=8)))
+    class Quote(dict):
+        __getattr__ = dict.__getitem__
+    quote = Quote(
+        instrument_id=code, instrument_name="fixture", ins_class="FUTURE_OPTION",
+        underlying_symbol=ROOT, option_class=side, strike_price=float(strike),
+        datetime=stamp.strftime("%Y-%m-%d %H:%M:%S.000000"),
+        expire_datetime=(stamp+timedelta(days=days)).timestamp(),
+        expire_rest_days=days, last_price=price(),
+        underlying_quote=SimpleNamespace(last_price=spot))
+    class OfflineAPI:
+        def __init__(self):
+            self._loop = asyncio.get_running_loop()
+        def create_task(self, coro, **kwargs):
+            return self._loop.create_task(coro)
+        async def get_quote_list(self, symbols):
+            assert symbols == [code]
+            return [quote]
+    async def compute():
+        # Execute the real TqApi method and its real TqOptionGreeksDataFrame
+        # on the synthetic quote. Only transport is substituted.
+        frame = await TqApi.query_option_greeks(
+            OfflineAPI(), [code], v=None if implied else [vol], r=r)
+        return convert_records(frame.to_dict("records"), {code:float(strike)}, ROOT, side)
+    actual = asyncio.run(compute())
+    assert set(actual) == {code}
+    for field, value in expected.items():
+        assert actual[code][field] == pytest.approx(value, rel=2e-5, abs=2e-7), field
