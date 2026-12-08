@@ -1,0 +1,4 @@
+Operator authorized one unsigned iOS device IPA build on rebuild/pinets-pilot (requested #532).
+Source baseline: fa6293e346a4151201d3a5b184dc3a38dd78da81
+Exact #531 favorite-list restoration; retain validated menu, trade-feedback, ranking entry and chart fixes.
+No business source change in this request commit. Existing build validation remains mandatory. UI regression not yet completed, real-device upgrade and server acceptance remain pending. No production service changes or Android build.
