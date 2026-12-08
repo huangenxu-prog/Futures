@@ -222,7 +222,8 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
         return original.call(this,req,{...handlers,onModel(model){
           const series=model.series.filter(s=>/Band Center|Upper Band|Lower Band/.test(s.title||''));
           const input=Array.isArray(req.market.bars)?req.market.bars:Array.isArray(req.bars)?req.bars:null;
-          inputs.push({count:input?.length??null,first:input?.[0]?.time,last:input?.at(-1)?.time,marketKeys:Object.keys(req.market).sort()});
+          inputs.push({count:input?.length??null,first:input?.[0]?.time,last:input?.at(-1)?.time,marketKeys:Object.keys(req.market).sort(),
+            exact:!!input&&input.length===bars.length&&input.every((b,i)=>['time','open','high','low','close','volume'].every(k=>b[k]===bars[i][k]))});
           observed.push({
             tick:req.market.symbolInfo?.mintick??null,
             center:series.filter(s=>s.title==='Band Center').flatMap(s=>s.points||[]).filter(p=>Number.isFinite(p.value)).length,
@@ -273,6 +274,10 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
     assert.equal(metaProbe.restored.tick,.02,'Actual worker did not receive verified mintick');
     assert.ok(metaProbe.restored.bands>0&&metaProbe.restored.gradients>0&&metaProbe.restored.labels>0,
       'BRT band/gradient/signal recovery failed');
+    assert.ok(metaProbe.diagnostic.restoredInputs.at(-1)?.exact,
+      'Metadata recovery did not feed the complete exact native snapshot to the worker');
+    assert.ok(metaProbe.diagnostic.controlInputs.at(-1)?.exact,
+      'Clean initialization did not feed the complete exact native snapshot to the worker');
     assert.deepEqual(metaProbe.restored,metaProbe.control,'Late recovery differs from clean initialization');
     // A missing metadata run that still yields all elements is NOT a reproduced
     // defect. Fail the causal proof rather than claiming a successful diagnosis.

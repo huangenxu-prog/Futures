@@ -4,7 +4,8 @@ on:
     branches: [rebuild/pinets-pilot]
     paths:
       - 'Experiments/VelaDemo/**'
-      - '.github/workflows/vela-demo.yml'
+      - '!Experiments/VelaDemo/bridge-test.cjs'
+      # Test-only bridge changes must not build a separate demo IPA.
   workflow_dispatch:
 jobs:
   demo:

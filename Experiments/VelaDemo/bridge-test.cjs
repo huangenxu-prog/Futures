@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 let builds=0,received=[],messages=[],chart,nativeSpecs=new Map(),readyGate=null;
 class FakeChart {
-  constructor(_,options){builds++;this.options=options;this.handles=[];this.data={registerProvider:(_,p)=>{this.provider=p}};this.renderer={onCrosshairMove:fn=>{this.crosshair=fn;return ()=>{}},set:(k,v)=>{if(k==='scalePriceOnly')this.scale=v;if(k==='drawingsInteractive')this.drawingsInteractive=v},applyConfig:c=>{this.config=c;this.configWrites=(this.configWrites||0)+1}};this.events={};this.document={version:1,drawings:[]};this.drawings={getTool:()=>this.tool??null,toolDefaults:()=>this.defaults||{},setToolDefaults:d=>{this.defaults=d},setTool:t=>{this.tool=t;this.toolWrites=(this.toolWrites||0)+1},setMode:m=>{this.mode=m},undo(){},redo(){},clear(){},toJSON:()=>this.document,fromJSON:d=>{this.document=d}};chart=this}
+  constructor(_,options,deps){this.feed=deps.dataFeed;builds++;this.options=options;this.handles=[];this.data={registerProvider:(_,p)=>{this.provider=p}};this.renderer={onCrosshairMove:fn=>{this.crosshair=fn;return ()=>{}},set:(k,v)=>{if(k==='scalePriceOnly')this.scale=v;if(k==='drawingsInteractive')this.drawingsInteractive=v},applyConfig:c=>{this.config=c;this.configWrites=(this.configWrites||0)+1}};this.events={};this.document={version:1,drawings:[]};this.drawings={getTool:()=>this.tool??null,toolDefaults:()=>this.defaults||{},setToolDefaults:d=>{this.defaults=d},setTool:t=>{this.tool=t;this.toolWrites=(this.toolWrites||0)+1},setMode:m=>{this.mode=m},undo(){},redo(){},clear(){},toJSON:()=>this.document,fromJSON:d=>{this.document=d}};chart=this}
   registerEngine(){}
   on(event,fn){const previous=this.events[event];this.events[event]=previous?(...args)=>{previous(...args);fn(...args)}:fn}
   emit(event){this.events[event]?.()}
@@ -56,7 +56,7 @@ const fields=new Map(),panel={hidden:true,style:{setProperty(){}},querySelector(
 const touchHandlers=new Map();
 const plot={addEventListener(type,fn){if(!touchHandlers.has(type))touchHandlers.set(type,[]);touchHandlers.get(type).push(fn)},querySelector(){return null},getBoundingClientRect(){return {left:0,right:390,top:0,width:390}}};
 const ctx=vm.createContext({window:{webkit:{messageHandlers:{qihuiVela:{postMessage:m=>messages.push(m)}}},addEventListener(){}},
-  document:{body:{style:{}},getElementById:id=>id==='qihui-ohlc'?panel:plot},Vela:{Vela:FakeChart,registerNativeIndicator:s=>nativeSpecs.set(s.type,s),stableSeriesId:o=>o.instanceId+'.'+o.title},VelaPinets:{PineWorkerEngine:class{}},setTimeout,clearTimeout,performance});
+  document:{body:{style:{}},getElementById:id=>id==='qihui-ohlc'?panel:plot},Vela:{Vela:FakeChart,BarStore:class{},MultiProviderFeed:class{constructor(store){this.store=store}},registerNativeIndicator:s=>nativeSpecs.set(s.type,s),stableSeriesId:o=>o.instanceId+'.'+o.title},VelaPinets:{PineWorkerEngine:class{}},setTimeout,clearTimeout,performance});
 vm.runInContext(fs.readFileSync('ChartAssets/Vela/bridge.js','utf8'),ctx);
 const bar=(time,close)=>({time,open:3200,high:Math.max(3200,close),low:Math.min(3200,close),close,volume:100});
 const wait=()=>new Promise(r=>setImmediate(r));
@@ -72,6 +72,7 @@ const wait=()=>new Promise(r=>setImmediate(r));
  release();await application;readyGate=null;
  assert.equal(applied,true);
  assert.equal(builds,1);assert.equal(chart.rows.length,2);assert.equal(chart.options.drawings.toolbar,true);
+  const initialFeed=chart.feed;assert.ok(initialFeed.store);
  // Real bridge listeners: horizontal-first bends, diagonal, short vertical,
  // and pinch are rejected; deliberate vertical motion emits exactly one turn.
  const finger=(x,y,identifier=1)=>({clientX:x,clientY:y,identifier});
@@ -299,6 +300,7 @@ const wait=()=>new Promise(r=>setImmediate(r));
  ctx.window.qihuiUpdate(q);await wait();
  ctx.window.qihuiUpdate({...q,bars:[bar(oldest,5000)]});await wait();
  assert.equal(builds,2);assert.equal(chart.rows[0].close,5000);assert.equal(chart.options.drawings.toolbar,false);
+  assert.notEqual(chart.feed,initialFeed);assert.notEqual(chart.feed.store,initialFeed.store);
  ctx.window.qihuiHistory(requests[3].id,[bar(earlier-2700000,3196)],false);
  await rejected;await cancelledSecondary;
  ctx.window.qihuiSecondaryBars(staleStream.id,[bar(oldest,9999)]);assert.equal(staleLive.length,0);staleUnsubscribe();

@@ -487,7 +487,13 @@ async function build(p,restoreRange=null,restoreDrawings=null){
   chart=new Vela.Vela('#chart',{symbol:'TQ:'+p.symbol,timeframe:p.timeframe,bars:p.bars.length,live:true,
     theme:detailTheme(p),formatters:{price:detailPrice},upColor:p.up,downColor:p.down,animations:{intro:false,liveBar:false},
     ...(restoreRange?{visibleRange:restoreRange}:initial.length?{visibleRange:{from:initial[0].time,to:initial.at(-1).time}}:{}),
-    drawings:{toolbar:p.drawingToolbar!==false,clearOnSymbolChange:true}});
+    drawings:{toolbar:p.drawingToolbar!==false,clearOnSymbolChange:true}},
+    // Native already holds the authoritative complete snapshot. A shared
+    // upstream closed-bar cache survives chart destruction and can omit the
+    // forming tail when its time-based refresh fails. Use the public SDK
+    // feed/store per chart owner, retaining all normal incremental/live and
+    // ranged caching inside that owner without reusing a prior snapshot.
+    {dataFeed:new Vela.MultiProviderFeed(new Vela.BarStore())});
   chart.registerEngine('pine',new VelaPinets.PineWorkerEngine());
   chart.renderer.onCrosshairMove(e=>{renderDetailOHLC(e);post('crosshair',{time:e.time??null})});
   if(p.viewportProbe)chart.on('viewport:changed',({from,to})=>{

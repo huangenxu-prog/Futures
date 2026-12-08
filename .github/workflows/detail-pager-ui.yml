@@ -5,10 +5,10 @@ on:
     paths: ['App/Views/InstrumentDetailView.swift', 'App/Views/LightMarketView.swift', 'App/Views/VelaChartHost.swift', 'ChartAssets/Vela/**', 'Tests/DetailPagerUITests/**', 'project.yml', '.github/workflows/detail-pager-ui.yml']
   workflow_dispatch:
 
-# A newer commit supersedes older builds of the same branch and workflow.
+# Preserve an ongoing simulator acceptance run when a separate chart fix lands.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   simulator:
