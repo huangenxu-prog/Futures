@@ -173,7 +173,19 @@ def run(request:Request):
                     # is reached first; canceled protection cannot conflict.
                     low_level, high_level=sorted((r["stop"],r["initialTarget"]))
                     opening=float(self.data.open[0])
-                    if low_level<opening<high_level and float(self.data.low[0])<=low_level and float(self.data.high[0])>=high_level:
+                    # The opening price is known before the native broker
+                    # matches this candle. A marketable target must precede
+                    # a later intrabar stop touch; the FIFO OCO queue would
+                    # otherwise let its first (stop) order win incorrectly.
+                    # Preserve both original orders, their OCO membership,
+                    # native fills and slippage; only order their evaluation.
+                    if (opening-r["initialTarget"])*r["side"]>=0:
+                        stop,target=r["protective"]
+                        pending=self.broker.pending
+                        if pending.index(target)>pending.index(stop):
+                            pending.remove(target)
+                            pending.insert(pending.index(stop),target)
+                    elif low_level<opening<high_level and float(self.data.low[0])<=low_level and float(self.data.high[0])>=high_level:
                         self.ambiguous+=1
                 return
             if r is not None: return

@@ -181,3 +181,46 @@ def test_short_stop_with_slippage_before_final_open():
     assert trade["reason"]=="止损"
     assert trade["exitIndex"]<len(req.bars)-1
     assert trade["net"]==pytest.approx(-94.)
+
+
+@pytest.mark.parametrize("side",[1,-1])
+@pytest.mark.parametrize("slippage",[0,1])
+@pytest.mark.parametrize("gap",["target","stop","inside"])
+def test_oco_opening_priority_and_native_fill(side,slippage,gap):
+    # Both protective prices are touched. Only a gap outside the two
+    # levels determines the first executable order from the OHLC alone.
+    req=fixture(signals=[Signal(long=i==1 and side==1,short=i==1 and side==-1) for i in range(7)])
+    req.parameters=req.parameters.model_copy(update={"targetR":1.,"slippageTicks":slippage})
+    opening=(120. if side==1 else 85.) if gap=="target" else (
+        (85. if side==1 else 120.) if gap=="stop" else 103.)
+    req.bars[3]=Bar(time=req.bars[3].time,open=opening,high=125.,low=80.,close=103.)
+    result=run(req)
+    assert len(result["trades"])==1
+    trade=result["trades"][0]
+    assert (trade["entryIndex"],trade["exitIndex"])==(2,3)
+    assert result["ambiguous"]==(1 if gap=="inside" else 0)
+    assert trade["reason"]==("止盈" if gap=="target" else "止损")
+    if gap=="target":
+        assert trade["exit"]==pytest.approx(opening-side*slippage)
+    elif gap=="stop":
+        assert trade["exit"]==pytest.approx(opening-side*slippage)
+    else:
+        # When opening is strictly between both levels, the existing
+        # stop-first convention remains; the intrabar sequence is unknown.
+        assert trade["exit"]==pytest.approx(trade["initialStop"]-side*slippage)
+    assert trade["fees"]==pytest.approx(4.)
+    assert trade["net"]==pytest.approx((trade["exit"]-trade["entry"])*side*10-4)
+    assert result["final"]==pytest.approx(req.parameters.initial+trade["net"])
+
+
+@pytest.mark.parametrize("side,target",[(1,113.),(-1,93.)])
+def test_oco_open_exactly_at_target(side,target):
+    req=fixture(signals=[Signal(long=i==1 and side==1,short=i==1 and side==-1) for i in range(7)])
+    req.parameters=req.parameters.model_copy(update={"targetR":1.})
+    req.bars[3]=Bar(time=req.bars[3].time,open=target,high=125.,low=80.,close=103.)
+    result=run(req)
+    trade=result["trades"][0]
+    assert trade["initialTarget"]==pytest.approx(target)
+    assert trade["reason"]=="止盈" and trade["exitIndex"]==3
+    assert trade["exit"]==pytest.approx(target)
+    assert result["ambiguous"]==0
