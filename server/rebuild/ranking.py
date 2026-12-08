@@ -105,14 +105,8 @@ class RankingService:
         credentials = json.loads(self.auth.read_text(encoding="utf-8"))
         api = TqApi(account=TqSim(), auth=TqAuth(credentials["username"], credentials["password"]))
         try:
-            if selected is not None:
-                # Calendar availability must not decide whether actual ranking data exists.
-                try:
-                    calendar = api.get_trading_calendar(selected, selected)
-                    if len(calendar) == 1 and not bool(calendar.iloc[0]["trading"]):
-                        return {"symbol": symbol, "kind": kind, "date": None, "rows": [], "trend": []}
-                except Exception:
-                    pass
+            # Ranking data, not a separate calendar query, decides availability.
+            # The payload builders enforce the exact requested trading day.
             if kind == "SUMMARY":
                 start = selected - timedelta(days=35) if selected else None
                 days = 35 if selected else 20

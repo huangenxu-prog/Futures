@@ -94,3 +94,44 @@ def test_summary_sdk_unhashable_awaitable():
             assert kwargs == {"days": 20, "start_dt": None}
             return Frame(kind)
     assert asyncio.run(query_summary_lists(SDK(), "CZCE.MA701", 20, None)) == ["LONG", "SHORT"]
+
+
+@pytest.mark.parametrize("selected,returned,expected", [
+    ("2026-12-07", "20261207", "2026-12-07"),
+    ("2026-12-06", "20261207", None),
+])
+def test_historical_query_uses_authoritative_ranking_without_calendar(
+        monkeypatch, tmp_path, selected, returned, expected):
+    import sys
+    from types import SimpleNamespace
+    calls = []
+    class Frame:
+        def to_dict(self, mode):
+            assert mode == "records"
+            return [row(day=returned)]
+    class SDK:
+        def __init__(self, **kwargs):
+            calls.append("open")
+        def get_trading_calendar(self, *args):
+            # Even a false calendar answer must not hide actual ranking data.
+            calls.append("calendar")
+            class Calendar:
+                iloc = [{"trading": False}]
+                def __len__(self):
+                    return 1
+            return Calendar()
+        def query_symbol_ranking(self, symbol, ranking_type, days, start_dt):
+            assert (symbol, ranking_type, days, start_dt) == (
+                "CZCE.MA701", "LONG", 1, date.fromisoformat(selected))
+            calls.append("ranking")
+            return Frame()
+        def close(self):
+            calls.append("close")
+    monkeypatch.setitem(sys.modules, "tqsdk", SimpleNamespace(
+        TqApi=SDK, TqAuth=lambda *args: None, TqSim=lambda: None))
+    auth = tmp_path / "auth.json"
+    auth.write_text('{"username":"fixture","password":"fixture"}')
+    result = RankingService(auth)._load("CZCE.MA701", "LONG", date.fromisoformat(selected))
+    assert result["date"] == expected
+    assert len(result["rows"]) == (1 if expected else 0)
+    assert calls == ["open", "ranking", "close"]
