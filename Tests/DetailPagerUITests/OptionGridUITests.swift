@@ -121,7 +121,7 @@ final class OptionGridUITests: XCTestCase {
             guard target.exists else { return false }
             let frame = target.frame
             return !frame.isEmpty && frame.minX.isFinite && frame.minY.isFinite
-                && app.frame.intersects(frame)
+                && self.app.frame.intersects(frame)
         }
         XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:laidOut,object:nil)],timeout:8),.completed)
         target.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
