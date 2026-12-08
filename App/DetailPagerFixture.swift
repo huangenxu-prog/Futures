@@ -15,6 +15,13 @@ struct DetailPagerFixture: View {
         }
     }
 
+    static func delivery(product: String, month: String, price: Double,
+                         stamp: String = "2026-12-08 10:00:01") -> MarketDataService.ContractQuote {
+        .init(code: product + month, month: month, last: price, settlement: 3000,
+              bid: price-1, ask: price+1, volume: 100, interest: 200, priceTick: 1,
+              volumeMultiple: 10, bidVolume: 3, askVolume: 4, time: stamp)
+    }
+
     init() {
         quotes = Dictionary(uniqueKeysWithValues: Self.catalog.map { item in
             let code = item.id + "2701"
@@ -30,6 +37,14 @@ struct DetailPagerFixture: View {
             .environment(\.mainContracts, quotes)
             .environmentObject(favorites)
             .preferredColorScheme(ProcessInfo.processInfo.arguments.contains("-test-light") ? .light : .dark)
+    }
+}
+actor PinnedQuoteTestFeed {
+    static let shared = PinnedQuoteTestFeed()
+    private var attempts: [String: Int] = [:]
+    func next(_ symbol: String) -> Int {
+        attempts[symbol, default: 0] += 1
+        return attempts[symbol]!
     }
 }
 #endif

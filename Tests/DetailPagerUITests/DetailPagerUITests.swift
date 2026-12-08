@@ -441,4 +441,40 @@ final class DetailPagerUITests: XCTestCase {
             XCTAssertTrue(fiveMinutes.isSelected)
         }
     }
+
+    func testPinnedDeliveryRealtimeQuote() {
+        app.launchArguments = ["-detail-pager-ui-test","-test-immersive","-pinned-quote-ui-test"]
+        app.launch()
+        app.buttons["切换行情列表"].tap()
+        app.buttons["全部商品"].tap()
+        let row = element("immersive.home.CZCE.SR")
+        XCTAssertTrue(row.waitForExistence(timeout:8))
+        row.tap()
+        requireDetailTitle("CZCE.SR")
+        let title = app.buttons["detail.contract.CZCE.SR"]
+        func choose(_ month: String) {
+            title.press(forDuration:1)
+            let menu = app.buttons["切换合约月份"]
+            XCTAssertTrue(menu.waitForExistence(timeout:8))
+            menu.tap()
+            XCTAssertTrue(app.navigationBars["白糖 · 交割月份"].waitForExistence(timeout:8))
+            let target = app.staticTexts["白糖" + month]
+            XCTAssertTrue(target.waitForExistence(timeout:8))
+            target.tap()
+        }
+        let price = app.staticTexts["detail.last"]
+        func expectPrice(_ value: Double) {
+            let expected = value.formatted()
+            let ready = NSPredicate { _,_ in price.exists && price.label == expected }
+            XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:ready,object:nil)],timeout:8),.completed)
+        }
+        choose("2705")
+        // The final value is available only on the reconnected stream.
+        // HTTP keeps returning the older fixture. Neither it nor another
+        // month's main board may replace the latest exact delivery price.
+        expectPrice(3126)
+        choose("2701")
+        expectPrice(3026)
+    }
+
 }

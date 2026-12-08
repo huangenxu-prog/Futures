@@ -110,8 +110,21 @@ final class OptionGridUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:initialReady,object:nil)],timeout:8),.completed)
         rho.tap()
         XCTAssertTrue(rho.label.hasSuffix("↓"))
-        app.buttons["option.month"].tap()
-        app.buttons["2705"].tap()
+        let monthMenu = app.buttons["option.month"]
+        XCTAssertTrue(monthMenu.waitForExistence(timeout:8))
+        monthMenu.tap()
+        let target = app.buttons.matching(identifier:"2705").firstMatch
+        XCTAssertTrue(target.waitForExistence(timeout:8))
+        // SwiftUI native menus may expose their actions before layout.
+        // Wait for the actual visible action, not a zero-size AX placeholder.
+        let laidOut = NSPredicate { _,_ in
+            guard target.exists else { return false }
+            let frame = target.frame
+            return !frame.isEmpty && frame.minX.isFinite && frame.minY.isFinite
+                && app.frame.intersects(frame)
+        }
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:laidOut,object:nil)],timeout:8),.completed)
+        target.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
         let newStrike = item("option.cell.CZCE.SR2705P3000.0")
         XCTAssertTrue(newStrike.waitForExistence(timeout:8))
         revealRho()

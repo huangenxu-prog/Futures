@@ -308,6 +308,14 @@ enum MarketDataService {
 
     /// Exact delivery month only. Never substitute another month's quote.
     static func contractQuote(symbol: String) async throws -> ContractQuote {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-pinned-quote-ui-test") {
+            // Simulate a delayed HTTP response older than the first SSE quote.
+            try await Task.sleep(for: .milliseconds(650))
+            return DetailPagerFixture.delivery(product: String(symbol.dropLast(4)),
+                month: String(symbol.suffix(4)), price: 3100)
+        }
+        #endif
         let url = try baseURL().appendingPathComponent("v1/quote")
             .appending(queryItems: [URLQueryItem(name: "symbol", value: symbol)])
         let (data, response) = try await httpSession.data(
@@ -322,6 +330,12 @@ enum MarketDataService {
     }
 
     static func listedContracts(for product: String) async throws -> [ContractQuote] {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-pinned-quote-ui-test") {
+            return [DetailPagerFixture.delivery(product: product, month: "2701", price: 3000),
+                    DetailPagerFixture.delivery(product: product, month: "2705", price: 3100)]
+        }
+        #endif
         let url = try baseURL().appendingPathComponent("v1/contracts")
             .appending(queryItems: [URLQueryItem(name: "product", value: product)])
         let (data, response) = try await httpSession.data(
@@ -481,6 +495,30 @@ enum MarketDataService {
 
     static func streamContractQuote(symbol: String,
                                     onEvent: @MainActor @escaping (ContractQuote) -> Void) async throws {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-pinned-quote-ui-test") {
+            let product = String(symbol.dropLast(4)), month = String(symbol.suffix(4))
+            let attempt = await PinnedQuoteTestFeed.shared.next(symbol)
+            let price: Double = month == "2705" ? 3123 : 3023
+            if attempt == 1 {
+                await onEvent(DetailPagerFixture.delivery(product: product, month: month, price: price,
+                    stamp: "2026-12-08 10:00:02"))
+                try await Task.sleep(for: .milliseconds(900))
+                await onEvent(DetailPagerFixture.delivery(product: product, month: month, price: price+1,
+                    stamp: "2026-12-08 10:00:03"))
+                try await Task.sleep(for: .milliseconds(300))
+                // One stream failure exercises HTTP fallback and reconnection.
+                throw MarketDataError.invalidResponse
+            }
+            await onEvent(DetailPagerFixture.delivery(product: product, month: month, price: price+2,
+                stamp: "2026-12-08 10:00:04"))
+            try await Task.sleep(for: .milliseconds(300))
+            await onEvent(DetailPagerFixture.delivery(product: product, month: month, price: price+3,
+                stamp: "2026-12-08 10:00:05"))
+            while !Task.isCancelled { try await Task.sleep(for: .seconds(3600)) }
+            return
+        }
+        #endif
         let url = try baseURL().appendingPathComponent("v1/stream/quote")
             .appending(queryItems: [URLQueryItem(name: "symbol", value: symbol)])
         try await events(from: url, validate: { (quote: ContractQuote) in

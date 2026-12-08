@@ -104,7 +104,7 @@ struct ContentView: View {
         // Preserve valid display quotes across partial snapshots. A new main
         // contract is authoritative; timestamps only compare the same contract.
         let merged = contracts.merging(incoming) { old, new in
-            guard old.code == new.code else { return new }
+            guard old.code == new.code, old.month == new.month else { return new }
             if old.last != nil && new.last == nil { return old }
             if let oldTime = old.time, let newTime = new.time, newTime < oldTime { return old }
             if old.time != nil && new.time == nil { return old }

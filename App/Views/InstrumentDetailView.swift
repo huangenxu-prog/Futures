@@ -350,7 +350,8 @@ private struct InstrumentDetailPage: View {
     private func periodLabel(_ item: String) -> String { QihuiPeriods.labels[item] ?? item }
     private var quote: MarketDataService.MainContract? { liveQuote ?? contracts[instrument.id] }
     private var chartSymbol: String { selectedContract?.code ?? quote?.code ?? instrument.id }
-    private var chartKey: String { chartSymbol + "/" + period }
+    private var chartDelivery: String? { selectedContract?.month ?? quote?.month }
+    private var chartKey: String { chartSymbol + "/" + (chartDelivery ?? "") + "/" + period }
     @State private var displayedKey = ""
     @State private var streamRun = UUID()
 
@@ -430,9 +431,11 @@ private struct InstrumentDetailPage: View {
             guard isActive, scenePhase == .active else { return }
             let symbol = chartSymbol
             let delivery = selectedContract?.month ?? quote?.month
-            statisticsQuote = nil
-            currentPriceTick = selectedContract?.priceTick
-            currentVolumeMultiple = selectedContract?.volumeMultiple
+            if statisticsQuote?.code != symbol || statisticsQuote?.month != delivery {
+                statisticsQuote = nil
+            }
+            currentPriceTick = selectedContract?.priceTick ?? statisticsQuote?.priceTick
+            currentVolumeMultiple = selectedContract?.volumeMultiple ?? statisticsQuote?.volumeMultiple
             repeat {
                 // Static exchange metadata is available from the verified
                 // contract directory even when the live quote is unavailable.
@@ -447,29 +450,20 @@ private struct InstrumentDetailPage: View {
                 if let contract = try? await MarketDataService.contractQuote(symbol: symbol) {
                     guard !Task.isCancelled, chartSymbol == symbol,
                           (selectedContract?.month ?? quote?.month) == delivery else { return }
-                    if contract.month != delivery {
-                        // A reused exchange code is not the pinned delivery.
-                    } else if let previous = statisticsQuote?.time ?? selectedContract?.time, let incoming = contract.time, incoming < previous {
-                        // Never replace a newer exact quote with an older snapshot.
-                    } else {
-                        statisticsQuote = contract
-                        // A search selection pins the exact delivery month. Refresh its
-                        // display quote without switching to the product's new main month.
-                        if selectedContract?.code == symbol, contract.time != nil, contract.last?.isFinite == true {
-                            selectedContract = contract
-                        }
-                        if let tick = contract.priceTick, tick > 0 { currentPriceTick = tick }
-                        if let multiple = contract.volumeMultiple, multiple > 0 { currentVolumeMultiple = multiple }
-                    }
+                    applyExactQuote(contract, symbol: symbol, delivery: delivery)
                 }
                 // The main board does not supply tick/multiplier metadata.
                 // Retry missing metadata rather than permanently losing it
                 // when an exact quote or the directory is briefly unavailable.
                 guard !Task.isCancelled, chartSymbol == symbol,
                       (selectedContract?.month ?? quote?.month) == delivery else { return }
-                guard selectedContract != nil || currentPriceTick == nil || currentVolumeMultiple == nil else { return }
+                guard currentPriceTick == nil || currentVolumeMultiple == nil else { return }
                 do { try await Task.sleep(for: .seconds(15)) } catch { return }
             } while !Task.isCancelled
+        }
+        .task(id: "\(selectedContract?.code ?? "")/\(selectedContract?.month ?? "")/\(scenePhase)/\(isActive)") {
+            guard isActive, scenePhase == .active, let pinned = selectedContract else { return }
+            await followPinnedQuote(symbol: pinned.code, delivery: pinned.month)
         }
         .task(id: chartKey + (scenePhase == .active ? "/foreground" : "/paused") + (isActive ? "/live" : "/inactive")) {
             guard !Task.isCancelled else { return }
@@ -535,7 +529,7 @@ private struct InstrumentDetailPage: View {
         }
         .sheet(isPresented: $showContracts) {
             ContractListView(instrument: instrument, currentCode: chartSymbol) { contract in
-                if contract.code != chartSymbol {
+                if contract.code != chartSymbol || contract.month != chartDelivery {
                     selectedContract = contract
                     currentPriceTick = contract.priceTick
                     currentVolumeMultiple = contract.volumeMultiple
@@ -555,6 +549,49 @@ private struct InstrumentDetailPage: View {
             if !active { selectedCandleTime = nil }
         }
     }
+    @MainActor
+    private func applyExactQuote(_ contract: MarketDataService.ContractQuote, symbol: String, delivery: String?) {
+        guard !Task.isCancelled, chartSymbol == symbol, chartDelivery == delivery,
+              contract.code == symbol, contract.month == delivery else { return }
+        // Metadata can arrive before the first live quote. Retain the same
+        // metadata path independently of the ordering of quote snapshots.
+        if let tick = contract.priceTick, tick.isFinite, tick > 0 { currentPriceTick = tick }
+        if let multiple = contract.volumeMultiple, multiple.isFinite, multiple > 0 { currentVolumeMultiple = multiple }
+        let previous = statisticsQuote.flatMap { $0.code == symbol && $0.month == delivery ? $0.time : nil }
+            ?? selectedContract.flatMap { $0.code == symbol && $0.month == delivery ? $0.time : nil }
+        // Do not allow a late HTTP response to roll back a newer SSE quote.
+        if let previous {
+            guard let incoming = contract.time, incoming >= previous else { return }
+        }
+        statisticsQuote = contract
+        if selectedContract?.code == symbol, selectedContract?.month == delivery,
+           contract.time != nil, contract.last?.isFinite == true {
+            selectedContract = contract
+        }
+    }
+
+    @MainActor
+    private func followPinnedQuote(symbol: String, delivery: String) async {
+        var retry = TradeReconnectBackoff()
+        while !Task.isCancelled && selectedContract?.code == symbol && selectedContract?.month == delivery {
+            retry.begin()
+            do {
+                try await MarketDataService.streamContractQuote(symbol: symbol) { contract in
+                    guard !Task.isCancelled, selectedContract?.code == symbol, selectedContract?.month == delivery else { return }
+                    retry.delivered()
+                    applyExactQuote(contract, symbol: symbol, delivery: delivery)
+                }
+            } catch {
+                guard !Task.isCancelled, selectedContract?.code == symbol, selectedContract?.month == delivery else { return }
+                // Retain the existing exact HTTP path as a recovery snapshot.
+                if let contract = try? await MarketDataService.contractQuote(symbol: symbol) {
+                    applyExactQuote(contract, symbol: symbol, delivery: delivery)
+                }
+                do { try await Task.sleep(for: .seconds(retry.failureDelay())) } catch { return }
+            }
+        }
+    }
+
     @MainActor
     @discardableResult
     private func applyLiveCandle(_ event: MarketDataService.CandlePush) -> Bool {
@@ -652,6 +689,7 @@ private struct InstrumentDetailPage: View {
                 .accessibilityAction(named: "返回") { goBack() }
                 HStack(spacing: 5) {
                     Text(currentLast?.formatted() ?? "--").font(.system(size: 16, weight: .regular))
+                        .accessibilityIdentifier("detail.last")
                     Text(displayedChange.map { ($0 > 0 ? "+" : "") + $0.formatted() } ?? "--")
                         .font(.system(size: 14, weight: .regular))
                     Text("(" + changeText + ")").font(.system(size: 14, weight: .regular))
@@ -680,7 +718,7 @@ private struct InstrumentDetailPage: View {
     }
 
     private var immersiveStatistics: some View {
-        let exact = statisticsQuote?.code == chartSymbol ? statisticsQuote : nil
+        let exact = statisticsQuote?.code == chartSymbol && statisticsQuote?.month == chartDelivery ? statisticsQuote : nil
         let current = quote?.code == chartSymbol ? quote : nil
         let interest = selectedContract == nil ? current?.interest : exact?.interest ?? selectedContract?.interest
         let added = selectedContract == nil ? current?.interestChange : exact?.interestChange ?? selectedContract?.interestChange
@@ -771,6 +809,7 @@ private struct InstrumentDetailPage: View {
     private var priceSummary: some View {
         HStack(alignment: .center, spacing: 7) {
             Text(currentLast?.formatted() ?? "--")
+                .accessibilityIdentifier("detail.last")
                 .font(.system(size: 29, weight: .semibold, design: .rounded))
                 .foregroundStyle(changeColor)
                 .monospacedDigit()
@@ -805,7 +844,7 @@ private struct InstrumentDetailPage: View {
     }
 
     private var marketStatistics: some View {
-        let exact = statisticsQuote?.code == chartSymbol ? statisticsQuote : nil
+        let exact = statisticsQuote?.code == chartSymbol && statisticsQuote?.month == chartDelivery ? statisticsQuote : nil
         let main = quote?.code == chartSymbol ? quote : nil
         let current = selectedContract == nil ? main : nil
         let change = selectedContract == nil ? current?.interestChange : exact?.interestChange ?? selectedContract?.interestChange
