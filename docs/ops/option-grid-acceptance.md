@@ -1,0 +1,7 @@
+# Native option grid acceptance
+
+Owner approved isolated replacement of the #532 option table rendering layer after device recording showed horizontal lag. Rollback baseline 1a827828aecb84291f22d5134793601d70970cec (compile-only passed). Only OptionChainView.swift changed in the App. No trading, chart, server, API, Greek formula or production refresh interval changes.
+
+Single UICollectionView with computed visible row/column attributes, pinned strike and header, reusable cells, 54pt strike width, 32pt header and 44pt row pitch. Keep 18 columns, number formatting, colors, sorting, option detail, month/side reset, refresh gesture, ATM initial anchor. Stable-count refresh reconfigures only visible cells; data formatted once per snapshot, no SwiftUI state changes on each pixel. Nil-sort ties use strike ordering. Count changes preserve bounded offset. Greek visibility updates only on threshold crossing. UIKit may differ subtly in font rendering and native scrolling physics; visual/gesture device comparison required.
+
+Independent simulator test uses 120 PUT + 120 CALL synthetic rows with 1-second refresh, explicitly DEBUG-only. Checks actual header/strike pinning, horizontal scroll to Rho, fixture values, vertical scroll, side reset, sorting and detail selection. It is behavioral coverage, not measured FPS or real market acceptance. Compile and UI test must pass before requesting a device IPA; do not claim lag solved until actual device verification. No IPA authorized by this commit.

@@ -1,5 +1,5 @@
 import SwiftUI
-import Observation
+import UIKit
 
 private func optionNumber(_ value: Double?) -> String {
     guard let value, value.isFinite else { return "--" }
@@ -8,40 +8,6 @@ private func optionNumber(_ value: Double?) -> String {
 private func optionDays(_ value: Double?) -> String {
     guard let value, value.isFinite, value > 0 else { return "--" }
     return String(max(0, Int(ceil((value - Date().timeIntervalSince1970) / 86400)))) + "天"
-}
-
-// Observe pixel offsets only in the moving column header, not in the
-// entire option chain. Scroll callbacks do not rebuild the quote table.
-@Observable private final class OptionChainHeaderOffset {
-    var x: CGFloat = 0
-}
-
-private struct OptionChainColumnHeader: View {
-    let offset: OptionChainHeaderOffset
-    let headings: [String]
-    let sort: Int
-    let descending: Bool
-    let columnWidth: CGFloat
-    let availableWidth: CGFloat
-    let changeSort: (Int) -> Void
-
-    var body: some View {
-        Color.clear
-            .frame(width: availableWidth, height: 32)
-            .overlay(alignment: .leading) {
-                HStack(spacing: 0) {
-                    ForEach(headings.indices, id: \.self) { j in
-                        Button(headings[j] + (sort == j+1 ? (descending ? "↓" : "↑") : "")) { changeSort(j+1) }
-                            .font(.caption).foregroundStyle(MarketPalette.muted)
-                            .frame(width: columnWidth, height: 32)
-                    }
-                }
-                .fixedSize(horizontal: true, vertical: false)
-                .offset(x: -offset.x)
-            }
-            .clipped()
-            .contentShape(Rectangle())
-    }
 }
 
 struct OptionChainView: View {
@@ -68,12 +34,8 @@ struct OptionChainView: View {
     @State private var selected: MarketDataService.OptionQuote?
     @State private var error: String?
     @State private var loading = false
-    @State private var initialPosition = false
-    @State private var anchor: Double?
     @State private var sort = 0
     @State private var descending = false
-    @State private var headerOffset = OptionChainHeaderOffset()
-    @State private var columnPosition = ScrollPosition(x: 0)
     @State private var greeks: [String: MarketDataService.OptionGreeks] = [:]
     @State private var greeksVisible = false
     @State private var greeksNote = ""
@@ -99,20 +61,25 @@ struct OptionChainView: View {
     private func switchMonth(_ symbol: String) {
         guard symbol != activeCode else { return }
         loadID = UUID(); rows = []; last = nil; error = nil; loading = false
-        initialPosition = false; anchor = nil; headerOffset.x = 0
         greeks = [:]; greeksVisible = false; greeksNote = ""
-        columnPosition.scrollTo(x: 0); activeCode = symbol
+        activeCode = symbol
     }
     private var nearest: Double? {
         guard let spot else { return nil }
         return rows.map(\.strike).min { abs($0-spot) < abs($1-spot) }
     }
-    private var visible: [MarketDataService.OptionQuote] {
-        rows.filter { $0.side == side }.sorted { a,b in
-            if sort == 0 { return descending ? a.strike > b.strike : a.strike < b.strike }
-            let x = values(a)[sort-1], y = values(b)[sort-1]
-            guard let x else { return false }; guard let y else { return true }
-            return x == y ? a.strike < b.strike : (descending ? x > y : x < y)
+    private var tableRows: [OptionGridRow] {
+        rows.filter { $0.side == side }.map { q in
+            let numbers = values(q)
+            return OptionGridRow(quote: q, numbers: numbers, text: [optionNumber(q.strike)] + numbers.enumerated().map { j, v in
+                columnNumber(v, column: j) + (j == 1 && v != nil ? "%" : "")
+            })
+        }.sorted { a,b in
+            if sort == 0 { return descending ? a.quote.strike > b.quote.strike : a.quote.strike < b.quote.strike }
+            let x = a.numbers[sort-1], y = b.numbers[sort-1]
+            guard let x else { return y == nil && a.quote.strike < b.quote.strike }
+            guard let y else { return true }
+            return x == y ? a.quote.strike < b.quote.strike : (descending ? x > y : x < y)
         }
     }
     private func values(_ q: MarketDataService.OptionQuote) -> [Double?] {
@@ -124,7 +91,7 @@ struct OptionChainView: View {
     }
     var body: some View {
         let _ = themeRevision
-        let visibleRows = visible
+        let visibleRows = tableRows
         let atmStrike = nearest
         NavigationStack {
             VStack(spacing: 10) {
@@ -136,7 +103,7 @@ struct OptionChainView: View {
                     Spacer()
                     VStack(alignment: .trailing, spacing: 4) {
                         Text("剩余期限").font(.caption).foregroundStyle(MarketPalette.muted)
-                        Text(optionDays(visibleRows.first(where: { $0.expireEpoch != nil })?.expireEpoch)).font(.title2.bold()).foregroundStyle(MarketPalette.countdown)
+                        Text(optionDays(visibleRows.first(where: { $0.quote.expireEpoch != nil })?.quote.expireEpoch)).font(.title2.bold()).foregroundStyle(MarketPalette.countdown)
                     }
                 }.padding(.horizontal, 14)
                 Picker("方向", selection: $side) { Text("沽 PUT").tag("PUT"); Text("购 CALL").tag("CALL") }.pickerStyle(.segmented).padding(.horizontal, 12)
@@ -148,77 +115,16 @@ struct OptionChainView: View {
                         Text(greeksNote.isEmpty ? "SDK模型估算 · 隐含波动率 · 利率2.5%" : greeksNote)
                             .font(.caption2).foregroundStyle(MarketPalette.muted)
                     }
-                    GeometryReader { geometry in
-                    let columnWidth = max(58, (geometry.size.width - 54) / 4)
-                    VStack(spacing: 0) {
-                        HStack(spacing: 0) {
-                            Button("行权价") { changeSort(0) }
-                                .font(.caption.weight(.semibold)).frame(width: 54, height: 32)
-                                .background(MarketPalette.raised)
-                            OptionChainColumnHeader(offset: headerOffset, headings: headings, sort: sort,
-                                descending: descending, columnWidth: columnWidth,
-                                availableWidth: max(0, geometry.size.width - 54), changeSort: changeSort)
-                        }
-                        .frame(width: geometry.size.width, alignment: .leading)
-                        .background(MarketPalette.background)
-                        ScrollViewReader { proxy in
-                        ScrollView(.vertical) {
-                            HStack(alignment: .top, spacing: 0) {
-                                VStack(spacing: 0) {
-                                    ForEach(visibleRows) { q in
-                                        Button { selected = q } label: {
-                                            Text(optionNumber(q.strike)).font(.system(size: 14, weight: .semibold)).monospacedDigit()
-                                                .foregroundStyle(q.strike == atmStrike ? MarketPalette.countdown : MarketPalette.ink)
-                                                .frame(width: 54, height: 43).contentShape(Rectangle())
-                                        }.buttonStyle(.plain).id(q.strike)
-                                        Divider().frame(height: 1)
-                                    }
-                                }.frame(width: 54).clipped().background(MarketPalette.raised)
-                                ScrollView(.horizontal, showsIndicators: false) {
-                                    VStack(spacing: 0) {
-                                        ForEach(visibleRows) { q in
-                                            let rowValues = values(q)
-                                            Button { selected = q } label: {
-                                                HStack(spacing: 0) {
-                                                    ForEach(headings.indices, id: \.self) { j in
-                                                        let v = rowValues[j]
-                                                        Text(columnNumber(v, column: j) + (j == 1 && v != nil ? "%" : ""))
-                                                            .font(.system(size: 13)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-                                                            .foregroundStyle(j == 1 || j == 4 ? MarketPalette.movement(v) : MarketPalette.ink)
-                                                            .frame(width: columnWidth, height: 43)
-                                                    }
-                                                }.contentShape(Rectangle())
-                                            }.buttonStyle(.plain)
-                                            Divider().frame(height: 1)
-                                        }
-                                    }
-                                    .fixedSize(horizontal: true, vertical: false)
-                                }
-                                .scrollPosition($columnPosition)
-                                .onScrollGeometryChange(for: CGFloat.self) { metrics in
-                                    metrics.contentOffset.x + metrics.contentInsets.leading
-                                } action: { _, offset in
-                                    if headerOffset.x != offset { headerOffset.x = offset }
-                                    let show = offset + max(0, geometry.size.width - 54) > CGFloat(quoteColumnCount) * columnWidth
-                                    if greeksVisible != show { greeksVisible = show }
-                                }
-                                .frame(width: max(0, geometry.size.width - 54)).clipped()
-                            }.frame(width: geometry.size.width, alignment: .leading)
-                        }.refreshable { await load() }
-                        .onAppear {
-                            if !initialPosition, let nearest { initialPosition = true; anchor = nearest; proxy.scrollTo(nearest, anchor: .center) }
-                        }
-                        .onChange(of: rows.count) { _, count in
-                            if count > 0 && !initialPosition, let nearest { initialPosition = true; anchor = nearest; proxy.scrollTo(nearest, anchor: .center) }
-                        }
-                        .onChange(of: side) { _, _ in
-                            headerOffset.x = 0
-                            greeksVisible = false; greeks = [:]; greeksNote = ""
-                            columnPosition.scrollTo(x: 0)
-                            if let target = anchor ?? nearest { proxy.scrollTo(target, anchor: .center) }
-                        }
-                    }
-                    }
+                    OptionChainGrid(rows: visibleRows, headings: ["行权价"] + headings,
+                        sort: sort, descending: descending, nearest: atmStrike,
+                        symbol: activeCode, side: side, quoteColumnCount: quoteColumnCount,
+                        colors: OptionGridColors(), changeSort: changeSort,
+                        select: { selected = $0 }, refresh: { await load() },
+                        greekVisibility: { visible in
+                            if greeksVisible != visible { greeksVisible = visible }
+                        })
+                    .onChange(of: side) { _, _ in
+                        greeksVisible = false; greeks = [:]; greeksNote = ""
                     }
                 }
             }.background(MarketPalette.background)
@@ -257,7 +163,12 @@ struct OptionChainView: View {
             }
             .task(id: "\(activeCode)-\(scenePhase)-\(selected?.code ?? "")") {
                 guard scenePhase == .active, selected == nil else { return }
-                repeat { await load(); do { try await Task.sleep(for: .seconds(20)) } catch { return } } while !Task.isCancelled
+                #if DEBUG
+                let interval = ProcessInfo.processInfo.arguments.contains("-option-grid-ui-test") ? 1 : 20
+                #else
+                let interval = 20
+                #endif
+                repeat { await load(); do { try await Task.sleep(for: .seconds(interval)) } catch { return } } while !Task.isCancelled
             }
         }.tint(MarketPalette.accent)
     }
@@ -269,6 +180,14 @@ struct OptionChainView: View {
 
     @MainActor private func loadGreeks(symbol: String, direction: String) async {
         guard !rows.isEmpty, wantsGreeks else { return }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-option-grid-ui-test") {
+            let data = MarketDataService.OptionGreeks(delta: direction == "PUT" ? -0.5 : 0.5, gamma: 0.001, theta: -0.12, vega: 0.25, rho: 0.04)
+            greeks = Dictionary(uniqueKeysWithValues: rows.filter { $0.side == direction }.map { ($0.code, data) })
+            greeksNote = "SDK模型估算 · 隐含波动率 · 利率2.5%"
+            return
+        }
+        #endif
         greeksNote = "正在计算希腊值 · SDK模型估算"
         do {
             let result = try await MarketDataService.optionGreeks(symbol: symbol, side: direction)
@@ -292,6 +211,23 @@ struct OptionChainView: View {
         } catch { if !Task.isCancelled { monthError = true } }
     }
     @MainActor private func load() async {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-option-grid-ui-test") {
+            // Stable identities and changing market values, no network or real orders.
+            let tick = Double(Int(Date().timeIntervalSince1970) % 100)
+            rows = ["PUT", "CALL"].flatMap { direction in
+                (0..<120).map { i in
+                    let strike = 1800 + i * 20
+                    return MarketDataService.OptionQuote(code: activeCode + (direction == "PUT" ? "P" : "C") + String(strike),
+                        side: direction, strike: Double(strike), last: Double(i) + 10, ask: Double(i) + 11,
+                        bid: Double(i) + 9, volume: Double(i) + tick, interest: Double(i) + 200,
+                        priceTick: 1, volumeMultiple: 10, settlement: Double(i) + 9)
+                }
+            }
+            last = 3000
+            return
+        }
+        #endif
         guard !loading else { return }
         let request = UUID(), symbol = activeCode
         loadID = request; loading = true
@@ -302,6 +238,287 @@ struct OptionChainView: View {
             rows = result; error = nil
             if let q = try? await MarketDataService.contractQuote(symbol: symbol), !Task.isCancelled, loadID == request, activeCode == symbol { last = q.last }
         } catch { if !Task.isCancelled, loadID == request, activeCode == symbol { self.error = "行情更新失败，请重试" } }
+    }
+}
+
+
+private struct OptionGridRow {
+    let quote: MarketDataService.OptionQuote
+    let numbers: [Double?]
+    let text: [String]
+}
+
+// Resolve the same existing theme roles once per SwiftUI data update.
+private struct OptionGridColors {
+    let background = UIColor(MarketPalette.background)
+    let raised = UIColor(MarketPalette.raised)
+    let ink = UIColor(MarketPalette.ink)
+    let muted = UIColor(MarketPalette.muted)
+    let up = UIColor(MarketPalette.up)
+    let down = UIColor(MarketPalette.down)
+    let countdown = UIColor(MarketPalette.countdown)
+    let divider = UIColor(MarketPalette.divider)
+
+    func movement(_ value: Double?) -> UIColor {
+        guard let value else { return muted }
+        return value > 0 ? up : value < 0 ? down : muted
+    }
+}
+
+// One native two-axis scroll surface. Only visible grid items are enumerated.
+// Row zero and column zero follow the content offset independently.
+private final class OptionGridLayout: UICollectionViewLayout {
+    static let strikeWidth: CGFloat = 54
+    static let headerHeight: CGFloat = 32
+    static let rowHeight: CGFloat = 44
+    let columns: Int
+    init(columns: Int) { self.columns = columns; super.init() }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+    var columnWidth: CGFloat {
+        max(58, ((collectionView?.bounds.width ?? 0) - Self.strikeWidth) / 4)
+    }
+    var rowCount: Int {
+        guard let cv = collectionView, cv.numberOfSections > 0 else { return 0 }
+        return cv.numberOfItems(inSection: 0) / columns
+    }
+    override var collectionViewContentSize: CGSize {
+        CGSize(width: Self.strikeWidth + CGFloat(columns-1)*columnWidth,
+               height: Self.headerHeight + CGFloat(max(0,rowCount-1))*Self.rowHeight)
+    }
+    override func shouldInvalidateLayout(forBoundsChange newBounds: CGRect) -> Bool { true }
+
+    override func layoutAttributesForItem(at indexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
+        guard let cv = collectionView, indexPath.section == 0, indexPath.item >= 0,
+              indexPath.item < rowCount*columns else { return nil }
+        let r = indexPath.item / columns, c = indexPath.item % columns
+        let attr = UICollectionViewLayoutAttributes(forCellWith: indexPath)
+        let x = c == 0 ? max(0,cv.bounds.minX) : Self.strikeWidth + CGFloat(c-1)*columnWidth
+        let y = r == 0 ? max(0,cv.bounds.minY) : Self.headerHeight + CGFloat(r-1)*Self.rowHeight
+        attr.frame = CGRect(x: x, y: y, width: c == 0 ? Self.strikeWidth : columnWidth,
+                            height: r == 0 ? Self.headerHeight : Self.rowHeight)
+        attr.zIndex = r == 0 && c == 0 ? 3 : c == 0 ? 2 : r == 0 ? 1 : 0
+        return attr
+    }
+    override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? {
+        guard rowCount > 0 else { return [] }
+        let firstRow = max(1, Int(floor((rect.minY-Self.headerHeight)/Self.rowHeight))+1)
+        let lastRow = min(rowCount-1, Int(floor((rect.maxY-Self.headerHeight)/Self.rowHeight))+1)
+        let firstCol = max(1, Int(floor((rect.minX-Self.strikeWidth)/columnWidth))+1)
+        let lastCol = min(columns-1, Int(floor((rect.maxX-Self.strikeWidth)/columnWidth))+1)
+        var rs = [0], cs = [0]
+        if firstRow <= lastRow { rs.append(contentsOf: firstRow...lastRow) }
+        if firstCol <= lastCol { cs.append(contentsOf: firstCol...lastCol) }
+        return rs.flatMap { r in
+            cs.compactMap { c in
+                guard let a = layoutAttributesForItem(at: IndexPath(item:r*columns+c,section:0)),
+                      a.frame.intersects(rect) else { return nil }
+                return a
+            }
+        }
+    }
+}
+
+private final class OptionGridCell: UICollectionViewCell {
+    static let reuse = "OptionGridCell"
+    private let label = UILabel()
+    private let divider = UIView()
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        label.textAlignment = .center
+        label.adjustsFontSizeToFitWidth = true
+        label.minimumScaleFactor = 0.7
+        label.numberOfLines = 1
+        label.isAccessibilityElement = false
+        contentView.addSubview(label)
+        contentView.addSubview(divider)
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        label.frame = contentView.bounds
+        divider.frame = CGRect(x:0,y:max(0,bounds.height-1),width:bounds.width,height:1)
+    }
+    func render(text: String, id: String, color: UIColor, fill: UIColor, rule: UIColor,
+                header: Bool, strike: Bool, sorted: Bool) {
+        if label.text != text { label.text = text }
+        label.font = header ? UIFont.systemFont(ofSize:12,weight:strike ? .semibold : .regular)
+            : UIFont.monospacedDigitSystemFont(ofSize:strike ? 14 : 13,weight:strike ? .semibold : .regular)
+        label.textColor = color
+        contentView.backgroundColor = fill
+        divider.backgroundColor = rule
+        divider.isHidden = header
+        accessibilityIdentifier = id
+        accessibilityLabel = text
+        accessibilityTraits = sorted ? [.button,.selected] : .button
+    }
+}
+
+private struct OptionChainGrid: UIViewRepresentable {
+    let rows: [OptionGridRow]
+    let headings: [String]
+    let sort: Int
+    let descending: Bool
+    let nearest: Double?
+    let symbol: String
+    let side: String
+    let quoteColumnCount: Int
+    let colors: OptionGridColors
+    let changeSort: (Int) -> Void
+    let select: (MarketDataService.OptionQuote) -> Void
+    let refresh: () async -> Void
+    let greekVisibility: (Bool) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeUIView(context: Context) -> UICollectionView {
+        let cv = UICollectionView(frame:.zero,collectionViewLayout:OptionGridLayout(columns:headings.count))
+        cv.register(OptionGridCell.self,forCellWithReuseIdentifier:OptionGridCell.reuse)
+        cv.dataSource = context.coordinator
+        cv.delegate = context.coordinator
+        cv.contentInsetAdjustmentBehavior = .never
+        cv.alwaysBounceVertical = true
+        cv.showsHorizontalScrollIndicator = false
+        cv.showsVerticalScrollIndicator = true
+        cv.directionalLockEnabled = true
+        cv.allowsMultipleSelection = false
+        cv.accessibilityIdentifier = "option.grid"
+        cv.backgroundColor = colors.background
+        let refresh = UIRefreshControl()
+        refresh.addTarget(context.coordinator,action:#selector(Coordinator.pull(_:)),for:.valueChanged)
+        cv.refreshControl = refresh
+        context.coordinator.view = cv
+        return cv
+    }
+    func updateUIView(_ cv: UICollectionView, context: Context) {
+        context.coordinator.update(self, in: cv)
+    }
+
+    final class Coordinator: NSObject, UICollectionViewDataSource, UICollectionViewDelegate {
+        var parent: OptionChainGrid
+        weak var view: UICollectionView?
+        private var lastSymbol: String?
+        private var lastSide: String?
+        private var count = -1
+        private var anchor: Double?
+        private var pendingCenter = true
+        private var reportedGreeks: Bool?
+        private var generation = 0
+        private var refreshing = false
+
+        init(_ parent: OptionChainGrid) { self.parent = parent }
+        func update(_ next: OptionChainGrid, in cv: UICollectionView) {
+            let symbolChanged = lastSymbol != next.symbol
+            let directionChanged = lastSide != next.side
+            parent = next
+            cv.backgroundColor = next.colors.background
+            if symbolChanged || directionChanged {
+                generation += 1
+                reportedGreeks = nil
+                pendingCenter = true
+                if symbolChanged { anchor = nil }
+                lastSymbol = next.symbol; lastSide = next.side
+            }
+            if count != next.rows.count || symbolChanged || directionChanged {
+                count = next.rows.count
+                let oldOffset = cv.contentOffset
+                cv.reloadData()
+                cv.collectionViewLayout.invalidateLayout()
+                if !symbolChanged && !directionChanged {
+                    cv.layoutIfNeeded()
+                    let x = min(max(0,oldOffset.x),max(0,cv.contentSize.width-cv.bounds.width))
+                    let y = min(max(0,oldOffset.y),max(0,cv.contentSize.height-cv.bounds.height))
+                    if cv.contentOffset != CGPoint(x:x,y:y) { cv.setContentOffset(CGPoint(x:x,y:y),animated:false) }
+                } else if cv.contentOffset.x != 0 {
+                    cv.setContentOffset(CGPoint(x:0,y:cv.contentOffset.y),animated:false)
+                }
+            } else {
+                // No reloadData, contentOffset write or layout invalidation on
+                // periodic quote/Greeks refresh. Reconfigure only live cells.
+                for case let cell as OptionGridCell in cv.visibleCells {
+                    if let index = cv.indexPath(for:cell) { configure(cell, index) }
+                }
+            }
+            if pendingCenter {
+                centerWhenReady(cv)
+            }
+            reportVisibility(cv)
+        }
+        private func centerWhenReady(_ cv: UICollectionView) {
+            guard pendingCenter, !parent.rows.isEmpty, anchor != nil || parent.nearest != nil else { return }
+            let token = generation
+            DispatchQueue.main.async { [weak self, weak cv] in
+                guard let self, let cv, token == self.generation, self.pendingCenter,
+                      cv.bounds.height > 0, cv.bounds.width > 0, !self.parent.rows.isEmpty else { return }
+                cv.layoutIfNeeded()
+                let target = self.anchor ?? self.parent.nearest
+                self.anchor = target
+                let index = target.flatMap { value in self.parent.rows.firstIndex { $0.quote.strike == value } }
+                let maxY = max(0,cv.contentSize.height-cv.bounds.height)
+                let y = index.map { min(maxY,max(0,OptionGridLayout.headerHeight + (CGFloat($0)+0.5)*OptionGridLayout.rowHeight - (cv.bounds.height+OptionGridLayout.headerHeight)/2)) } ?? 0
+                cv.setContentOffset(CGPoint(x:0,y:y),animated:false)
+                self.pendingCenter = false
+                self.reportVisibility(cv)
+            }
+        }
+        private func reportVisibility(_ cv: UICollectionView) {
+            guard let layout = cv.collectionViewLayout as? OptionGridLayout, cv.bounds.width > 0 else { return }
+            let visible = cv.contentOffset.x + cv.bounds.width > OptionGridLayout.strikeWidth + CGFloat(parent.quoteColumnCount)*layout.columnWidth
+            guard reportedGreeks != visible else { return }
+            reportedGreeks = visible
+            let token = generation
+            // UIKit scroll delegate must not mutate SwiftUI during updateUIView.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, token == self.generation, self.reportedGreeks == visible else { return }
+                self.parent.greekVisibility(visible)
+            }
+        }
+        func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            if let cv = scrollView as? UICollectionView { reportVisibility(cv) }
+        }
+        func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
+            (parent.rows.count+1)*parent.headings.count
+        }
+        func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+            let cell = collectionView.dequeueReusableCell(withReuseIdentifier:OptionGridCell.reuse,for:indexPath) as! OptionGridCell
+            configure(cell,indexPath)
+            return cell
+        }
+        private func configure(_ cell: OptionGridCell, _ index: IndexPath) {
+            let row = index.item / parent.headings.count, col = index.item % parent.headings.count
+            let colors = parent.colors
+            if row == 0 {
+                let sorted = parent.sort == col
+                let text = parent.headings[col] + (col > 0 && sorted ? (parent.descending ? "↓" : "↑") : "")
+                cell.render(text:text,id:"option.header.\(col)",color:col == 0 ? colors.ink : colors.muted,
+                    fill:col == 0 ? colors.raised : colors.background,rule:colors.divider,
+                    header:true,strike:col == 0,sorted:sorted)
+                return
+            }
+            guard parent.rows.indices.contains(row-1) else { return }
+            let model = parent.rows[row-1]
+            let color = col == 0 ? (model.quote.strike == parent.nearest ? colors.countdown : colors.ink)
+                : (col == 2 || col == 5 ? colors.movement(model.numbers[col-1]) : colors.ink)
+            cell.render(text:model.text[col],id:"option.cell.\(model.quote.code).\(col)",color:color,
+                fill:col == 0 ? colors.raised : colors.background,rule:colors.divider,
+                header:false,strike:col == 0,sorted:false)
+        }
+        func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+            collectionView.deselectItem(at:indexPath,animated:false)
+            let row = indexPath.item / parent.headings.count, col = indexPath.item % parent.headings.count
+            if row == 0 { parent.changeSort(col) }
+            else if parent.rows.indices.contains(row-1) { parent.select(parent.rows[row-1].quote) }
+        }
+        @objc func pull(_ sender: UIRefreshControl) {
+            guard !refreshing else { return }
+            refreshing = true
+            Task { @MainActor [weak self, weak sender] in
+                guard let self else { sender?.endRefreshing(); return }
+                await self.parent.refresh()
+                self.refreshing = false
+                sender?.endRefreshing()
+            }
+        }
     }
 }
 

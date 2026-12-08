@@ -1,0 +1,84 @@
+import XCTest
+
+final class OptionGridUITests: XCTestCase {
+    private let app = XCUIApplication()
+    override func setUp() {
+        super.setUp()
+        continueAfterFailure = false
+    }
+
+    private func item(_ id: String) -> XCUIElement {
+        app.descendants(matching:.any).matching(identifier:id).firstMatch
+    }
+
+    private func strike(_ suffix: String) -> XCUIElement {
+        app.descendants(matching:.any).matching(NSPredicate(format:"identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "option.cell.", suffix)).firstMatch
+    }
+
+    func testNativeOptionGrid() {
+        app.launchArguments = ["-detail-pager-ui-test","-test-immersive","-option-grid-ui-test"]
+        app.launch()
+        app.buttons["切换行情列表"].tap()
+        app.buttons["全部商品"].tap()
+        let row = item("immersive.home.CZCE.SR")
+        XCTAssertTrue(row.waitForExistence(timeout:8))
+        row.tap()
+        let options = app.buttons["期权"]
+        XCTAssertTrue(options.waitForExistence(timeout:8))
+        options.tap()
+        let grid = app.collectionViews["option.grid"]
+        XCTAssertTrue(grid.waitForExistence(timeout:10))
+        let corner = item("option.header.0")
+        XCTAssertTrue(corner.waitForExistence(timeout:8))
+        let atm = strike("P3000.0")
+        XCTAssertTrue(atm.waitForExistence(timeout:8))
+        XCTAssertTrue(atm.isHittable)
+        let cornerFrame = corner.frame
+        let cornerRelativeY = cornerFrame.minY-grid.frame.minY
+        let atmX = atm.frame.minX
+        // 120 rows per direction, 18 columns, actual fixture prices updated
+        // every second. A fixed strike and header must not move horizontally.
+        for _ in 0..<6 {
+            grid.coordinate(withNormalizedOffset:CGVector(dx:0.90,dy:0.50))
+                .press(forDuration:0.03,thenDragTo:grid.coordinate(withNormalizedOffset:CGVector(dx:0.19,dy:0.50)),withVelocity:.fast,thenHoldForDuration:0)
+        }
+        let rho = item("option.header.18")
+        XCTAssertTrue(rho.waitForExistence(timeout:8))
+        XCTAssertTrue(rho.isHittable)
+        XCTAssertEqual(corner.frame.minX,cornerFrame.minX,accuracy:2)
+        XCTAssertEqual(corner.frame.minY-grid.frame.minY,cornerRelativeY,accuracy:2)
+        XCTAssertEqual(atm.frame.minX,atmX,accuracy:2)
+        let value = strike("P3000.18")
+        XCTAssertTrue(value.waitForExistence(timeout:8))
+        let filled = NSPredicate { _,_ in value.exists && value.label != "--" }
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:filled,object:nil)],timeout:8),.completed)
+        XCTAssertTrue(value.label.contains("0.0400"),"Actual fixture Rho did not reach native cell")
+        let oldY = atm.frame.minY
+        grid.coordinate(withNormalizedOffset:CGVector(dx:0.75,dy:0.73))
+            .press(forDuration:0.03,thenDragTo:grid.coordinate(withNormalizedOffset:CGVector(dx:0.75,dy:0.36)),withVelocity:.slow,thenHoldForDuration:0)
+        XCTAssertEqual(corner.frame.minY-grid.frame.minY,cornerRelativeY,accuracy:2)
+        XCTAssertEqual(rho.frame.minY-grid.frame.minY,cornerRelativeY,accuracy:2)
+        if atm.exists && atm.isHittable { XCTAssertLessThan(atm.frame.minY,oldY-20) }
+        else { XCTAssertFalse(atm.exists && atm.isHittable) }
+        // A direction change restores the original left-side viewport and
+        // initial ATM anchor. Sorting and option selection use actual cells.
+        app.buttons["购 CALL"].tap()
+        let first = item("option.header.1")
+        XCTAssertTrue(first.waitForExistence(timeout:8))
+        XCTAssertTrue(first.isHittable)
+        let call = strike("C3000.0")
+        XCTAssertTrue(call.waitForExistence(timeout:8))
+        XCTAssertTrue(call.isHittable)
+        first.tap()
+        XCTAssertTrue(first.label.hasSuffix("↓"))
+        first.tap()
+        XCTAssertTrue(first.label.hasSuffix("↑"))
+        // Restore strike order before selecting the center row.
+        corner.tap()
+        let target = strike("C3000.0")
+        XCTAssertTrue(target.waitForExistence(timeout:8))
+        target.tap()
+        XCTAssertTrue(app.staticTexts["期权最新"].waitForExistence(timeout:8))
+        XCTAssertTrue(app.navigationBars.matching(NSPredicate(format:"identifier CONTAINS %@ OR label CONTAINS %@", "购", "购")).firstMatch.waitForExistence(timeout:8))
+    }
+}
