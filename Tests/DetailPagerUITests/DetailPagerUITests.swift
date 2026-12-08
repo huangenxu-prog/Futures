@@ -89,7 +89,7 @@ final class DetailPagerUITests: XCTestCase {
     }
 
     func testImmersiveSharedEntries() {
-        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive"]
+        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive", "-edge-return-diagnostics"]
         app.launch()
         app.buttons["切换行情列表"].tap()
         app.buttons["全部商品"].tap()
@@ -137,9 +137,31 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["快捷开仓"].exists)
         app.buttons["关闭"].tap()
         XCTAssertTrue(title.waitForExistence(timeout: 8))
-        // Only navigate, never log in or send an order.
+        // Wait for modal dismissal to finish, not just for the underlying
+        // title to appear in the accessibility hierarchy.
+        XCTAssertTrue(app.buttons["关闭"].waitForNonExistence(timeout:8))
+        let ready = NSPredicate { _,_ in title.exists && title.isHittable }
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:ready,object:nil)],timeout:8),.completed)
+        let viewport = element("detail.viewport")
+        XCTAssertTrue(viewport.exists)
+        print("EDGE_BEFORE frame=\(viewport.frame) trace=\(String(describing:viewport.value))")
+        // Preserve the original exact gesture and assertion. Never log in
+        // or send an order. Capture the native recognizer state on failure.
         drag(0.01, 0.45, to: 0.65, 0.45)
-        XCTAssertTrue(app.buttons["切换行情列表"].waitForExistence(timeout: 8))
+        let returned = app.buttons["切换行情列表"].waitForExistence(timeout: 8)
+        if !returned {
+            print("EDGE_AFTER viewport=\(viewport.exists) trace=\(viewport.exists ? String(describing:viewport.value) : "missing")")
+            let screenshot = XCTAttachment(screenshot:app.screenshot())
+            screenshot.name = "Edge return after modal dismissal"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            let hierarchy = app.debugDescription
+            print(hierarchy)
+            let attachment = XCTAttachment(string:hierarchy)
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        XCTAssertTrue(returned, "Original edge gesture after dismissing all sheets must return")
     }
 
     func testImmersiveNativeReturnAndBadge() {
