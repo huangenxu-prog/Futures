@@ -127,6 +127,8 @@ struct LightMarketView: View {
     @State private var scope: Scope = .favorites
     @State private var search = ""
     @State private var immersiveSearching = false
+    @GestureState private var immersiveDraggedID: String?
+    private let immersiveRowHeight: CGFloat = 62
     @FocusState private var immersiveSearchFocused: Bool
     @AppStorage(QihuiInterfaceStyle.key) private var interfaceStyle = QihuiInterfaceStyle.defaultValue
     private var immersive: Bool { QihuiInterfaceStyle.isImmersive(interfaceStyle) }
@@ -666,7 +668,6 @@ struct LightMarketView: View {
                 }
             } else {
                 ForEach(instruments) { item in immersiveListRow(item) }
-                    .onMove(perform: scope == .favorites && search.isEmpty && sortBy == "默认" ? moveImmersiveFavorites : nil)
             }
             if searchKeyword.isEmpty && instruments.isEmpty {
                 Text(search.isEmpty ? "还没有自选品种，可在全部商品中添加。" : "没有找到匹配的品种")
@@ -684,26 +685,45 @@ struct LightMarketView: View {
         .accessibilityIdentifier("immersive.home.list")
     }
 
-    private func moveImmersiveFavorites(from source: IndexSet, to destination: Int) {
-        guard scope == .favorites, search.isEmpty, sortBy == "默认",
-              let from = source.first, source.count == 1 else { return }
-        let visible = instruments.map(\.id)
-        guard visible.indices.contains(from), (0...visible.count).contains(destination) else { return }
-        let target = destination > from ? destination - 1 : destination
-        guard visible.indices.contains(target), target != from,
-              let savedTarget = favorites.ids.firstIndex(of: visible[target]) else { return }
-        #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-detail-pager-ui-test") {
-            print("FAVORITE_MOVE from=\(visible[from]) to=\(savedTarget)")
+    private var canReorderImmersive: Bool {
+        scope == .favorites && search.isEmpty && sortBy == "默认"
+    }
+
+    private func immersiveReorderGesture(_ id: String) -> some Gesture {
+        LongPressGesture(minimumDuration: 0.45, maximumDistance: 12)
+            .sequenced(before: DragGesture(minimumDistance: 6, coordinateSpace: .global))
+            .updating($immersiveDraggedID) { value, state, _ in
+                if case .second(true, _) = value { state = id }
+            }
+            .onEnded { value in
+                guard case .second(true, let drag?) = value,
+                      canReorderImmersive else { return }
+                let dx = drag.translation.width
+                let dy = drag.translation.height
+                guard abs(dy) > abs(dx) * 1.5, abs(dy) >= immersiveRowHeight / 2 else { return }
+                // Fixed-height, ungrouped default favorite rows. Resolve IDs
+                // against the current order at release, not an old index.
+                let visible = instruments.map(\.id)
+                guard let from = visible.firstIndex(of: id) else { return }
+                let delta = Int((dy / immersiveRowHeight).rounded())
+                let target = min(max(from + delta, 0), visible.count - 1)
+                guard target != from, let savedTarget = favorites.ids.firstIndex(of: visible[target]) else { return }
+                favorites.move(id, to: savedTarget)
+            }
+    }
+
+    @ViewBuilder private func immersiveReorderableRow(_ item: FuturesInstrument) -> some View {
+        if canReorderImmersive {
+            immersiveMarketRow(item)
+                .opacity(immersiveDraggedID == item.id ? 0.65 : 1)
+                .highPriorityGesture(immersiveReorderGesture(item.id))
+        } else {
+            immersiveMarketRow(item)
         }
-        #endif
-        favorites.move(visible[from], to: savedTarget)
     }
 
     private func immersiveListRow(_ item: FuturesInstrument) -> some View {
-        // Native List reorder owns the entire drag. Do not nest a competing
-        // NSItemProvider drop target inside a swipe-enabled List row.
-        immersiveMarketRow(item)
+        immersiveReorderableRow(item)
             .listRowBackground(ImmersivePalette.surface)
             .listRowSeparatorTint(ImmersivePalette.divider)
             .listRowInsets(EdgeInsets(top: 0, leading: 17, bottom: 0, trailing: 17))
@@ -750,7 +770,7 @@ struct LightMarketView: View {
             }
             .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
         }
-            .frame(height: 62)
+            .frame(height: immersiveRowHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

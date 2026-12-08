@@ -188,6 +188,15 @@ final class DetailPagerUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 8))
         XCTAssertEqual(order(), reordered, "Favorite order was not persisted")
+        // Reverse the move, then prove ordinary tap still enters the selected
+        // contract rather than being swallowed by the reorder recognizer.
+        app.buttons[original[0]].coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
+            .press(forDuration: 0.7, thenDragTo: app.buttons[original[1]].coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.1)),
+                   withVelocity: .slow, thenHoldForDuration: 0.4)
+        let restored = NSPredicate { _, _ in order() == original }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: restored, object: nil)], timeout: 8), .completed)
+        app.buttons[original[0]].tap()
+        requireDetailTitle(ids[0])
     }
 
     private func openImmersiveFixture(_ extra: [String]) {
@@ -344,9 +353,7 @@ final class DetailPagerUITests: XCTestCase {
         launch(light: false)
         enter(0)
         func onPage(_ index: Int) {
-            let title=app.buttons["detail.contract."+ids[index]]
-            XCTAssertTrue(title.waitForExistence(timeout: 5))
-            XCTAssertTrue(title.isHittable)
+            verify(index)
         }
         onPage(0)
         drag(0.22,0.45,to:0.77,0.56)
@@ -358,7 +365,7 @@ final class DetailPagerUITests: XCTestCase {
         onPage(0)
         drag(0.50,0.79,to:0.50,0.40)
         onPage(1)
-        drag(0.50,0.30,to:0.50,0.75)
+        drag(0.50,0.30,to:0.50,0.70)
         onPage(0)
     }
 
