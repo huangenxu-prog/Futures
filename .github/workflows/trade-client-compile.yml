@@ -12,6 +12,9 @@ on:
       - 'App/Views/StrategyBacktestView.swift'
       - 'App/Views/FormulaEditorView.swift'
       - 'App/Models/KlineStartupMerge.swift'
+      - 'App/Models/TermStructureHistory.swift'
+      - 'App/Views/TermStructureView.swift'
+      - 'scripts/TermStructureHistorySelfTest.swift'
       - 'scripts/KlineStartupMergeSelfTest.swift'
       - 'docs/client-baseline.json'
       - 'scripts/check-trade-client-v1.py'
@@ -38,6 +41,8 @@ jobs:
           /tmp/sse-line-test
           swiftc App/Models/MarketBar.swift App/Models/KlineStartupMerge.swift scripts/KlineStartupMergeSelfTest.swift -o /tmp/kline-startup-merge-test
           /tmp/kline-startup-merge-test
+          swiftc App/Models/MarketBar.swift App/Models/TermStructureHistory.swift scripts/TermStructureHistorySelfTest.swift -o /tmp/term-history-test
+          /tmp/term-history-test
           python3 scripts/check-vela-only.py
       - name: Prepare simulator sources
         run: |

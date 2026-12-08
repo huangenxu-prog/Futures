@@ -81,4 +81,45 @@ final class OptionGridUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["期权最新"].waitForExistence(timeout:8))
         XCTAssertTrue(app.navigationBars.matching(NSPredicate(format:"identifier CONTAINS %@ OR label CONTAINS %@", "购", "购")).firstMatch.waitForExistence(timeout:8))
     }
+
+    func testGreekSortedMonthReload() {
+        app.launchArguments = ["-detail-pager-ui-test","-test-immersive","-option-grid-ui-test"]
+        app.launch()
+        app.buttons["切换行情列表"].tap()
+        app.buttons["全部商品"].tap()
+        let row = item("immersive.home.CZCE.SR")
+        XCTAssertTrue(row.waitForExistence(timeout:8))
+        row.tap()
+        let options = app.buttons["期权"]
+        XCTAssertTrue(options.waitForExistence(timeout:8))
+        options.tap()
+        let grid = app.collectionViews["option.grid"]
+        XCTAssertTrue(grid.waitForExistence(timeout:10))
+        func revealRho() {
+            for _ in 0..<6 {
+                if item("option.header.18").isHittable { break }
+                grid.coordinate(withNormalizedOffset:CGVector(dx:0.90,dy:0.50))
+                    .press(forDuration:0.03,thenDragTo:grid.coordinate(withNormalizedOffset:CGVector(dx:0.19,dy:0.50)),withVelocity:.fast,thenHoldForDuration:0)
+            }
+        }
+        revealRho()
+        let rho = item("option.header.18")
+        XCTAssertTrue(rho.isHittable)
+        let initial = strike("P3000.18")
+        let initialReady = NSPredicate { _,_ in initial.exists && initial.label.contains("0.0400") }
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:initialReady,object:nil)],timeout:8),.completed)
+        rho.tap()
+        XCTAssertTrue(rho.label.hasSuffix("↓"))
+        app.buttons["option.month"].tap()
+        app.buttons["2705"].tap()
+        let newStrike = item("option.cell.CZCE.SR2705P3000.0")
+        XCTAssertTrue(newStrike.waitForExistence(timeout:8))
+        revealRho()
+        let newRho = item("option.cell.CZCE.SR2705P3000.18")
+        let fresh = NSPredicate { _,_ in newRho.exists && newRho.label.contains("0.0600") }
+        // The old implementation could wait an entire 60-second interval
+        // after the new option chain arrived, while sorting still requested Greeks.
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:fresh,object:nil)],timeout:8),.completed)
+        XCTAssertTrue(rho.label.hasSuffix("↓"))
+    }
 }

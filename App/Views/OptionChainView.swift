@@ -42,6 +42,9 @@ struct OptionChainView: View {
     private let quoteColumnCount = 13
     private let headings = ["最新价","涨幅%","持仓量","成交量","日增仓","买一","卖一","买一量","卖一量","今开","最高","最低","昨结","Delta","Gamma","Theta/日","Vega/1%","Rho/1%"]
     private var wantsGreeks: Bool { greeksVisible || sort > quoteColumnCount }
+    // Starting the model request depends on the selected chain actually being
+    // available. The transition from no rows to rows must wake a sleeping task.
+    private var greekRowsReady: Bool { rows.contains { $0.side == side } }
     private var spot: Double? { last ?? (activeCode == code ? underlyingLast : nil) }
     private var name: String { underlyingName + monthLabel(activeCode) }
     private func monthLabel(_ symbol: String) -> String {
@@ -146,11 +149,11 @@ struct OptionChainView: View {
                         }
                     } label: {
                         HStack(spacing: 3) { Text(monthLabel(activeCode)); Image(systemName: "chevron.down") }.font(.subheadline)
-                    }
+                    }.accessibilityIdentifier("option.month")
                 }
             }
-            .task(id: "\(activeCode)-\(side)-\(wantsGreeks)-\(scenePhase)-\(selected?.code ?? "")") {
-                guard wantsGreeks, scenePhase == .active, selected == nil else { return }
+            .task(id: "\(activeCode)-\(side)-\(wantsGreeks)-\(greekRowsReady)-\(scenePhase)-\(selected?.code ?? "")") {
+                guard wantsGreeks, greekRowsReady, scenePhase == .active, selected == nil else { return }
                 let symbol = activeCode, direction = side
                 repeat {
                     await loadGreeks(symbol: symbol, direction: direction)
@@ -179,10 +182,10 @@ struct OptionChainView: View {
     }
 
     @MainActor private func loadGreeks(symbol: String, direction: String) async {
-        guard !rows.isEmpty, wantsGreeks else { return }
+        guard greekRowsReady, wantsGreeks, activeCode == symbol, side == direction else { return }
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-option-grid-ui-test") {
-            let data = MarketDataService.OptionGreeks(delta: direction == "PUT" ? -0.5 : 0.5, gamma: 0.001, theta: -0.12, vega: 0.25, rho: 0.04)
+            let data = MarketDataService.OptionGreeks(delta: direction == "PUT" ? -0.5 : 0.5, gamma: 0.001, theta: -0.12, vega: 0.25, rho: symbol == "CZCE.SR2705" ? 0.06 : 0.04)
             greeks = Dictionary(uniqueKeysWithValues: rows.filter { $0.side == direction }.map { ($0.code, data) })
             greeksNote = "SDK模型估算 · 隐含波动率 · 利率2.5%"
             return
@@ -204,6 +207,17 @@ struct OptionChainView: View {
         if sort == column { descending.toggle() } else { sort = column; descending = column != 0 }
     }
     @MainActor private func loadMonths() async {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-option-grid-ui-test") {
+            let alternate = "CZCE.SR2705"
+            months = [
+                MarketDataService.ContractQuote(code: code, month: monthLabel(code), last: 3000, settlement: nil, bid: nil, ask: nil, volume: nil, interest: nil, priceTick: 1, volumeMultiple: 10, bidVolume: nil, askVolume: nil, time: nil),
+                MarketDataService.ContractQuote(code: alternate, month: "2705", last: 3000, settlement: nil, bid: nil, ask: nil, volume: nil, interest: nil, priceTick: 1, volumeMultiple: 10, bidVolume: nil, askVolume: nil, time: nil)
+            ]
+            monthError = false
+            return
+        }
+        #endif
         do {
             let result = try await MarketDataService.listedContracts(for: productID)
             guard !Task.isCancelled else { return }
@@ -213,6 +227,13 @@ struct OptionChainView: View {
     @MainActor private func load() async {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-option-grid-ui-test") {
+            // Deliberately delay a new month's first response, so tests exercise
+            // the real ordering of task startup before the option chain arrives.
+            if rows.isEmpty {
+                let symbol = activeCode
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                guard !Task.isCancelled, activeCode == symbol else { return }
+            }
             // Stable identities and changing market values, no network or real orders.
             let tick = Double(Int(Date().timeIntervalSince1970) % 100)
             rows = ["PUT", "CALL"].flatMap { direction in

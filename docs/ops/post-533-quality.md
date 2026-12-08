@@ -1,0 +1,9 @@
+# Post-533 correctness and timeliness maintenance
+
+Baseline 6ecb0df3ca7ad5d3cb5ad59206b4ceb149fd441b; owner confirmed the native option grid is smooth and functional. Freeze interface, trading policy and chart architecture. Real-time delivery, exact data and stability are the only goals. Do not introduce arbitrary safety thresholds, server resource quotas, additional market delays, dropped data, reduced subscriptions or throttling. Do not adjust order confirmation or SDK execution semantics without actual failure evidence and owner approval.
+
+This commit fixes two concrete defects, not all 28 audit/acceptance items:
+- Option Greeks: a sort-selected new month previously launched its Greeks task before the chain arrived, skipped the first query and slept 60 seconds. Include actual selected-direction chain readiness in task identity; trigger immediately when ready. Keep production 60-second Greeks and 20-second options refresh unchanged. Native grid implementation unchanged. DEBUG-only month and delayed-response fixture verifies actual new-month Rho while sorted.
+- Term structure: a cancelled historical request previously set a 60-second attempt cooldown. Remove that cooldown for explicit historical selection; reuse successful snapshots only for exact code + full delivery month + China calendar cutoff. Refresh existing directory load when the day changes. Select a historical date from the active delivery list, not removed contracts. Preserve valid historical data on query failure with existing error indication. No added timers.
+
+Local Swift cache model regression passed (TERM_STRUCTURE_HISTORY_OK). Simulator compile and two option grid UI cases required. Server production files and execution paths are unchanged. No IPA build authorized. Remaining audit items require evidence/real data, not speculative constraints; production manifest remains to be reconciled with actual installed hashes.

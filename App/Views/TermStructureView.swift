@@ -10,10 +10,10 @@ struct TermStructureView: View {
     @State private var period = 0
     @State private var analysisTab = 0
     @State private var contracts: [MarketDataService.ContractQuote] = []
-    @State private var history: [String: [MarketBar]] = [:]
-    @State private var dailyFallback: [String: MarketBar] = [:]
-    @State private var fallbackAttempt: [String: Date] = [:]
-    @State private var historyAttempt: [String: Date] = [:]
+    @State private var history = TermStructureHistory()
+    @State private var directoryCutoff: Int64?
+    @State private var dailyFallback: [TermStructureHistory.Identity: MarketBar] = [:]
+    @State private var fallbackAttempt: [TermStructureHistory.Identity: Date] = [:]
     @State private var loading = false
     @State private var error: String?
     private let labels = ["实时", "1日前", "1周前", "2周前", "1月前", "3月前", "6月前"]
@@ -32,10 +32,13 @@ struct TermStructureView: View {
     private func day(_ bar: MarketBar) -> Date {
         calendar.startOfDay(for: Date(timeIntervalSince1970: Double(bar.time)))
     }
+    private func identity(_ quote: MarketDataService.ContractQuote) -> TermStructureHistory.Identity {
+        .init(code: quote.code, month: quote.month)
+    }
+    private var currentCutoff: Int64 { Int64(calendar.startOfDay(for: Date()).timeIntervalSince1970) }
     private var historicalDay: Date? {
         guard period != 0 else { return nil }
-        let target = targetDay(period)
-        return history.values.flatMap { $0 }.map(day).filter { $0 <= target }.max()
+        return history.latestDay(for: contracts.map(identity), onOrBefore: targetDay(period), calendar: calendar)
     }
     private struct Row: Identifiable {
         let id: String
@@ -54,14 +57,14 @@ struct TermStructureView: View {
                 if let price = finite(q.last) {
                     return Row(id:q.code, month:q.month, price:price, ratio:q.ratio(basis:basis), volume:q.volume, interest:q.interest)
                 }
-                if let bar = dailyFallback[q.code] {
+                if let bar = dailyFallback[identity(q)] {
                     let reference = basis == "open" ? bar.open : bar.preSettlement
                     let ratio = reference.flatMap { $0 > 0 ? bar.close / $0 - 1 : nil }
                     return Row(id:q.code, month:q.month, price:finite(bar.close), ratio:ratio, volume:Double(bar.volume), interest:bar.closeInterest, fallbackDay:day(bar))
                 }
                 return Row(id:q.code, month:q.month, price:nil, ratio:nil, volume:nil, interest:q.interest)
             }
-            let bars = history[q.code] ?? []
+            let bars = history.bars(for: identity(q))
             guard let date, let bar = bars.last(where: { day($0) == date }) else {
                 return Row(id:q.code, month:q.month, price:nil, ratio:nil, volume:nil, interest:nil)
             }
@@ -271,11 +274,13 @@ struct TermStructureView: View {
     @MainActor private func load(_ selection:Int) async {
         loading = true; error = nil
         defer { if !Task.isCancelled { loading=false } }
-        if contracts.isEmpty || selection == 0 {
+        let cutoff = currentCutoff
+        if contracts.isEmpty || selection == 0 || directoryCutoff != cutoff {
             do {
                 let result = try await MarketDataService.listedContracts(for:product)
                 guard !Task.isCancelled else { return }
                 contracts=result.sorted { $0.month < $1.month }
+                directoryCutoff = cutoff
             } catch { if !Task.isCancelled { self.error="合约行情获取失败" };return }
         }
         if selection == 0 {
@@ -286,21 +291,22 @@ struct TermStructureView: View {
                 do { try await Task.sleep(for:.seconds(10)) } catch { return }
                 if let result = try? await MarketDataService.listedContracts(for:product), !Task.isCancelled {
                     contracts=result.sorted { $0.month < $1.month };error=nil
+                    directoryCutoff = currentCutoff
                     await loadMissingDailyQuotes()
                 } else if !Task.isCancelled { error="行情更新失败" }
             }
         } else {
             // Query only one delivery month at a time; no new SSE subscription.
-            // Cache six months of daily history for all date selections.
-            let cutoff = Int64(calendar.startOfDay(for:Date()).timeIntervalSince1970)
-            for q in contracts where history[q.code] == nil {
+            // Reuse only successfully obtained windows for this delivery and
+            // day. A cancelled request is not a completed cache entry.
+            for q in contracts {
                 guard !Task.isCancelled else { return }
-                if let attempted = historyAttempt[q.code], Date().timeIntervalSince(attempted) < 60 { continue }
-                historyAttempt[q.code] = Date()
+                let key = identity(q)
+                guard history.needsLoad(for: key, cutoff: cutoff) else { continue }
                 do {
                     let bars = try await MarketDataService.fetchOlder(symbol:q.code,period:86400,before:cutoff,count:180,depth:500)
                     guard !Task.isCancelled else { return }
-                    if !bars.isEmpty { history[q.code]=bars }
+                    history.store(bars, for: key, cutoff: cutoff)
                 } catch { if !Task.isCancelled { self.error="部分历史行情未取得" } }
             }
             if historicalDay == nil && !Task.isCancelled { error="暂无对应日期历史行情" }
@@ -312,14 +318,15 @@ struct TermStructureView: View {
         // Never subscribe to a new live K-line stream or use settlement as last.
         for q in contracts where finite(q.last) == nil {
             guard !Task.isCancelled else { return }
-            if let attempted = fallbackAttempt[q.code],
-               Date().timeIntervalSince(attempted) < (dailyFallback[q.code] == nil ? 60 : 300) { continue }
-            fallbackAttempt[q.code] = Date()
+            let key = identity(q)
+            if let attempted = fallbackAttempt[key],
+               Date().timeIntervalSince(attempted) < (dailyFallback[key] == nil ? 60 : 300) { continue }
+            fallbackAttempt[key] = Date()
             do {
                 let bars = try await MarketDataService.fetch(symbol:q.code, period:86400, count:5)
                 guard !Task.isCancelled else { return }
                 if let bar = bars.last(where: { finite($0.close) != nil }) {
-                    dailyFallback[q.code] = bar
+                    dailyFallback[key] = bar
                 }
             } catch {
                 if Task.isCancelled { return }
