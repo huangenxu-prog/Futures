@@ -119,6 +119,9 @@ private final class CloudTradeSession: ObservableObject {
             self.actionMessage = nil
         }
     }
+    #if DEBUG
+    func showLayoutProbeFeedback() { showFeedback("布局测试 · 非真实委托") }
+    #endif
     private func reconcile(_ data: CloudSnapshot) {
         let updates = feedbackTracker.reconcile(data.orders ?? [])
         // Keep the existing single notice. Prefer a terminal update, then the
@@ -524,7 +527,7 @@ struct TradingCenterView: View {
         let _ = themeRevision
         QihuiPageStack {
             Group {
-                if session.signedIn {
+                if session.signedIn || feedbackLayoutProbe {
                     signedInPanel
                 } else {
                     loginPanel
@@ -621,6 +624,9 @@ struct TradingCenterView: View {
             }
             .onAppear {
                 openInitialIfReady()
+                #if DEBUG
+                if feedbackLayoutProbe { session.showLayoutProbeFeedback() }
+                #endif
             }
             .onChange(of: session.signedIn) { _, signedIn in
                 if signedIn {
@@ -635,7 +641,7 @@ struct TradingCenterView: View {
             }
             .navigationDestination(isPresented: $showConnectionSettings) { TradeConnectionSettingsView().environment(\.qihuiInPageStack,true) }
             .task(id: "\(address)-\(scenePhase)-\(session.signedIn)-\(!session.signedIn && showConnectionSettings)") {
-                guard scenePhase == .active else { return }
+                guard scenePhase == .active, !feedbackLayoutProbe else { return }
                 if session.signedIn { await session.followSnapshots() }
                 else if !showConnectionSettings { await connectDefault() }
             }
@@ -673,6 +679,14 @@ struct TradingCenterView: View {
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(MarketPalette.background)
+    }
+
+    private var feedbackLayoutProbe: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("-trade-feedback-layout-test")
+        #else
+        return false
+        #endif
     }
 
     private var signedInPanel: some View {
@@ -1255,7 +1269,28 @@ struct TradingCenterView: View {
                     }.buttonStyle(.plain)
                 }
             }
+            .accessibilityIdentifier("trade.record.tabs")
             Divider()
+                // Anchor the banner to a fixed-height divider, not the flexible
+                // GeometryReader or the bottom of the trade screen.
+                .overlay(alignment: .bottomLeading) {
+                    if let message = session.actionMessage {
+                        Text(message)
+                            .font(.system(size: 13))
+                            .foregroundStyle(MarketPalette.ink)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 12).padding(.vertical, 10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(MarketPalette.raised, in: RoundedRectangle(cornerRadius: 9))
+                            .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(MarketPalette.divider, lineWidth: 1) }
+                            .padding(.horizontal, 6)
+                            .alignmentGuide(.bottom) { $0[.top] - 8 }
+                            .allowsHitTesting(false)
+                            .accessibilityIdentifier("trade.feedback.banner")
+                    }
+                }
+                .zIndex(1)
             GeometryReader { geometry in
                 ScrollView {
                     VStack(spacing: 0) {
@@ -1274,29 +1309,7 @@ struct TradingCenterView: View {
                 }
             }
             .id(tab)
-            // Keep trade buttons and record tabs unobstructed. The feedback
-            // floats above records and never reserves layout space or eats taps.
-            .overlay(alignment: .top) {
-                if let message = session.actionMessage {
-                    Text(message)
-                        .font(.system(size: 13))
-                        .foregroundStyle(MarketPalette.ink)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(MarketPalette.raised, in: RoundedRectangle(cornerRadius: 9))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 9).strokeBorder(MarketPalette.divider, lineWidth: 1)
-                        }
-                        .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
-                        .padding(.horizontal, 6)
-                        .padding(.top, 8)
-                        .allowsHitTesting(false)
-                        .accessibilityLabel(message)
-                }
-            }
+
         }.padding(.top, 5).frame(maxHeight: .infinity, alignment: .top)
     }
 

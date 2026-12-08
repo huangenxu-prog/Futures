@@ -97,6 +97,11 @@ final class DetailPagerUITests: XCTestCase {
         app.buttons["收起行情明细"].tap()
         title.tap()
         XCTAssertTrue(app.buttons["实时"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["analysis.ranking"].isHittable)
+        app.buttons["analysis.ranking"].tap()
+        XCTAssertTrue(app.buttons["多头"].waitForExistence(timeout: 5))
+        app.buttons["analysis.term"].tap()
+        XCTAssertTrue(app.buttons["实时"].waitForExistence(timeout: 5))
         app.buttons["返回"].tap()
         XCTAssertTrue(title.waitForExistence(timeout: 8))
         app.buttons["选择周期"].tap()
@@ -162,6 +167,46 @@ final class DetailPagerUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(first.waitForExistence(timeout: 8))
         XCTAssertNotEqual(first.label, original, "Favorite order was not persisted")
+    }
+
+    func testMenuScrollAndTradeFeedbackLayout() {
+        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive", "-trade-feedback-layout-test"]
+        app.launch()
+        app.buttons["切换行情列表"].tap()
+        app.buttons["全部商品"].tap()
+        element("immersive.home.CZCE.SR").tap()
+        requireDetailTitle("CZCE.SR")
+        let drawing = app.buttons["图表画线工具"]
+        XCTAssertTrue(drawing.waitForExistence(timeout: 10))
+        drawing.tap()
+        let scroll = app.scrollViews["drawing.menu.scroll"]
+        XCTAssertTrue(scroll.waitForExistence(timeout: 5))
+        for _ in 0..<5 { if !app.buttons["重做"].isHittable { scroll.swipeUp() } }
+        let redo = app.buttons["重做"]
+        XCTAssertTrue(redo.isHittable)
+        let y = redo.frame.midY
+        // Allow ordinary chart refresh / layout cycles while the menu is open.
+        RunLoop.current.run(until: Date().addingTimeInterval(2))
+        XCTAssertTrue(redo.isHittable)
+        XCTAssertEqual(redo.frame.midY, y, accuracy: 4)
+        redo.tap()
+        app.buttons["指标选择"].tap()
+        XCTAssertTrue(app.scrollViews["indicator.menu.scroll"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["设置"].isHittable)
+        app.buttons["设置"].tap()
+        XCTAssertTrue(app.navigationBars["指标管理"].waitForExistence(timeout: 8))
+        app.buttons["关闭"].tap()
+        app.buttons["进入交易"].tap()
+        let banner = element("trade.feedback.banner")
+        XCTAssertTrue(banner.waitForExistence(timeout: 3))
+        let tab = app.buttons["持仓"]
+        XCTAssertTrue(tab.isHittable)
+        XCTAssertGreaterThanOrEqual(banner.frame.minY, tab.frame.maxY - 2)
+        XCTAssertLessThan(banner.frame.minY, tab.frame.maxY + 30)
+        XCTAssertTrue(app.buttons["委托"].isHittable)
+        app.buttons["委托"].tap()
+        XCTAssertTrue(banner.waitForNonExistence(timeout: 6))
+        app.buttons["关闭"].tap()
     }
 
     func testImmersiveDrawingPinch() throws {

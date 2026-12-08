@@ -159,70 +159,82 @@ struct VelaChartHost: View {
     }
     private func chooseDrawing(_ action:String){drawingCommand = .init(action:action)}
     private var drawingMenu:some View {
-        StableVelaDrawingMenu(
+        VelaDrawingPopover(
             immersive: immersiveControls != nil,
-            themeMode: ThemePalette.storedMode,
             chooseDrawing: chooseDrawing,
             confirmClear: { confirmClearDrawings = true }
-        ).equatable()
+        )
     }
 }
 
-// Keep the native drawing menu stable while the chart receives new bars.
-private struct StableVelaDrawingMenu: View, Equatable {
+// Own presentation independently of incoming chart bars.
+private struct VelaDrawingPopover: View {
     let immersive: Bool
-    let themeMode: String
     let chooseDrawing: (String) -> Void
     let confirmClear: () -> Void
-
-    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.immersive == rhs.immersive && lhs.themeMode == rhs.themeMode
-    }
+    @State private var presented = false
+    private let tools: [(String, String, String)] = [
+        ("水平线","minus","hline"), ("趋势线","chart.line.uptrend.xyaxis","trendline"),
+        ("折线","point.topleft.down.to.point.bottomright.curvepath","polyline"),
+        ("射线","arrow.up.right","ray"), ("垂直线","line.vertical","vline"),
+        ("矩形","rectangle","box"), ("平行通道","line.diagonal","parallelchannel"),
+        ("价格区间测量","ruler","datepricerange"), ("黄金分割","line.horizontal.3","fibretracement"),
+        ("文字标注","textformat","text")
+    ]
 
     var body: some View {
-        Menu {
-            Section("画线工具"){
-                Button("水平线",systemImage:"minus"){chooseDrawing("hline")}
-                Button("趋势线",systemImage:"chart.line.uptrend.xyaxis"){chooseDrawing("trendline")}
-                Button("折线",systemImage:"point.topleft.down.to.point.bottomright.curvepath"){chooseDrawing("polyline")}
-                Button("射线",systemImage:"arrow.up.right"){chooseDrawing("ray")}
-                Button("垂直线",systemImage:"line.vertical"){chooseDrawing("vline")}
-                Button("矩形",systemImage:"rectangle"){chooseDrawing("box")}
-                Button("平行通道",systemImage:"line.diagonal"){chooseDrawing("parallelchannel")}
-                Button("价格区间测量",systemImage:"ruler"){chooseDrawing("datepricerange")}
-                Button("黄金分割",systemImage:"line.horizontal.3"){chooseDrawing("fibretracement")}
-                Button("文字标注",systemImage:"textformat"){chooseDrawing("text")}
-            }
-            Section("多空测算 · 仅价差及盈亏比，不计算手数") {
-                Button("多空仓位测算（上多下空）",systemImage:"arrow.up.arrow.down"){chooseDrawing("position")}
-            }
-            Section {
-                if immersive {
-                    Button("编辑已有画线",systemImage:"cursorarrow.rays"){chooseDrawing("edit")}
-                    Button("返回浏览",systemImage:"cursorarrow"){chooseDrawing("cancel")}
-                } else {
-                    Button("取消画线",systemImage:"cursorarrow"){chooseDrawing("cancel")}
-                }
-                Button("橡皮擦",systemImage:"eraser"){chooseDrawing("eraser")}
-                Button("撤销",systemImage:"arrow.uturn.backward"){chooseDrawing("undo")}
-                Button("重做",systemImage:"arrow.uturn.forward"){chooseDrawing("redo")}
-                Button("清空当前合约画线",systemImage:"trash.slash",role:.destructive){confirmClear()}
-            }
-        } label:{
+        Button { presented = true } label: {
             if immersive {
-                Image(systemName: "pencil")
-                    .font(.system(size: 19, weight: .regular))
+                Image(systemName: "pencil").font(.system(size: 19, weight: .regular))
                     .foregroundStyle(ImmersivePalette.ink)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 42)
-                    .contentShape(Rectangle())
+                    .frame(maxWidth: .infinity).frame(height: 42).contentShape(Rectangle())
+            } else {
+                Image(systemName:"pencil").font(.system(size:16,weight:.medium))
+                    .foregroundStyle(MarketPalette.ink).frame(width:30,height:32).contentShape(Rectangle())
             }
-            else {
-                Image(systemName:"pencil")
-                    .font(.system(size:16,weight:.medium)).foregroundStyle(MarketPalette.ink)
-                    .frame(width:30,height:32).contentShape(Rectangle())
-            }
-        }.accessibilityLabel("图表画线工具")
+        }.buttonStyle(.plain).accessibilityLabel("图表画线工具")
+        .popover(isPresented: $presented, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("画线工具").font(.caption).foregroundStyle(MarketPalette.muted).padding(12)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(tools.indices, id: \.self) { index in
+                            let tool = tools[index]
+                            row(tool.0, tool.1, tool.2)
+                        }
+                        Divider()
+                        Text("多空测算 · 仅价差及盈亏比，不计算手数")
+                            .font(.caption2).foregroundStyle(MarketPalette.muted).padding(12)
+                        row("多空仓位测算（上多下空）","arrow.up.arrow.down","position")
+                        Divider()
+                        if immersive { row("编辑已有画线","cursorarrow.rays","edit") }
+                        row(immersive ? "返回浏览" : "取消画线","cursorarrow","cancel")
+                        row("橡皮擦","eraser","eraser")
+                        row("撤销","arrow.uturn.backward","undo")
+                        row("重做","arrow.uturn.forward","redo")
+                        Button(role: .destructive) {
+                            presented = false
+                            confirmClear()
+                        } label: {
+                            Label("清空当前合约画线", systemImage: "trash.slash")
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                        }.buttonStyle(.plain)
+                    }
+                }.frame(height: 310).accessibilityIdentifier("drawing.menu.scroll")
+            }.frame(width: 265).presentationCompactAdaptation(.popover)
+        }
+    }
+
+    private func row(_ title: String, _ icon: String, _ action: String) -> some View {
+        Button {
+            presented = false
+            chooseDrawing(action)
+        } label: {
+            Label(title, systemImage: icon)
+                .foregroundStyle(MarketPalette.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
+        }.buttonStyle(.plain)
     }
 }
 

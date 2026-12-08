@@ -82,10 +82,15 @@ struct TermStructureView: View {
         NavigationStack {
             GeometryReader { geo in
                 VStack(spacing: 8) {
-                    Picker("深度分析", selection: $analysisTab) {
-                        Text("期限结构").tag(0)
-                        Text("龙虎榜").tag(1)
-                    }.pickerStyle(.segmented).padding(.horizontal, 8)
+                    // Explicit buttons are always present in both layouts,
+                    // independent of saved preferences, quotes, or API support.
+                    HStack(spacing: 2) {
+                        analysisButton("期限结构", tab: 0, id: "analysis.term")
+                        analysisButton("龙虎榜", tab: 1, id: "analysis.ranking")
+                    }
+                    .padding(3)
+                    .background(MarketPalette.raised, in: RoundedRectangle(cornerRadius: 8))
+                    .padding(.horizontal, 8)
                     if analysisTab == 0 {
                         structureContent(columnWidth: max(55, (geo.size.width - 84) / 5))
                     } else {
@@ -107,6 +112,17 @@ struct TermStructureView: View {
                 await load(period)
             }
         }.tint(MarketPalette.accent)
+    }
+    private func analysisButton(_ title: String, tab: Int, id: String) -> some View {
+        Button { analysisTab = tab } label: {
+            Text(title).font(.system(size: 13, weight: .medium))
+                .foregroundStyle(analysisTab == tab ? MarketPalette.ink : MarketPalette.muted)
+                .frame(maxWidth: .infinity).frame(height: 28)
+                .background(analysisTab == tab ? MarketPalette.background : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityIdentifier(id)
+            .accessibilityAddTraits(analysisTab == tab ? .isSelected : [])
     }
     private var pageTitle: String {
         let month = contracts.first(where: { $0.code == symbol })?.month
@@ -341,7 +357,7 @@ private struct ContractRankingView: View {
     }
     private var visibleResult: MarketDataService.RankingResult? {
         guard let result, result.kind == kind,
-              day == nil || result.date == day || result.rows.isEmpty else { return nil }
+              day == nil || result.date == day || (result.date == nil && result.rows.isEmpty && (result.trend ?? []).isEmpty) else { return nil }
         return result
     }
     var body: some View {

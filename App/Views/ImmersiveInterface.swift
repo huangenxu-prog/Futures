@@ -181,75 +181,64 @@ struct ImmersiveDetailControls {
     
 // One quick-selection menu shared by the real chart and its loading state.
 // A separate Settings entry opens the existing full editor.
+// Explicit presentation state and a dedicated scroll view, not a native Menu.
 struct ImmersiveIndicatorMenu: View {
     @Binding var settings: ChartDisplaySettings
     let controls: ImmersiveDetailControls
     let openSettings: () -> Void
+    @State private var presented = false
 
     var body: some View {
-        // Live ticks and chart viewport updates must not rebuild the native
-        // menu. Reconcile its contents only when its own settings/theme change.
-        StableImmersiveIndicatorMenu(
-            settings: settings,
-            themeMode: ThemePalette.storedMode,
-            controls: controls,
-            update: { change in
-                var current = settings
-                change(&current)
-                settings = current
-            },
-            openSettings: openSettings
-        ).equatable()
-    }
-}
-
-private struct StableImmersiveIndicatorMenu: View, Equatable {
-    let settings: ChartDisplaySettings
-    let themeMode: String
-    let controls: ImmersiveDetailControls
-    let update: ((inout ChartDisplaySettings) -> Void) -> Void
-    let openSettings: () -> Void
-
-    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.settings == rhs.settings && lhs.themeMode == rhs.themeMode
-    }
-
-    var body: some View {
-        Menu {
-            Section("指标选择") {
-                ForEach(MovingAverageType.allCases.filter { settings.toolbarAverages.contains($0) }) { type in
-                    Button {
-                        update { $0.toggleAverageGroup(type) }
-                    } label: {
-                        selection(type.title, enabled: settings.activeAverages.contains(type))
-                    }
-                }
-                ForEach((ChartDisplaySettings.mainKinds + ChartDisplaySettings.subKinds).filter { settings.toolbarKinds.contains($0) }) { kind in
-                    Button {
-                        update { $0 = $0.toggle(kind) }
-                    } label: {
-                        selection(kind.title, enabled: settings.enabled.contains(kind))
-                    }
-                }
-                ForEach(settings.formulas.filter { settings.toolbarFormulas.contains($0.id) }) { formula in
-                    Button {
-                        update { current in
-                            guard let index = current.formulas.firstIndex(where: { $0.id == formula.id }) else { return }
-                            current.formulas[index].enabled.toggle()
+        Button { presented = true } label: { controls.icon("waveform.path") }
+            .buttonStyle(.plain)
+            .accessibilityLabel("指标选择")
+            .popover(isPresented: $presented, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("指标选择").font(.caption).foregroundStyle(MarketPalette.muted).padding(12)
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            ForEach(MovingAverageType.allCases.filter { settings.toolbarAverages.contains($0) }) { type in
+                                selection(type.title, enabled: settings.activeAverages.contains(type)) {
+                                    settings.toggleAverageGroup(type)
+                                }
+                            }
+                            ForEach((ChartDisplaySettings.mainKinds + ChartDisplaySettings.subKinds).filter { settings.toolbarKinds.contains($0) }) { kind in
+                                selection(kind.title, enabled: settings.enabled.contains(kind)) {
+                                    settings = settings.toggle(kind)
+                                }
+                            }
+                            ForEach(settings.formulas.filter { settings.toolbarFormulas.contains($0.id) }) { formula in
+                                selection(formula.name, enabled: formula.enabled) {
+                                    guard let index = settings.formulas.firstIndex(where: { $0.id == formula.id }) else { return }
+                                    settings.formulas[index].enabled.toggle()
+                                }
+                            }
                         }
+                    }.frame(maxHeight: 280)
+                        .accessibilityIdentifier("indicator.menu.scroll")
+                    Divider()
+                    Button {
+                        presented = false
+                        openSettings()
                     } label: {
-                        selection(formula.name, enabled: formula.enabled)
-                    }
+                        Label("设置", systemImage: "slider.horizontal.3")
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                    }.buttonStyle(.plain)
                 }
+                .frame(width: 245)
+                .fixedSize(horizontal: true, vertical: true)
+                .presentationCompactAdaptation(.popover)
             }
-            Button("设置", systemImage: "slider.horizontal.3", action: openSettings)
-        } label: {
-            controls.icon("waveform.path")
-        }.accessibilityLabel("指标选择")
     }
 
-    @ViewBuilder private func selection(_ title: String, enabled: Bool) -> some View {
-        if enabled { Label(title, systemImage: "checkmark") }
-        else { Text(title) }
+    private func selection(_ title: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: "checkmark").foregroundStyle(MarketPalette.accent)
+                    .opacity(enabled ? 1 : 0).frame(width: 18)
+                Text(title).foregroundStyle(MarketPalette.ink)
+                Spacer(minLength: 0)
+            }.padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(enabled ? .isSelected : [])
     }
 }

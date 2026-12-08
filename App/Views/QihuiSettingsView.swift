@@ -54,6 +54,11 @@ struct QihuiSettingsView: View {
                         Text("今开").tag("open")
                     }.pickerStyle(.segmented)
                 }.listRowBackground(backgroundStyle.formRow)
+                Section("安装版本") {
+                    LabeledContent("构建号", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "未知")
+                    LabeledContent("源码提交", value: (Bundle.main.object(forInfoDictionaryKey: "QIHUI_SOURCE_COMMIT") as? String).map { String($0.prefix(12)) } ?? "未知")
+                    LabeledContent("Bundle ID", value: Bundle.main.bundleIdentifier ?? "未知")
+                }.listRowBackground(backgroundStyle.formRow)
                 Section("性能诊断") {
                     HStack(spacing:0) {
                         Button(captureRunning ? "停止采样" : "开始采样") {
