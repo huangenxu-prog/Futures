@@ -712,18 +712,8 @@ struct LightMarketView: View {
             }
     }
 
-    @ViewBuilder private func immersiveReorderableRow(_ item: FuturesInstrument) -> some View {
-        if canReorderImmersive {
-            immersiveMarketRow(item)
-                .opacity(immersiveDraggedID == item.id ? 0.65 : 1)
-                .highPriorityGesture(immersiveReorderGesture(item.id))
-        } else {
-            immersiveMarketRow(item)
-        }
-    }
-
     private func immersiveListRow(_ item: FuturesInstrument) -> some View {
-        immersiveReorderableRow(item)
+        immersiveMarketRow(item)
             .listRowBackground(ImmersivePalette.surface)
             .listRowSeparatorTint(ImmersivePalette.divider)
             .listRowInsets(EdgeInsets(top: 0, leading: 17, bottom: 0, trailing: 17))
@@ -736,17 +726,17 @@ struct LightMarketView: View {
             }
     }
 
-    private func immersiveMarketRow(_ item: FuturesInstrument, exact: MarketDataService.ContractQuote? = nil) -> some View {
+    @ViewBuilder private func immersiveMarketRow(_ item: FuturesInstrument, exact: MarketDataService.ContractQuote? = nil) -> some View {
         let q = exact.map { searchQuote(item, $0) } ?? quote(for: item.id)
         let isMain = exact != nil && exact?.code == quote(for: item.id)?.code
         let change = q?.change(basis: changeBasis)
         let movement = quoteAppearance.movement(change, neutral: ImmersivePalette.ink)
         let label = ImmersivePalette.contractLabel(symbol: q?.code ?? item.id, month: q?.month)
         let changeLabel = change.map { ($0 > 0 ? "+" : "") + $0.formatted() } ?? "--"
-        return Button {
+        let open = {
             detailSelection = DetailSelection(instrument: item, sequence: exact == nil ? immersiveSequence : [item], contract: exact)
-        } label: {
-            HStack(spacing: 14) {
+        }
+        let content = HStack(spacing: 14) {
             ExchangeLetterBadge(instrument: item)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 5) {
@@ -770,11 +760,25 @@ struct LightMarketView: View {
             }
             .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
         }
-            .frame(height: immersiveRowHeight)
-            .contentShape(Rectangle())
+        .frame(height: immersiveRowHeight)
+        .contentShape(Rectangle())
+        if exact == nil && canReorderImmersive {
+            // A high-priority drag on a Button swallowed ordinary taps.
+            // Give the same row one explicit exclusive gesture: either a
+            // successful long press/drag OR a normal tap, never both.
+            content
+                .opacity(immersiveDraggedID == item.id ? 0.65 : 1)
+                .gesture(immersiveReorderGesture(item.id)
+                    .exclusively(before: TapGesture().onEnded { open() }))
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { open() }
+                .accessibilityIdentifier("immersive.home." + item.id)
+        } else {
+            Button(action: open) { content }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("immersive.home." + (exact?.code ?? item.id))
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("immersive.home." + (exact?.code ?? item.id))
     }
 
     private var searchField: some View {

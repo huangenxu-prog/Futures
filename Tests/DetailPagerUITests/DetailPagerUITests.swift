@@ -418,10 +418,13 @@ final class DetailPagerUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: labelFrame.midX - app.frame.minX, dy: labelFrame.midY - app.frame.minY)).tap()
         XCTAssertTrue(fiveMinutes.isSelected)
+        // Selecting a period replaces the chart host. Verify the real new
+        // viewport before sending another gesture, as in the 32-turn loop.
+        verify(0)
         for (index, forwards) in [(1, true), (0, false)] {
             if forwards { drag(0.50, 0.79, to: 0.50, 0.40) }
             else { drag(0.50, 0.30, to: 0.50, 0.70) }
-            XCTAssertTrue(app.buttons["detail.contract." + ids[index]].waitForExistence(timeout: 5))
+            verify(index)
             XCTAssertTrue(fiveMinutes.isSelected)
         }
     }
