@@ -153,7 +153,23 @@ struct ChartDisplaySettings: Codable, Equatable {
         macdColors[role.rawValue].flatMap(FormulaLineColor.init(hex:))?.pineLiteral ?? role.defaultPine
     }
 
+    // The UI regression needs a long real indicator list, not an empty
+    // default menu. Never read or overwrite saved preferences in this probe.
+    private static var menuScrollProbe: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("-menu-scroll-probe")
+        #else
+        return false
+        #endif
+    }
+
     static func load() -> Self {
+        if menuScrollProbe {
+            var fixture = Self()
+            fixture.toolbarKinds = Set(mainKinds + subKinds)
+            fixture.toolbarAverages = Set(MovingAverageType.allCases)
+            return fixture
+        }
         guard let data = UserDefaults.standard.data(forKey: key),
               let value = try? JSONDecoder().decode(Self.self, from: data),
               value.isValid else { return Self() }
@@ -183,7 +199,7 @@ struct ChartDisplaySettings: Codable, Equatable {
     }
 
     func save() {
-        guard isValid, let data = try? JSONEncoder().encode(self) else { return }
+        guard !Self.menuScrollProbe, isValid, let data = try? JSONEncoder().encode(self) else { return }
         UserDefaults.standard.set(data, forKey: Self.key)
     }
 

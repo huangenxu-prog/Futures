@@ -88,7 +88,14 @@ assert "transient" not in feedback and "feedbackTracker" not in feedback.split("
 assert "showFeedback(order.feedback_text)" in view
 assert "successNotice" not in view
 records = view.split("private var recordsPanel:",1)[1].split("private func fixedRecords",1)[0]
-assert ".overlay(alignment: .top)" in records
-assert "session.actionMessage" in records and ".allowsHitTesting(false)" in records
+# The production banner must hang from the fixed divider BELOW the
+# record tabs, outside the flexible scrolling area. Preserve noninteractive
+# feedback and the single authoritative notification path.
+anchor = records.split('.accessibilityIdentifier("trade.record.tabs")',1)[1].split("GeometryReader { geometry in",1)[0]
+assert "Divider()" in anchor and ".overlay(alignment: .bottomLeading)" in anchor
+assert '.alignmentGuide(.bottom) { $0[.top] - 8 }' in anchor
+assert '.accessibilityIdentifier("trade.feedback.banner")' in anchor
+assert "session.actionMessage" in anchor and ".allowsHitTesting(false)" in anchor
+assert "session.actionMessage" not in records.split("GeometryReader { geometry in",1)[1]
 assert view.count("let message = session.actionMessage")==1
 print("TRADE_CLIENT_EVENT_ONLY_OK")

@@ -96,6 +96,23 @@ struct VelaChartHost: View {
             else{feed.detach(owner:owner)}
         }
         .onChange(of:settings){_,s in s.save()}
+        #if DEBUG
+        .task(id: isInteractive) {
+            // Deterministic chart refresh stress, simulator fixture only.
+            // Exercise the same host window/payload state as a real tick.
+            guard viewportProbe, isInteractive, !isReplay,
+                  ProcessInfo.processInfo.arguments.contains("-menu-scroll-probe") else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+                guard !Task.isCancelled, let tail = window.last,
+                      tail.volume < Int64.max else { continue }
+                window[window.count - 1] = MarketBar(time: tail.time, open: tail.open,
+                    high: tail.high, low: tail.low, close: tail.close,
+                    preSettlement: tail.preSettlement, volume: tail.volume + 1,
+                    openInterest: tail.openInterest, closeInterest: tail.closeInterest)
+            }
+        }
+        #endif
         .sheet(isPresented:$showingIndicatorSettings){
             IndicatorSettingsView(settings:settings,pineMarket:market,toolbarVisibilityOnly:immersiveControls != nil){settings=$0}
         }

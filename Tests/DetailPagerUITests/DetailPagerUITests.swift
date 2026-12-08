@@ -170,7 +170,7 @@ final class DetailPagerUITests: XCTestCase {
     }
 
     func testMenuScrollAndTradeFeedbackLayout() {
-        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive", "-trade-feedback-layout-test"]
+        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive", "-trade-feedback-layout-test", "-menu-scroll-probe"]
         app.launch()
         app.buttons["切换行情列表"].tap()
         app.buttons["全部商品"].tap()
@@ -181,9 +181,13 @@ final class DetailPagerUITests: XCTestCase {
         drawing.tap()
         let scroll = app.scrollViews["drawing.menu.scroll"]
         XCTAssertTrue(scroll.waitForExistence(timeout: 5))
-        for _ in 0..<5 { if !app.buttons["重做"].isHittable { scroll.swipeUp() } }
+        for _ in 0..<6 {
+            let row = app.buttons["重做"]
+            if !row.isHittable || !scroll.frame.contains(row.frame) { scroll.swipeUp() }
+        }
         let redo = app.buttons["重做"]
         XCTAssertTrue(redo.isHittable)
+        XCTAssertTrue(scroll.frame.insetBy(dx: -1, dy: -1).contains(redo.frame))
         let y = redo.frame.midY
         // Allow ordinary chart refresh / layout cycles while the menu is open.
         RunLoop.current.run(until: Date().addingTimeInterval(2))
@@ -191,7 +195,20 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertEqual(redo.frame.midY, y, accuracy: 4)
         redo.tap()
         app.buttons["指标选择"].tap()
-        XCTAssertTrue(app.scrollViews["indicator.menu.scroll"].waitForExistence(timeout: 5))
+        let indicators = app.scrollViews["indicator.menu.scroll"]
+        XCTAssertTrue(indicators.waitForExistence(timeout: 5))
+        let roc = app.buttons["ROC"]
+        for _ in 0..<6 { if !roc.isHittable || !indicators.frame.contains(roc.frame) { indicators.swipeUp() } }
+        XCTAssertTrue(roc.isHittable)
+        XCTAssertTrue(indicators.frame.insetBy(dx: -1, dy: -1).contains(roc.frame))
+        let indicatorY = roc.frame.midY
+        RunLoop.current.run(until: Date().addingTimeInterval(2))
+        XCTAssertTrue(roc.isHittable)
+        XCTAssertEqual(roc.frame.midY, indicatorY, accuracy: 4)
+        roc.tap()
+        XCTAssertTrue(indicators.exists, "Indicator toggling must not dismiss its popover")
+        XCTAssertTrue(roc.isHittable)
+        XCTAssertEqual(roc.frame.midY, indicatorY, accuracy: 4)
         XCTAssertTrue(app.buttons["设置"].isHittable)
         app.buttons["设置"].tap()
         XCTAssertTrue(app.navigationBars["指标管理"].waitForExistence(timeout: 8))
