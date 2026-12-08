@@ -663,7 +663,8 @@ private struct InstrumentDetailPage: View {
         .buttonStyle(.plain)
         .frame(height: 46)
         .padding(.horizontal, 12)
-        .accessibilityIdentifier("immersive.detail.header")
+        // Container identifiers propagate to child controls on iOS 26.
+        // Preserve the individual button identifiers.
     }
 
     private var immersiveStatistics: some View {

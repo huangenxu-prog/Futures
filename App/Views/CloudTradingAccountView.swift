@@ -1269,6 +1269,7 @@ struct TradingCenterView: View {
                     }.buttonStyle(.plain)
                 }
             }
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("trade.record.tabs")
             Divider()
                 // Anchor the banner to a fixed-height divider, not the flexible

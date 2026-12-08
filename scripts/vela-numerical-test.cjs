@@ -211,10 +211,18 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
       // No changes to the indicator source, inputs, bars, or production engine.
       const original=VelaPinets.PineWorkerEngine.prototype.execute;
       if(typeof original!=='function')throw new Error('Worker execute port unavailable');
-      let observed=[];
+      let observed=[],requests=[],inputs=[];
+      const originalBars=provider.getBars;
+      provider.getBars=async function(ticker,timeframe,range){
+        const rows=await originalBars.call(this,ticker,timeframe,range);
+        requests.push({ticker,timeframe,range,count:rows.length,first:rows[0]?.time,last:rows.at(-1)?.time});
+        return rows;
+      };
       VelaPinets.PineWorkerEngine.prototype.execute=function(req,handlers){
         return original.call(this,req,{...handlers,onModel(model){
           const series=model.series.filter(s=>/Band Center|Upper Band|Lower Band/.test(s.title||''));
+          const input=Array.isArray(req.market.bars)?req.market.bars:Array.isArray(req.bars)?req.bars:null;
+          inputs.push({count:input?.length??null,first:input?.[0]?.time,last:input?.at(-1)?.time,marketKeys:Object.keys(req.market).sort()});
           observed.push({
             tick:req.market.symbolInfo?.mintick??null,
             center:series.filter(s=>s.title==='Band Center').flatMap(s=>s.points||[]).filter(p=>Number.isFinite(p.value)).length,
@@ -240,9 +248,11 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
       try{
         await window.qihuiUpdate(p);
         const old=chart,missing=await wait();
-        observed=[];
+        const missingRange=chart.getVisibleRange(),missingRequests=requests.slice(),missingInputs=inputs.slice();
+        observed=[];requests=[];inputs=[];
         await window.qihuiUpdate({...p,tick:.02,multiplier:1000});
         const recovered=chart,restored=await wait();
+        const restoredRange=chart.getVisibleRange(),restoredRequests=requests.slice(),restoredInputs=inputs.slice();
         if(recovered===old)throw new Error('Late metadata did not refresh chart context');
         const info=await provider.getSymbolInfo(p.symbol);
         if(info.mintick!==.02)throw new Error('Wrong late mintick');
@@ -253,11 +263,11 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
         if(chart!==recovered)throw new Error('Repeated valid metadata rebuilt chart');
         // Independently initialized good context is the control.
         await window.qihuiUpdate({...p,symbol:'GFEX.si2701',tick:5,multiplier:5,studies:[]});
-        observed=[];
+        observed=[];requests=[];inputs=[];
         await window.qihuiUpdate({...p,tick:.02,multiplier:1000});
         const control=await wait();
-        return {missing,restored,control};
-      }finally{VelaPinets.PineWorkerEngine.prototype.execute=original}
+        return {missing,restored,control,diagnostic:{missingRange,restoredRange,controlRange:chart.getVisibleRange(),missingRequests,restoredRequests,controlRequests:requests.slice(),missingInputs,restoredInputs,controlInputs:inputs.slice()}};
+      }finally{VelaPinets.PineWorkerEngine.prototype.execute=original;provider.getBars=originalBars}
     },{bars,brtSource});
     console.log('REAL_VELA_BRT_METADATA_COMPARISON',JSON.stringify(metaProbe));
     assert.equal(metaProbe.restored.tick,.02,'Actual worker did not receive verified mintick');

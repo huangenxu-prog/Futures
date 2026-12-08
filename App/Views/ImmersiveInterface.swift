@@ -174,6 +174,7 @@ struct ImmersiveDetailControls {
         .padding(.horizontal, 23)
         .padding(.top, 4)
         .padding(.bottom, 0)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("immersive.detail.toolbar")
     }
 }

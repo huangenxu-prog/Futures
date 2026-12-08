@@ -59,10 +59,12 @@ final class DetailPagerUITests: XCTestCase {
         let footerFrame = footer.frame
         XCTAssertTrue(viewport.insetBy(dx: -1, dy: -1).contains(footerFrame),
                       "Bottom toolbar button is clipped by the page", file: file, line: line)
-        let bottomGap = viewport.maxY - footerFrame.maxY
-        XCTAssertGreaterThanOrEqual(bottomGap, -1, file: file, line: line)
-        XCTAssertLessThanOrEqual(bottomGap, footerFrame.height / 2 + 1,
-                                 "Bottom toolbar is displaced from the page edge", file: file, line: line)
+        let toolbar = element("classic.detail.toolbar")
+        XCTAssertTrue(toolbar.exists, file: file, line: line)
+        let toolbarFrame = toolbar.frame
+        XCTAssertTrue(toolbarFrame.insetBy(dx: -1, dy: -1).contains(footerFrame), file: file, line: line)
+        XCTAssertEqual(toolbarFrame.maxY, viewport.maxY, accuracy: 2, file: file, line: line)
+        XCTAssertEqual(footerFrame.midY, toolbarFrame.midY, accuracy: 2, file: file, line: line)
         XCTAssertEqual(title.frame.minY, viewport.minY, accuracy: 2, file: file, line: line)
     }
 
@@ -151,31 +153,41 @@ final class DetailPagerUITests: XCTestCase {
     func testImmersiveFavoriteReorder() {
         app.launchArguments = ["-detail-pager-ui-test", "-test-immersive"]
         app.launch()
-        let first = app.cells.element(boundBy: 0)
-        let last = app.cells.element(boundBy: 2)
-        XCTAssertTrue(first.waitForExistence(timeout: 8))
-        XCTAssertTrue(last.exists)
-        let original = first.label
-        let originalLast = last.label
-        XCTAssertNotEqual(original, originalLast)
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "immersive.home."))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 8))
+        func order() -> [String] {
+            rows.allElementsBoundByIndex.filter { $0.isHittable }.sorted { $0.frame.minY < $1.frame.minY }.map(\.identifier)
+        }
+        let original = order()
+        guard original.count >= 3 else { XCTFail("Expected three visible favorite rows"); return }
+        XCTAssertEqual(Set(original).count, original.count)
+        let first = app.buttons[original[0]], last = app.buttons[original[2]]
         first.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
             .press(forDuration: 0.7, thenDragTo: last.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.9)),
                    withVelocity: .slow, thenHoldForDuration: 0.4)
-        let changed = NSPredicate { _, _ in first.label != original }
+        let changed = NSPredicate { _, _ in order() != original }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: changed, object: nil)], timeout: 5), .completed)
+        let reordered = order()
+        XCTAssertEqual(Set(reordered), Set(original))
         app.terminate()
         app.launch()
-        XCTAssertTrue(first.waitForExistence(timeout: 8))
-        XCTAssertNotEqual(first.label, original, "Favorite order was not persisted")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 8))
+        XCTAssertEqual(order(), reordered, "Favorite order was not persisted")
     }
 
-    func testMenuScrollAndTradeFeedbackLayout() {
-        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive", "-trade-feedback-layout-test", "-menu-scroll-probe"]
+    private func openImmersiveFixture(_ extra: [String]) {
+        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive"] + extra
         app.launch()
         app.buttons["切换行情列表"].tap()
         app.buttons["全部商品"].tap()
-        element("immersive.home.CZCE.SR").tap()
+        let row = element("immersive.home.CZCE.SR")
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        row.tap()
         requireDetailTitle("CZCE.SR")
+    }
+
+    func testDrawingScrollUnderRefresh() {
+        openImmersiveFixture(["-menu-scroll-probe"])
         let drawing = app.buttons["图表画线工具"]
         XCTAssertTrue(drawing.waitForExistence(timeout: 10))
         drawing.tap()
@@ -194,6 +206,10 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(redo.isHittable)
         XCTAssertEqual(redo.frame.midY, y, accuracy: 4)
         redo.tap()
+    }
+
+    func testIndicatorScrollUnderRefresh() {
+        openImmersiveFixture(["-menu-scroll-probe"])
         app.buttons["指标选择"].tap()
         let indicators = app.scrollViews["indicator.menu.scroll"]
         XCTAssertTrue(indicators.waitForExistence(timeout: 5))
@@ -213,6 +229,10 @@ final class DetailPagerUITests: XCTestCase {
         app.buttons["设置"].tap()
         XCTAssertTrue(app.navigationBars["指标管理"].waitForExistence(timeout: 8))
         app.buttons["关闭"].tap()
+    }
+
+    func testTradeFeedbackAnchorAndTimeout() {
+        openImmersiveFixture(["-trade-feedback-layout-test"])
         app.buttons["进入交易"].tap()
         let banner = element("trade.feedback.banner")
         XCTAssertTrue(banner.waitForExistence(timeout: 3))
@@ -224,6 +244,18 @@ final class DetailPagerUITests: XCTestCase {
         app.buttons["委托"].tap()
         XCTAssertTrue(banner.waitForNonExistence(timeout: 6))
         app.buttons["关闭"].tap()
+    }
+
+    func testRankingEntryIndependentOfMarketData() {
+        openImmersiveFixture([])
+        app.buttons["detail.contract.CZCE.SR"].tap()
+        let ranking = app.buttons["analysis.ranking"]
+        XCTAssertTrue(ranking.waitForExistence(timeout: 8))
+        XCTAssertTrue(ranking.isHittable)
+        ranking.tap()
+        XCTAssertTrue(app.buttons["多头"].waitForExistence(timeout: 5))
+        app.buttons["analysis.term"].tap()
+        XCTAssertTrue(app.buttons["实时"].waitForExistence(timeout: 5))
     }
 
     func testImmersiveDrawingPinch() throws {

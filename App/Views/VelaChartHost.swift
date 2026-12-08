@@ -84,6 +84,8 @@ struct VelaChartHost: View {
                 }
             } else {
                 toolbar.padding(.horizontal,6)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("classic.detail.toolbar")
             }
         }.background(chartBackground)
         .onAppear { if isInteractive || isReplay {attach()} else {accept(bars)} }
