@@ -518,7 +518,11 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
         const owner=chart;
         const handles=owner.indicators();
         const pivot=handles.find(h=>h.nativeType==='qihui.pivot');
-        await until(()=>reads>0&&owner.inspect().indicators.some(m=>m.id===pivot.id&&m.series>=7),'Real pivot model missing');
+        try {
+          await until(()=>reads>0&&owner.inspect().indicators.some(m=>m.id===pivot.id&&m.series>=7),'Real pivot model missing');
+        } catch(e) {
+          throw new Error(String(e)+' '+JSON.stringify({reads,pivotID:pivot.id,models:owner.inspect().indicators,events:window.nativeEvents.filter(m=>/secondary|error/i.test(m.type)).slice(-15)}));
+        }
         if(!handles.some(h=>h.nativeType==='vpvr'))throw new Error('VPVR removed by auto-volume cleanup');
         for(const action of ['parallelchannel','datepricerange','position','fibretracement','text']){
           await window.qihuiUpdate({...p,drawingCommand:{id:'extension-'+action,action}});

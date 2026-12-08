@@ -624,9 +624,6 @@ struct TradingCenterView: View {
             }
             .onAppear {
                 openInitialIfReady()
-                #if DEBUG
-                if feedbackLayoutProbe { session.showLayoutProbeFeedback() }
-                #endif
             }
             .onChange(of: session.signedIn) { _, signedIn in
                 if signedIn {
@@ -692,6 +689,12 @@ struct TradingCenterView: View {
     private var signedInPanel: some View {
         VStack(spacing: 0) {
                         accountHeader; Divider()
+                        #if DEBUG
+                        if feedbackLayoutProbe {
+                            Button("测试反馈") { session.showLayoutProbeFeedback() }
+                                .accessibilityIdentifier("trade.feedback.probe")
+                        }
+                        #endif
                         orderPanel
                         Divider(); recordsPanel
 
@@ -1267,6 +1270,8 @@ struct TradingCenterView: View {
                             Capsule().fill(tab == item ? quickDialogRed : Color.clear).frame(width: 30, height: 3)
                         }.frame(maxWidth: .infinity).padding(.top, 5)
                     }.buttonStyle(.plain)
+                        .accessibilityLabel(item)
+                        .accessibilityIdentifier("trade.record.tab." + item)
                 }
             }
             .accessibilityElement(children: .contain)
@@ -1274,7 +1279,7 @@ struct TradingCenterView: View {
             Divider()
                 // Anchor the banner to a fixed-height divider, not the flexible
                 // GeometryReader or the bottom of the trade screen.
-                .overlay(alignment: .bottomLeading) {
+                .overlay(alignment: .topLeading) {
                     if let message = session.actionMessage {
                         Text(message)
                             .font(.system(size: 13))
@@ -1286,7 +1291,7 @@ struct TradingCenterView: View {
                             .background(MarketPalette.raised, in: RoundedRectangle(cornerRadius: 9))
                             .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(MarketPalette.divider, lineWidth: 1) }
                             .padding(.horizontal, 6)
-                            .alignmentGuide(.bottom) { $0[.top] - 8 }
+                            .offset(y: 8)
                             .allowsHitTesting(false)
                             .accessibilityIdentifier("trade.feedback.banner")
                     }

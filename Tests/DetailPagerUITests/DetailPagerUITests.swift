@@ -108,6 +108,7 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 8))
         app.buttons["选择周期"].tap()
         app.buttons["5分"].tap()
+        title.press(forDuration: 1)
         app.buttons["切换合约月份"].tap()
         XCTAssertTrue(app.navigationBars["白糖 · 交割月份"].waitForExistence(timeout: 8))
         app.buttons["完成"].tap()
@@ -234,15 +235,23 @@ final class DetailPagerUITests: XCTestCase {
     func testTradeFeedbackAnchorAndTimeout() {
         openImmersiveFixture(["-trade-feedback-layout-test"])
         app.buttons["进入交易"].tap()
-        let banner = element("trade.feedback.banner")
-        XCTAssertTrue(banner.waitForExistence(timeout: 3))
-        let tab = app.buttons["持仓"]
+        let probe = app.buttons["trade.feedback.probe"]
+        XCTAssertTrue(probe.waitForExistence(timeout: 8))
+        let tab = app.buttons["trade.record.tab.持仓"]
+        let order = app.buttons["trade.record.tab.委托"]
         XCTAssertTrue(tab.isHittable)
-        XCTAssertGreaterThanOrEqual(banner.frame.minY, tab.frame.maxY - 2)
-        XCTAssertLessThan(banner.frame.minY, tab.frame.maxY + 30)
-        XCTAssertTrue(app.buttons["委托"].isHittable)
-        app.buttons["委托"].tap()
+        XCTAssertTrue(order.isHittable)
+        let baseline = tab.frame
+        let banner = element("trade.feedback.banner")
+        probe.tap()
+        XCTAssertTrue(banner.waitForExistence(timeout: 2))
+        let visible = banner.frame
+        XCTAssertGreaterThanOrEqual(visible.minY, baseline.maxY - 2)
+        XCTAssertLessThan(visible.minY, baseline.maxY + 30)
+        XCTAssertLessThan(visible.maxY, app.frame.maxY - 35)
+        order.tap()
         XCTAssertTrue(banner.waitForNonExistence(timeout: 6))
+        XCTAssertEqual(tab.frame.minY, baseline.minY, accuracy: 2)
         app.buttons["关闭"].tap()
     }
 
@@ -348,14 +357,18 @@ final class DetailPagerUITests: XCTestCase {
         verify(0)
         for step in 0..<32 {
             let index = [1, 2, 1, 0][step % 4]
-            if step % 4 < 2 { drag(0.50, 0.79, to: 0.50, step % 2 == 0 ? 0.40 : 0.19) }
-            else { drag(0.50, 0.30, to: 0.50, 0.92) }
+            // A .fast XCTest drag over 0.60 screen height at 750pt/s
+            // can exceed the product's explicit 700ms quick-swipe limit.
+            // Use the same deliberate quick gesture proven by the separate
+            // paging test; retain all 32 transitions and endpoint checks.
+            if step % 4 < 2 { drag(0.50, 0.79, to: 0.50, 0.40) }
+            else { drag(0.50, 0.30, to: 0.50, 0.70) }
             if !app.buttons["detail.contract." + ids[index]].exists {
                 print("PAGER TRACE", element("detail.viewport").value ?? "")
             }
             verify(index)
             if step == 1 {
-                drag(0.50, 0.82, to: 0.50, 0.19)
+                drag(0.50, 0.79, to: 0.50, 0.40)
                 verify(2)
             }
         }
@@ -385,8 +398,8 @@ final class DetailPagerUITests: XCTestCase {
             .withOffset(CGVector(dx: labelFrame.midX - app.frame.minX, dy: labelFrame.midY - app.frame.minY)).tap()
         XCTAssertTrue(fiveMinutes.isSelected)
         for (index, forwards) in [(1, true), (0, false)] {
-            if forwards { drag(0.50, 0.79, to: 0.50, 0.19) }
-            else { drag(0.50, 0.30, to: 0.50, 0.92) }
+            if forwards { drag(0.50, 0.79, to: 0.50, 0.40) }
+            else { drag(0.50, 0.30, to: 0.50, 0.70) }
             XCTAssertTrue(app.buttons["detail.contract." + ids[index]].waitForExistence(timeout: 5))
             XCTAssertTrue(fiveMinutes.isSelected)
         }

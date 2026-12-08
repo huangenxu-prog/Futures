@@ -618,6 +618,10 @@ private struct InstrumentDetailPage: View {
                         }
                         .accessibilityLabel("期限结构")
                         .accessibilityIdentifier("detail.contract." + instrument.id)
+                        .contextMenu {
+                            Button("切换合约月份", systemImage: "calendar") { showContracts = true }
+                        }
+                        .accessibilityAction(named: "切换合约月份") { showContracts = true }
                     }
                     Rectangle().fill(ImmersivePalette.divider).frame(width: 0.5, height: 14)
                     Menu {

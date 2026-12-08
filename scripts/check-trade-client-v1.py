@@ -92,8 +92,8 @@ records = view.split("private var recordsPanel:",1)[1].split("private func fixed
 # record tabs, outside the flexible scrolling area. Preserve noninteractive
 # feedback and the single authoritative notification path.
 anchor = records.split('.accessibilityIdentifier("trade.record.tabs")',1)[1].split("GeometryReader { geometry in",1)[0]
-assert "Divider()" in anchor and ".overlay(alignment: .bottomLeading)" in anchor
-assert '.alignmentGuide(.bottom) { $0[.top] - 8 }' in anchor
+assert "Divider()" in anchor and ".overlay(alignment: .topLeading)" in anchor
+assert '.offset(y: 8)' in anchor
 assert '.accessibilityIdentifier("trade.feedback.banner")' in anchor
 assert "session.actionMessage" in anchor and ".allowsHitTesting(false)" in anchor
 assert "session.actionMessage" not in records.split("GeometryReader { geometry in",1)[1]
