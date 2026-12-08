@@ -1,0 +1,2 @@
+Operator authorized one unsigned device IPA build #533 on rebuild/pinets-pilot.
+Baseline 33be3fc6ff565bf7a40aae2f907e1647e1c0f0ab: native option grid only. Both prior compile jobs failed on the renamed UIScrollView property; correct directionalLockEnabled to isDirectionalLockEnabled in this request. Preserve all build checks. Native option-grid simulator acceptance and actual device fluidity remain unverified. No server changes.

@@ -380,7 +380,7 @@ private struct OptionChainGrid: UIViewRepresentable {
         cv.alwaysBounceVertical = true
         cv.showsHorizontalScrollIndicator = false
         cv.showsVerticalScrollIndicator = true
-        cv.directionalLockEnabled = true
+        cv.isDirectionalLockEnabled = true
         cv.allowsMultipleSelection = false
         cv.accessibilityIdentifier = "option.grid"
         cv.backgroundColor = colors.background
