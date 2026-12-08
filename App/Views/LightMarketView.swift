@@ -127,8 +127,6 @@ struct LightMarketView: View {
     @State private var scope: Scope = .favorites
     @State private var search = ""
     @State private var immersiveSearching = false
-    @GestureState private var immersiveDraggedID: String?
-    private let immersiveRowHeight: CGFloat = 62
     @FocusState private var immersiveSearchFocused: Bool
     @AppStorage(QihuiInterfaceStyle.key) private var interfaceStyle = QihuiInterfaceStyle.defaultValue
     private var immersive: Bool { QihuiInterfaceStyle.isImmersive(interfaceStyle) }
@@ -668,6 +666,7 @@ struct LightMarketView: View {
                 }
             } else {
                 ForEach(instruments) { item in immersiveListRow(item) }
+                    .onMove(perform: scope == .favorites && search.isEmpty && sortBy == "默认" ? moveImmersiveFavorites : nil)
             }
             if searchKeyword.isEmpty && instruments.isEmpty {
                 Text(search.isEmpty ? "还没有自选品种，可在全部商品中添加。" : "没有找到匹配的品种")
@@ -685,34 +684,20 @@ struct LightMarketView: View {
         .accessibilityIdentifier("immersive.home.list")
     }
 
-    private var canReorderImmersive: Bool {
-        scope == .favorites && search.isEmpty && sortBy == "默认"
-    }
-
-    private func immersiveReorderGesture(_ id: String) -> some Gesture {
-        LongPressGesture(minimumDuration: 0.45, maximumDistance: 12)
-            .sequenced(before: DragGesture(minimumDistance: 6, coordinateSpace: .global))
-            .updating($immersiveDraggedID) { value, state, _ in
-                if case .second(true, _) = value { state = id }
-            }
-            .onEnded { value in
-                guard case .second(true, let drag?) = value,
-                      canReorderImmersive else { return }
-                let dx = drag.translation.width
-                let dy = drag.translation.height
-                guard abs(dy) > abs(dx) * 1.5, abs(dy) >= immersiveRowHeight / 2 else { return }
-                // Fixed-height, ungrouped default favorite rows. Resolve IDs
-                // against the current order at release, not an old index.
-                let visible = instruments.map(\.id)
-                guard let from = visible.firstIndex(of: id) else { return }
-                let delta = Int((dy / immersiveRowHeight).rounded())
-                let target = min(max(from + delta, 0), visible.count - 1)
-                guard target != from, let savedTarget = favorites.ids.firstIndex(of: visible[target]) else { return }
-                favorites.move(id, to: savedTarget)
-            }
+    private func moveImmersiveFavorites(from source: IndexSet, to destination: Int) {
+        guard scope == .favorites, search.isEmpty, sortBy == "默认",
+              let from = source.first, source.count == 1 else { return }
+        let visible = instruments.map(\.id)
+        guard visible.indices.contains(from), (0...visible.count).contains(destination) else { return }
+        let target = destination > from ? destination - 1 : destination
+        guard visible.indices.contains(target), target != from,
+              let savedTarget = favorites.ids.firstIndex(of: visible[target]) else { return }
+        favorites.move(visible[from], to: savedTarget)
     }
 
     private func immersiveListRow(_ item: FuturesInstrument) -> some View {
+        // Native List reorder owns the entire drag. Do not nest a competing
+        // NSItemProvider drop target inside a swipe-enabled List row.
         immersiveMarketRow(item)
             .listRowBackground(ImmersivePalette.surface)
             .listRowSeparatorTint(ImmersivePalette.divider)
@@ -726,17 +711,17 @@ struct LightMarketView: View {
             }
     }
 
-    @ViewBuilder private func immersiveMarketRow(_ item: FuturesInstrument, exact: MarketDataService.ContractQuote? = nil) -> some View {
+    private func immersiveMarketRow(_ item: FuturesInstrument, exact: MarketDataService.ContractQuote? = nil) -> some View {
         let q = exact.map { searchQuote(item, $0) } ?? quote(for: item.id)
         let isMain = exact != nil && exact?.code == quote(for: item.id)?.code
         let change = q?.change(basis: changeBasis)
         let movement = quoteAppearance.movement(change, neutral: ImmersivePalette.ink)
         let label = ImmersivePalette.contractLabel(symbol: q?.code ?? item.id, month: q?.month)
         let changeLabel = change.map { ($0 > 0 ? "+" : "") + $0.formatted() } ?? "--"
-        let open = {
+        return Button {
             detailSelection = DetailSelection(instrument: item, sequence: exact == nil ? immersiveSequence : [item], contract: exact)
-        }
-        let content = HStack(spacing: 14) {
+        } label: {
+            HStack(spacing: 14) {
             ExchangeLetterBadge(instrument: item)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 5) {
@@ -760,27 +745,11 @@ struct LightMarketView: View {
             }
             .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
         }
-        .frame(height: immersiveRowHeight)
-        .contentShape(Rectangle())
-        if exact == nil && canReorderImmersive {
-            // Keep the real Button (including its normal accessibility
-            // activation) and observe the separate long-press sequence
-            // simultaneously. High priority and exclusive gestures both
-            // suppressed ordinary taps in the previous two UI runs.
-            Button {
-                guard immersiveDraggedID == nil else { return }
-                open()
-            } label: {
-                content.opacity(immersiveDraggedID == item.id ? 0.65 : 1)
-            }
-            .buttonStyle(.plain)
-            .simultaneousGesture(immersiveReorderGesture(item.id))
-            .accessibilityIdentifier("immersive.home." + item.id)
-        } else {
-            Button(action: open) { content }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("immersive.home." + (exact?.code ?? item.id))
+            .frame(height: 62)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("immersive.home." + (exact?.code ?? item.id))
     }
 
     private var searchField: some View {

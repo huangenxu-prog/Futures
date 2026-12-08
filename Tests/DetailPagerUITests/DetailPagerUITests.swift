@@ -174,7 +174,10 @@ final class DetailPagerUITests: XCTestCase {
         let original = order()
         guard original.count >= 3 else { XCTFail("Expected three visible favorite rows"); return }
         XCTAssertEqual(Set(original).count, original.count)
-        let first = app.buttons[original[0]], last = app.buttons[original[2]]
+        // Use the original #531 native List cell gesture, not a nested
+        // button drag. Keep the stricter exact-ID and persistence checks.
+        let first = app.cells.element(boundBy: 0), last = app.cells.element(boundBy: 2)
+        XCTAssertTrue(first.exists && last.exists)
         first.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
             .press(forDuration: 0.7, thenDragTo: last.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.9)),
                    withVelocity: .slow, thenHoldForDuration: 0.4)
@@ -191,8 +194,8 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertEqual(order(), reordered, "Favorite order was not persisted")
         // Reverse the move, then prove ordinary tap still enters the selected
         // contract rather than being swallowed by the reorder recognizer.
-        app.buttons[original[0]].coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
-            .press(forDuration: 0.7, thenDragTo: app.buttons[original[1]].coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.1)),
+        app.cells.element(boundBy: 2).coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
+            .press(forDuration: 0.7, thenDragTo: app.cells.element(boundBy: 0).coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.1)),
                    withVelocity: .slow, thenHoldForDuration: 0.4)
         let restored = NSPredicate { _, _ in order() == original }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: restored, object: nil)], timeout: 8), .completed)
