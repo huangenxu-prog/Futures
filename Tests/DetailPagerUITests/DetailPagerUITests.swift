@@ -76,8 +76,18 @@ final class DetailPagerUITests: XCTestCase {
             let parts = chart.label.split(separator: ",").compactMap { Double($0) }
             return parts.count == 2 && parts[1] > parts[0]
         }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 10),
-                       .completed, "Active chart did not produce a real viewport", file: file, line: line)
+        let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 10)
+        if result != .completed {
+            print("VIEWPORT_FAILURE contract=\(ids[index]) exists=\(chart.exists) label=\(chart.exists ? chart.label : "missing")")
+            let screenshot = XCTAttachment(screenshot:app.screenshot())
+            screenshot.name = "Actual viewport not reported"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            let hierarchy = XCTAttachment(string:app.debugDescription)
+            hierarchy.lifetime = .keepAlways
+            add(hierarchy)
+        }
+        XCTAssertEqual(result, .completed, "Active chart did not produce a real viewport", file: file, line: line)
     }
 
     private func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {

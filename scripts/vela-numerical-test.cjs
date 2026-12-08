@@ -79,14 +79,19 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
     const firstFrame=await page.evaluate(async bars=>{
       const p={symbol:'CZCE.MA701',timeframe:'15',bars:[],studies:[],tick:1,dark:true,hollow:true,up:'#ff0000',down:'#00ff00',background:'#111111',drawingToolbar:false,compactDetail:true};
       await window.qihuiUpdate(p);
-      await window.qihuiUpdate({...p,bars});
+      const start=window.nativeEvents.length;
+      await window.qihuiUpdate({...p,bars,viewportProbe:true});
       const range=chart.getVisibleRange();
+      const initialProbe=window.nativeEvents.slice(start).find(e=>e.type==='viewport'&&e.source==='initial');
       const host=document.getElementById('chart');
-      return {range,config:chart.renderer.getConfig(),hostHeight:host.getBoundingClientRect().height,
+      return {range,initialProbe,config:chart.renderer.getConfig(),hostHeight:host.getBoundingClientRect().height,
         visibleHeight:document.body.getBoundingClientRect().height,overflow:getComputedStyle(document.body).overflow,
         errors:window.nativeEvents.filter(e=>e.type==='error')};
     },bars);
     assert.ok(firstFrame.range&&firstFrame.range.to>firstFrame.range.from,'Real Vela initial snapshot did not create a visible range');
+    assert.ok(firstFrame.initialProbe,'Initial actual renderer viewport not reported');
+    assert.equal(firstFrame.initialProbe.from,firstFrame.range.from);
+    assert.equal(firstFrame.initialProbe.to,firstFrame.range.to);
     assert.deepEqual(firstFrame.errors,[],'Real Vela bridge errors');
     assert.equal(firstFrame.config.layout.background,'#111111');
     assert.equal(firstFrame.config.grid.vertLines.color,'#191919');

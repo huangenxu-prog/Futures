@@ -525,6 +525,14 @@ async function build(p,restoreRange=null,restoreDrawings=null){
     for(const event of ['drawing:created','drawing:edited','drawing:removed','drawing:history','drawing:replaced'])owner.on(event,save);
     if(p.immersiveNavigation)installImmersiveDrawingPolicy(owner);
   }
+  // XCTest's opt-in probe reports the actual initial renderer range even
+  // when the initial viewport event preceded listener registration or
+  // was coalesced by the renderer. This neither sets nor changes the range.
+  if(p.viewportProbe){
+    const range=chart.getVisibleRange();
+    if(range&&Number.isFinite(range.from)&&Number.isFinite(range.to)&&range.from<range.to)
+      post('viewport',{from:range.from,to:range.to,source:'initial'});
+  }
 }
 function applyDrawingCommand(p){
   const cmd=p.drawingCommand;
