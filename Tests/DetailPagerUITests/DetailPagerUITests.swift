@@ -66,6 +66,17 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertEqual(toolbarFrame.maxY, viewport.maxY, accuracy: 2, file: file, line: line)
         XCTAssertEqual(footerFrame.midY, toolbarFrame.midY, accuracy: 2, file: file, line: line)
         XCTAssertEqual(title.frame.minY, viewport.minY, accuracy: 2, file: file, line: line)
+        // A title/toolbar can appear before a newly activated WebKit chart
+        // receives its actual candle window. The next real input belongs to
+        // that chart, not a still-initializing surface.
+        let chart = app.staticTexts["vela.viewport"]
+        let ready = NSPredicate { _, _ in
+            guard chart.exists else { return false }
+            let parts = chart.label.split(separator: ",").compactMap { Double($0) }
+            return parts.count == 2 && parts[1] > parts[0]
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 10),
+                       .completed, "Active chart did not produce a real viewport", file: file, line: line)
     }
 
     private func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
@@ -166,10 +177,13 @@ final class DetailPagerUITests: XCTestCase {
         first.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
             .press(forDuration: 0.7, thenDragTo: last.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.9)),
                    withVelocity: .slow, thenHoldForDuration: 0.4)
-        let changed = NSPredicate { _, _ in order() != original }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: changed, object: nil)], timeout: 5), .completed)
+        let expected = Array(original.dropFirst(1).prefix(2)) + [original[0]] + Array(original.dropFirst(3))
+        let changed = NSPredicate { _, _ in order() == expected }
+        let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: changed, object: nil)], timeout: 8)
+        if result != .completed { print("FAVORITE_REORDER_FAILED original=\(original) expected=\(expected) actual=\(order())\n\(app.debugDescription)") }
+        XCTAssertEqual(result, .completed)
         let reordered = order()
-        XCTAssertEqual(Set(reordered), Set(original))
+        XCTAssertEqual(reordered, expected)
         app.terminate()
         app.launch()
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 8))
@@ -364,7 +378,7 @@ final class DetailPagerUITests: XCTestCase {
             if step % 4 < 2 { drag(0.50, 0.79, to: 0.50, 0.40) }
             else { drag(0.50, 0.30, to: 0.50, 0.70) }
             if !app.buttons["detail.contract." + ids[index]].exists {
-                print("PAGER TRACE", element("detail.viewport").value ?? "")
+                print("PAGER TRACE step=\(step) expected=\(ids[index])", element("detail.viewport").value ?? "", app.debugDescription)
             }
             verify(index)
             if step == 1 {

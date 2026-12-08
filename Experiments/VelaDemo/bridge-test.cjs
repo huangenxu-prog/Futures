@@ -76,7 +76,7 @@ const wait=()=>new Promise(r=>setImmediate(r));
  // Real bridge listeners: horizontal-first bends, diagonal, short vertical,
  // and pinch are rejected; deliberate vertical motion emits exactly one turn.
  const finger=(x,y,identifier=1)=>({clientX:x,clientY:y,identifier});
- const touch=(type,touches,changedTouches=[])=>{for(const handler of touchHandlers.get(type)||[])handler({touches,changedTouches})};
+ const touch=(type,touches,changedTouches=[],timeStamp=performance.now())=>{for(const handler of touchHandlers.get(type)||[])handler({touches,changedTouches,timeStamp})};
  const countSwipes=()=>messages.filter(m=>m.type==='swipe').length;
  const initialSwipes=countSwipes();
  function gesture(points){
@@ -99,7 +99,18 @@ const wait=()=>new Promise(r=>setImmediate(r));
  chart.drawings.setTool('trendline');
  gesture([[100,220],[100,200],[100,80]]);
  assert.equal(countSwipes(),initialSwipes+2);
- chart.drawings.setTool(null);chart.toolWrites=0;vm.runInContext('detailPointerX=null',ctx);
+ chart.drawings.setTool(null);chart.toolWrites=0;
+ // Explicit input timestamps are authoritative even if delivery is delayed.
+ const base=performance.now();
+ touch('touchstart',[finger(100,220)],[],base);
+ touch('touchmove',[finger(100,180)],[],base+50);
+ touch('touchend',[],[finger(100,80)],base+800);
+ assert.equal(countSwipes(),initialSwipes+2);
+ touch('touchstart',[finger(100,220)],[],base+1000);
+ touch('touchmove',[finger(100,180)],[],base+1050);
+ touch('touchend',[],[finger(100,80)],base+1450);
+ assert.equal(countSwipes(),initialSwipes+3);
+ vm.runInContext('detailPointerX=null',ctx);
  assert.equal(chart.config.candles.bodyVisible,true);
  assert.equal(chart.config.candles.bodyUpVisible,true);
  assert.equal(chart.config.candles.bodyDownVisible,true);

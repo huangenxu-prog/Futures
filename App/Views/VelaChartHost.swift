@@ -416,6 +416,10 @@ struct VelaSurface:UIViewRepresentable {
                       from.int64Value<to.int64Value else{return}
                 parent.onViewport?(from.int64Value,to.int64Value)
             case "error":parent.onError(event["message"] as? String)
+            case "pageSwipeProbe":
+                #if DEBUG
+                if parent.payload.viewportProbe { print("PAGE_SWIPE_PROBE interactive=\(parent.interactive) \(event)") }
+                #endif
             case "swipe":if parent.interactive,let n=event["direction"] as? Int {parent.onSwipe(n)}
             case "drawingInput":
                 if let view=web as? QihuiVelaWebView {view.drawingOwnsInput=event["active"] as? Bool ?? false}

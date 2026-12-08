@@ -622,11 +622,11 @@ for(const type of ['pointerdown','pointermove'])element.addEventListener(type,e=
 for(const type of ['touchstart','touchmove'])element.addEventListener(type,e=>{if(e.touches.length===1)detailPointerX=e.touches[0].clientX},{passive:true,capture:true});
 // A single touch locks direction at the first meaningful movement.
 // A diagonal/horizontal start can never become a page turn on release.
-function trackPageTouch(a,touch){
+function trackPageTouch(a,touch,stamp){
   const dx=touch.clientX-a.x,dy=touch.clientY-a.y;
   a.maxX=Math.max(a.maxX,Math.abs(dx));
   if(a.axis===null&&Math.max(Math.abs(dx),Math.abs(dy))>=12){
-    a.movedAt=performance.now()-a.t;
+    a.movedAt=stamp-a.t;
     a.axis=Math.abs(dy)>Math.abs(dx)*2.5?'vertical':'rejected';
   }
   return dy;
@@ -634,22 +634,28 @@ function trackPageTouch(a,touch){
 element.addEventListener('touchstart',e=>{
   const t=e.touches[0];
   start=e.touches.length===1&&chart&&!drawingOwnsGesture(chart)
-    ?{id:t.identifier,x:t.clientX,y:t.clientY,t:performance.now(),axis:null,maxX:0,movedAt:null}:null;
+    ?{id:t.identifier,x:t.clientX,y:t.clientY,t:e.timeStamp,axis:null,maxX:0,movedAt:null}:null;
 },{passive:true,capture:true});
 element.addEventListener('touchmove',e=>{
   if(!start)return;
   if(e.touches.length!==1||e.touches[0].identifier!==start.id||drawingOwnsGesture(chart)){start=null;return}
-  trackPageTouch(start,e.touches[0]);
+  trackPageTouch(start,e.touches[0],e.timeStamp);
 },{passive:true,capture:true});
-element.addEventListener('touchcancel',()=>start=null,{passive:true,capture:true});
+element.addEventListener('touchcancel',()=>{
+  if(current?.viewportProbe&&start)post('pageSwipeProbe',{symbol:current.symbol,reason:'cancel'});
+  start=null;
+},{passive:true,capture:true});
 element.addEventListener('touchend',e=>{
   const a=start;start=null;
   if(!a||e.touches.length||!chart||drawingOwnsGesture(chart))return;
   const touch=Array.from(e.changedTouches).find(t=>t.identifier===a.id);
   if(!touch)return;
-  const dy=trackPageTouch(a,touch);
-  if(a.axis==='vertical'&&(!current?.immersiveNavigation||a.movedAt<250)&&performance.now()-a.t<700&&Math.abs(dy)>=100&&Math.abs(dy)>a.maxX*2.5)
-    post('swipe',{direction:dy<0?1:-1});
+  // Input event timestamps, not callback execution time, define the gesture.
+  // A busy WebKit main thread may dispatch touchend later than it occurred.
+  const dy=trackPageTouch(a,touch,e.timeStamp),elapsed=e.timeStamp-a.t;
+  const accepted=a.axis==='vertical'&&(!current?.immersiveNavigation||a.movedAt<250)&&elapsed>=0&&elapsed<700&&Math.abs(dy)>=100&&Math.abs(dy)>a.maxX*2.5;
+  if(current?.viewportProbe)post('pageSwipeProbe',{symbol:current.symbol,accepted,elapsed,dy,maxX:a.maxX,axis:a.axis,movedAt:a.movedAt});
+  if(accepted)post('swipe',{direction:dy<0?1:-1});
 },{passive:true,capture:true});
 // Native UIKit owns back navigation. Buffer only tiny, quick horizontal
 // touch motion in browse mode; once past 12px forward normal renderer events.

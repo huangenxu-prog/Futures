@@ -153,6 +153,11 @@ private struct DetailPager: UIViewControllerRepresentable {
         // Chart gestures are owned by the WebKit bridge; the native
         // recognizer handles the rest of the page, never the same touch.
         private func turnPage(from id: String, offset: Int) {
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-detail-pager-ui-test") {
+                print("PAGE_TURN_REQUEST from=\(id) active=\(activeID) offset=\(offset) transitioning=\(transitioning)")
+            }
+            #endif
             guard !transitioning, id == activeID, let pager, let visible = pager.viewControllers?.first,
                   let next = neighbor(of: visible, offset: offset) else { return }
             transitioning = true
@@ -245,6 +250,9 @@ private struct DetailPager: UIViewControllerRepresentable {
                 return
             }
             activeID = id
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-detail-pager-ui-test") { print("PAGE_TURN_DONE active=\(id)") }
+            #endif
             refresh()
             keepNeighbors()
             DevicePerformanceCapture.shared.endSwipe(diagnosticTransition, kind: "transition")
