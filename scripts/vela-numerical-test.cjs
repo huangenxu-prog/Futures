@@ -497,7 +497,17 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
       const daily=Array.from({length:10},(_,i)=>({time:first+(i-2)*DAY,open:3200,high:3300+i,low:3100,close:3200+i,volume:1000}));
       const bridge=window.webkit.messageHandlers.qihuiVela;
       const original=bridge.postMessage;
-      let reads=0;
+      let reads=0,pivotOutput=null;
+      // Observe the actual registered indicator's emitted series without
+      // altering its inputs, formula or output passed to the renderer.
+      const descriptor=Vela.getNativeIndicator('qihui.pivot');
+      if(!descriptor)throw new Error('Pivot descriptor missing');
+      Vela.registerNativeIndicator({...descriptor,create(){
+        const instance=descriptor.create();
+        const start=instance.start.bind(instance);
+        instance.start=(ctx,inputs)=>start({...ctx,emit(model){pivotOutput=model;ctx.emit(model)}},inputs);
+        return instance;
+      }});
       bridge.postMessage=m=>{
         original(m);
         if(m.type==='secondaryHistory'&&m.timeframe==='1D'){
@@ -519,10 +529,29 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
         const handles=owner.indicators();
         const pivot=handles.find(h=>h.nativeType==='qihui.pivot');
         try {
-          await until(()=>reads>0&&owner.inspect().indicators.some(m=>m.id===pivot.id&&m.series>=7),'Real pivot model missing');
+          await until(()=>reads>0&&owner.inspect().indicators.some(m=>m.id===pivot.id&&m.series.step===7)
+            &&pivotOutput?.series?.length===7&&pivotOutput.series.every(s=>s.points.some(point=>Number.isFinite(point.value))),'Real pivot model missing');
         } catch(e) {
           throw new Error(String(e)+' '+JSON.stringify({reads,pivotID:pivot.id,models:owner.inspect().indicators,events:window.nativeEvents.filter(m=>/secondary|error/i.test(m.type)).slice(-15)}));
         }
+        const titles=['P','R1','R2','R3','S1','S2','S3'];
+        let checked=0;
+        for(const [index,title] of titles.entries()){
+          const series=pivotOutput.series.find(s=>s.title===title);
+          if(!series||series.points.length!==bars.length)throw new Error('Wrong pivot series depth: '+title);
+          for(let i=0;i<bars.length;i++){
+            const prior=daily.filter(d=>d.time<=bars[i].time).at(-2);
+            const actual=series.points[i];
+            if(actual.time!==bars[i].time)throw new Error('Pivot time misalignment: '+title);
+            if(!prior){if(actual.value!=null)throw new Error('Pivot invented a prior day');continue}
+            const h=prior.high,l=prior.low,c=prior.close,mid=(h+l+c)/3;
+            const expected=[mid,2*mid-l,mid+h-l,h+2*(mid-l),2*mid-h,mid-h+l,l-2*(h-mid)][index];
+            if(!Number.isFinite(actual.value)||Math.abs(actual.value-expected)>1e-8)
+              throw new Error('Pivot value mismatch '+JSON.stringify({title,i,actual:actual.value,expected}));
+            checked++;
+          }
+        }
+        if(checked!==7*bars.length)throw new Error('Incomplete pivot verification '+checked);
         if(!handles.some(h=>h.nativeType==='vpvr'))throw new Error('VPVR removed by auto-volume cleanup');
         for(const action of ['parallelchannel','datepricerange','position','fibretracement','text']){
           await window.qihuiUpdate({...p,drawingCommand:{id:'extension-'+action,action}});
@@ -534,11 +563,12 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
         await window.qihuiUpdate({...p,studies:[]});
         if(owner.indicators().some(h=>selected.some(s=>s.nativeType===h.nativeType)))throw new Error('Native study disable failed');
         if(chart!==owner)throw new Error('Native feature toggle recreated chart');
-        return {reads,count:selected.length,errors:window.nativeEvents.filter(e=>e.type==='error')};
-      }finally{bridge.postMessage=original}
+        return {reads,checked,count:selected.length,errors:window.nativeEvents.filter(e=>e.type==='error')};
+      }finally{bridge.postMessage=original;Vela.registerNativeIndicator(descriptor)}
     },{bars,studies});
     assert.equal(extensionProbe.count,4);
     assert.ok(extensionProbe.reads>0);
+    assert.equal(extensionProbe.checked,7*bars.length);
     assert.deepEqual(extensionProbe.errors,[],'Native extension bridge errors');
     console.log('REAL_VELA_NATIVE_EXTENSIONS_OK',extensionProbe);
     const models=await page.evaluate(async({studies,bars})=>{

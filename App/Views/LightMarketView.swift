@@ -666,7 +666,6 @@ struct LightMarketView: View {
                 }
             } else {
                 ForEach(instruments) { item in immersiveListRow(item) }
-                    .onMove(perform: scope == .favorites && search.isEmpty && sortBy == "默认" ? moveImmersiveFavorites : nil)
             }
             if searchKeyword.isEmpty && instruments.isEmpty {
                 Text(search.isEmpty ? "还没有自选品种，可在全部商品中添加。" : "没有找到匹配的品种")
@@ -684,21 +683,37 @@ struct LightMarketView: View {
         .accessibilityIdentifier("immersive.home.list")
     }
 
-    private func moveImmersiveFavorites(from source: IndexSet, to destination: Int) {
-        guard scope == .favorites, search.isEmpty, sortBy == "默认",
-              let from = source.first, source.count == 1 else { return }
-        let visible = instruments.map(\.id)
-        guard visible.indices.contains(from), (0...visible.count).contains(destination) else { return }
-        let target = destination > from ? destination - 1 : destination
-        guard visible.indices.contains(target), target != from,
-              let savedTarget = favorites.ids.firstIndex(of: visible[target]) else { return }
-        favorites.move(visible[from], to: savedTarget)
+    private var canDragImmersiveFavorites: Bool {
+        scope == .favorites && search.isEmpty && sortBy == "默认"
+    }
+
+    @ViewBuilder private func immersiveReorderableRow(_ item: FuturesInstrument) -> some View {
+        if canDragImmersiveFavorites {
+            // Use the same explicit item-provider drag/drop path as the
+            // classic market rows. List.onMove without edit mode did not
+            // start the requested long-press reorder in simulator tests.
+            immersiveMarketRow(item)
+                .onDrag { NSItemProvider(object: item.id as NSString) }
+                .onDrop(of: [.text], isTargeted: nil) { providers in
+                    guard canDragImmersiveFavorites, let provider = providers.first else { return false }
+                    _ = provider.loadObject(ofClass: NSString.self) { object, _ in
+                        guard let id = object as? String else { return }
+                        DispatchQueue.main.async {
+                            guard canDragImmersiveFavorites, id != item.id,
+                                  favorites.ids.contains(id),
+                                  let target = favorites.ids.firstIndex(of: item.id) else { return }
+                            favorites.move(id, to: target)
+                        }
+                    }
+                    return true
+                }
+        } else {
+            immersiveMarketRow(item)
+        }
     }
 
     private func immersiveListRow(_ item: FuturesInstrument) -> some View {
-        // Native List reorder owns the entire drag. Do not nest a competing
-        // NSItemProvider drop target inside a swipe-enabled List row.
-        immersiveMarketRow(item)
+        immersiveReorderableRow(item)
             .listRowBackground(ImmersivePalette.surface)
             .listRowSeparatorTint(ImmersivePalette.divider)
             .listRowInsets(EdgeInsets(top: 0, leading: 17, bottom: 0, trailing: 17))
