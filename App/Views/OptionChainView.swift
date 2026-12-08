@@ -1,4 +1,5 @@
 import SwiftUI
+import Observation
 
 private func optionNumber(_ value: Double?) -> String {
     guard let value, value.isFinite else { return "--" }
@@ -7,6 +8,40 @@ private func optionNumber(_ value: Double?) -> String {
 private func optionDays(_ value: Double?) -> String {
     guard let value, value.isFinite, value > 0 else { return "--" }
     return String(max(0, Int(ceil((value - Date().timeIntervalSince1970) / 86400)))) + "天"
+}
+
+// Observe pixel offsets only in the moving column header, not in the
+// entire option chain. Scroll callbacks do not rebuild the quote table.
+@Observable private final class OptionChainHeaderOffset {
+    var x: CGFloat = 0
+}
+
+private struct OptionChainColumnHeader: View {
+    let offset: OptionChainHeaderOffset
+    let headings: [String]
+    let sort: Int
+    let descending: Bool
+    let columnWidth: CGFloat
+    let availableWidth: CGFloat
+    let changeSort: (Int) -> Void
+
+    var body: some View {
+        Color.clear
+            .frame(width: availableWidth, height: 32)
+            .overlay(alignment: .leading) {
+                HStack(spacing: 0) {
+                    ForEach(headings.indices, id: \.self) { j in
+                        Button(headings[j] + (sort == j+1 ? (descending ? "↓" : "↑") : "")) { changeSort(j+1) }
+                            .font(.caption).foregroundStyle(MarketPalette.muted)
+                            .frame(width: columnWidth, height: 32)
+                    }
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                .offset(x: -offset.x)
+            }
+            .clipped()
+            .contentShape(Rectangle())
+    }
 }
 
 struct OptionChainView: View {
@@ -37,7 +72,7 @@ struct OptionChainView: View {
     @State private var anchor: Double?
     @State private var sort = 0
     @State private var descending = false
-    @State private var columnOffset: CGFloat = 0
+    @State private var headerOffset = OptionChainHeaderOffset()
     @State private var columnPosition = ScrollPosition(x: 0)
     @State private var greeks: [String: MarketDataService.OptionGreeks] = [:]
     @State private var greeksVisible = false
@@ -64,7 +99,7 @@ struct OptionChainView: View {
     private func switchMonth(_ symbol: String) {
         guard symbol != activeCode else { return }
         loadID = UUID(); rows = []; last = nil; error = nil; loading = false
-        initialPosition = false; anchor = nil; columnOffset = 0
+        initialPosition = false; anchor = nil; headerOffset.x = 0
         greeks = [:]; greeksVisible = false; greeksNote = ""
         columnPosition.scrollTo(x: 0); activeCode = symbol
     }
@@ -89,6 +124,8 @@ struct OptionChainView: View {
     }
     var body: some View {
         let _ = themeRevision
+        let visibleRows = visible
+        let atmStrike = nearest
         NavigationStack {
             VStack(spacing: 10) {
                 HStack {
@@ -99,7 +136,7 @@ struct OptionChainView: View {
                     Spacer()
                     VStack(alignment: .trailing, spacing: 4) {
                         Text("剩余期限").font(.caption).foregroundStyle(MarketPalette.muted)
-                        Text(optionDays(visible.first(where: { $0.expireEpoch != nil })?.expireEpoch)).font(.title2.bold()).foregroundStyle(MarketPalette.countdown)
+                        Text(optionDays(visibleRows.first(where: { $0.expireEpoch != nil })?.expireEpoch)).font(.title2.bold()).foregroundStyle(MarketPalette.countdown)
                     }
                 }.padding(.horizontal, 14)
                 Picker("方向", selection: $side) { Text("沽 PUT").tag("PUT"); Text("购 CALL").tag("CALL") }.pickerStyle(.segmented).padding(.horizontal, 12)
@@ -118,21 +155,9 @@ struct OptionChainView: View {
                             Button("行权价") { changeSort(0) }
                                 .font(.caption.weight(.semibold)).frame(width: 54, height: 32)
                                 .background(MarketPalette.raised)
-                            Color.clear
-                                .frame(width: max(0, geometry.size.width - 54), height: 32)
-                                .overlay(alignment: .leading) {
-                                    HStack(spacing: 0) {
-                                        ForEach(headings.indices, id: \.self) { j in
-                                            Button(headings[j] + (sort == j+1 ? (descending ? "↓" : "↑") : "")) { changeSort(j+1) }
-                                                .font(.caption).foregroundStyle(MarketPalette.muted)
-                                                .frame(width: columnWidth, height: 32)
-                                        }
-                                    }
-                                    .fixedSize(horizontal: true, vertical: false)
-                                    .offset(x: -columnOffset)
-                                }
-                                .clipped()
-                                .contentShape(Rectangle())
+                            OptionChainColumnHeader(offset: headerOffset, headings: headings, sort: sort,
+                                descending: descending, columnWidth: columnWidth,
+                                availableWidth: max(0, geometry.size.width - 54), changeSort: changeSort)
                         }
                         .frame(width: geometry.size.width, alignment: .leading)
                         .background(MarketPalette.background)
@@ -140,10 +165,10 @@ struct OptionChainView: View {
                         ScrollView(.vertical) {
                             HStack(alignment: .top, spacing: 0) {
                                 VStack(spacing: 0) {
-                                    ForEach(visible) { q in
+                                    ForEach(visibleRows) { q in
                                         Button { selected = q } label: {
                                             Text(optionNumber(q.strike)).font(.system(size: 14, weight: .semibold)).monospacedDigit()
-                                                .foregroundStyle(q.strike == nearest ? MarketPalette.countdown : MarketPalette.ink)
+                                                .foregroundStyle(q.strike == atmStrike ? MarketPalette.countdown : MarketPalette.ink)
                                                 .frame(width: 54, height: 43).contentShape(Rectangle())
                                         }.buttonStyle(.plain).id(q.strike)
                                         Divider().frame(height: 1)
@@ -151,11 +176,12 @@ struct OptionChainView: View {
                                 }.frame(width: 54).clipped().background(MarketPalette.raised)
                                 ScrollView(.horizontal, showsIndicators: false) {
                                     VStack(spacing: 0) {
-                                        ForEach(visible) { q in
+                                        ForEach(visibleRows) { q in
+                                            let rowValues = values(q)
                                             Button { selected = q } label: {
                                                 HStack(spacing: 0) {
                                                     ForEach(headings.indices, id: \.self) { j in
-                                                        let v = values(q)[j]
+                                                        let v = rowValues[j]
                                                         Text(columnNumber(v, column: j) + (j == 1 && v != nil ? "%" : ""))
                                                             .font(.system(size: 13)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
                                                             .foregroundStyle(j == 1 || j == 4 ? MarketPalette.movement(v) : MarketPalette.ink)
@@ -172,8 +198,9 @@ struct OptionChainView: View {
                                 .onScrollGeometryChange(for: CGFloat.self) { metrics in
                                     metrics.contentOffset.x + metrics.contentInsets.leading
                                 } action: { _, offset in
-                                    columnOffset = offset
-                                    greeksVisible = offset + max(0, geometry.size.width - 54) > CGFloat(quoteColumnCount) * columnWidth
+                                    if headerOffset.x != offset { headerOffset.x = offset }
+                                    let show = offset + max(0, geometry.size.width - 54) > CGFloat(quoteColumnCount) * columnWidth
+                                    if greeksVisible != show { greeksVisible = show }
                                 }
                                 .frame(width: max(0, geometry.size.width - 54)).clipped()
                             }.frame(width: geometry.size.width, alignment: .leading)
@@ -185,7 +212,7 @@ struct OptionChainView: View {
                             if count > 0 && !initialPosition, let nearest { initialPosition = true; anchor = nearest; proxy.scrollTo(nearest, anchor: .center) }
                         }
                         .onChange(of: side) { _, _ in
-                            columnOffset = 0
+                            headerOffset.x = 0
                             greeksVisible = false; greeks = [:]; greeksNote = ""
                             columnPosition.scrollTo(x: 0)
                             if let target = anchor ?? nearest { proxy.scrollTo(target, anchor: .center) }
