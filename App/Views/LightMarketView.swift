@@ -763,17 +763,19 @@ struct LightMarketView: View {
         .frame(height: immersiveRowHeight)
         .contentShape(Rectangle())
         if exact == nil && canReorderImmersive {
-            // A high-priority drag on a Button swallowed ordinary taps.
-            // Give the same row one explicit exclusive gesture: either a
-            // successful long press/drag OR a normal tap, never both.
-            content
-                .opacity(immersiveDraggedID == item.id ? 0.65 : 1)
-                .gesture(immersiveReorderGesture(item.id)
-                    .exclusively(before: TapGesture().onEnded { open() }))
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { open() }
-                .accessibilityIdentifier("immersive.home." + item.id)
+            // Keep the real Button (including its normal accessibility
+            // activation) and observe the separate long-press sequence
+            // simultaneously. High priority and exclusive gestures both
+            // suppressed ordinary taps in the previous two UI runs.
+            Button {
+                guard immersiveDraggedID == nil else { return }
+                open()
+            } label: {
+                content.opacity(immersiveDraggedID == item.id ? 0.65 : 1)
+            }
+            .buttonStyle(.plain)
+            .simultaneousGesture(immersiveReorderGesture(item.id))
+            .accessibilityIdentifier("immersive.home." + item.id)
         } else {
             Button(action: open) { content }
                 .buttonStyle(.plain)

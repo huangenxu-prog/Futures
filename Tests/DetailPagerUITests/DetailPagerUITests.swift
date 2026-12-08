@@ -44,7 +44,7 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(found, "Missing exact contract detail button: " + id, file: file, line: line)
     }
 
-    private func verify(_ index: Int, file: StaticString = #filePath, line: UInt = #line) {
+    private func verify(_ index: Int, requireChartReady: Bool = true, file: StaticString = #filePath, line: UInt = #line) {
         let title = app.buttons["detail.contract." + ids[index]]
         XCTAssertTrue(title.exists || title.waitForExistence(timeout: 5), "Wrong contract", file: file, line: line)
         XCTAssertTrue(title.isHittable, file: file, line: line)
@@ -69,6 +69,7 @@ final class DetailPagerUITests: XCTestCase {
         // A title/toolbar can appear before a newly activated WebKit chart
         // receives its actual candle window. The next real input belongs to
         // that chart, not a still-initializing surface.
+        guard requireChartReady else { return }
         let chart = app.staticTexts["vela.viewport"]
         let ready = NSPredicate { _, _ in
             guard chart.exists else { return false }
@@ -196,7 +197,13 @@ final class DetailPagerUITests: XCTestCase {
         let restored = NSPredicate { _, _ in order() == original }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: restored, object: nil)], timeout: 8), .completed)
         app.buttons[original[0]].tap()
-        requireDetailTitle(ids[0])
+        requireDetailTitle(String(original[0].dropFirst("immersive.home.".count)))
+        app.buttons["immersive.detail.back"].tap()
+        XCTAssertTrue(app.buttons[original[0]].waitForExistence(timeout: 8))
+        // Also exercise a physical tap on the row's text/badge, rather than
+        // relying exclusively on the accessibility element's default point.
+        app.buttons[original[1]].coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).tap()
+        requireDetailTitle(String(original[1].dropFirst("immersive.home.".count)))
     }
 
     private func openImmersiveFixture(_ extra: [String]) {
@@ -322,7 +329,10 @@ final class DetailPagerUITests: XCTestCase {
                     XCTAssertTrue(app.buttons["关闭"].isHittable)
                     app.buttons["关闭"].tap()
                 }
-                verify(index)
+                // This case validates immediate navigation, trade sheet and
+                // toolbar geometry, not chart interaction. The dedicated
+                // chart tests still require a real rendered viewport.
+                verify(index, requireChartReady: false)
                 app.buttons["detail.back"].tap()
             }
             app.terminate()
