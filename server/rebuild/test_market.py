@@ -111,6 +111,21 @@ def test_validated_serial_window_tail_and_history_corrections():
     assert window.update(frame) == ()
 
 
+def test_closed_archive_delta_preserves_new_and_corrected_candles():
+    from market import closed_archive_delta
+    a, b, c, d = (dict(time=n, close=float(n), volume=n) for n in range(1, 5))
+    assert closed_archive_delta((), (a, b)) == (a, b)
+    assert closed_archive_delta((a, b), (a, b)) == ()
+    assert closed_archive_delta((a, b), (a, b, c)) == (c,)
+    assert closed_archive_delta((a, b, c), (b, c, d)) == (d,)
+    corrected = dict(b, close=20.)
+    assert closed_archive_delta((a, b, c), (a, corrected, c)) == (corrected,)
+    assert closed_archive_delta((a, b, c), (corrected, c, d)) == (corrected, d)
+    assert closed_archive_delta((a, b, c), (b, c)) == ()
+    # A failed write leaves the previous successful baseline unchanged.
+    assert closed_archive_delta((a, b, c), (corrected, c, d)) == (corrected, d)
+
+
 def test_snapshot_isolation():
     async def run():
         store = Snapshots((KEY, OTHER))
