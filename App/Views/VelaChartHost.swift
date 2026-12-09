@@ -437,6 +437,7 @@ struct VelaSurface:UIViewRepresentable {
         view.isOpaque=false
         view.backgroundColor = .clear
         context.coordinator.web=view
+        context.coordinator.installContractSwipes(on: view)
         if let page=Bundle.main.url(forResource:"index",withExtension:"html",subdirectory:"ChartAssets/Vela"){
             view.loadFileURL(page,allowingReadAccessTo:page.deletingLastPathComponent())
         }else{DispatchQueue.main.async{onError("Vela 资源缺失")}}
@@ -444,14 +445,16 @@ struct VelaSurface:UIViewRepresentable {
     }
     func updateUIView(_ view:WKWebView,context:Context){
         context.coordinator.parent=self
+        context.coordinator.updateContractSwipes()
         context.coordinator.flush()
     }
     static func dismantleUIView(_ view:WKWebView,coordinator:Coordinator){
         coordinator.closed=true
+        coordinator.removeContractSwipes()
         view.configuration.userContentController.removeScriptMessageHandler(forName:"qihuiVela")
         view.stopLoading()
     }
-    final class Coordinator:NSObject,WKNavigationDelegate,WKScriptMessageHandler {
+    final class Coordinator:NSObject,WKNavigationDelegate,WKScriptMessageHandler,UIGestureRecognizerDelegate {
         var parent:VelaSurface
         weak var web:WKWebView?
         var ready=false,closed=false
@@ -460,6 +463,74 @@ struct VelaSurface:UIViewRepresentable {
         private var pageEpoch=UUID()
         private var retried=false
         init(_ parent:VelaSurface){self.parent=parent}
+
+        // UIKit alone recognizes vertical swipes. Vela receives its original
+        // touches, and its actual input region can veto navigation.
+        private var contractSwipes: [UISwipeGestureRecognizer] = []
+        private var swipeOrigins: [ObjectIdentifier: CGPoint] = [:]
+        func installContractSwipes(on view: WKWebView) {
+            for direction in [UISwipeGestureRecognizer.Direction.up, .down] {
+                let recognizer = UISwipeGestureRecognizer(target: self, action: #selector(contractSwiped(_:)))
+                recognizer.direction = direction
+                recognizer.numberOfTouchesRequired = 1
+                recognizer.cancelsTouchesInView = false
+                recognizer.delaysTouchesBegan = false
+                recognizer.delaysTouchesEnded = false
+                recognizer.delegate = self
+                view.addGestureRecognizer(recognizer)
+                contractSwipes.append(recognizer)
+            }
+            updateContractSwipes()
+        }
+        func updateContractSwipes() {
+            let enabled = parent.interactive && parent.payload.immersiveNavigation && !closed
+            for recognizer in contractSwipes where recognizer.isEnabled != enabled {
+                recognizer.isEnabled = enabled
+            }
+            if !enabled { swipeOrigins.removeAll() }
+        }
+        func removeContractSwipes() {
+            for recognizer in contractSwipes {
+                recognizer.delegate = nil
+                web?.removeGestureRecognizer(recognizer)
+            }
+            contractSwipes.removeAll()
+            swipeOrigins.removeAll()
+        }
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard contractSwipes.contains(where: { $0 === gestureRecognizer }),
+                  let view = web as? QihuiVelaWebView, let window = view.window,
+                  parent.interactive, parent.payload.immersiveNavigation, !view.drawingOwnsInput,
+                  touch.location(in: window).x - window.bounds.minX > 24 else { return false }
+            swipeOrigins[ObjectIdentifier(gestureRecognizer)] = touch.location(in: view)
+            return true
+        }
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            contractSwipes.contains(where: { $0 === gestureRecognizer }) &&
+                !(otherGestureRecognizer is UIScreenEdgePanGestureRecognizer)
+        }
+        @objc private func contractSwiped(_ recognizer: UISwipeGestureRecognizer) {
+            guard recognizer.state == .recognized, let web,
+                  ready, !closed, parent.interactive, parent.payload.immersiveNavigation,
+                  let origin = swipeOrigins.removeValue(forKey: ObjectIdentifier(recognizer)) else { return }
+            let epoch = pageEpoch
+            let symbol = parent.payload.symbol, timeframe = parent.payload.timeframe
+            let sourceKey = parent.payload.sourceKey
+            let direction = recognizer.direction == .up ? 1 : -1
+            // Ownership arbitration only. If UIKit recognizes first, wait for
+            // the renderer's pointer-up rather than cancel its native gesture.
+            web.callAsyncJavaScript(
+                "return await window.qihuiNativeSwipe(symbol, timeframe, x, y);",
+                arguments: ["symbol": symbol, "timeframe": timeframe, "x": Double(origin.x), "y": Double(origin.y)],
+                in: nil, in: .page, completionHandler: { [weak self] result in
+                    guard let self, !closed, pageEpoch == epoch, parent.interactive,
+                          parent.payload.immersiveNavigation, parent.payload.symbol == symbol,
+                          parent.payload.timeframe == timeframe, parent.payload.sourceKey == sourceKey,
+                          case .success(let value) = result, (value as? Bool) == true else { return }
+                    parent.onSwipe(direction)
+                })
+        }
         func flush(){
             guard ready,!closed,let web,sent?.matches(parent.payload) != true else{return}
             let snapshot=parent.payload
@@ -519,14 +590,6 @@ struct VelaSurface:UIViewRepresentable {
                       from.int64Value<to.int64Value else{return}
                 parent.onViewport?(from.int64Value,to.int64Value)
             case "error":parent.onError(event["message"] as? String)
-            case "pageSwipeProbe":
-                #if DEBUG
-                if parent.payload.viewportProbe { print("PAGE_SWIPE_PROBE interactive=\(parent.interactive) \(event)") }
-                #endif
-            case "swipe":
-                if parent.interactive, parent.payload.immersiveNavigation,
-                   event["symbol"] as? String == parent.payload.symbol,
-                   let n = event["direction"] as? Int, abs(n) == 1 { parent.onSwipe(n) }
             case "back":
                 if parent.interactive, parent.payload.immersiveNavigation,
                    event["symbol"] as? String == parent.payload.symbol { parent.onBack?() }

@@ -1,3 +1,3 @@
-Owner explicitly requested IPA build after loosening immersive single-finger vertical contract switching.
-Source parent: 8d07fdfa126bc0475e9131d88efcdca56231d72c
-Scope: vertical direction ratio 2.5 to 1.5; minimum travel 100 to 60 CSS px; completion time 700 to 900ms; retain 12px initial lock and 250ms long-press rejection, native chart pan/pinch/drawing/pane resize and native edge return. Regression coverage added for both directions, diagonal movement, distance and time. No server changes. Preserve all existing build checks. Device validation pending.
+Owner explicitly requested native UIKit vertical swipe replacement and a new unsigned IPA.
+Source parent: 4484c3c22046012e5bb90598bb1180c76bbb174c
+Scope: two one-finger UISwipeGestureRecognizers in immersive WKWebView; remove JS angle, distance and timing classification. Vela's own input-region notification only arbitrates ownership; original Vela pan, pinch, crosshair, axis, drawings and pane-resize processing retained. Native edge return unchanged. No market/order/server changes. All existing build checks retained, native iOS regression and device validation pending.

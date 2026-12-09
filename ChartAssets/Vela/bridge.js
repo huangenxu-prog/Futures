@@ -294,7 +294,7 @@ function installHistoryPaging(owner,initial){
 }
 function resetMarketInput(){
   hideDetailOHLC();detailPointerX=null;
-  pageContact=null;paneContact=null;contacts.clear();
+  clearSwipeContact();paneContact=null;contacts.clear();
   post('drawingInput',{active:false});
   drawingEditOwner=null;
 }
@@ -352,8 +352,8 @@ function activateMarket(p,restoreDrawings){
       if(chart!==owner||current?.symbol!==symbol||restoringPaneWeights)return;
       const a=paneContact;
       if(!a||a.owner!==owner||a.symbol!==symbol)return;
-      // A renderer layout action takes precedence over contract navigation.
-      pageContact=null;
+      // Official Vela layout actions take precedence over native navigation.
+      if(swipeContact)swipeContact.allowed=false;
       const panes=orderedPanes(owner),weights=panes.map(p=>p.heightWeight);
       if(panes.length!==a.panes.length||panes.length<2||
         panes.some((p,i)=>p.id!==a.panes[i].id||p.collapsed||p.maximized)||
@@ -512,10 +512,27 @@ const element=document.getElementById('chart');
 // Capture coordinates before Vela handles the same gesture. No interception.
 for(const type of ['pointerdown','pointermove'])element.addEventListener(type,e=>{detailPointerX=e.clientX},{passive:true,capture:true});
 for(const type of ['touchstart','touchmove'])element.addEventListener(type,e=>{if(e.touches.length===1)detailPointerX=e.touches[0].clientX},{passive:true,capture:true});
-// All panes share Vela input. Observe deliberate single-finger vertical
-// swipes without consuming native pan, pinch or long-press. UIKit owns edge return.
-const paneHoldMS=250,navMinTravel=60,navAxisRatio=1.5,navMaxMS=900;
-let pageContact=null,paneContact=null,restoringPaneWeights=false;
+// UIKit recognizes swipe direction, distance and velocity. The web bridge
+// only preserves Vela's actual input ownership for the same contact.
+let swipeContact=null,paneContact=null,restoringPaneWeights=false;
+function clearSwipeContact(){
+  if(swipeContact?.resolve)swipeContact.resolve(false);
+  swipeContact=null;
+}
+function finishSwipeContact(c,allowed){
+  c.ended=true;
+  c.allowed=allowed;
+  if(c.resolve){const resolve=c.resolve;c.resolve=null;c.consumed=true;resolve(allowed)}
+}
+window.qihuiNativeSwipe=(symbol,timeframe,x,y)=>{
+  const c=swipeContact;
+  // Match the original touch only; tolerate CSS/UIKit coordinate rounding.
+  if(!c||c.consumed||c.resolve||c.owner!==chart||current?.symbol!==symbol||
+     current?.timeframe!==timeframe||c.symbol!==symbol||c.timeframe!==timeframe||
+     Math.abs(c.x-x)>2||Math.abs(c.y-y)>2)return false;
+  if(c.ended){c.consumed=true;return c.allowed}
+  return new Promise(resolve=>{c.resolve=resolve});
+};
 const contacts=new Set();
 function orderedPanes(owner){return owner?.panes?.supported?owner.panes.list().slice().sort((a,b)=>a.order-b.order):[]}
 function restorePaneWeights(owner,weights,remaining=3){
@@ -529,43 +546,46 @@ function restorePaneWeights(owner,weights,remaining=3){
 }
 element.addEventListener('pointerdown',e=>{
   if(!current?.immersiveNavigation)return;
+  if(e.pointerType==='touch'){
+    if(!contacts.size)clearSwipeContact();
+    contacts.add(e.pointerId);
+    if(contacts.size!==1){if(swipeContact)swipeContact.allowed=false;paneContact=null;return}
+  }
   if(e.target?.tagName!=='CANVAS'||e.target.style.touchAction!=='none')return;
   if(e.pointerType!=='touch'&&e.pointerType!=='mouse')return;
-  contacts.add(e.pointerId);
-  if(contacts.size!==1||drawingOwnsGesture(chart)){pageContact=null;paneContact=null;return}
+  if(drawingOwnsGesture(chart)){paneContact=null;return}
   paneContact={owner:chart,symbol:current.symbol,panes:orderedPanes(chart).map(p=>({...p}))};
-  if(e.pointerType!=='touch')return;
-  const rect=e.target.getBoundingClientRect();
-  if(e.clientY<rect.top||e.clientY>=rect.bottom-22||e.clientX<rect.left||e.clientX>=rect.right||e.clientX<=24)return;
-  pageContact={owner:chart,symbol:current.symbol,id:e.pointerId,x:e.clientX,y:e.clientY,
-    t:performance.now(),axis:null,maxX:0};
+  if(e.pointerType==='touch'){
+    swipeContact={owner:chart,symbol:current.symbol,timeframe:current.timeframe,id:e.pointerId,
+      x:e.clientX,y:e.clientY,allowed:false,ended:false,consumed:false,resolve:null};
+  }
 },{passive:true,capture:true});
-function trackPageContact(a,e){
-  const dx=e.clientX-a.x,dy=e.clientY-a.y;
-  a.maxX=Math.max(a.maxX,Math.abs(dx));
-  if(a.axis===null&&Math.max(Math.abs(dx),Math.abs(dy))>=12)
-    a.axis=performance.now()-a.t<paneHoldMS&&Math.abs(dy)>Math.abs(dx)*navAxisRatio?'vertical':'rejected';
-  return dy;
-}
-element.addEventListener('pointermove',e=>{
-  if(pageContact&&e.pointerId===pageContact.id)trackPageContact(pageContact,e);
-},{passive:true,capture:true});
+// Vela's actual input region is authoritative. No direction, distance or
+// time classification here. The first data region may permit UIKit paging;
+// a later crosshair, pinch or other renderer-owned region can only veto.
+element.addEventListener('qihui-input-region',e=>{
+  const c=swipeContact;
+  if(!c||c.ended||c.owner!==chart||contacts.size!==1)return;
+  if(e.detail==='data'&&!c.regionSeen){c.allowed=true;c.regionSeen=true}
+  else if(e.detail!=='data'){c.allowed=false;c.regionSeen=true}
+});
 function finishContact(e){
   contacts.delete(e.pointerId);
-  const p=pageContact;
-  if(p&&e.pointerId===p.id){
-    pageContact=null;
-    if(e.type==='pointerup'&&chart===p.owner&&current?.symbol===p.symbol&&!drawingOwnsGesture(chart)){
-      const dy=trackPageContact(p,e);
-      if(p.axis==='vertical'&&performance.now()-p.t<navMaxMS&&Math.abs(dy)>=navMinTravel&&Math.abs(dy)>p.maxX*navAxisRatio)
-        post('swipe',{symbol:p.symbol,direction:dy<0?1:-1});
-    }
+  const c=swipeContact;
+  if(c&&e.pointerId===c.id&&!c.ended){
+    finishSwipeContact(c,e.type==='pointerup'&&c.allowed&&chart===c.owner&&
+      current?.symbol===c.symbol&&current?.timeframe===c.timeframe&&!drawingOwnsGesture(chart));
   }
   if(!contacts.size)paneContact=null;
 }
-// Bubble after Vela's canvas handler so its pane:changed action can cancel paging.
+// Bubble after Vela's canvas handler, including its final pane:changed event.
 element.addEventListener('pointerup',finishContact,{passive:true});
 element.addEventListener('pointercancel',finishContact,{passive:true});
-for(const kind of ['pointerup','pointercancel'])window.addEventListener(kind,e=>{contacts.delete(e.pointerId);if(!contacts.size){paneContact=null;pageContact=null}});
-window.addEventListener('blur',()=>{paneContact=null;pageContact=null;contacts.clear()});
+for(const kind of ['pointerup','pointercancel'])window.addEventListener(kind,e=>{
+  contacts.delete(e.pointerId);
+  const c=swipeContact;
+  if(c&&e.pointerId===c.id&&!c.ended)finishSwipeContact(c,false);
+  if(!contacts.size)paneContact=null;
+});
+window.addEventListener('blur',()=>{clearSwipeContact();paneContact=null;contacts.clear()});
 window.addEventListener('unhandledrejection',e=>post('error',{message:String(e.reason)}));

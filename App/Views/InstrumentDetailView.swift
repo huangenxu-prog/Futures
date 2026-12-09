@@ -289,7 +289,7 @@ private struct DetailPager: UIViewControllerRepresentable {
             }
         }
 
-        // The WebKit bridge alone owns reserved-region contract navigation.
+        // UIKit recognizes vertical swipes; Vela reports only input ownership.
         private func turnPage(from id: String, offset: Int) {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-detail-pager-ui-test") {
