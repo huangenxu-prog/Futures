@@ -476,7 +476,7 @@ async function build(p,restoreRange=null,restoreDrawings=null){
   document.body.className=p.compactDetail?'qihui-detail':'';
   const initial=p.bars.slice(-100);
   chart=new Vela.Vela('#chart',{symbol:'TQ:'+p.symbol,timeframe:p.timeframe,bars:p.bars.length,live:true,
-    theme:detailTheme(p),formatters:{price:detailPrice},upColor:p.up,downColor:p.down,animations:{intro:false,liveBar:false},
+    theme:detailTheme(p),formatters:{price:detailPrice},upColor:p.up,downColor:p.down,animations:{intro:false,liveBar:false,...(p.compactDetail?{pan:false,scroll:true}:{})},
     ...(restoreRange?{visibleRange:restoreRange}:initial.length?{visibleRange:{from:initial[0].time,to:initial.at(-1).time}}:{}),
     drawings:{toolbar:p.drawingToolbar!==false,clearOnSymbolChange:true}},
     // Native already holds the authoritative complete snapshot. A shared

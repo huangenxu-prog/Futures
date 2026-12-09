@@ -74,6 +74,13 @@ const wait=()=>new Promise(r=>setImmediate(r));
  release();await application;readyGate=null;
  assert.equal(applied,true);
  assert.equal(builds,1);assert.equal(chart.rows.length,2);assert.equal(chart.options.drawings.toolbar,true);
+ // Use the pinned Vela public animation contract: no release momentum in
+ // the live detail chart; programmatic scrolling and default zoom survive.
+ assert.equal(chart.options.animations.pan,false);
+ assert.equal(chart.options.animations.scroll,true);
+ assert.equal(chart.options.animations.zoom,undefined);
+ assert.equal(chart.options.animations.intro,false);
+ assert.equal(chart.options.animations.liveBar,false);
  // Candle update completed before deferred study initialization; newest requested
  // study list wins if selection changes between the two frames.
  const probeStudy={id:'deferred-test',title:'Deferred test',source:'plot(close)',placement:'overlay'};
