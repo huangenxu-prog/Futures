@@ -444,6 +444,44 @@ def test_sdk_catalog_uses_async_metadata():
     assert contracts[KEY[0]]["month"]=="2701"
     assert contracts[OTHER[0]]["priceTick"]==50.
 
+def test_exact_stream_notifications_isolate_symbols_and_release_readers():
+    from catalog import Catalog
+
+    async def run():
+        catalog = Catalog()
+        a, b = KEY[0], OTHER[0]
+        ma = dict(code=a, month="2701", priceTick=1.)
+        mb = dict(code=b, month="2701", priceTick=50.)
+        catalog.replace({}, {a: ma, b: mb})
+        with catalog.exact_stream(a), catalog.exact_stream(b):
+            ea, eb = catalog.stream_events[a], catalog.stream_events[b]
+            qa = dict(code=a, month="2701", time="10:00", last=2500.)
+            qb = dict(code=b, month="2701", time="10:00", last=100000.)
+            catalog.quote(b, qb)
+            assert eb.is_set() and not ea.is_set()
+            eb = catalog.stream_events[b]
+            catalog.quote(b, qb)
+            assert not eb.is_set()
+            with catalog.exact_stream(a):
+                assert catalog.stream_readers[a] == 2
+                catalog.quote(a, qa)
+                assert ea.is_set() and not eb.is_set()
+            assert catalog.stream_readers[a] == 1
+            ea = catalog.stream_events[a]
+            # Metadata revisions must still reach the relevant reader.
+            catalog.replace({}, {a: dict(ma, priceTick=2.), b: mb})
+            assert ea.is_set() and not eb.is_set()
+            ea = catalog.stream_events[a]
+            # Rollover/removal wakes the reader so the stream can terminate.
+            catalog.replace({}, {b: mb})
+            assert ea.is_set() and not eb.is_set()
+            catalog.reset_quotes()
+            assert eb.is_set()
+        assert not catalog.stream_events and not catalog.stream_readers
+
+    asyncio.run(run())
+
+
 def test_catalog_and_exact_quote_http(tmp_path):
     from catalog import exact_row
     app=create_app(Config((KEY,OTHER),ACCESS,Path("unused"),tmp_path/"unused"),start_feed=False)

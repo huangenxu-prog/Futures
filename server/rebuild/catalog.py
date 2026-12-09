@@ -7,6 +7,7 @@ No trading interface is exposed.
 import asyncio
 import math
 import re
+from contextlib import contextmanager
 
 from quotes import RecoveryBackoff, board_row, finite, product_for
 
@@ -69,6 +70,8 @@ class Catalog:
         self.quotes = {}
         self.quote_events = {}
         self.quote_seen = set()
+        self.stream_events = {}
+        self.stream_readers = {}
         self.event = asyncio.Event()
         self.error = None
 
@@ -77,7 +80,30 @@ class Catalog:
         self.event=asyncio.Event()
         old.set()
 
+    @contextmanager
+    def exact_stream(self, symbol):
+        """One notification channel per actively viewed exact contract."""
+        self.stream_readers[symbol] = self.stream_readers.get(symbol, 0) + 1
+        self.stream_events.setdefault(symbol, asyncio.Event())
+        try:
+            yield
+        finally:
+            remaining = self.stream_readers[symbol] - 1
+            if remaining:
+                self.stream_readers[symbol] = remaining
+            else:
+                self.stream_readers.pop(symbol)
+                self.stream_events.pop(symbol, None)
+
+    def notify_exact(self, symbol):
+        old = self.stream_events.get(symbol)
+        if old is not None:
+            self.stream_events[symbol] = asyncio.Event()
+            old.set()
+
     def replace(self, products, contracts):
+        previous = {symbol: (self.contracts.get(symbol), self.quotes.get(symbol))
+                    for symbol in self.stream_events}
         retained = {symbol for symbol, meta in contracts.items()
                     if symbol not in self.contracts or self.contracts[symbol].get("month") == meta.get("month")}
         # A quote can arrive before initial discovery. Do not carry its
@@ -102,6 +128,9 @@ class Catalog:
         for symbol in set(self.quote_events) & (changed | (self.quote_events.keys() - contracts.keys())):
             self.quote_events.pop(symbol).set()
         self.error = None
+        for symbol, state in previous.items():
+            if state != (self.contracts.get(symbol), self.quotes.get(symbol)):
+                self.notify_exact(symbol)
         self.notify()
         if self.on_replace is not None:
             self.on_replace()
@@ -129,6 +158,7 @@ class Catalog:
                 self.quotes[symbol] = row
 
         if self.quotes.get(symbol)!=previous:
+            self.notify_exact(symbol)
             self.notify()
         self.quote_seen.add(symbol)
         event = self.quote_events.pop(symbol, None)
@@ -150,6 +180,8 @@ class Catalog:
         for event in self.quote_events.values():
             event.set()
         self.quote_events.clear()
+        for symbol in self.stream_events:
+            self.notify_exact(symbol)
         self.notify()
 
 async def discover(api):

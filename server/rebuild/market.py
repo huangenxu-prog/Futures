@@ -948,23 +948,24 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
     @app.get("/v1/stream/quote",response_class=EventSourceResponse,dependencies=[Depends(authorize)])
     async def stream_exact(symbol: str):
         canonical, month=subscribe_exact(symbol)
-        previous=None
-        while True:
-            event=catalog.event
-            meta=catalog.contracts.get(canonical)
-            if meta is None or meta.get("month") != month:
-                return
-            row=catalog.quotes.get(canonical)
-            if row is not None and row.get("month") != month:
-                return
-            if row is None and previous is not None:
-                return  # explicit disconnect instead of pretending stale prices are live
-            if row is not None:
-                payload=dict(meta,**row)|{"code":symbol,"quoteAvailable":True}
-                if payload!=previous:
-                    yield ServerSentEvent(data=payload)
-                    previous=payload
-            await event.wait()
+        with catalog.exact_stream(canonical):
+            previous=None
+            while True:
+                event=catalog.stream_events[canonical]
+                meta=catalog.contracts.get(canonical)
+                if meta is None or meta.get("month") != month:
+                    return
+                row=catalog.quotes.get(canonical)
+                if row is not None and row.get("month") != month:
+                    return
+                if row is None and previous is not None:
+                    return  # explicit disconnect instead of pretending stale prices are live
+                if row is not None:
+                    payload=dict(meta,**row)|{"code":symbol,"quoteAvailable":True}
+                    if payload!=previous:
+                        yield ServerSentEvent(data=payload)
+                        previous=payload
+                await event.wait()
 
     async def option_chain(symbol):
         try:
