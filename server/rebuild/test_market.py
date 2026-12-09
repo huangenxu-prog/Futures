@@ -136,8 +136,8 @@ def test_archive_writer_retry_order_and_live_responsiveness():
         started, release = threading.Event(), threading.Event()
         calls = []
         class SlowArchive:
-            def save(self, key, rows):
-                calls.append((key, rows))
+            def save_many(self, batches):
+                calls.extend(batches)
                 if len(calls) == 1:
                     started.set()
                     assert release.wait(3)
@@ -173,7 +173,7 @@ def test_archive_writer_reports_unsaved_rows_on_shutdown(caplog):
 
     async def scenario():
         class BrokenArchive:
-            def save(self, key, rows):
+            def save_many(self, batches):
                 raise sqlite3.OperationalError("disk failure")
 
         writer = ArchiveWriter(BrokenArchive(), retry_delay=0.001)
@@ -186,6 +186,52 @@ def test_archive_writer_reports_unsaved_rows_on_shutdown(caplog):
         assert "archive_shutdown_pending rows=1" in caplog.text
 
     asyncio.run(scenario())
+
+
+def test_archive_writer_batches_existing_work_without_delaying_first_batch(tmp_path):
+    from history import Archive
+    from market import ArchiveWriter
+
+    async def scenario():
+        archive=Archive(tmp_path/"legacy.db",tmp_path/"pilot.db")
+        archive.initialize()
+        transactions=[]
+        class RecordingArchive:
+            def save_many(self,batches):
+                transactions.append(len(batches))
+                archive.save_many(batches)
+
+        writer=ArchiveWriter(RecordingArchive())
+        # All available batches should be drained without a timer, but each
+        # transaction remains bounded even after a burst of subscriptions.
+        for i in range(130):
+            writer.submit(KEY,(bar(i+1),))
+        writer.submit(KEY,(dict(bar(1),close=1.5),))
+        writer.submit(OTHER,(bar(1),))
+        task=asyncio.create_task(writer.run())
+        await asyncio.wait_for(writer.queue.join(),timeout=5)
+        assert transactions==[64,64,4]
+        assert writer.pending_rows==0
+        rows=archive.read(KEY,200)
+        assert len(rows)==130 and rows[0]["close"]==1.5
+        assert len(archive.read(OTHER,10))==1
+        # One pending item must commit without waiting for a full batch.
+        writer.submit(KEY,(bar(131),))
+        await asyncio.wait_for(writer.queue.join(),timeout=2)
+        assert transactions[-1]==1
+        await writer.close(task)
+    asyncio.run(scenario())
+
+
+def test_archive_save_many_rolls_back_all_on_failure(tmp_path):
+    from history import Archive
+    archive=Archive(tmp_path/"legacy.db",tmp_path/"pilot.db")
+    archive.initialize()
+    bad=dict(bar(2),close=None)
+    with pytest.raises(sqlite3.IntegrityError):
+        archive.save_many(((KEY,(bar(1),)),(OTHER,(bad,))))
+    assert archive.read(KEY,10)==[]
+    assert archive.read(OTHER,10)==[]
 
 
 def test_market_timings_bounded_and_multisymbol_replay():

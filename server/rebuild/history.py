@@ -35,11 +35,17 @@ class Archive:
             conn.execute(SCHEMA)
 
     def save(self,key,bars):
-        if self.pilot is None or not bars:
+        if bars:
+            self.save_many(((key,bars),))
+
+    def save_many(self,batches):
+        """Commit queued completed candles in arrival order, atomically."""
+        if self.pilot is None or not batches:
             return
         with closing(sqlite3.connect(self.pilot,timeout=.2)) as conn,conn:
-            conn.executemany(UPSERT,[(key[0],key[1],*(b.get(f) for f in FIELDS))
-                                     for b in bars])
+            conn.executemany(UPSERT,(
+                (key[0],key[1],*(b.get(f) for f in FIELDS))
+                for key,bars in batches for b in bars))
 
     def read(self,key,count,before=None):
         # SQLite owns filtering, overlap detection, precedence and ordering.

@@ -241,6 +241,10 @@ class ArchiveWriter:
     later writes so an older retry cannot overwrite a newer correction.
     Never pass mutable SDK objects across threads.
     """
+    # Bound transaction size in batches, not history length. Do not wait
+    # for a batch to fill or impose a timer on the live producer.
+    MAX_TRANSACTION_BATCHES = 64
+
     def __init__(self, archive, retry_delay=0.25):
         self.archive = archive
         self.queue = asyncio.Queue()
@@ -261,11 +265,17 @@ class ArchiveWriter:
 
     async def run(self):
         while True:
-            key, rows = await self.queue.get()
+            batches = [await self.queue.get()]
+            while len(batches) < self.MAX_TRANSACTION_BATCHES:
+                try:
+                    batches.append(self.queue.get_nowait())
+                except asyncio.QueueEmpty:
+                    break
+            row_count = sum(len(rows) for _, rows in batches)
             delay = self.retry_delay
             while True:
                 try:
-                    await asyncio.to_thread(self.archive.save, key, rows)
+                    await asyncio.to_thread(self.archive.save_many, batches)
                 except (sqlite3.Error, OSError) as exc:
                     self.failures += 1
                     self.last_error = type(exc).__name__
@@ -273,8 +283,9 @@ class ArchiveWriter:
                     delay = min(delay * 2, 5.0)
                 else:
                     self.last_error = None
-                    self.pending_rows -= len(rows)
-                    self.queue.task_done()
+                    self.pending_rows -= row_count
+                    for _ in batches:
+                        self.queue.task_done()
                     break
 
     async def close(self, task, timeout=5.0):
