@@ -1139,6 +1139,33 @@ private struct DetailMarketOverview: View {
     private func row(_ title: String, _ value: Double?) -> some View {
         LabeledContent(title, value: value.flatMap { $0.isFinite ? $0.formatted() : nil } ?? "--").monospacedDigit()
     }
+    private func metric(_ title: String, _ value: String, color: Color = MarketPalette.ink) -> some View {
+        HStack(spacing: 4) {
+            Text(title)
+                .font(.system(size: 12))
+                .foregroundStyle(MarketPalette.muted)
+                .fixedSize(horizontal: true, vertical: false)
+            Spacer(minLength: 2)
+            Text(value)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(color)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+        }
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .accessibilityElement(children: .combine)
+    }
+    private func metric(_ title: String, _ value: Double?, color: Color = MarketPalette.ink) -> some View {
+        metric(title, value.flatMap { $0.isFinite ? $0.formatted() : nil } ?? "--", color: color)
+    }
+    private func metricPair<L: View, R: View>(_ left: L, _ right: R) -> some View {
+        HStack(spacing: 12) {
+            left.frame(maxWidth: .infinity)
+            right.frame(maxWidth: .infinity)
+        }
+        .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+    }
     private var minuteChart: some View {
         VStack(alignment: .leading, spacing: 10) {
             if bars.isEmpty {
@@ -1178,22 +1205,24 @@ private struct DetailMarketOverview: View {
             Section("分时走势") { minuteChart }
             Section("行情数据") {
                 if !quoteStatus.isEmpty { Text(quoteStatus).font(.caption).foregroundStyle(MarketPalette.muted) }
-                row("最新价", exact?.last ?? main?.last)
-                row("涨跌", exact?.change(basis: basis) ?? main?.change(basis: basis))
-                LabeledContent("涨跌幅", value: exact?.changePercent(basis: basis) ?? main?.changePercent(basis: basis) ?? "--")
-                row("今开", exact?.opening ?? main?.opening)
-                row("最高", exact?.highest ?? main?.highest)
-                row("最低", exact?.lowest ?? main?.lowest)
-                row("昨结", exact?.settlement ?? main?.settlement)
-                row("成交量", exact?.volume ?? main?.volume)
-                row("持仓量", exact?.interest ?? main?.interest)
-                row("日增仓", exact?.interestChange ?? main?.interestChange)
-                row("买一", exact?.bid ?? main?.bid)
-                row("买一量", exact?.bidVolume ?? main?.bidVolume)
-                row("卖一", exact?.ask ?? main?.ask)
-                row("卖一量", exact?.askVolume ?? main?.askVolume)
-                row("涨停价", exact?.upperLimit)
-                row("跌停价", exact?.lowerLimit)
+                let change = exact?.change(basis: basis) ?? main?.change(basis: basis)
+                let changeColor = MarketPalette.movement(change)
+                metricPair(metric("最新价", exact?.last ?? main?.last),
+                           metric("昨结", exact?.settlement ?? main?.settlement))
+                metricPair(metric("涨跌", change, color: changeColor),
+                           metric("涨跌幅", exact?.changePercent(basis: basis) ?? main?.changePercent(basis: basis) ?? "--", color: changeColor))
+                metricPair(metric("今开", exact?.opening ?? main?.opening),
+                           metric("最高", exact?.highest ?? main?.highest))
+                metricPair(metric("最低", exact?.lowest ?? main?.lowest),
+                           metric("成交量", exact?.volume ?? main?.volume))
+                metricPair(metric("持仓量", exact?.interest ?? main?.interest),
+                           metric("日增仓", exact?.interestChange ?? main?.interestChange))
+                metricPair(metric("买一", exact?.bid ?? main?.bid),
+                           metric("卖一", exact?.ask ?? main?.ask))
+                metricPair(metric("买一量", exact?.bidVolume ?? main?.bidVolume),
+                           metric("卖一量", exact?.askVolume ?? main?.askVolume))
+                metricPair(metric("涨停价", exact?.upperLimit),
+                           metric("跌停价", exact?.lowerLimit))
                 LabeledContent("行情时间", value: (exact?.time ?? main?.time ?? "--").replacingOccurrences(
                     of: #"(?<=\d{2}:\d{2}:\d{2})\.\d+"#, with: "", options: .regularExpression))
             }
