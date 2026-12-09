@@ -358,10 +358,24 @@ const bars=Array.from({length:240},(_,i)=>{
         if(owner.indicators().some(i=>i.id===brt.id))throw new Error('BRT disable did not remove handle');
         await window.qihuiUpdate(p);
         await until(()=>summary()?.tables>0,'BRT enable did not restore dashboard');
-        const q={...p,symbol:'CFFEX.IF2612',bars:p.bars.map(b=>({...b,open:b.open+100,high:b.high+100,low:b.low+100,close:b.close+100}))};
-        await window.qihuiUpdate(q);
-        if(chart===owner)throw new Error('New market did not replace chart');
-        await until(()=>chart.inspect().indicators.some(i=>i.id===brt.id&&i.tables>0),'BRT did not restore on market switch');
+        const q={...p,symbol:'CFFEX.IF2612',tick:.4,
+          bars:p.bars.map(b=>({...b,open:b.open+100,high:b.high+100,low:b.low+100,close:b.close+100}))};
+        const execute=VelaPinets.PineWorkerEngine.prototype.execute;
+        let renderedNewMarket=false;
+        VelaPinets.PineWorkerEngine.prototype.execute=function(req,handlers){
+          return execute.call(this,req,{...handlers,onModel(model){
+            const input=Array.isArray(req.market.bars)?req.market.bars:req.bars;
+            if(req.market.symbolInfo?.mintick===q.tick&&input?.length===q.bars.length&&
+              input.every((bar,i)=>['time','open','high','low','close','volume'].every(k=>bar[k]===q.bars[i][k]))&&
+              model.tables.length>0)renderedNewMarket=true;
+            handlers.onModel(model);
+          }});
+        };
+        try{
+          await window.qihuiUpdate(q);
+          if(chart!==owner||owner.market.symbol!=='TQ:'+q.symbol)throw new Error('BRT market switch did not reuse the chart');
+          await until(()=>renderedNewMarket&&summary()?.tables>0,'BRT did not render the new market bars and tick size');
+        }finally{VelaPinets.PineWorkerEngine.prototype.execute=execute}
         return {before,after,ticks,errors:window.nativeEvents.filter(e=>e.type==='error')};
       }finally{if(typeof off==='function')off()}
     },{bars,brtSource});
