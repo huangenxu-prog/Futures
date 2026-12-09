@@ -32,6 +32,7 @@ struct InstrumentDetailView: View {
 
     var body: some View {
         DetailPager(pages: immersive ? pages : [instrument], initial: instrument,
+                    suppressSystemPop: !showDetailDestination,
                     revision: .init(period: period, identities: contracts.mapValues(\.identity), catalog: catalog,
                                     phase: phase, immersive: immersive, themeRevision: themeRevision, colorScheme: colorScheme)) { item, active, turnPage in
             AnyView(InstrumentDetailPage(instrument: item,
@@ -56,6 +57,7 @@ struct InstrumentDetailView: View {
         .navigationDestination(isPresented: $showDetailDestination) {
             if let detailDestination {
                 detailDestination
+                    .toolbar(.visible, for: .navigationBar)
                     .environment(\.qihuiInPageStack, true)
                     .environment(\.mainContracts, contracts)
                     .environment(\.futuresCatalog, catalog)
@@ -71,6 +73,7 @@ struct InstrumentDetailView: View {
 // controller's lifetime; do not modify the rest of the navigation stack.
 private final class DetailPageController: UIPageViewController {
     private var active = false
+    private var suppressSystemPop = true
     private weak var scopedNavigation: UINavigationController?
     private var savedGestures: [(recognizer: UIGestureRecognizer, enabled: Bool)] = []
 
@@ -93,8 +96,14 @@ private final class DetailPageController: UIPageViewController {
         releaseNavigationPolicy()
     }
 
+    func setSystemPopSuppressed(_ suppressed: Bool) {
+        suppressSystemPop = suppressed
+        if suppressed { enforceNavigationPolicy() }
+        else { restoreGestures() }
+    }
+
     func enforceNavigationPolicy() {
-        guard active, let nav = navigationController else { return }
+        guard active, suppressSystemPop, let nav = navigationController else { return }
         if scopedNavigation !== nav {
             restoreGestures()
             scopedNavigation = nav
@@ -156,6 +165,7 @@ private struct DetailPager: UIViewControllerRepresentable {
     }
     let pages: [FuturesInstrument]
     let initial: FuturesInstrument
+    let suppressSystemPop: Bool
     let revision: Revision
     let content: (FuturesInstrument, Bool, @escaping (Int) -> Void) -> AnyView
 
@@ -163,6 +173,7 @@ private struct DetailPager: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> UIPageViewController {
         let pager = DetailPageController(transitionStyle: .scroll, navigationOrientation: .vertical)
+        pager.setSystemPopSuppressed(suppressSystemPop)
         pager.view.clipsToBounds = true
         pager.view.accessibilityIdentifier = "detail.viewport"
         for scroll in pager.view.subviews.compactMap({ $0 as? UIScrollView }) {
@@ -194,8 +205,11 @@ private struct DetailPager: UIViewControllerRepresentable {
         context.coordinator.parent = self
         // Retain the latest closure for a page transition, but avoid resetting
         // all three hosting controllers on an unrelated quote tick.
+        // Destination visibility can change without a market revision. Release
+        // root suppression as soon as a child is pushed, even when SwiftUI
+        // keeps this representable alive and continues delivering quote updates.
+        (pager as? DetailPageController)?.setSystemPopSuppressed(suppressSystemPop)
         if previous != revision {
-            (pager as? DetailPageController)?.enforceNavigationPolicy()
             context.coordinator.refresh()
         }
     }

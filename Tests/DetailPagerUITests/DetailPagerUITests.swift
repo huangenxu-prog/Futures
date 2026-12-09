@@ -153,15 +153,19 @@ final class DetailPagerUITests: XCTestCase {
         favorite.tap()
         XCTAssertEqual(favorite.label, originalFavorite)
         openDetailTool("期限结构")
-        XCTAssertTrue(app.buttons["实时"].waitForExistence(timeout: 8))
+        let termTab = app.buttons["实时"]
+        XCTAssertTrue(termTab.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["analysis.ranking"].exists)
         drag(0.01,0.5,to:0.65,0.5)
-        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        XCTAssertTrue(termTab.waitForNonExistence(timeout: 8))
+        requireDetailTitle("CZCE.SR")
         openDetailTool("龙虎榜")
-        XCTAssertTrue(app.buttons["多头"].waitForExistence(timeout: 8))
+        let rankingTab = app.buttons["多头"]
+        XCTAssertTrue(rankingTab.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["analysis.term"].exists)
         drag(0.01,0.5,to:0.65,0.5)
-        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        XCTAssertTrue(rankingTab.waitForNonExistence(timeout: 8))
+        requireDetailTitle("CZCE.SR")
         let periodMenu = app.buttons["选择周期"]
         periodMenu.tap()
         let five = app.buttons["5分"]
@@ -415,8 +419,8 @@ final class DetailPagerUITests: XCTestCase {
         order.tap()
         XCTAssertTrue(banner.waitForNonExistence(timeout: 6))
         XCTAssertEqual(tab.frame.minY, baseline.minY, accuracy: 2)
-        app.navigationBars.buttons["BackButton"].tap()
-        XCTAssertTrue(probe.waitForNonExistence(timeout: 8))
+        drag(0.01,0.5,to:0.65,0.5)
+        XCTAssertTrue(probe.waitForNonExistence(timeout: 8), "Trade must support native edge-swipe return")
         requireDetailTitle("CZCE.SR")
     }
 
