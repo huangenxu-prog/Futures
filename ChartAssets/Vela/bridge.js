@@ -4,7 +4,7 @@
 const post=(type,extra={})=>window.webkit.messageHandlers.qihuiVela.postMessage({type,...extra});
 let current=null,chart=null,subscribers=new Set(),studies=new Map(),sequence=0,history=new Map();
 let generation=0,lastDrawingCommand=null,drawingEditOwner=null;
-let initialStudyOwner=null,chartMarket=null,barStore=null;
+let initialStudyOwner=null,chartMarket=null,barStore=null,marketFeed=null;
 let marketListeners=[];
 function onMarket(owner,event,callback){marketListeners.push(owner.on(event,callback))}
 function detachMarket(){
@@ -333,11 +333,12 @@ async function build(p,restoreRange=null,restoreDrawings=null){
   // does not cause a second resize or viewport jump after initial paint.
   document.body.className=p.compactDetail?'qihui-detail':'';
   barStore=new Vela.BarStore();
+  marketFeed=new Vela.MultiProviderFeed(barStore);
   chart=new Vela.Vela('#chart',{symbol:'TQ:'+p.symbol,timeframe:p.timeframe,bars:p.bars.length,live:true,
     theme:detailTheme(p),formatters:{price:detailPrice},upColor:p.up,downColor:p.down,animations:{intro:false,liveBar:false,pan:true,scroll:true},
     visibleRange:restoreRange??visibleRange(p),
     drawings:{toolbar:p.drawingToolbar!==false,clearOnSymbolChange:true}},
-    {dataFeed:new Vela.MultiProviderFeed(barStore)});
+    {dataFeed:marketFeed});
   chart.renderer.onCrosshairMove(e=>{renderDetailOHLC(e);post('crosshair',{time:e.time??null})});
   chart.on('indicator:error',({error})=>post('error',{message:String(error?.message||error)}));
   chart.data.registerProvider('TQ',provider);
@@ -439,7 +440,14 @@ async function apply(p){
   if(changed||!old.bars.length||metadataChanged){
     const sameMountOptions=(mounted.drawingToolbar!==false)===(p.drawingToolbar!==false)&&
       !!mounted.compactDetail===!!p.compactDetail;
-    if(sameSymbol&&sameMountOptions&&!metadataChanged){
+    const symbol='TQ:'+p.symbol;
+    const facts=marketFeed.symbolInfo?.({symbol,timeframe:p.timeframe});
+    // The official feed caches symbol metadata independently of BarStore.
+    // A fresh feed is required when cached facts differ from the source.
+    const verified=value=>validMeta(value)?value:undefined;
+    const reusableFacts=!facts||
+      (verified(facts.mintick)===verified(p.tick)&&verified(facts.pointvalue)===verified(p.multiplier));
+    if(sameMountOptions&&!metadataChanged&&reusableFacts){
       resetMarketInput();
       detachMarket();
       generation++;
@@ -449,7 +457,7 @@ async function apply(p){
       // so invalidate cached bars before loading this authoritative window.
       if(typeof barStore.clear==='function')barStore.clear();
       const drawings=sameSymbol&&p.drawingPersistence?chart.drawings.toJSON():null;
-      await chart.setMarket({symbol:'TQ:'+p.symbol,timeframe:p.timeframe,
+      await chart.setMarket({symbol,timeframe:p.timeframe,
         bars:p.bars.length,visibleRange:visibleRange(p),force:true});
       activateMarket(p,drawings);
       return;

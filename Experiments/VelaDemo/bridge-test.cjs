@@ -22,6 +22,8 @@ class FakeChart {
     this.requested=bars;
     if(force){
       this.unsubscribe?.();
+      if(symbol!==this.options.symbol&&this.options.drawings.clearOnSymbolChange)
+        this.document={version:1,drawings:[]};
       this.options={...this.options,symbol,timeframe,bars};
       await this.ready();
       return;

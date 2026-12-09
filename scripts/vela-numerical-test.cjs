@@ -92,9 +92,19 @@ const bars=Array.from({length:240},(_,i)=>{
       off();
       if(received.at(-1)?.close!==periodBars.at(-1).close||received.at(-1)?.closeInterest!==321)
         throw new Error('New period did not receive its authoritative tail');
-      // Use a different symbol before the remaining browser exercises.
-      await window.qihuiUpdate({...p,symbol:'CZCE.MA702',studies:[],immersiveNavigation:false});
-      return {before,after,periodReused:true};
+      const contract={...p,symbol:'CZCE.MA702',bars:periodBars,tick:.5,
+        studies:[],immersiveNavigation:false};
+      await window.qihuiUpdate(contract);
+      if(chart!==owner||owner.market.symbol!=='TQ:'+contract.symbol)
+        throw new Error('Contract switch recreated the Vela instance');
+      const facts=await owner.data.symbolInfo('TQ:'+contract.symbol);
+      if(facts?.mintick!==.5)throw new Error('New contract inherited old tick size');
+      const switched=[];
+      const stopSwitched=owner.on('bar',bar=>switched.push(bar));
+      await window.qihuiUpdateTail([contract.symbol,contract.timeframe],{...periodBars.at(-1),openInterest:456});
+      stopSwitched();
+      if(switched.at(-1)?.openInterest!==456)throw new Error('New contract tail was not delivered');
+      return {before,after,periodReused:true,contractReused:true};
     },{bars,studies});
     console.log('REAL_VELA_HOLD_PANE_RESIZE_OK',JSON.stringify(resizeProbe));
     const firstFrame=await page.evaluate(async bars=>{
