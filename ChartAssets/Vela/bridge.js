@@ -466,7 +466,7 @@ function installHistoryPaging(owner,initial){
 }
 async function build(p,restoreRange=null,restoreDrawings=null){
   hideDetailOHLC();detailPointerX=null;
-  paneContact=null;panePointers.clear();start=null;panContact=null;panPointers.clear();
+  paneContact=null;panePointers.clear();
   post('drawingInput',{active:false});
   if(chart){chart.destroy();chart=null}
   drawingEditOwner=null;
@@ -476,7 +476,7 @@ async function build(p,restoreRange=null,restoreDrawings=null){
   document.body.className=p.compactDetail?'qihui-detail':'';
   const initial=p.bars.slice(-100);
   chart=new Vela.Vela('#chart',{symbol:'TQ:'+p.symbol,timeframe:p.timeframe,bars:p.bars.length,live:true,
-    theme:detailTheme(p),formatters:{price:detailPrice},upColor:p.up,downColor:p.down,animations:{intro:false,liveBar:false,...(p.compactDetail?{pan:false,scroll:true}:{})},
+    theme:detailTheme(p),formatters:{price:detailPrice},upColor:p.up,downColor:p.down,animations:{intro:false,liveBar:false,pan:true,scroll:true},
     ...(restoreRange?{visibleRange:restoreRange}:initial.length?{visibleRange:{from:initial[0].time,to:initial.at(-1).time}}:{}),
     drawings:{toolbar:p.drawingToolbar!==false,clearOnSymbolChange:true}},
     // Native already holds the authoritative complete snapshot. A shared
@@ -651,77 +651,12 @@ window.qihuiAcceptTail=(identity,bar,id)=>{
   return true;
 };
 
-let start=null;
 const element=document.getElementById('chart');
 // Capture coordinates before Vela handles the same gesture. No interception.
 for(const type of ['pointerdown','pointermove'])element.addEventListener(type,e=>{detailPointerX=e.clientX},{passive:true,capture:true});
 for(const type of ['touchstart','touchmove'])element.addEventListener(type,e=>{if(e.touches.length===1)detailPointerX=e.touches[0].clientX},{passive:true,capture:true});
-// A single touch locks direction at the first meaningful movement.
-// A diagonal/horizontal start can never become a page turn on release.
-function trackPageTouch(a,touch,stamp){
-  const dx=touch.clientX-a.x,dy=touch.clientY-a.y;
-  a.maxX=Math.max(a.maxX,Math.abs(dx));
-  if(a.axis===null&&Math.max(Math.abs(dx),Math.abs(dy))>=12){
-    a.movedAt=stamp-a.t;
-    a.axis=Math.abs(dy)>Math.abs(dx)*2.5?'vertical':'rejected';
-  }
-  return dy;
-}
-element.addEventListener('touchstart',e=>{
-  const t=e.touches[0];
-  start=e.touches.length===1&&chart&&!drawingOwnsGesture(chart)
-    ?{id:t.identifier,x:t.clientX,y:t.clientY,t:e.timeStamp,axis:null,maxX:0,movedAt:null}:null;
-},{passive:true,capture:true});
-element.addEventListener('touchmove',e=>{
-  if(!start)return;
-  if(e.touches.length!==1||e.touches[0].identifier!==start.id||drawingOwnsGesture(chart)){start=null;return}
-  trackPageTouch(start,e.touches[0],e.timeStamp);
-},{passive:true,capture:true});
-element.addEventListener('touchcancel',()=>{
-  if(current?.viewportProbe&&start)post('pageSwipeProbe',{symbol:current.symbol,reason:'cancel'});
-  start=null;
-},{passive:true,capture:true});
-element.addEventListener('touchend',e=>{
-  const a=start;start=null;
-  if(!a||e.touches.length||!chart||drawingOwnsGesture(chart))return;
-  const touch=Array.from(e.changedTouches).find(t=>t.identifier===a.id);
-  if(!touch)return;
-  // Input event timestamps, not callback execution time, define the gesture.
-  // A busy WebKit main thread may dispatch touchend later than it occurred.
-  const dy=trackPageTouch(a,touch,e.timeStamp),elapsed=e.timeStamp-a.t;
-  const accepted=a.axis==='vertical'&&(!current?.immersiveNavigation||a.movedAt<250)&&elapsed>=0&&elapsed<700&&Math.abs(dy)>=100&&Math.abs(dy)>a.maxX*2.5;
-  if(current?.viewportProbe)post('pageSwipeProbe',{symbol:current.symbol,accepted,elapsed,dy,maxX:a.maxX,axis:a.axis,movedAt:a.movedAt});
-  if(accepted)post('swipe',{direction:dy<0?1:-1});
-},{passive:true,capture:true});
-// Native UIKit owns back navigation. Buffer only tiny, quick horizontal
-// touch motion in browse mode; once past 12px forward normal renderer events.
-// Pinch, held crosshair, vertical motion and drawing input are not buffered.
-let panContact=null,panPointers=new Set();
-element.addEventListener('pointerdown',e=>{
-  if(!current?.immersiveNavigation||e.pointerType!=='touch')return;
-  panPointers.add(e.pointerId);
-  if(panPointers.size!==1||drawingOwnsGesture(chart)||e.target?.tagName!=='CANVAS'||e.target.style.touchAction!=='none'){
-    panContact=null;return;
-  }
-  panContact={id:e.pointerId,x:e.clientX,y:e.clientY,t:performance.now()};
-},{capture:true});
-element.addEventListener('pointermove',e=>{
-  const a=panContact;
-  if(!a||e.pointerId!==a.id)return;
-  const dx=Math.abs(e.clientX-a.x),dy=Math.abs(e.clientY-a.y);
-  if(panPointers.size!==1||drawingOwnsGesture(chart)||performance.now()-a.t>=250||dx>=12||dy>=dx){
-    panContact=null;return;
-  }
-  e.preventDefault();e.stopImmediatePropagation();
-},{capture:true});
-function finishPanContact(e){
-  if(e.pointerType!=='touch')return;
-  panPointers.delete(e.pointerId);
-  if(panContact?.id===e.pointerId)panContact=null;
-}
-element.addEventListener('pointerup',finishPanContact,{capture:true});
-element.addEventListener('pointercancel',finishPanContact,{capture:true});
-window.addEventListener('blur',()=>{panContact=null;panPointers.clear()});
+// Chart navigation is button-only. Do not intercept horizontal movement
+// or emit contract-page / back gestures from the chart.
 // Immersive held vertical drag. Use the public pane control surface; no
 // vendor patch, indicator rebuild, new chart, or data/price scale mutation.
 const paneHoldMS=250,paneMoveSlop=12,paneMinHeight=40;
@@ -796,7 +731,7 @@ element.addEventListener('pointermove',e=>{
       // First meaningful motion irrevocably belongs to the normal renderer.
       paneContact=null;return;
     }
-    a.locked=true;start=null;
+    a.locked=true;
     // End the renderer's pending pan/crosshair once, then retain this pointer
     // for the host resize. Real multi-touch before this decision stays native.
     paneCancelling=true;
@@ -828,5 +763,5 @@ function finishPanePointer(e){
 }
 element.addEventListener('pointerup',finishPanePointer,{capture:true});
 element.addEventListener('pointercancel',finishPanePointer,{capture:true});
-window.addEventListener('blur',()=>{paneContact=null;panePointers.clear();start=null});
+window.addEventListener('blur',()=>{paneContact=null;panePointers.clear()});
 window.addEventListener('unhandledrejection',e=>post('error',{message:String(e.reason)}));

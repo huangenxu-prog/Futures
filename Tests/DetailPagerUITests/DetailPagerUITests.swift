@@ -196,24 +196,11 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:ready,object:nil)],timeout:8),.completed)
         let viewport = element("detail.viewport")
         XCTAssertTrue(viewport.exists)
-        print("EDGE_BEFORE frame=\(viewport.frame) trace=\(String(describing:viewport.value))")
-        // Preserve the original exact gesture and assertion. Never log in
-        // or send an order. Capture the native recognizer state on failure.
+        // A full edge swipe after modal dismissal must NOT pop detail.
         drag(0.01, 0.45, to: 0.65, 0.45)
-        let returned = app.buttons["切换行情列表"].waitForExistence(timeout: 8)
-        if !returned {
-            print("EDGE_AFTER viewport=\(viewport.exists) trace=\(viewport.exists ? String(describing:viewport.value) : "missing")")
-            let screenshot = XCTAttachment(screenshot:app.screenshot())
-            screenshot.name = "Edge return after modal dismissal"
-            screenshot.lifetime = .keepAlways
-            add(screenshot)
-            let hierarchy = app.debugDescription
-            print(hierarchy)
-            let attachment = XCTAttachment(string:hierarchy)
-            attachment.lifetime = .keepAlways
-            add(attachment)
-        }
-        XCTAssertTrue(returned, "Original edge gesture after dismissing all sheets must return")
+        XCTAssertTrue(title.exists && title.isHittable)
+        app.buttons["detail.toolbar.back"].tap()
+        XCTAssertTrue(app.buttons["切换行情列表"].waitForExistence(timeout: 8), "Explicit back still returns after modal dismissal")
     }
 
     func testImmersiveNativeReturnAndBadge() throws {
@@ -227,7 +214,7 @@ final class DetailPagerUITests: XCTestCase {
         let title = app.buttons["detail.contract.CZCE.SR"]
         requireDetailTitle("CZCE.SR")
         let viewport = element("detail.viewport")
-        func assertSingleBackOwner() {
+        func assertSystemPopDisabled() {
             let policy = NSPredicate { _, _ in
                 guard let value = viewport.value as? String else { return false }
                 return value.contains("nav=present") &&
@@ -237,7 +224,7 @@ final class DetailPagerUITests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: policy, object: nil)], timeout: 8), .completed,
                            "Ancestor navigation must not compete with the detail edge recognizer")
         }
-        assertSingleBackOwner()
+        assertSystemPopDisabled()
         // The real rendered range must change as well as the page surviving.
         // Cover ordinary two-finger zoom before selecting any drawing tool.
         for scale: CGFloat in [2.0, 0.5, 2.0, 0.5] {
@@ -267,15 +254,16 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(title.exists, "Near-edge chart pan must not return")
         drag(0.65, 0.45, to: 0.08, 0.45)
         XCTAssertTrue(title.exists, "Leftward chart pan must not return")
-        // A physical screen-edge gesture, rather than the old widened
-        // custom activation strip, is the native navigation contract.
+        // No physical edge gesture or vertical chart swipe may navigate.
         drag(0.01, 0.45, to: 0.06, 0.45)
         XCTAssertTrue(title.exists, "Short edge movement must not return")
-        drag(0.01, 0.45, to: 0.35, 0.45)
-        XCTAssertTrue(row.waitForExistence(timeout: 8), "Native edge pan must return from chart")
-        row.tap()
-        requireDetailTitle("CZCE.SR")
-        assertSingleBackOwner()
+        drag(0.01, 0.45, to: 0.65, 0.45)
+        XCTAssertTrue(title.exists && title.isHittable, "Full edge swipe must not return")
+        drag(0.50, 0.79, to: 0.50, 0.40)
+        XCTAssertTrue(title.exists && title.isHittable, "Upward swipe must not change contract")
+        drag(0.50, 0.30, to: 0.50, 0.70)
+        XCTAssertTrue(title.exists && title.isHittable, "Downward swipe must not change contract")
+        assertSystemPopDisabled()
         let back = app.buttons["detail.contract.CZCE.SR"]
         XCTAssertTrue(back.waitForExistence(timeout: 8))
         back.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
@@ -550,8 +538,10 @@ final class DetailPagerUITests: XCTestCase {
         drag(0.50,0.55,to:0.50,0.48)
         onPage(0)
         drag(0.50,0.79,to:0.50,0.40)
-        onPage(1)
+        onPage(0)
         drag(0.50,0.30,to:0.50,0.70)
+        onPage(0)
+        drag(0.01,0.45,to:0.65,0.45)
         onPage(0)
     }
 
@@ -559,25 +549,13 @@ final class DetailPagerUITests: XCTestCase {
         launch(light: false)
         enter(0)
         verify(0)
-        XCTAssertEqual(element("detail.viewport").value as? String, "pages=3")
-        drag(0.50, 0.41, to: 0.50, 0.79)
-        verify(0)
+        XCTAssertEqual(element("detail.viewport").value as? String, "pages=1")
+        // Exercise repeated up/down swipes; all must stay on the chosen
+        // instrument. Preserve real-chart verification and stress coverage.
         for step in 0..<32 {
-            let index = [1, 2, 1, 0][step % 4]
-            // A .fast XCTest drag over 0.60 screen height at 750pt/s
-            // can exceed the product's explicit 700ms quick-swipe limit.
-            // Use the same deliberate quick gesture proven by the separate
-            // paging test; retain all 32 transitions and endpoint checks.
-            if step % 4 < 2 { drag(0.50, 0.79, to: 0.50, 0.40) }
+            if step % 2 == 0 { drag(0.50, 0.79, to: 0.50, 0.40) }
             else { drag(0.50, 0.30, to: 0.50, 0.70) }
-            if !app.buttons["detail.contract." + ids[index]].exists {
-                print("PAGER TRACE step=\(step) expected=\(ids[index])", element("detail.viewport").value ?? "", app.debugDescription)
-            }
-            verify(index)
-            if step == 1 {
-                drag(0.50, 0.79, to: 0.50, 0.40)
-                verify(2)
-            }
+            verify(0)
         }
         let before = try visibleMinutes()
         element("detail.viewport").pinch(withScale: 3, velocity: 1)
@@ -604,15 +582,18 @@ final class DetailPagerUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: labelFrame.midX - app.frame.minX, dy: labelFrame.midY - app.frame.minY)).tap()
         XCTAssertTrue(fiveMinutes.isSelected)
-        // Selecting a period replaces the chart host. Verify the real new
-        // viewport before sending another gesture, as in the 32-turn loop.
+        // A new period must still support chart input, not page turns.
         verify(0)
-        for (index, forwards) in [(1, true), (0, false)] {
+        for forwards in [true, false] {
             if forwards { drag(0.50, 0.79, to: 0.50, 0.40) }
             else { drag(0.50, 0.30, to: 0.50, 0.70) }
-            verify(index)
+            verify(0)
             XCTAssertTrue(fiveMinutes.isSelected)
         }
+        app.buttons["detail.back"].tap()
+        XCTAssertTrue(app.cells.element(boundBy: 1).waitForExistence(timeout: 8))
+        enter(1)
+        verify(1)
     }
 
     func testPinnedDeliveryRealtimeQuote() {

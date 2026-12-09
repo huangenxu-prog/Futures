@@ -7,7 +7,6 @@ struct InstrumentDetailView: View {
     private var backgroundStyle = MarketBackgroundStyle()
     let instrument: FuturesInstrument
     let selectedContract: MarketDataService.ContractQuote?
-    private let pages: [FuturesInstrument]
     @State private var period = "15分"
     @AppStorage(QihuiInterfaceStyle.key) private var interfaceStyle = QihuiInterfaceStyle.defaultValue
     private var immersive: Bool { QihuiInterfaceStyle.isImmersive(interfaceStyle) }
@@ -22,22 +21,19 @@ struct InstrumentDetailView: View {
     init(instrument: FuturesInstrument, selectedContract: MarketDataService.ContractQuote? = nil, sequence: [FuturesInstrument] = []) {
         self.instrument = instrument
         self.selectedContract = selectedContract
-        var seen = Set<String>()
-        let unique = sequence.filter { seen.insert($0.id).inserted }
-        pages = seen.contains(instrument.id) ? unique : [instrument]
+        // Keep the caller's sequence parameter for source compatibility.
+        // Detail is now a single selected instrument, not a swipe pager.
     }
 
     var body: some View {
-        DetailPager(pages: pages, initial: instrument, period: period,
-                    revision: .init(period: period, identities: contracts.mapValues(\.identity), catalog: catalog,
-                                    phase: phase, immersive: immersive, themeRevision: themeRevision, colorScheme: colorScheme),
-                    backAction: immersive ? { dismiss() } : nil) { item, active, turnPage in
-            AnyView(InstrumentDetailPage(instrument: item,
-                selectedContract: item.id == instrument.id ? selectedContract : nil,
-                period: $period, isActive: active, turnPage: turnPage, goBack: { dismiss() }, immersive: immersive)
+        DetailPager(revision: .init(period: period, identities: contracts.mapValues(\.identity), catalog: catalog,
+                                    phase: phase, immersive: immersive, themeRevision: themeRevision, colorScheme: colorScheme)) {
+            AnyView(InstrumentDetailPage(instrument: instrument,
+                selectedContract: selectedContract,
+                period: $period, isActive: true, goBack: { dismiss() }, immersive: immersive)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("detail.page." + item.id)
+                .accessibilityIdentifier("detail.page." + instrument.id)
                 .environment(\.mainContracts, contracts)
                 .environment(\.futuresCatalog, catalog)
                 .environment(\.scenePhase, phase)
@@ -52,11 +48,9 @@ struct InstrumentDetailView: View {
     }
 }
 
-// Scope navigation gesture ownership to the existing detail controller.
-// UIKit's iOS 26 content-pop recognizer covers the entire chart, even
-// though our own navigation gesture only accepts the screen edge.
+// Detail navigation is button-only. Scope system pop suppression to this
+// controller's lifetime; do not modify the rest of the navigation stack.
 private final class DetailPageController: UIPageViewController {
-    var ownsEdgeReturn = false
     private var active = false
     private weak var scopedNavigation: UINavigationController?
     private var savedGestures: [(recognizer: UIGestureRecognizer, enabled: Bool)] = []
@@ -91,9 +85,7 @@ private final class DetailPageController: UIPageViewController {
         if #available(iOS 26.0, *) {
             suppress(nav.interactiveContentPopGestureRecognizer)
         }
-        if ownsEdgeReturn {
-            suppress(nav.interactivePopGestureRecognizer)
-        }
+        suppress(nav.interactivePopGestureRecognizer)
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-nav-pop-diagnostics") {
             func status(_ gesture: UIGestureRecognizer?) -> String {
@@ -143,57 +135,32 @@ private struct DetailPager: UIViewControllerRepresentable {
         let themeRevision: Int
         let colorScheme: ColorScheme
     }
-    let pages: [FuturesInstrument]
-    let initial: FuturesInstrument
-    // Invalidate hosted roots when the shared selection changes.
-    let period: String
     let revision: Revision
-    let backAction: (() -> Void)?
-    let content: (FuturesInstrument, Bool, @escaping (Int) -> Void) -> AnyView
+    let content: () -> AnyView
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIViewController(context: Context) -> UIPageViewController {
+        // Preserve the existing safe-area and chart layout, but mount one
+        // host only. No custom pan/edge recognizers, no adjacent hosts and
+        // no page data source means no user-driven page transitions.
         let pager = DetailPageController(transitionStyle: .scroll, navigationOrientation: .vertical)
-        pager.ownsEdgeReturn = backAction != nil
         pager.view.clipsToBounds = true
         pager.view.accessibilityIdentifier = "detail.viewport"
         for scroll in pager.view.subviews.compactMap({ $0 as? UIScrollView }) {
             scroll.contentInsetAdjustmentBehavior = .never
-            scroll.panGestureRecognizer.maximumNumberOfTouches = 1
-            scroll.isDirectionalLockEnabled = true
-            // Disable the ungated system scroll pan; programmatic animated
-            // page turns still use the existing UIPageViewController.
             scroll.alwaysBounceVertical = false
             scroll.panGestureRecognizer.isEnabled = false
+            scroll.isScrollEnabled = false
         }
-        let coordinator = context.coordinator
-        if pages.count > 1 {
-            let drag = UIPanGestureRecognizer(target: coordinator, action: #selector(Coordinator.trackPageDrag(_:)))
-            drag.maximumNumberOfTouches = 1
-            drag.cancelsTouchesInView = false
-            drag.delegate = coordinator
-            pager.view.addGestureRecognizer(drag)
-        }
-        if backAction != nil {
-            let back = UIScreenEdgePanGestureRecognizer(target: coordinator, action: #selector(Coordinator.edgeBack(_:)))
-            back.edges = .left
-            back.minimumNumberOfTouches = 1
-            back.maximumNumberOfTouches = 1
-            back.cancelsTouchesInView = true
-            back.delaysTouchesBegan = false
-            back.delegate = coordinator
-            pager.view.addGestureRecognizer(back)
-        }
-        coordinator.pager = pager
-        // nil dataSource disables UIKit's uncontrolled interactive paging.
-        // The coordinator still owns adjacent pages and animated turns.
+        let host = UIHostingController(rootView: content())
+        host.safeAreaRegions = []
+        host.view.backgroundColor = .clear
+        context.coordinator.host = host
         pager.dataSource = nil
-        pager.delegate = coordinator
-        pager.setViewControllers([coordinator.host(for: initial)], direction: .forward, animated: false)
-        coordinator.keepNeighbors()
+        pager.setViewControllers([host], direction: .forward, animated: false)
         #if DEBUG
-        pager.view.accessibilityValue = "pages=" + String(pages.count)
+        pager.view.accessibilityValue = "pages=1"
         #endif
         return pager
     }
@@ -201,247 +168,22 @@ private struct DetailPager: UIViewControllerRepresentable {
     func updateUIViewController(_ pager: UIPageViewController, context: Context) {
         let previous = context.coordinator.parent.revision
         context.coordinator.parent = self
-        // Retain the latest closure for a page transition, but avoid resetting
-        // all three hosting controllers on an unrelated quote tick.
+        (pager as? DetailPageController)?.enforceNavigationPolicy()
+        // Preserve the active host and avoid root refresh on ordinary ticks.
         if previous != revision {
-            (pager as? DetailPageController)?.enforceNavigationPolicy()
-            context.coordinator.refresh()
+            context.coordinator.host?.rootView = content()
         }
     }
 
     static func dismantleUIViewController(_ pager: UIPageViewController, coordinator: Coordinator) {
         (pager as? DetailPageController)?.releaseNavigationPolicy()
+        coordinator.host = nil
     }
 
-    @MainActor final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate, UIGestureRecognizerDelegate {
+    @MainActor final class Coordinator {
         var parent: DetailPager
-        weak var pager: UIPageViewController?
-        private var transitioning = false
-        private let diagnosticDrag = UUID()
-        private let diagnosticTransition = UUID()
-        private var dragOrigin: String?
-        private var dragMaxHorizontal: CGFloat = 0
-        var activeID: String
-        private var hosts: [String: UIHostingController<AnyView>] = [:]
-
-        init(_ parent: DetailPager) {
-            self.parent = parent
-            activeID = parent.initial.id
-        }
-
-        // Simulator-only trace, enabled solely by the failing regression.
-        // Never changes gesture decisions or runs in the release build.
-        #if DEBUG
-        private func edgeTrace(_ message: @autoclosure () -> String) {
-            if ProcessInfo.processInfo.arguments.contains("-edge-return-diagnostics") {
-                let value = message()
-                print("EDGE_RETURN " + value)
-                let view = pager?.view
-                view?.accessibilityValue = (view?.accessibilityValue ?? "") + " | " + value
-            }
-        }
-        #endif
-
-        @objc func edgeBack(_ gesture: UIScreenEdgePanGestureRecognizer) {
-            let movement = gesture.translation(in: gesture.view)
-            #if DEBUG
-            if gesture.state == .ended || gesture.state == .cancelled || gesture.state == .failed {
-                edgeTrace("end state=\(gesture.state.rawValue) dx=\(movement.x) dy=\(movement.y)")
-            }
-            #endif
-            if gesture.state == .ended, movement.x >= 40, movement.x > abs(movement.y) * 1.5 {
-                #if DEBUG
-                edgeTrace("dismiss")
-                #endif
-                parent.backAction?()
-            }
-        }
-
-        func host(for item: FuturesInstrument) -> UIHostingController<AnyView> {
-            if let existing = hosts[item.id] { return existing }
-            let started = DevicePerformanceCapture.shared.beginTiming()
-            defer { DevicePerformanceCapture.shared.endTiming("pager_host_create", started, detail: "page=\(item.id)") }
-            let host = UIHostingController(rootView: root(for: item))
-            host.safeAreaRegions = []
-            host.view.backgroundColor = .clear
-            host.view.accessibilityElementsHidden = item.id != activeID
-            hosts[item.id] = host
-            return host
-        }
-
-        private func root(for item: FuturesInstrument) -> AnyView {
-            parent.content(item, item.id == activeID) { [weak self] offset in
-                self?.turnPage(from: item.id, offset: offset)
-            }
-        }
-
-        // Chart gestures are owned by the WebKit bridge; the native
-        // recognizer handles the rest of the page, never the same touch.
-        private func turnPage(from id: String, offset: Int) {
-            #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("-detail-pager-ui-test") {
-                print("PAGE_TURN_REQUEST from=\(id) active=\(activeID) offset=\(offset) transitioning=\(transitioning)")
-            }
-            #endif
-            guard !transitioning, id == activeID, let pager, let visible = pager.viewControllers?.first,
-                  let next = neighbor(of: visible, offset: offset) else { return }
-            transitioning = true
-            DevicePerformanceCapture.shared.beginSwipe(diagnosticTransition, kind: "programmatic")
-            pager.setViewControllers([next], direction: offset > 0 ? .forward : .reverse, animated: true) { [weak self] _ in
-                self?.finishTransition()
-            }
-        }
-
-        // Reserve native navigation only for a touch that starts at the left edge.
-        // All other chart contacts remain in WebKit, including vertical paging.
-        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            #if DEBUG
-            if gesture is UIScreenEdgePanGestureRecognizer, let window = gesture.view?.window {
-                edgeTrace("touch x=\(touch.location(in: window).x - window.bounds.minX) transitioning=\(transitioning)")
-            }
-            #endif
-            guard !transitioning else { return false }
-            if gesture is UIScreenEdgePanGestureRecognizer {
-                // UIKit determines the screen-edge activation area. Do not
-                // reserve a custom strip of the chart for navigation.
-                guard gesture.view?.window != nil else { return false }
-                var hit = touch.view
-                while let view = hit {
-                    if let chart = view as? QihuiVelaWebView, chart.drawingOwnsInput {
-                        #if DEBUG
-                        edgeTrace("drawing owns input")
-                        #endif
-                        return false
-                    }
-                    hit = view.superview
-                }
-                #if DEBUG
-                edgeTrace("accepted")
-                #endif
-                return true
-            }
-            var hit = touch.view
-            while let view = hit {
-                if view is WKWebView { return false }
-                hit = view.superview
-            }
-            return true
-        }
-
-        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
-            guard !transitioning, let pan = gesture as? UIPanGestureRecognizer else { return false }
-            let delta = pan.translation(in: pan.view)
-            let v = pan.velocity(in: pan.view)
-            let direction = max(abs(delta.x),abs(delta.y)) >= 12 ? delta : v
-            if gesture is UIScreenEdgePanGestureRecognizer {
-                // The system recognizer owns edge detection and timing.
-                // Keep the existing direction and completion safeguards.
-                let accepted = direction.x > abs(direction.y) * 1.5
-                #if DEBUG
-                edgeTrace("begin dx=\(direction.x) dy=\(direction.y) accepted=\(accepted)")
-                #endif
-                return accepted
-            }
-            return abs(direction.y) > abs(direction.x) * 2.5
-        }
-
-        // Descendant pans must yield to the native edge recognizer; no global
-        // failure dependency on pinch, long press, taps or unrelated views.
-        func gestureRecognizer(_ gesture: UIGestureRecognizer,
-                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            guard gesture is UIScreenEdgePanGestureRecognizer, other is UIPanGestureRecognizer,
-                  let root = gesture.view, let child = other.view else { return false }
-            return child === root || child.isDescendant(of: root)
-        }
-
-        func gestureRecognizer(_ gesture: UIGestureRecognizer,
-                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-            if gesture is UIScreenEdgePanGestureRecognizer || other is UIScreenEdgePanGestureRecognizer { return false }
-            return other.view is UIScrollView
-        }
-
-        @objc func trackPageDrag(_ pan: UIPanGestureRecognizer) {
-            let delta = pan.translation(in: pan.view)
-            switch pan.state {
-            case .began:
-                DevicePerformanceCapture.shared.beginSwipe(diagnosticDrag, kind: "drag")
-                dragOrigin = activeID
-                dragMaxHorizontal = abs(delta.x)
-            case .changed:
-                dragMaxHorizontal = max(dragMaxHorizontal, abs(delta.x))
-            case .ended:
-                DevicePerformanceCapture.shared.endSwipe(diagnosticDrag, kind: "drag")
-                defer { dragOrigin = nil; dragMaxHorizontal = 0 }
-                let horizontal = max(dragMaxHorizontal, abs(delta.x))
-                guard let id = dragOrigin, abs(delta.y) >= 100,
-                      abs(delta.y) > horizontal * 2.5 else { return }
-                turnPage(from: id, offset: delta.y < 0 ? 1 : -1)
-            case .failed, .cancelled:
-                DevicePerformanceCapture.shared.endSwipe(diagnosticDrag, kind: "drag_cancelled")
-                dragOrigin = nil
-                dragMaxHorizontal = 0
-            default: break
-            }
-        }
-
-        private func finishTransition() {
-            transitioning = false
-            guard let visible = pager?.viewControllers?.first,
-                  let id = hosts.first(where: { $0.value === visible })?.key else {
-                DevicePerformanceCapture.shared.endSwipe(diagnosticTransition, kind: "transition_no_visible")
-                return
-            }
-            activeID = id
-            #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("-detail-pager-ui-test") { print("PAGE_TURN_DONE active=\(id)") }
-            #endif
-            refresh()
-            keepNeighbors()
-            DevicePerformanceCapture.shared.endSwipe(diagnosticTransition, kind: "transition")
-        }
-
-        func keepNeighbors() {
-            guard let center = parent.pages.firstIndex(where: { $0.id == activeID }) else { return }
-            let neighbors = parent.pages[max(0, center - 1)...min(parent.pages.count - 1, center + 1)]
-            let ids = Set(neighbors.map(\.id))
-            hosts = hosts.filter { ids.contains($0.key) }
-            for item in neighbors { _ = host(for: item) }
-        }
-
-        func refresh() {
-            let started = DevicePerformanceCapture.shared.beginTiming()
-            defer { DevicePerformanceCapture.shared.endTiming("pager_refresh", started, detail: "hosts=\(hosts.count) transitioning=\(transitioning)") }
-            for (id, host) in hosts {
-                guard let item = parent.pages.first(where: { $0.id == id }) else { continue }
-                host.rootView = root(for: item)
-                host.view.accessibilityElementsHidden = id != activeID
-            }
-        }
-
-        private func neighbor(of controller: UIViewController, offset: Int) -> UIViewController? {
-            guard let id = hosts.first(where: { $0.value === controller })?.key,
-                  let index = parent.pages.firstIndex(where: { $0.id == id }),
-                  parent.pages.indices.contains(index + offset) else { return nil }
-            return host(for: parent.pages[index + offset])
-        }
-
-        func pageViewController(_ pager: UIPageViewController, viewControllerBefore controller: UIViewController) -> UIViewController? {
-            neighbor(of: controller, offset: -1)
-        }
-
-        func pageViewController(_ pager: UIPageViewController, viewControllerAfter controller: UIViewController) -> UIViewController? {
-            neighbor(of: controller, offset: 1)
-        }
-
-        func pageViewController(_ pager: UIPageViewController, willTransitionTo pendingViewControllers: [UIViewController]) {
-            transitioning = true
-            DevicePerformanceCapture.shared.beginSwipe(diagnosticTransition, kind: "native")
-        }
-
-        func pageViewController(_ pager: UIPageViewController, didFinishAnimating finished: Bool,
-                                previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
-            finishTransition()
-        }
+        var host: UIHostingController<AnyView>?
+        init(_ parent: DetailPager) { self.parent = parent }
     }
 }
 
@@ -460,14 +202,12 @@ private struct InstrumentDetailPage: View {
     @State private var showChartIndicatorSettings = false
     private let instrument: FuturesInstrument
     private let isActive: Bool
-    let turnPage: (Int) -> Void
     let goBack: () -> Void
     @Binding private var period: String
     @State private var selectedContract: MarketDataService.ContractQuote?
 
-    init(instrument: FuturesInstrument, selectedContract: MarketDataService.ContractQuote?, period: Binding<String>, isActive: Bool, turnPage: @escaping (Int) -> Void, goBack: @escaping () -> Void, immersive: Bool) {
+    init(instrument: FuturesInstrument, selectedContract: MarketDataService.ContractQuote?, period: Binding<String>, isActive: Bool, goBack: @escaping () -> Void, immersive: Bool) {
         self.instrument = instrument
-        self.turnPage = turnPage
         self.goBack = goBack
         self.immersive = immersive
         self.isActive = isActive
@@ -549,7 +289,7 @@ private struct InstrumentDetailPage: View {
                         previousSettlement: selectedContract == nil ? quote?.settlement : selectedContract?.settlement,
                         showingIndicatorSettings: $showChartIndicatorSettings,
                         selectedCandleTime: $selectedCandleTime,
-                        onVerticalSwipe: turnPage, isInteractive: isActive,
+                        isInteractive: isActive,
                         immersiveControls: immersive ? immersiveControls : nil
                     )
                     .id(chartKey)

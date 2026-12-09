@@ -74,9 +74,9 @@ const wait=()=>new Promise(r=>setImmediate(r));
  release();await application;readyGate=null;
  assert.equal(applied,true);
  assert.equal(builds,1);assert.equal(chart.rows.length,2);assert.equal(chart.options.drawings.toolbar,true);
- // Use the pinned Vela public animation contract: no release momentum in
- // the live detail chart; programmatic scrolling and default zoom survive.
- assert.equal(chart.options.animations.pan,false);
+ // Restore the pinned Vela public release momentum and scroll easing;
+ // no navigation gesture intercepts the normal chart input.
+ assert.equal(chart.options.animations.pan,true);
  assert.equal(chart.options.animations.scroll,true);
  assert.equal(chart.options.animations.zoom,undefined);
  assert.equal(chart.options.animations.intro,false);
@@ -91,8 +91,7 @@ const wait=()=>new Promise(r=>setImmediate(r));
  await ctx.window.qihuiUpdate(p);assert.equal(chart.handles.length,0);
  manualFrames=false;
   const initialFeed=chart.feed;assert.ok(initialFeed.store);
- // Real bridge listeners: horizontal-first bends, diagonal, short vertical,
- // and pinch are rejected; deliberate vertical motion emits exactly one turn.
+ // Real bridge listeners must not request navigation for any chart gesture.
  const finger=(x,y,identifier=1)=>({clientX:x,clientY:y,identifier});
  const touch=(type,touches,changedTouches=[],timeStamp=performance.now())=>{for(const handler of touchHandlers.get(type)||[])handler({touches,changedTouches,timeStamp})};
  const countSwipes=()=>messages.filter(m=>m.type==='swipe').length;
@@ -112,22 +111,21 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(countSwipes(),initialSwipes);
  gesture([[100,220],[102,200],[108,140],[112,80]]);
  gesture([[100,80],[102,100],[108,150],[112,220]]);
- assert.equal(countSwipes(),initialSwipes+2);
- assert.deepEqual(messages.filter(m=>m.type==='swipe').slice(-2).map(m=>m.direction),[1,-1]);
+ assert.equal(countSwipes(),initialSwipes,'Both deliberate vertical directions stay on the same contract');
  chart.drawings.setTool('trendline');
  gesture([[100,220],[100,200],[100,80]]);
- assert.equal(countSwipes(),initialSwipes+2);
+ assert.equal(countSwipes(),initialSwipes);
  chart.drawings.setTool(null);chart.toolWrites=0;
- // Explicit input timestamps are authoritative even if delivery is delayed.
+ // Even deliberate or delayed input cannot request a page change.
  const base=performance.now();
  touch('touchstart',[finger(100,220)],[],base);
  touch('touchmove',[finger(100,180)],[],base+50);
  touch('touchend',[],[finger(100,80)],base+800);
- assert.equal(countSwipes(),initialSwipes+2);
+ assert.equal(countSwipes(),initialSwipes);
  touch('touchstart',[finger(100,220)],[],base+1000);
  touch('touchmove',[finger(100,180)],[],base+1050);
  touch('touchend',[],[finger(100,80)],base+1450);
- assert.equal(countSwipes(),initialSwipes+3);
+ assert.equal(countSwipes(),initialSwipes);
  vm.runInContext('detailPointerX=null',ctx);
  assert.equal(chart.config.candles.bodyVisible,true);
  assert.equal(chart.config.candles.bodyUpVisible,true);
@@ -381,7 +379,7 @@ const wait=()=>new Promise(r=>setImmediate(r));
  pager.events['viewport:changed']({from:pager.rows.at(-20).time,to:pager.rows.at(-1).time});
  pager.events['viewport:changed']({from:pager.rows[0].time,to:pager.rows[50].time});
  await wait();assert.equal(messages.filter(m=>m.type==='history').length,responded);
- // Exercise the immersive bridge state without replacing the chart; UIKit owns return.
+ // Exercise the immersive bridge state; only explicit buttons own return.
  const immersive={...pagePayload,symbol:'SHFE.rb2705',historyLimit:0,drawingPersistence:true,
    immersiveNavigation:true,drawingDocument:null,drawingCommand:null};
  await ctx.window.qihuiUpdate(immersive);
@@ -407,8 +405,8 @@ const wait=()=>new Promise(r=>setImmediate(r));
    return stopped;
  }
  pointer('pointerdown',100,200);
- assert.equal(pointer('pointermove',105,201),true,'Small horizontal movement is buffered');
- assert.equal(pointer('pointermove',113,201),false,'Pan starts at 12px');
+ assert.equal(pointer('pointermove',105,201),false,'Small horizontal movement reaches Vela without buffering');
+ assert.equal(pointer('pointermove',113,201),false,'Horizontal movement is not intercepted');
  assert.equal(pointer('pointermove',115,201),false,'Established pan stays responsive');
  pointer('pointerup',115,201);
  pointer('pointerdown',100,200);
