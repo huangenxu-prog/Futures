@@ -571,7 +571,8 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                     async with api.register_update_notify(serial) as updates:
                         await refresh()
                         async for _ in updates:
-                            await refresh()
+                            if not window.rows or not api.is_serial_ready(serial) or api.is_changing(serial):
+                                await refresh()
                 except Exception:
                     raise
             async def watch(key):
