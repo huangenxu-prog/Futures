@@ -1,3 +1,3 @@
-Owner explicitly requested a new unsigned IPA build after the latest detail layout, navigation, and account fixes.
-Source parent: f32b8c0ff4cb7c81c3575b394e6d837accb6d034
-Scope: device acceptance candidate; UI regression and Chromium history verification not yet fully passed. Preserve all existing build checks. No production deployment.
+Owner explicitly requested a new unsigned IPA build after the latest native glass action capsule and two-column indicator menu.
+Source parent: 8a8c794b621216d1565f34d14abc9a8e1f74d808
+Scope: device acceptance candidate including unified chart gestures, Vela native separator resize, two-column period/quote/indicator layouts, stable scope menu and trade theme/header corrections. WebKit numerical passed; Chromium cancelled; latest simulator regression pending. Preserve every existing build check. No production deployment.
