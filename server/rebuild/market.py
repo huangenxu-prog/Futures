@@ -1220,37 +1220,37 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
                      delta: bool = False,
                      key=Depends(stream_ready)):
         # Native routing encodes ServerSentEvent, pings and cancels on disconnect.
-        last = None
+        last_rows = None
+        last_meta = None
         while True:
             event = store.events[key]
             rows = store.rows.get(key)
             if not rows:
                 return
             prepare_started = time.monotonic()
-            current = rows[-count:]
-            data = payload(symbol, period, current)
+            current = tuple(rows[-count:])
+            meta = {"symbol": symbol, "period": period}
             if period == 60:
-                data.update(intraday_session(current))
+                meta.update(intraday_session(current))
             if intraday:
                 averages = store.averages.get(key, {})
-                data["averages"] = [averages.get(row["time"]) for row in current]
-            if data != last:
-                # Opt-in, backward-compatible tail frames. Never omit a
-                # historical correction, a new candle, or an intraday average.
-                # Every connection starts with an authoritative full window.
-                wire = data
-                if (delta and not intraday and last is not None
-                        and len(current) == len(last["bars"])
-                        and current[-1]["time"] == last["bars"][-1]["time"]
-                        and current[:-1] == tuple(last["bars"][:-1])
-                        and current[-1] != last["bars"][-1]
-                        and {k:v for k,v in data.items() if k!="bars"} ==
-                            {k:v for k,v in last.items() if k!="bars"}):
-                    wire = {k:v for k,v in data.items() if k!="bars"}
-                    wire["bar"] = current[-1]
+                meta["averages"] = [averages.get(row["time"]) for row in current]
+            if current != last_rows or meta != last_meta:
+                # Compare immutable snapshots directly. Only full frames need
+                # a JSON array; tail updates never build and discard one.
+                # A correction, rollover, or metadata change remains a full frame.
+                if (delta and not intraday and last_rows is not None
+                        and len(current) == len(last_rows)
+                        and current[-1]["time"] == last_rows[-1]["time"]
+                        and current[:-1] == last_rows[:-1]
+                        and current[-1] != last_rows[-1]
+                        and meta == last_meta):
+                    wire = dict(meta, bar=current[-1])
+                else:
+                    wire = dict(meta, bars=list(current))
                 store.timings.observe("sse_prepare", time.monotonic() - prepare_started)
                 yield ServerSentEvent(data=wire)
-                last = data
+                last_rows, last_meta = current, meta
             await event.wait()
 
     return app

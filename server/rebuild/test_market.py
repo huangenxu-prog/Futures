@@ -357,6 +357,66 @@ def test_native_sse_wire_format(tmp_path):
     asyncio.run(run(False))
     asyncio.run(run(True))
 
+def test_sse_minute_metadata_and_average_updates(tmp_path):
+    import httpx
+    import json
+    from datetime import datetime, timezone, timedelta
+    from market import intraday_session
+
+    async def run(intraday):
+        key=(KEY[0],60)
+        app=create_app(Config((key,),ACCESS,Path("unused"),tmp_path/"unused"),
+                       start_feed=False)
+        store=app.state.snapshots
+        tz=timezone(timedelta(hours=8))
+        stamps=[int(datetime.fromisoformat(s).replace(tzinfo=tz).timestamp()) for s in
+                ("2026-11-20T14:59","2026-11-20T21:00","2026-11-20T21:01")]
+        first=tuple(bar(ts) for ts in stamps)
+        tail=first[:-1]+(dict(first[-1],close=1.5),)
+        rolled=tail+(bar(stamps[-1]+60),)
+        store.publish(key,first)
+        store.publish_averages(key,{stamps[-1]:1.0})
+        sent=0
+        async def wrapped(scope,receive,send):
+            async def observe(message):
+                nonlocal sent
+                await send(message)
+                if message["type"]=="http.response.body" and b"data:" in message.get("body",b""):
+                    sent+=1
+                    if sent==1:
+                        store.publish(key,tail)
+                    elif sent==2 and intraday:
+                        store.publish_averages(key,{stamps[-1]:1.5})
+                    elif sent==(3 if intraday else 2):
+                        store.publish(key,rolled)
+                    else:
+                        store.invalidate(key)
+            await app(scope,receive,observe)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=wrapped),
+                                     base_url="http://fixture") as client:
+            response=await asyncio.wait_for(client.get(
+                "/v1/stream/klines?symbol="+key[0]+"&period=60&count=3&delta=true"
+                +("&intraday=true" if intraday else ""),headers=HEADERS),timeout=5)
+        assert response.status_code==200
+        frames=[json.loads(line[5:]) for line in response.text.splitlines() if line.startswith("data:")]
+        assert len(frames)==(4 if intraday else 3)
+        assert frames[0]["bars"]==list(first)
+        assert frames[-1]["bars"]==list(rolled[-3:])
+        for frame in frames[:-1]:
+            assert all(frame[k]==v for k,v in intraday_session(first).items())
+        assert all(frames[-1][k]==v for k,v in intraday_session(rolled[-3:]).items())
+        if intraday:
+            assert frames[1]["bars"]==list(tail)
+            assert frames[2]["bars"]==list(tail)
+            assert frames[2]["averages"]==[None,None,1.5]
+        else:
+            assert frames[1]["bar"]==tail[-1]
+            assert "bars" not in frames[1]
+
+    asyncio.run(run(False))
+    asyncio.run(run(True))
+
+
 def test_board_structure_events_do_not_follow_market_ticks():
     from quotes import QuoteBoard
     from catalog import Catalog
