@@ -173,9 +173,9 @@ struct ChartDisplaySettings: Codable, Equatable {
             return fixture
         }
         guard let data = UserDefaults.standard.data(forKey: key),
-              let value = try? JSONDecoder().decode(Self.self, from: data),
-              value.isValid else { return Self() }
+              let value = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
         let migrated = value.withoutLegacyFormulas()
+        guard migrated.isValid else { return Self() }
         // Unknown retired indicator kinds are ignored by the decoder. Persist
         // the cleaned preferences while keeping all surviving user settings.
         let retiredKind = (try? JSONSerialization.jsonObject(with:data) as? [String:Any]).map { raw in
@@ -223,8 +223,8 @@ struct ChartDisplaySettings: Codable, Equatable {
     }
 
     var isValid: Bool {
-        let periods = [sma, emaFast, emaSlow, wma, bollPeriod, volumeMA,
-                       macdFast, macdSlow, macdSignal, rsi, kdjPeriod, kdjK, kdjD, atrPeriod]
+        let periods = [sma, emaFast, emaSlow, wma, bollPeriod,
+                       macdFast, macdSlow, macdSignal, rsi, atrPeriod]
         let extraPeriods = [adxDILength, adxSmoothing, rocPeriod]
         let extraValid = extraPeriods.allSatisfy { (1...500).contains($0) }
             && adxThreshold.isFinite && (0...100).contains(adxThreshold)

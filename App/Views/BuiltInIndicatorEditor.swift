@@ -19,8 +19,7 @@ struct BuiltInIndicatorEditor:View {
                     VStack(spacing:0) {
                         HStack(spacing:8) {
                             Text("显示").frame(width:34)
-                            Text(type == .dma ? "权重":"周期").frame(maxWidth:.infinity)
-                            if type == .smoothSMA { Text("M").frame(width:30) }
+                            Text("周期").frame(maxWidth:.infinity)
                             Text("颜色").frame(width:34)
                             Color.clear.frame(width:24,height:1)
                         }.font(.caption).foregroundStyle(MarketPalette.muted).padding(.vertical,10)
@@ -53,16 +52,10 @@ struct BuiltInIndicatorEditor:View {
         }
     }
     private func add(_ type:MovingAverageType) {
-        if type == .dma {
-            let used=Set(draft.additionalAverages.filter{$0.type==type}.map(\.dynamicAlpha))
-            if let a=(1...99).map({Double($0)/100}).first(where:{!used.contains($0)}) {
-                draft.additionalAverages.append(AdditionalMovingAverage(type:type,period:20,alpha:a))
-            }
-        } else {
-            let used=Set(draft.additionalAverages.filter{$0.type==type}.map(\.period))
-            if let p=([5,10,20,30,50,60,100,120,200]+Array(2...500)).first(where:{!used.contains($0)}) {
-                draft.additionalAverages.append(AdditionalMovingAverage(type:type,period:p))
-            }
+        guard MovingAverageType.allCases.contains(type) else { return }
+        let used=Set(draft.additionalAverages.filter{$0.type==type}.map(\.period))
+        if let p=([5,10,20,30,50,60,100,120,200]+Array(2...500)).first(where:{!used.contains($0)}) {
+            draft.additionalAverages.append(AdditionalMovingAverage(type:type,period:p))
         }
     }
     private func averageRow(_ average:Binding<AdditionalMovingAverage>)->some View {
@@ -74,16 +67,9 @@ struct BuiltInIndicatorEditor:View {
             Button { average.wrappedValue.enabled.toggle() } label:{
                 Image(systemName:average.wrappedValue.enabled ? "checkmark.square.fill":"square").foregroundStyle(MarketPalette.accent).frame(width:34,height:32)
             }.buttonStyle(.plain)
-            if t == .dma {
-                TextField("权重",value:average.dynamicAlpha,format:.number).keyboardType(.decimalPad).multilineTextAlignment(.center)
-            } else {
-                TextField("周期",value:average.period,format:.number).keyboardType(.numberPad).multilineTextAlignment(.center)
-            }
-            if t == .smoothSMA {
-                TextField("M",value:average.smoothingWeight,format:.number).keyboardType(.numberPad).multilineTextAlignment(.center).frame(width:30)
-            }
+            TextField("周期",value:average.period,format:.number).keyboardType(.numberPad).multilineTextAlignment(.center)
             ColorPicker("颜色",selection:Binding(get:{
-                let c=draft.themedAverageColor(key:key,type:t,period:t == .dma ? 20 : max(2,min(500,period)),mode:appearanceMode)
+                let c=draft.themedAverageColor(key:key,type:t,period:max(2,min(500,period)),mode:appearanceMode)
                 return Color(red:c.red,green:c.green,blue:c.blue)
             },set:{if let n=CandleAppearance.rgb($0){draft.averageColors[key]=String(format:"%06X",n)}}),supportsOpacity:false).labelsHidden().frame(width:34)
             Button(role:.destructive) {
@@ -111,10 +97,6 @@ struct BuiltInIndicatorEditor:View {
             }
             Button("恢复默认颜色") { draft.macdColors = [:] }.foregroundStyle(MarketPalette.accent)
         case .rsi: Stepper("周期：\(draft.rsi)",value:$draft.rsi,in:2...500)
-        case .kdj:
-            Stepper("RSV：\(draft.kdjPeriod)",value:$draft.kdjPeriod,in:2...500)
-            Stepper("K：\(draft.kdjK)",value:$draft.kdjK,in:2...500)
-            Stepper("D：\(draft.kdjD)",value:$draft.kdjD,in:2...500)
         case .atr: Stepper("周期：\(draft.atrPeriod)",value:$draft.atrPeriod,in:2...500)
         case .volume: Text("Vela 原生成交量，显示于主图，不含成交量均线。").font(.caption).foregroundStyle(.secondary)
         case .pivotPoints:

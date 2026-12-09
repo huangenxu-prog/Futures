@@ -55,9 +55,7 @@ struct VelaChartHost: View {
         let dark=scheme == .dark
         let mode=ThemeAppearancePreferences.resolve(ThemePalette.storedMode,light:!dark)
         let allowSecondary = !isReplay && isInteractive && scene == .active
-        let studies=settings.velaStudies(for:mode).filter {
-            period >= 86400 || allowSecondary || $0.id != ChartIndicatorKind.pivotPoints.rawValue
-        }
+        let studies=settings.velaStudies(for:mode)
         return .init(symbol:symbol,timeframe:timeframe,bars:renderWindow,studies:studies,
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:candleAppearance.hollow,
             up:VelaColor.css(candleAppearance.up,dark:dark),
@@ -620,8 +618,8 @@ struct VelaSurface:UIViewRepresentable {
 }
 
 
-/// Both parameter editors use the same Vela renderer/worker and real exchange
-/// timestamps as the live chart. Only the built-in Pivot preview opts into secondary history.
+/// Parameter editors use the same official Vela native / user Pine rendering path
+/// and real exchange timestamps as the live chart.
 struct VelaIndicatorPreview: View {
     let market:PineChartSnapshot
     let studies:[VelaStudy]
@@ -645,9 +643,8 @@ struct VelaIndicatorPreview: View {
     private var payload:VelaPayload {
         let dark=scheme == .dark
         let secondary=allowSecondaryHistory && scene == .active
-        let visibleStudies=studies.filter { !allowSecondaryHistory || secondary || $0.id != ChartIndicatorKind.pivotPoints.rawValue }
         return .init(symbol:market.symbol,timeframe:timeframe,bars:market.bars.map(VelaBar.init),
-            studies:visibleStudies,tick:market.tick,multiplier:market.multiplier,dark:dark,hollow:candleAppearance.hollow,
+            studies:studies,tick:market.tick,multiplier:market.multiplier,dark:dark,hollow:candleAppearance.hollow,
             up:VelaColor.css(candleAppearance.up,dark:dark),
             down:VelaColor.css(candleAppearance.down,dark:dark),
             background:VelaColor.css(backgroundStyle.chart,dark:dark),drawingToolbar:false,secondaryHistory:secondary,hostAttribution:true,downHollow:candleAppearance.downHollow)
