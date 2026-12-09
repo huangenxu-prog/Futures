@@ -514,7 +514,7 @@ for(const type of ['pointerdown','pointermove'])element.addEventListener(type,e=
 for(const type of ['touchstart','touchmove'])element.addEventListener(type,e=>{if(e.touches.length===1)detailPointerX=e.touches[0].clientX},{passive:true,capture:true});
 // All panes share Vela input. Observe deliberate single-finger vertical
 // swipes without consuming native pan, pinch or long-press. UIKit owns edge return.
-const paneHoldMS=250,navMinTravel=100;
+const paneHoldMS=250,navMinTravel=60,navAxisRatio=1.5,navMaxMS=900;
 let pageContact=null,paneContact=null,restoringPaneWeights=false;
 const contacts=new Set();
 function orderedPanes(owner){return owner?.panes?.supported?owner.panes.list().slice().sort((a,b)=>a.order-b.order):[]}
@@ -544,7 +544,7 @@ function trackPageContact(a,e){
   const dx=e.clientX-a.x,dy=e.clientY-a.y;
   a.maxX=Math.max(a.maxX,Math.abs(dx));
   if(a.axis===null&&Math.max(Math.abs(dx),Math.abs(dy))>=12)
-    a.axis=performance.now()-a.t<paneHoldMS&&Math.abs(dy)>Math.abs(dx)*2.5?'vertical':'rejected';
+    a.axis=performance.now()-a.t<paneHoldMS&&Math.abs(dy)>Math.abs(dx)*navAxisRatio?'vertical':'rejected';
   return dy;
 }
 element.addEventListener('pointermove',e=>{
@@ -557,7 +557,7 @@ function finishContact(e){
     pageContact=null;
     if(e.type==='pointerup'&&chart===p.owner&&current?.symbol===p.symbol&&!drawingOwnsGesture(chart)){
       const dy=trackPageContact(p,e);
-      if(p.axis==='vertical'&&performance.now()-p.t<700&&Math.abs(dy)>=navMinTravel&&Math.abs(dy)>p.maxX*2.5)
+      if(p.axis==='vertical'&&performance.now()-p.t<navMaxMS&&Math.abs(dy)>=navMinTravel&&Math.abs(dy)>p.maxX*navAxisRatio)
         post('swipe',{symbol:p.symbol,direction:dy<0?1:-1});
     }
   }

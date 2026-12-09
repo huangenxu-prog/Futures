@@ -364,6 +364,27 @@ const wait=()=>new Promise(r=>setImmediate(r));
  pointer('pointerdown',110,210,2);
  assert.equal(pointer('pointermove',105,201),false,'Pinch not buffered');
  pointer('pointerup',105,201);pointer('pointerup',110,210,2);
+ // Short, moderately diagonal vertical swipes should page in either direction.
+ const sensitivityStart=countSwipes();
+ pointer('pointerdown',100,200);
+ pointer('pointermove',108,186);pointer('pointerup',136,140);
+ assert.equal(countSwipes(),sensitivityStart+1,'60px upward swipe with natural horizontal drift pages');
+ assert.equal(messages.filter(m=>m.type==='swipe').at(-1).direction,1);
+ pointer('pointerdown',100,200);
+ pointer('pointermove',108,214);pointer('pointerup',136,260);
+ assert.equal(countSwipes(),sensitivityStart+2,'60px downward swipe with natural horizontal drift pages');
+ assert.equal(messages.filter(m=>m.type==='swipe').at(-1).direction,-1);
+ pointer('pointerdown',100,200);
+ pointer('pointermove',100,175);pointer('pointerup',100,141);
+ assert.equal(countSwipes(),sensitivityStart+2,'59px vertical movement stays below paging threshold');
+ pointer('pointerdown',100,200);
+ pointer('pointermove',112,214);pointer('pointerup',152,270);
+ assert.equal(countSwipes(),sensitivityStart+2,'Ambiguous diagonal movement does not page');
+ pointer('pointerdown',100,200);
+ pointer('pointermove',100,180);
+ await new Promise(r=>setTimeout(r,750));
+ pointer('pointerup',100,125);
+ assert.equal(countSwipes(),sensitivityStart+3,'Established vertical swipe can finish after the former 700ms limit');
  const originalSwipes=countSwipes();
  function vertical(x,y,to){assert.equal(pointer('pointerdown',x,y),false);pointer('pointermove',x,y+(to-y)/2);pointer('pointerup',x,to)}
  vertical(100,200,80);
