@@ -803,10 +803,10 @@ struct TradingCenterView: View {
     private var signedInPanel: some View {
         VStack(spacing: 0) {
             if let warning = ticketQuoteWarning {
-                Text(warning).font(.system(size: 12)).foregroundStyle(MarketPalette.ink)
+                Text(warning).font(.system(size: 12)).foregroundStyle(Color.orange)
                     .lineLimit(1).minimumScaleFactor(0.7)
                     .frame(maxWidth: .infinity).frame(height: 25)
-                    .background(Color.orange.opacity(0.17))
+                    .background(MarketPalette.background)
             }
             accountHeader.padding(.horizontal, 15)
             VStack(spacing: 0) {

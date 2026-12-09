@@ -1,3 +1,3 @@
-Owner explicitly requested a new unsigned IPA build after the latest native glass action capsule and two-column indicator menu.
-Source parent: 8a8c794b621216d1565f34d14abc9a8e1f74d808
-Scope: device acceptance candidate including unified chart gestures, Vela native separator resize, two-column period/quote/indicator layouts, stable scope menu and trade theme/header corrections. WebKit numerical passed; Chromium cancelled; latest simulator regression pending. Preserve every existing build check. No production deployment.
+Owner explicitly requested a new unsigned IPA after correcting the amber trade navigation/header appearance on device.
+Source parent: 298060bf96adbf8e158f7c617dd903bf28da9499
+Scope: trade quote-warning text orange, background follows shared page palette; all prior approved UI changes retained. No order, market, chart, navigation, or server logic changes. Preserve all existing build checks. No production deployment. Device visual validation pending.
