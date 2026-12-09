@@ -182,43 +182,26 @@ def _convert_scalar(serial):
         result.append(bar)
     return tuple(result)
 
-def serial_prefix(frame):
-    """Capture only candle fields exposed by the wire, preserving their dtypes."""
-    import pandas as pd
-    required = ("datetime", "id", "open", "high", "low", "close", "volume")
-    optional = ("open_oi", "close_oi")
-    if (not isinstance(frame, pd.DataFrame) or frame.empty
-            or not frame.columns.is_unique or not all(name in frame for name in required)):
-        return None
-    fields = []
-    for name in (*required, *optional):
-        if name not in frame:
-            continue
-        values = frame[name].to_numpy(copy=False)
-        if values.dtype.kind not in "iuf" or values.dtype.itemsize > 8:
-            return None
-        # The forming candle can change its values, but its ID and timestamp
-        # cannot move without requiring complete window validation.
-        closed = values if name in required[:2] else values[:-1]
-        fields.append((name, values.dtype.str, closed.tobytes()))
-    return tuple(fields)
-
-
 class ValidatedSerialWindow:
-    """Validate a notified SDK series without retaining a second DataFrame."""
+    """Adapt an initialized, single-symbol TqSdk 3.10.6 rolling series.
+
+    The pinned SDK rewrites only the last row while last_id stays fixed.
+    If it advances, the SDK also rewrites the former tail and the new rows.
+    Subscription startup/reset and any ID transition take the full validator.
+    """
     def __init__(self, read):
         self.read = read
         self.reset()
 
     def reset(self):
-        self.prefix = None
+        self.last_id = None
         self.rows = ()
         self.tail_only = False
 
     def update(self, serial):
-        prefix = serial_prefix(serial)
         self.tail_only = False
-        if self.rows and prefix is not None and prefix == self.prefix:
+        last_id = serial["id"].iat[-1] if not serial.empty else None
+        if self.rows and last_id is not None and last_id == self.last_id:
             tail = self.read(serial.iloc[-1:])
             if len(tail) == 1 and tail[0]["time"] == self.rows[-1]["time"]:
                 if tail[0] != self.rows[-1]:
@@ -226,7 +209,7 @@ class ValidatedSerialWindow:
                     self.tail_only = True
                 return self.rows
         self.rows = self.read(serial)
-        self.prefix = prefix if self.rows else None
+        self.last_id = last_id if self.rows else None
         return self.rows
 
 

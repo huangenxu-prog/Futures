@@ -78,7 +78,7 @@ def test_numpy_sdk_conversion_matches_scalar():
     assert [row["time"] for row in convert(exact)]==[1800000000,1800000001]
 
 
-def test_validated_serial_window_tail_and_history_corrections():
+def test_validated_serial_window_tail_reset_and_invalid_rows():
     import pandas as pd
     from market import ValidatedSerialWindow
     frame = pd.DataFrame(dict(
@@ -97,8 +97,6 @@ def test_validated_serial_window_tail_and_history_corrections():
     second = window.update(frame)
     assert second == convert(frame) and reads == [6,1]
     assert second[0] is first[0] and first[-1]["close"] == 3001.
-    frame.loc[2,"close"] = 3000.
-    assert window.update(frame) == convert(frame) and reads[-1] == 6
     frame.loc[5,"volume"] = -1
     assert window.update(frame) == () and reads[-2:] == [1,6]
     frame.loc[5,"volume"] = 20
@@ -107,35 +105,63 @@ def test_validated_serial_window_tail_and_history_corrections():
     assert window.update(frame) == convert(frame) and reads[-1] == 6
     window.reset()
     assert window.update(frame) == convert(frame) and reads[-1] == 6
+    window.reset()
     frame.loc[1,"datetime"] = 0
     assert window.update(frame) == ()
 
 
-def test_serial_prefix_preserves_closed_interest_corrections_on_rollover():
+def test_locked_tqsdk_single_series_rewrites_forming_bar_and_rollover_only():
+    from types import SimpleNamespace
+    import numpy as np
     import pandas as pd
+    from tqsdk import TqApi
     from market import ValidatedSerialWindow
 
-    frame = pd.DataFrame(dict(
-        datetime=[1_800_000_000_000_000_000 + i * 900_000_000_000 for i in range(4)],
-        id=range(4), open=3000., high=3002., low=2999.,
-        close=3001., volume=10, open_oi=100., close_oi=101.,
-        auxiliary=[0., 0., 0., 0.]))
+    step = 900_000_000_000
+    start = 1_800_000_000_000_000_000
+    candles = {
+        str(i): dict(datetime=start + i * step, open=3000., high=3002., low=2999.,
+                     close=3001., volume=10, open_oi=100., close_oi=101.)
+        for i in range(5)
+    }
+    root = {"last_id": 3, "data": candles}
+    template = candles["0"].copy()
+    columns = ["datetime", "id", *[key for key in template if key != "datetime"]]
+    array = np.empty((4, len(columns)), dtype=np.float64)
+    serial = dict(root=[root], array=array, width=4, init=False, default=template,
+                  extra_array={}, adj_type=None,
+                  chart={"ready": True, "ins_list": "CZCE.MA701", "duration": step})
+    sdk = SimpleNamespace(_data=SimpleNamespace(quotes={}))
+    frame = pd.DataFrame(array, columns=columns, copy=False)
     window = ValidatedSerialWindow(convert)
-    original = window.update(frame)
-    frame.loc[1, "auxiliary"] = 39.
-    assert window.update(frame) is original
-    frame.loc[3, "close_oi"] = 105.
-    assert window.update(frame)[-1]["closeInterest"] == 105
-    assert window.tail_only
-    frame.loc[2, "open_oi"] = 103.
-    incoming = frame.iloc[-1:].copy()
-    incoming["id"] += 1
-    incoming["datetime"] += 900_000_000_000
-    rolled = pd.concat([frame.iloc[1:], incoming], ignore_index=True)
-    converted = window.update(rolled)
-    assert converted == convert(rolled)
-    assert converted[1]["openInterest"] == 103
-    assert len(converted) == 4 and not window.tail_only
+
+    def advance():
+        TqApi._update_serial_single(sdk, serial)
+        return window.update(frame)
+
+    original = advance()
+    assert len(original) == 4
+    candles["2"]["open_oi"] = 103.
+    candles["3"]["close_oi"] = 105.
+    changed = advance()
+    assert serial["update_row"] == 3
+    assert changed[2]["openInterest"] == 100 and changed[-1]["closeInterest"] == 105
+    assert changed[0] is original[0] and window.tail_only
+
+    candles["3"]["close_oi"] = 107.
+    root["last_id"] = 4
+    rolled = advance()
+    assert serial["update_row"] == 2
+    assert rolled == convert(frame)
+    assert rolled[-2]["closeInterest"] == 107
+    assert rolled[1]["openInterest"] == 100 and not window.tail_only
+
+    # A newly created subscription can materialize corrections before its
+    # rolling updates begin, and must therefore validate the whole window.
+    serial["init"] = False
+    window.reset()
+    restored = advance()
+    assert restored[1]["openInterest"] == 103 and not window.tail_only
 
 
 def test_closed_archive_delta_preserves_new_and_corrected_candles():
