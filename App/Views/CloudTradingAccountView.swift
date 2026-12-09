@@ -787,7 +787,19 @@ struct TradingCenterView: View {
         guard loadedTicketKey == ticketKey, tradeTicket?.symbol == selected?.symbol else { return nil }
         return tradeTicket
     }
-    private func effectivePrice(buy: Bool) -> Double? { buy ? currentTicket?.buy.price : currentTicket?.sell.price }
+    // Display only: the current, matching server ticket still gates order submission.
+    private func effectivePrice(buy: Bool) -> Double? {
+        if let ticket = currentTicket { return buy ? ticket.buy.price : ticket.sell.price }
+        let value: Double?
+        switch priceMode {
+        case .limit: value = Double(selectedPrice)
+        case .latest: value = selected?.last
+        case .opponent: value = buy ? selected?.ask : selected?.bid
+        case .queued: value = buy ? selected?.bid : selected?.ask
+        }
+        guard let value, value.isFinite, value > 0 else { return nil }
+        return value
+    }
     private func priceText(_ price: Double?) -> String {
         guard let price, price.isFinite, price > 0 else { return "--" }
         return String(format: "%.8f", price).replacingOccurrences(of: #"\.?0+$"#, with: "", options: .regularExpression)
@@ -804,7 +816,7 @@ struct TradingCenterView: View {
         HStack(spacing: 2) {
             Button { stepPrice(-1) } label: { Image(systemName: "minus").font(.system(size: 19, weight: .medium)).frame(width: 32, height: 36)
                     .background(MarketPalette.tradeControl(Color(red: 40.0 / 255, green: 43.0 / 255, blue: 56.0 / 255)), in: RoundedRectangle(cornerRadius: 6)) }
-                .buttonStyle(.plain).disabled(currentTicket?.can_step_price != true)
+                .buttonStyle(.plain).disabled(!canStepPrice)
             if priceMode == .limit {
                 TextField("限价", text: $selectedPrice).keyboardType(.decimalPad).multilineTextAlignment(.center).font(.system(size: 13)).monospacedDigit()
                     .focused($priceInputFocused)
@@ -821,7 +833,7 @@ struct TradingCenterView: View {
             }
             Button { stepPrice(1) } label: { Image(systemName: "plus").font(.system(size: 19, weight: .medium)).frame(width: 32, height: 36)
                     .background(MarketPalette.tradeControl(Color(red: 40.0 / 255, green: 43.0 / 255, blue: 56.0 / 255)), in: RoundedRectangle(cornerRadius: 6)) }
-                .buttonStyle(.plain).disabled(currentTicket?.can_step_price != true)
+                .buttonStyle(.plain).disabled(!canStepPrice)
         }.frame(height: 44).overlay(RoundedRectangle(cornerRadius: 6).stroke(MarketPalette.divider))
             .contextMenu {
                 ForEach(PriceMode.allCases, id: \.self) { mode in
@@ -1014,19 +1026,26 @@ struct TradingCenterView: View {
                 .background(color.opacity(validOrder(action) ? 0.85 : 0.25), in: RoundedRectangle(cornerRadius: 8))
         }.buttonStyle(.borderless).disabled(!validOrder(action))
     }
+    private var canStepPrice: Bool {
+        guard !preparing, let tick = selected?.tick, tick.isFinite, tick > 0,
+              let base = priceMode == .limit ? Double(selectedPrice) : selected?.last,
+              base.isFinite, base > 0 else { return false }
+        return true
+    }
     private func stepPrice(_ delta: Int) {
-        guard !preparing else { return }
-        let key = ticketKey
-        let fields = TradeWireV1.step(ticketInput, delta: delta)
-        let request = UUID()
-        prepareGeneration = request; preparing = true
-        Task {
-            let reply = await session.tradeEvent(.priceStep, fields)
-            guard prepareGeneration == request else { return }
-            preparing = false
-            guard ticketKey == key, let price = reply?.limit_price else { return }
-            selectedPrice = price; priceMode = .limit
-        }
+        guard canStepPrice, let tick = selected?.tick,
+              let base = priceMode == .limit ? Double(selectedPrice) : selected?.last,
+              let decimalTick = Decimal(string: String(tick), locale: Locale(identifier: "en_US_POSIX")),
+              let decimalBase = Decimal(string: String(base), locale: Locale(identifier: "en_US_POSIX")) else { return }
+        var units = decimalBase / decimalTick
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &units, 0, .plain)
+        let next = (rounded + Decimal(delta)) * decimalTick
+        guard next > 0, NSDecimalNumber(decimal: next).doubleValue.isFinite else { return }
+        // No network round trip for editing. The ticket task refreshes server
+        // validation for the new key; old tickets cannot authorize this input.
+        selectedPrice = NSDecimalNumber(decimal: next).stringValue
+        priceMode = .limit
     }
     private func choose(_ c: PaperContract) {
 
