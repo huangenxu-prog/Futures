@@ -5,3 +5,5 @@ Known open: live viewport and period switching validation, remaining ticket/netw
 Owner follow-up: initial primary candle subscription increased from 200 to 1000; retain 200 secondary bars and default 100 visible. Superseding device build requested for ad8e118958d0214c9e4793f8589c71111432494f.
 
 Owner explicitly requested another device IPA after strategy UI exclusion and local trade display changes. Source parent: 4cf70f099bd09e70d402f64c9934dd9506a3d01c. Compile-only and read-only funding contract passed; detail pager UI regression remains unresolved. No production deployment or SDK changes.
+
+Superseding candidate after owner correction: compact trading layout based on supplied 12-36-26 recording, source parent 55c17c3b9e9286c02c1ed5cab2aa2cfb98f5bc5a. UI compilation and visual device review pending; no live server deployment or changes to order submission.
