@@ -1043,21 +1043,22 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
         except ValueError:
             raise HTTPException(400,"invalid_option")
         await until_disconnect(request,option_chain(underlying))
-        previous=None
-        while True:
-            event=options.event
-            rows=options.rows.get(canonical)
-            if rows is None:
-                return
-            row=next((r for r in rows if r["code"]==code),None)
-            if row is None:
-                return
-            if row.get("time"):
-                payload=dict(row,code=symbol)
-                if payload!=previous:
-                    yield ServerSentEvent(data=payload)
-                    previous=payload
-            await event.wait()
+        with options.chain_stream(canonical):
+            previous=None
+            while True:
+                event=options.stream_events[canonical]
+                rows=options.rows.get(canonical)
+                if rows is None:
+                    return
+                row=next((r for r in rows if r["code"]==code),None)
+                if row is None:
+                    return
+                if row.get("time"):
+                    payload=dict(row,code=symbol)
+                    if payload!=previous:
+                        yield ServerSentEvent(data=payload)
+                        previous=payload
+                await event.wait()
 
     @app.get("/v1/main-contracts", dependencies=[Depends(authorize)])
     async def main_contracts():

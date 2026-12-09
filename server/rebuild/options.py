@@ -5,6 +5,7 @@ Demand-driven option subscriptions without production resource admission caps.
 import asyncio
 import logging
 import re
+from contextlib import contextmanager
 
 from quotes import finite
 
@@ -57,6 +58,28 @@ class OptionBook:
         self.rows={}
         self.errors={}
         self.event=asyncio.Event()
+        self.stream_events={}
+        self.stream_readers={}
+
+    @contextmanager
+    def chain_stream(self, underlying):
+        self.stream_readers[underlying]=self.stream_readers.get(underlying,0)+1
+        self.stream_events.setdefault(underlying,asyncio.Event())
+        try:
+            yield
+        finally:
+            remaining=self.stream_readers[underlying]-1
+            if remaining:
+                self.stream_readers[underlying]=remaining
+            else:
+                self.stream_readers.pop(underlying)
+                self.stream_events.pop(underlying,None)
+
+    def notify_chain(self,underlying):
+        old=self.stream_events.get(underlying)
+        if old is not None:
+            self.stream_events[underlying]=asyncio.Event()
+            old.set()
 
     def notify(self):
         old=self.event
@@ -81,6 +104,7 @@ class OptionBook:
                 LOG.info("option_chain_ready underlying=%s contracts=%d admitted=%d capacity=%s",underlying,len(rows),len(self.pending),self.capacity)
             self.rows[underlying]=rows
             self.errors.pop(underlying,None)
+            self.notify_chain(underlying)
             self.notify()
 
     def fail(self,underlying,reason,terminal=False):
@@ -88,12 +112,15 @@ class OptionBook:
             self.pending.discard(underlying)
         self.rows.pop(underlying,None)
         self.errors[underlying]=reason
+        self.notify_chain(underlying)
         self.notify()
 
     def reset(self):
         self.rows.clear()
         self.pending.clear()
         self.errors.clear()
+        for underlying in self.stream_events:
+            self.notify_chain(underlying)
         self.notify()
 
 async def collect_chain(api,book,underlying,send):

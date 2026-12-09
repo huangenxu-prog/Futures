@@ -571,6 +571,98 @@ def test_option_adapter():
     assert option_underlying("CZCE.MA2701P2500")=="CZCE.MA2701"
     assert option_row("CZCE.MA701P2500","CZCE.MA705",q) is None
 
+def test_option_chain_stream_notification_isolation():
+    from options import OptionBook
+
+    async def run():
+        book=OptionBook()
+        a,b=KEY[0],OTHER[0]
+        book.begin(a)
+        book.begin(b)
+        with book.chain_stream(a),book.chain_stream(b):
+            ea,eb=book.stream_events[a],book.stream_events[b]
+            qb=[dict(code=b+"P100",last=10.)]
+            book.publish(b,qb)
+            assert eb.is_set() and not ea.is_set()
+            eb=book.stream_events[b]
+            book.publish(b,qb)
+            assert not eb.is_set()
+            with book.chain_stream(a):
+                assert book.stream_readers[a]==2
+                book.publish(a,[dict(code=a+"P2500",last=35.)])
+                assert ea.is_set() and not eb.is_set()
+            assert book.stream_readers[a]==1
+            ea=book.stream_events[a]
+            book.fail(a,"fixture")
+            assert ea.is_set() and not eb.is_set()
+            ea=book.stream_events[a]
+            book.reset()
+            assert ea.is_set() and eb.is_set()
+        assert not book.stream_events and not book.stream_readers
+
+    asyncio.run(run())
+
+
+def test_synthetic_live_replay_over_sse(tmp_path):
+    """Exercise the actual wire encoder with deterministic synthetic data only."""
+    import httpx
+    import json
+
+    async def run():
+        app=create_app(Config((KEY,OTHER),ACCESS,Path("unused"),tmp_path/"unused"),
+                       start_feed=False)
+        store=app.state.snapshots
+        window=tuple(bar(n) for n in range(1,201))
+        windows=[window]
+        for tick in range(1,41):
+            prior=windows[-1]
+            if tick%10==0:
+                windows.append(prior[1:]+(bar(prior[-1]["time"]+1),))
+            elif tick%7==0:
+                windows.append(prior[:-2]+(dict(prior[-2],high=3.,close=3.),prior[-1]))
+            else:
+                windows.append(prior[:-1]+(dict(prior[-1],high=3.,close=1.+tick/100),))
+        # Some correction events may leave a window unchanged; send only distinct
+        # snapshots, matching the production publisher's equality semantics.
+        windows=[w for i,w in enumerate(windows) if i==0 or w!=windows[i-1]]
+        store.publish(KEY,windows[0])
+        store.publish(OTHER,window)
+        sent=0
+        async def wrapped(scope,receive,send):
+            async def observe(message):
+                nonlocal sent
+                await send(message)
+                if message["type"]=="http.response.body" and b"data:" in message.get("body",b""):
+                    sent+=1
+                    store.publish(OTHER,tuple(bar(n+sent) for n in range(1,201)))
+                    if sent<len(windows):
+                        store.publish(KEY,windows[sent])
+                    else:
+                        store.invalidate(KEY)
+            await app(scope,receive,observe)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=wrapped),
+                                     base_url="http://fixture") as client:
+            response=await asyncio.wait_for(client.get(
+                "/v1/stream/klines?symbol=CZCE.MA701&period=900&count=200&delta=true",
+                headers=HEADERS),timeout=5)
+        assert response.status_code==200
+        frames=[json.loads(line[5:]) for line in response.text.splitlines() if line.startswith("data:")]
+        assert len(frames)==len(windows)
+        current=[]
+        for frame,expected in zip(frames,windows):
+            assert frame["symbol"]==KEY[0] and frame["period"]==KEY[1]
+            if "bars" in frame:
+                current=frame["bars"]
+            else:
+                assert current[-1]["time"]==frame["bar"]["time"]
+                current=current[:-1]+[frame["bar"]]
+            assert current==list(expected)
+        assert any("bar" in f for f in frames)
+        assert sum("bars" in f for f in frames)>=5
+
+    asyncio.run(run())
+
+
 def test_options_api(tmp_path):
     import httpx
     async def run():
