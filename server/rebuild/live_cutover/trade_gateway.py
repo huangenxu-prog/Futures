@@ -168,6 +168,21 @@ def order_state(status, quantity, remaining, message, is_error, exchange_order_i
         return "PARTIAL_CANCELED" if remaining < quantity else "CANCELED"
     return "FINISHED"
 
+def command_batch(commands):
+    """Drain the queued-at-entry batch, preserving FIFO within each class.
+
+    User mutations run before display-only ticket/quote work. No commands are
+    dropped or preempted; an already executing SDK operation is not interrupted.
+    """
+    batch = []
+    for _ in range(commands.qsize()):
+        try:
+            batch.append(commands.get_nowait())
+        except queue.Empty:
+            break
+    return sorted(batch, key=lambda command: command[0] not in ("order", "cancel"))
+
+
 def cancel_status(api, orders, oid):
     """Owner-thread cancellation; never send a cancel for an absent or terminal order.
 
@@ -633,6 +648,7 @@ class Session:
                         done.set()
                         return
                     result["started"] = True
+                owner_started = time.monotonic()
                 try:
                     if self.mode != "live":
                         result["status"] = 403
@@ -649,7 +665,7 @@ class Session:
                             return
                         result["status"] = self.submit_order(api, orders, payload, positions)
                     elif action in ("ticket", "prepare", "price_step"):
-                        data = client_v1.project_snapshot(self.read())
+                        data = self.read()
                         if data is None:
                             result["status"] = 503
                         else:
@@ -701,7 +717,9 @@ class Session:
                 finally:
                     if action in ("order", "cancel"):
                         audit("command_result", action=action, id=payload[0] if action == "order" else payload,
-                              status=result.get("status", 503))
+                              status=result.get("status", 503),
+                              queue_ms=round((owner_started-result.get("queued_at",owner_started))*1000,3),
+                              owner_ms=round((time.monotonic()-owner_started)*1000,3))
                     with LOCK:
                         if not done.is_set():
                             self.inflight -= 1
@@ -710,11 +728,9 @@ class Session:
                             done.set()
             def dispatch_commands():
                 # Native SDK tasks run even while wait_update awaits network data.
-                while not self.stop.is_set():
-                    try:
-                        command = self.commands.get_nowait()
-                    except queue.Empty:
-                        return
+                if self.stop.is_set():
+                    return
+                for command in command_batch(self.commands):
                     active[id(command[3])] = command
                     coro = process_command(*command)
                     try:
@@ -850,7 +866,9 @@ class Session:
                 audit("close_capacity_warning", id=oid, quantity=qty, capacity=capacity)
         if ORDER_LEDGER is not None:
             namespace = self.ledger_namespace()
+            ledger_started = time.monotonic()
             reservation = ORDER_LEDGER.reserve(namespace, payload)
+            audit("order_intent_reserved", id=oid, elapsed_ms=round((time.monotonic()-ledger_started)*1000,3))
             if reservation == "conflict":
                 return 409
             if reservation == "same":
@@ -858,8 +876,10 @@ class Session:
                 # reconciliation, even if the broker currently lists no order.
                 return 503
         self.seen[oid] = payload
+        sdk_started = time.monotonic()
         api.insert_order(symbol=symbol, direction=direction, offset=offset,
                          volume=qty, limit_price=price, order_id=oid)
+        audit("sdk_insert_returned", id=oid, elapsed_ms=round((time.monotonic()-sdk_started)*1000,3))
         self.submitted.add(oid)
         return 200
 

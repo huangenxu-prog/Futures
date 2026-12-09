@@ -11,6 +11,17 @@ from fastapi.testclient import TestClient
 from server.rebuild.live_cutover import client_v1, trade_gateway as sdk
 from server.rebuild.live_cutover.production_trade import create_app
 
+def test_mutations_precede_display_commands_without_reordering_mutations():
+    from queue import Queue
+    q = Queue()
+    names = ["ticket", "prepare", "order", "price_step", "cancel", "order", "ticket"]
+    commands = [(name, i, None, {}) for i, name in enumerate(names)]
+    for command in commands:
+        q.put_nowait(command)
+    assert sdk.command_batch(q) == [commands[i] for i in (2,4,5,0,1,3,6)]
+    assert q.empty()
+
+
 def test_cancel_owner_thread_terminal_and_partial_states():
     calls = []
     api = NS(cancel_order=lambda oid: calls.append(oid))

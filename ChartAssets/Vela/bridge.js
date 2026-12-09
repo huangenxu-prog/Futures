@@ -657,7 +657,7 @@ window.qihuiAcceptTail=(identity,bar,id)=>{
       openInterestByTime=new Map(openInterestByTime);
       openInterestByTime.set(bar.time,value);
     }
-    current.bars[current.bars.length-1]=bar;
+    current={...current,bars:[...current.bars.slice(0,-1),bar]};
     if(!equal(prior,bar))for(const callback of subscribers)callback(bar);
     for(const refresh of oiRefresh)refresh();
     post('applied',{id,ok:true});

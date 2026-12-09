@@ -127,11 +127,14 @@ def create_app(access, ledger_path, *, audit_path=None):
             raise HTTPException(401)
         return s
 
-    def current(s):
+    def live_data(s):
         data = s.read()
         if not data or data.get("trade_mode") != "live" or data.get("simulation_orders") is not False:
             raise HTTPException(503)
-        return dict(client_v1.project_snapshot(data), direct_open_supported=True)
+        return data
+
+    def current(s):
+        return dict(client_v1.project_snapshot(live_data(s)), direct_open_supported=True)
 
     @app.post("/v1/trade/login")
     def login(body: Login):
@@ -196,7 +199,7 @@ def create_app(access, ledger_path, *, audit_path=None):
 
     def enqueue(s, action, payload):
         # Caller holds LOCK; SDK objects are accessed only by its owner thread.
-        done, result = threading.Event(), {}
+        done, result = threading.Event(), {"queued_at": time.monotonic()}
         s.commands.put_nowait((action,payload,done,result))
         s.inflight += 1
         s.wake_commands()
@@ -217,7 +220,7 @@ def create_app(access, ledger_path, *, audit_path=None):
             if sdk.MAINTENANCE.is_set():
                 raise HTTPException(503)
             s = authenticated(authorization)
-            current(s)
+            live_data(s)
             s.last_access = time.monotonic()
             attempt = enqueue(s,action,fields)
         result = wait(attempt)
@@ -311,7 +314,7 @@ def create_app(access, ledger_path, *, audit_path=None):
                 raise HTTPException(409)
             attempt = record["attempt"]
             if attempt is None:
-                data = current(s)
+                data = live_data(s)
                 if data.get("order_submission_enabled") is not True:
                     raise HTTPException(503)
                 # Atomic claim before queue admission. Never re-price, re-size,
@@ -355,7 +358,7 @@ def create_app(access, ledger_path, *, audit_path=None):
             if sdk.MAINTENANCE.is_set():
                 raise HTTPException(503)
             s = authenticated(authorization)
-            current(s)
+            live_data(s)
             s.last_access = time.monotonic()
             attempt = enqueue(s,"cancel",body.id)
         wait(attempt)
@@ -367,7 +370,7 @@ def create_app(access, ledger_path, *, audit_path=None):
             if sdk.MAINTENANCE.is_set():
                 raise HTTPException(503)
             s = authenticated(authorization)
-            current(s)
+            live_data(s)
             attempt = enqueue(s, "bank_transfer_capability", None)
         result = wait(attempt)
         with sdk.LOCK:
