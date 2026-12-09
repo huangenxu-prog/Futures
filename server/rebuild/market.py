@@ -6,6 +6,7 @@ The configured subscription set is independent of HTTP requests.
 import asyncio
 import hmac
 import json
+import logging
 import math
 import os
 import queue
@@ -231,6 +232,62 @@ def closed_archive_delta(previous, current):
     return tuple(row for row in current if by_time.get(row["time"]) != row)
 
 
+class ArchiveWriter:
+    """Single FIFO writer on the ASGI loop, independent of the SDK loop.
+
+    Queue only new/corrected completed rows. Retry the same batch before
+    later writes so an older retry cannot overwrite a newer correction.
+    Never pass mutable SDK objects across threads.
+    """
+    def __init__(self, archive, retry_delay=0.25):
+        self.archive = archive
+        self.queue = asyncio.Queue()
+        self.retry_delay = retry_delay
+        self.pending_rows = 0
+        self.failures = 0
+        self.last_error = None
+
+    def submit(self, key, rows):
+        if rows:
+            self.pending_rows += len(rows)
+            self.queue.put_nowait((key, rows))
+
+    def health(self):
+        return dict(queued_batches=self.queue.qsize(),
+                    pending_rows=self.pending_rows,
+                    failures=self.failures, last_error=self.last_error)
+
+    async def run(self):
+        while True:
+            key, rows = await self.queue.get()
+            delay = self.retry_delay
+            while True:
+                try:
+                    await asyncio.to_thread(self.archive.save, key, rows)
+                except (sqlite3.Error, OSError) as exc:
+                    self.failures += 1
+                    self.last_error = type(exc).__name__
+                    await asyncio.sleep(delay)
+                    delay = min(delay * 2, 5.0)
+                else:
+                    self.last_error = None
+                    self.pending_rows -= len(rows)
+                    self.queue.task_done()
+                    break
+
+    async def close(self, task, timeout=5.0):
+        # The feed must stop submitting before drain. Shutdown is bounded
+        # even during a persistent disk failure; expose unsaved row count.
+        try:
+            await asyncio.wait_for(self.queue.join(), timeout)
+        except asyncio.TimeoutError:
+            logging.getLogger(__name__).error(
+                "archive_shutdown_pending rows=%d", self.pending_rows)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
 def intraday_session(rows):
     """Use the pinned SDK's own timestamp-to-trading-day convention."""
     from tqsdk.datetime import _get_trading_day_from_timestamp
@@ -370,7 +427,7 @@ class WakeQueue(queue.SimpleQueue):
 
 
 
-def collect(config, store, board, catalog, requests, quote_requests, options, option_requests, average_requests, archive, loop, stop):
+def collect(config, store, board, catalog, requests, quote_requests, options, option_requests, average_requests, archive_writer, loop, stop):
     """Official asynchronous subscription pattern; no synchronous batch loop."""
     from tqsdk import TqApi, TqAuth, TqSim
     def send(fn, *args):
@@ -406,7 +463,7 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                     send(store.publish_averages, key, {})
 
             async def watch_once(key, recovery):
-                saved_closed = ()
+                queued_closed = ()
                 window = ValidatedSerialWindow(
                     (lambda frame: current_live_bars(key[0], frame, convert))
                     if config.serial_history else convert)
@@ -414,7 +471,7 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                 try:
                     serial = await api.get_kline_serial(key[0], duration_seconds=key[1], data_length=depths[key])
                     async def refresh():
-                        nonlocal saved_closed
+                        nonlocal queued_closed
                         if not api.is_serial_ready(serial):
                             window.reset()
                             send(store.invalidate, key)
@@ -430,16 +487,12 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                             send(store.mark,key,"validated_window_empty")
                         if len(bars) > 1:
                             closed = bars[:-1]
-                            changed = closed_archive_delta(saved_closed, closed)
-                            try:
-                                # Preserve corrected historical bars as well as
-                                # new closes; avoid rewriting the full window.
-                                if changed:
-                                    await asyncio.to_thread(archive.save, key, changed)
-                                saved_closed = closed
-                            except (sqlite3.Error, OSError):
-                                # Keep the last successful baseline for retry.
-                                pass
+                            changed = closed_archive_delta(queued_closed, closed)
+                            if changed:
+                                # Publish and enqueue on the same receiving
+                                # loop in order. Never await disk on SDK loop.
+                                send(archive_writer.submit, key, changed)
+                            queued_closed = closed
                     async with api.register_update_notify(serial) as updates:
                         await refresh()
                         async for _ in updates:
@@ -595,6 +648,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
     if config.capacity is not None:
         warm_ceiling = min(max(0, config.capacity - 2), warm_ceiling if warm_ceiling is not None else config.capacity)
     archive = Archive(config.archive,config.pilot_archive)
+    archive_writer = ArchiveWriter(archive)
     cold = ColdHistory(config.history_auth, archive, convert) if config.history_auth else None
     if config.serial_history and config.pilot_archive is None:
         raise ValueError("serial history requires separate pilot archive")
@@ -626,14 +680,16 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
         stop = threading.Event()
         thread = None
         warmer = None
+        writer = None
         if serial_history:
             await asyncio.to_thread(serial_history.cache.initialize)
         if start_feed:
             if config.pilot_archive is None:
                 raise ValueError('separate pilot archive required')
             await asyncio.to_thread(archive.initialize)
+            writer = asyncio.create_task(archive_writer.run())
             thread = threading.Thread(target=collect,
-                args=(config, store, board, catalog, requests, quote_requests, options, option_requests, average_requests, archive, asyncio.get_running_loop(), stop), daemon=True)
+                args=(config, store, board, catalog, requests, quote_requests, options, option_requests, average_requests, archive_writer, asyncio.get_running_loop(), stop), daemon=True)
             thread.start()
             if config.warm_all_main:
                 warmer = asyncio.create_task(warm_main_loop())
@@ -650,6 +706,10 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
                 await serial_history.close()
             if thread:
                 await asyncio.to_thread(thread.join, 5)
+                if thread.is_alive():
+                    logging.getLogger(__name__).error("market_sdk_shutdown_timeout")
+            if writer:
+                await archive_writer.close(writer)
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.snapshots = store
     app.state.quote_board = board
@@ -762,6 +822,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
                 "serial_history_enabled": serial_history is not None,
                 "pending": store.pending_detail(), "startup_wait_seconds": live_wait,
                 "live_depth": config.live_depth},
+                "archive_writer": archive_writer.health(),
                 "quote_feed": {"products": len(board.rows), "expected_products": len(board.products)},
                 "catalog": {"products": len(catalog.products), "contracts": len(catalog.contracts),
                             "exact_quotes": len(catalog.quotes), "error": catalog.error}}

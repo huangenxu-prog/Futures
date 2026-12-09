@@ -126,6 +126,68 @@ def test_closed_archive_delta_preserves_new_and_corrected_candles():
     assert closed_archive_delta((a, b, c), (corrected, c, d)) == (corrected, d)
 
 
+def test_archive_writer_retry_order_and_live_responsiveness():
+    import asyncio
+    import sqlite3
+    import threading
+    from market import ArchiveWriter
+
+    async def scenario():
+        started, release = threading.Event(), threading.Event()
+        calls = []
+        class SlowArchive:
+            def save(self, key, rows):
+                calls.append((key, rows))
+                if len(calls) == 1:
+                    started.set()
+                    assert release.wait(3)
+                    raise sqlite3.OperationalError("busy")
+
+        writer = ArchiveWriter(SlowArchive(), retry_delay=0.001)
+        task = asyncio.create_task(writer.run())
+        key = ("SHFE.ag2701", 60)
+        first = ({"time": 100, "close": 1.0},)
+        corrected = ({"time": 100, "close": 2.0},)
+        writer.submit(key, first)
+        try:
+            assert await asyncio.to_thread(started.wait, 2)
+            # While disk is blocked, publishing/enqueueing is immediate.
+            writer.submit(key, corrected)
+            assert writer.health()["pending_rows"] == 2
+            assert writer.health()["queued_batches"] == 1
+            assert len(calls) == 1
+        finally:
+            release.set()
+            await writer.close(task, timeout=3)
+        assert calls == [(key, first), (key, first), (key, corrected)]
+        assert writer.health() == dict(queued_batches=0, pending_rows=0,
+                                        failures=1, last_error=None)
+
+    asyncio.run(scenario())
+
+
+def test_archive_writer_reports_unsaved_rows_on_shutdown(caplog):
+    import asyncio
+    import sqlite3
+    from market import ArchiveWriter
+
+    async def scenario():
+        class BrokenArchive:
+            def save(self, key, rows):
+                raise sqlite3.OperationalError("disk failure")
+
+        writer = ArchiveWriter(BrokenArchive(), retry_delay=0.001)
+        task = asyncio.create_task(writer.run())
+        writer.submit(("SHFE.ag2701", 60), ({"time": 100},))
+        await writer.close(task, timeout=0.1)
+        assert writer.health()["pending_rows"] == 1
+        assert writer.health()["failures"] >= 1
+        assert writer.health()["last_error"] == "OperationalError"
+        assert "archive_shutdown_pending rows=1" in caplog.text
+
+    asyncio.run(scenario())
+
+
 def test_snapshot_isolation():
     async def run():
         store = Snapshots((KEY, OTHER))
