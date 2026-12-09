@@ -584,7 +584,7 @@ struct TradingCenterView: View {
                             if let fee = a.commission { LabeledContent("累计手续费", value: money(fee)) }
                             if let value = a.market_value { LabeledContent("期权市值", value: money(value)) }
                         }
-                        Button("银期转账（未开放）") {}.disabled(true)
+                        // 银期转账入口暂不提供。
                         Button("退出账户", role: .destructive) {
                             Task { await session.logout(); showAccount = false }
                         }.disabled(session.busy)
@@ -747,21 +747,12 @@ struct TradingCenterView: View {
                 accountMetric("风险", usage)
                 Color.clear.frame(width: 1, height: 1)
                 HStack(spacing: 5) {
-                    Text("手续费").font(.system(size: 11))
+                    Text("累计手续费").font(.system(size: 11))
                         .foregroundStyle(MarketPalette.muted).fixedSize()
                     Text(money(session.snapshot?.account.commission, suffix: false))
                         .font(.system(size: 14, weight: .medium)).monospacedDigit()
                         .foregroundStyle(MarketPalette.ink).lineLimit(1).minimumScaleFactor(0.65)
                     Spacer(minLength: 0)
-                    Button {} label: {
-                        Text("银期转账").font(.system(size: 12, weight: .medium))
-                            .lineLimit(1).fixedSize(horizontal: true, vertical: true)
-                            .padding(.horizontal, 5).frame(height: 22)
-                            .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(MarketPalette.accent.opacity(0.65)) }
-                    }.buttonStyle(.plain)
-                        .foregroundStyle(MarketPalette.accent)
-                        .fixedSize(horizontal: true, vertical: true)
-                        .disabled(true).accessibilityHint("暂未开放")
                 }.frame(maxWidth: .infinity)
             }.frame(height: 24)
         }.fixedSize(horizontal: false, vertical: true).padding(.vertical, 8)
@@ -924,7 +915,7 @@ struct TradingCenterView: View {
     }
     private var sharedTradeControls: some View {
         VStack(spacing: 8) {
-            HStack(alignment: .top, spacing: 12) {
+            HStack(alignment: .center, spacing: 12) {
                 VStack(spacing: 8) {
                     tradeContractHeader
                     tradeLatestLine
@@ -932,17 +923,12 @@ struct TradingCenterView: View {
                     quantityInput
                 }.frame(maxWidth: .infinity)
                 VStack(spacing: 7) {
-                    quoteLine("涨停", optionQuote?.upperLimit ?? detailedQuote?.upperLimit)
-                    quoteLine("最高", optionQuote?.highest ?? detailedQuote?.highest)
                     quoteLine("卖", selected?.ask, volume: optionQuote?.askVolume ?? detailedQuote?.askVolume)
                     quoteLine("买", selected?.bid, volume: optionQuote?.bidVolume ?? detailedQuote?.bidVolume)
-                    quoteLine("最低", optionQuote?.lowest ?? detailedQuote?.lowest)
-                    quoteLine("跌停", optionQuote?.lowerLimit ?? detailedQuote?.lowerLimit)
                 }.padding(7).frame(width: 116)
                     .overlay(RoundedRectangle(cornerRadius: 4).stroke(MarketPalette.divider))
             }
             HStack(spacing: 8) {
-                Text("最大可开：多" + openingCapacityText(buy: true) + "手，空" + openingCapacityText(buy: false) + "手").monospacedDigit()
                 Spacer(minLength: 0)
                 Text("预占保证金：" + openingFundingText).monospacedDigit()
             }.font(.system(size: 11)).foregroundStyle(MarketPalette.muted)
@@ -954,9 +940,6 @@ struct TradingCenterView: View {
             }
             openingLimitNotice
         }
-    }
-    private func openingCapacityText(buy: Bool) -> String {
-        (buy ? currentTicket?.buy_capacity_text : currentTicket?.sell_capacity_text) ?? "—"
     }
     private var openingFundingText: String { currentTicket?.funding_text ?? "--" }
     private func quoteColor(_ value: Double?) -> Color {
