@@ -225,7 +225,8 @@ class ValidatedSerialWindow:
 def closed_archive_delta(previous, current):
     """Only persist new or corrected completed SDK candles.
 
-    The caller advances its baseline only after a successful UPSERT.
+    The live collector advances its baseline after handing the delta to the
+    ordered retrying archive writer.
     """
     if current == previous:
         return ()
@@ -307,7 +308,33 @@ def intraday_session(rows):
     }
 
 def minute_averages(serial):
-    """Select last valid official Tick.average per exchange minute, not VWAP math."""
+    """Select last valid official Tick.average per exchange minute, not VWAP math.
+
+    SDK ticks are normally chronological. For that case NumPy can select
+    group boundaries directly, without building a pandas groupby object.
+    Keep the reference path for unordered or unusual input.
+    """
+    import numpy as np
+    stamp = serial["datetime"].to_numpy(copy=False)
+    average = serial["average"].to_numpy(copy=False)
+    if stamp.dtype.kind not in "if" or average.dtype.kind not in "if":
+        return _minute_averages_grouped(serial)
+    valid = (np.isfinite(stamp) & (stamp > 0)
+             & np.isfinite(average) & (average > 0))
+    stamp, average = stamp[valid], average[valid]
+    if not len(stamp):
+        return {}
+    if np.any(stamp >= 2**63):
+        return _minute_averages_grouped(serial)
+    minute = (stamp.astype("int64") // 60_000_000_000) * 60
+    if np.any(minute[1:] < minute[:-1]):
+        return _minute_averages_grouped(serial)
+    last = np.r_[minute[1:] != minute[:-1], True]
+    return {int(ts): float(value) for ts, value in zip(minute[last], average[last])}
+
+
+def _minute_averages_grouped(serial):
+    """Original authoritative aggregation, including nonchronological rows."""
     import numpy as np
     frame = serial.loc[:, ["datetime", "average"]]
     frame = frame.loc[np.isfinite(frame.datetime) & (frame.datetime > 0)
@@ -522,7 +549,7 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                             recovery.reset()
                         else:
                             send(store.mark,key,"validated_window_empty")
-                        if len(bars) > 1:
+                        if bars is not previous_rows and len(bars) > 1:
                             closed = bars[:-1]
                             changed = closed_archive_delta(queued_closed, closed)
                             if changed:

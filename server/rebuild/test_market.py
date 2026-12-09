@@ -956,6 +956,35 @@ def test_official_tick_averages_only():
     assert minute_averages(ticks.iloc[:0]) == {}
 
 
+def test_minute_averages_numpy_matches_reference():
+    import numpy as np
+    import pandas as pd
+    from market import minute_averages, _minute_averages_grouped
+
+    rng = np.random.default_rng(123)
+    n = 10000
+    for dtype in ("int64", "float64"):
+        ticks = pd.DataFrame({
+            "datetime": (1800000000000000000 +
+                         np.arange(n, dtype=np.int64)*500000000).astype(dtype),
+            "average": 3000 + rng.normal(size=n),
+        })
+        ticks.loc[0, "datetime"] = 0
+        ticks.loc[100, "average"] = np.nan
+        ticks.loc[119, "average"] = -1
+        ticks.loc[240, "average"] = np.inf
+        for frame in (ticks, ticks.iloc[:0], ticks.iloc[-1:],
+                      ticks.iloc[1:], ticks.iloc[::-1], ticks.iloc[:100]):
+            assert minute_averages(frame) == _minute_averages_grouped(frame)
+        for seed in range(100):
+            frame = ticks.sample(n=100, random_state=seed)
+            assert minute_averages(frame) == _minute_averages_grouped(frame)
+        corrected = ticks.copy()
+        corrected.loc[n-2, "average"] = 3001.
+        corrected.loc[n-1, "average"] = np.nan
+        assert minute_averages(corrected) == _minute_averages_grouped(corrected)
+
+
 def test_tick_average_subscription_only_for_intraday_view(tmp_path):
     import asyncio
     import httpx
