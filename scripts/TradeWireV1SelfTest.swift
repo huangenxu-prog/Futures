@@ -96,6 +96,11 @@ import Foundation
         opening["price_text"] = "限价(2127)"
         let repriced = try decode(["draft":opening]).draft!
         precondition(!intent.matches(repriced))
+        let close = ConfirmedOpenIntent(symbol:"SHFE.rb2701",buy:false,quantity:1,price:100,generation:UUID(),offset:"CLOSETODAY")!
+        precondition(close.fields["offset"] == "CLOSETODAY" && close.fields["direction"] == "SELL" && close.matches(d.draft!))
+        precondition(close.selectingCloseType("his")?.legacyPrepare["close_type"] == "his")
+        precondition(close.selectingCloseType(nil) == nil)
+        precondition(ConfirmedOpenIntent(symbol:"DCE.m2701",buy:false,quantity:1,price:100,generation:UUID(),offset:"CLOSETODAY") == nil)
         let p = TradeWireV1.prepare(input,action:"close_long",closeType:"today")
         precondition(p["action"] == "close_long" && p["close_type"] == "today" && p["quantity"] == "3")
         precondition(TradeWireV1.step(input,delta:-1)["delta"] == "-1")

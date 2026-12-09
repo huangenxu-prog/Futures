@@ -313,11 +313,19 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
         assert c.post(base+"submit_open",headers=secondauth,json=dict(direct,price="2127")).status_code==409
         direct_calls=[x[1] for x in calls if x[0]=="insert" and x[1]["order_id"]==direct["id"]]
         assert len(direct_calls)==1 and direct_calls[0]["limit_price"]==2126 and direct_calls[0]["volume"]==2
+        assert c.get(base+"snapshot",headers=secondauth).json()["snapshot"]["direct_close_supported"] is True
+        close=dict(id="d"*32,symbol="SHFE.rb2701",direction="SELL",quantity="1",price="2500",offset="CLOSETODAY")
+        assert c.post(base+"submit_close",headers=secondauth,json=dict(close,offset="OPEN")).status_code==400
+        assert c.post(base+"submit_close",headers=secondauth,json=dict(close,symbol="DCE.m2701")).status_code==400
+        assert c.post(base+"submit_close",headers=secondauth,json=close).status_code==200
+        assert c.post(base+"submit_close",headers=secondauth,json=close).status_code==200
+        close_calls=[x[1] for x in calls if x[0]=="insert" and x[1]["order_id"]==close["id"]]
+        assert len(close_calls)==1 and close_calls[0]["offset"]=="CLOSETODAY" and close_calls[0]["direction"]=="SELL"
         assert c.post(base+"logout",headers=secondauth,json={}).status_code==200
         assert c.get(base+"snapshot",headers=secondauth).status_code==401
     assert calls[-1]==("close",)
     assert len([x for x in calls if x[0]=="connect"])==2
-    assert len([x for x in calls if x[0]=="insert"])==5
+    assert len([x for x in calls if x[0]=="insert"])==6
 
 def test_live_intent_survives_worker_restart(monkeypatch,tmp_path):
     ledger=sdk.OrderIntentLedger(tmp_path/"live.sqlite3")

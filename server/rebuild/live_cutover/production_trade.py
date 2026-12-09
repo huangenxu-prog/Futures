@@ -64,6 +64,10 @@ class SubmitOpen(Body):
     price: str = Field(min_length=1,max_length=128)
 
 
+class SubmitClose(SubmitOpen):
+    offset: Literal["CLOSE","CLOSETODAY"]
+
+
 class Cancel(Body):
     id: str = Field(min_length=1, max_length=128)
 
@@ -134,7 +138,7 @@ def create_app(access, ledger_path, *, audit_path=None):
         return data
 
     def current(s):
-        return dict(client_v1.project_snapshot(live_data(s)), direct_open_supported=True)
+        return dict(client_v1.project_snapshot(live_data(s)), direct_open_supported=True, direct_close_supported=True)
 
     @app.post("/v1/trade/login")
     def login(body: Login):
@@ -324,8 +328,7 @@ def create_app(access, ledger_path, *, audit_path=None):
         wait(attempt)
         return {"message":"网关已接收委托，等待柜台回报"}
 
-    @app.post("/v1/trade/submit_open")
-    def submit_open(body: SubmitOpen, authorization: str = Header(default="")):
+    def submit_confirmed(body, authorization, offset):
         # The user confirmed the exact explicit price and quantity on the phone.
         # Do not request a ticket, reprice, or wait for a quote/guarantee estimate.
         with sdk.LOCK:
@@ -343,7 +346,7 @@ def create_app(access, ledger_path, *, audit_path=None):
                 raise HTTPException(400)
             try:
                 payload = sdk.validate_order(dict(id=body.id,symbol=body.symbol,
-                    direction=body.direction,offset="OPEN",quantity=quantity,price=price))
+                    direction=body.direction,offset=offset,quantity=quantity,price=price))
             except (ValueError,TypeError,OverflowError):
                 raise HTTPException(400)
             # Existing SDK-owner queue and durable per-account intent ledger.
@@ -351,6 +354,14 @@ def create_app(access, ledger_path, *, audit_path=None):
             session.last_access = time.monotonic()
         wait(attempt)
         return {"message":"网关已接收委托，等待柜台回报"}
+
+    @app.post("/v1/trade/submit_open")
+    def submit_open(body: SubmitOpen, authorization: str = Header(default="")):
+        return submit_confirmed(body, authorization, "OPEN")
+
+    @app.post("/v1/trade/submit_close")
+    def submit_close(body: SubmitClose, authorization: str = Header(default="")):
+        return submit_confirmed(body, authorization, body.offset)
 
     @app.post("/v1/trade/cancel")
     def cancel(body: Cancel, authorization: str = Header(default="")):

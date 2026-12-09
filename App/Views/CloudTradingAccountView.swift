@@ -222,7 +222,7 @@ private final class CloudTradeSession: ObservableObject {
             }
         }
     }
-    // Opening only: use a single confirmed command when the gateway advertises it.
+    // Use a single confirmed SDK command when the gateway advertises it.
     // A legacy gateway still receives the frozen price through prepare/confirm.
     // Never fall back after a direct request was attempted; never replay a mutation.
     func submitOpen(_ intent: ConfirmedOpenIntent) async {
@@ -230,7 +230,7 @@ private final class CloudTradeSession: ObservableObject {
             showFeedback("交易连接不可用，未发送委托"); return
         }
         let current = generation
-        let direct = snapshot?.direct_open_supported == true
+        let direct = intent.isClose ? snapshot?.direct_close_supported == true : snapshot?.direct_open_supported == true
         mutating = true; busy = true
         defer { mutating = false; busy = false }
         var trackedID: String?
@@ -239,7 +239,9 @@ private final class CloudTradeSession: ObservableObject {
             let route: TradeRoute
             let fields: [String:String]
             if direct {
-                route = .submitOpen; fields = intent.fields; trackedID = intent.id
+                route = .submitOpen
+                if intent.isClose { route = .submitClose }
+                fields = intent.fields; trackedID = intent.id
             } else {
                 let prepared = try await request(base: url, action: .prepare, key: accessKey, token: token, body: intent.legacyPrepare)
                 guard generation == current, signedIn, snapshotUsable,
@@ -548,6 +550,7 @@ struct TradingCenterView: View {
     @State private var preparing = false
     @State private var prepareGeneration = UUID()
     @State private var preparedDraft: CloudDraft?
+    @State private var closingIntent: ConfirmedOpenIntent?
     @State private var pendingCloseType: String?
     @State private var priceMode: PriceMode = .opponent
     @State private var openingIntent: ConfirmedOpenIntent?
@@ -688,7 +691,7 @@ struct TradingCenterView: View {
                 if signedIn {
                     openInitialIfReady()
                 } else {
-                    pendingAction = nil; openingIntent = nil; cancelID = nil; closingSide = nil; closingSymbol = nil; preparedDraft = nil; prepareGeneration = UUID(); preparing = false; tradeTicket = nil; loadedTicketKey = ""
+                    pendingAction = nil; openingIntent = nil; cancelID = nil; closingSide = nil; closingSymbol = nil; preparedDraft = nil; closingIntent = nil; prepareGeneration = UUID(); preparing = false; tradeTicket = nil; loadedTicketKey = ""
                     recentTradeQuotes.removeAll(); expandedHolding = nil
                     quoteStamp = nil; quoteFromSSE = false
 
@@ -1142,12 +1145,19 @@ struct TradingCenterView: View {
         if optionsMode { return buy ? "买入" : "卖出" }
         return (buy ? currentTicket?.buy.title : currentTicket?.sell.title) ?? (buy ? "买多" : "卖空")
     }
+    private var selectedSDKPosition: CloudSnapshot.Position? {
+        guard session.snapshotUsable, let symbol = selected?.symbol else { return nil }
+        return session.snapshot?.positions.first { $0.symbol == symbol }
+    }
     private var closeCandidates: [Bool] {
-        (currentTicket?.close_sides ?? []).compactMap { $0 == "long" ? true : ($0 == "short" ? false : nil) }
+        guard let pos = selectedSDKPosition else { return [] }
+        return [true, false].filter { long in (long ? pos.long : pos.short) > 0 && effectivePrice(buy: !long) != nil }
     }
     private var preferredCloseSide: Bool? {
-        guard let side = currentTicket?.preferred_close_side else { return nil }
-        return side == "long" ? true : (side == "short" ? false : nil)
+        let sides = closeCandidates
+        if expandedHolding?.hasSuffix("/long") == true && sides.contains(true) { return true }
+        if expandedHolding?.hasSuffix("/short") == true && sides.contains(false) { return false }
+        return sides.count == 1 ? sides.first : nil
     }
     private var unifiedCloseButton: some View {
         let side = preferredCloseSide
@@ -1157,7 +1167,7 @@ struct TradingCenterView: View {
             else { chooseCloseSide = true }
         } label: {
             VStack(spacing: 5) {
-                Text(side == nil ? (closeCandidates.isEmpty ? (currentTicket == nil ? "--" : "无持仓") : "选择方向") : tradePrice(side == true ? currentTicket?.close_long.price : currentTicket?.close_short.price, option: selected?.isOption == true)).font(.system(size: 19).monospacedDigit())
+                Text(side == nil ? (closeCandidates.isEmpty ? (selectedSDKPosition == nil ? "无持仓" : "--") : "锁仓状态") : tradePrice(effectivePrice(buy: side == false), option: selected?.isOption == true)).font(.system(size: 19).monospacedDigit())
                 Text("平仓").font(.system(size: 14, weight: .medium))
             }.foregroundStyle(.white)
                 .frame(maxWidth: .infinity).frame(height: 47)
@@ -1702,7 +1712,24 @@ struct TradingCenterView: View {
         }
     }
     private func beginClose(long: Bool) {
+        guard session.canTrade, selectedQuantity > 0, let pos = selectedSDKPosition,
+              closeCandidates.contains(long), let price = effectivePrice(buy: !long) else { return }
         IndicatorKeyboard.dismiss()
+        if session.snapshot?.direct_close_supported == true {
+            let split = ConfirmedOpenIntent.splitClose(pos.symbol)
+            let his = long ? pos.close_long_his : pos.close_short_his
+            let today = long ? pos.close_long_today : pos.close_short_today
+            // Mirror the existing explicit close-type preference, using SDK
+            // position fields only. Unknown capacity never becomes a fake zero.
+            let useToday = split && his != nil && today != nil && his! < selectedQuantity && selectedQuantity <= today!
+            let type: String? = split ? (useToday ? "today" : "his") : nil
+            guard let intent = ConfirmedOpenIntent(symbol: pos.symbol, buy: !long,
+                quantity: selectedQuantity, price: price, generation: session.orderGeneration,
+                offset: useToday ? "CLOSETODAY" : "CLOSE") else { return }
+            closingIntent = intent; closingSymbol = pos.symbol
+            pendingCloseType = type; closingSide = long
+            return
+        }
         prepare(action: long ? "close_long" : "close_short") { draft in
             preparedDraft = draft
             closingSymbol = draft.symbol
@@ -1712,7 +1739,7 @@ struct TradingCenterView: View {
     }
     private func clearClose() {
         prepareGeneration = UUID(); preparing = false
-        closingSide = nil; closingSymbol = nil; preparedDraft = nil; pendingCloseType = nil
+        closingSide = nil; closingSymbol = nil; preparedDraft = nil; closingIntent = nil; pendingCloseType = nil
     }
     @ViewBuilder private var confirmationContent: some View {
         if let side = closingSide { closingBar(side) }
@@ -1758,8 +1785,9 @@ struct TradingCenterView: View {
         }
     }
     private func closingBar(_ long: Bool) -> some View {
+        if let intent = closingIntent { return AnyView(directClosingBar(intent)) }
         let draft = preparedDraft
-        return confirmationPanel("是否确认下单") {
+        return AnyView(confirmationPanel("是否确认下单") {
             confirmationCard {
                 Text(tradeContractName(closingSymbol ?? "--") + "，" + (draft?.price_text ?? "--"))
                     .font(.system(size: 15))
@@ -1786,6 +1814,30 @@ struct TradingCenterView: View {
                 IndicatorKeyboard.dismiss()
                 clearClose()
                 Task { await session.confirm(draft) }
+            }
+        })
+    }
+    private func directClosingBar(_ intent: ConfirmedOpenIntent) -> some View {
+        let chosen = intent.selectingCloseType(pendingCloseType)
+        return confirmationPanel("是否确认下单") {
+            confirmationCard {
+                confirmationRow("合约") { Text(tradeContractName(intent.symbol)) }
+                confirmationRow("类型") { Text(chosen?.actionText ?? "--").foregroundStyle(intent.buy ? quickBuy : quickSell) }
+                confirmationRow("价格") { Text(intent.price) }
+                confirmationRow("手数") { Text(String(intent.quantity)) }
+                if ConfirmedOpenIntent.splitClose(intent.symbol) {
+                    Picker("平仓类型", selection: Binding(get: { pendingCloseType ?? "his" }, set: { pendingCloseType = $0 })) {
+                        Text("平昨").tag("his")
+                        Text("平今").tag("today")
+                    }.pickerStyle(.segmented)
+                }
+            }
+            confirmationButtons("确认", tint: quickDialogRed,
+                enabled: chosen != nil && intent.generation == session.orderGeneration && session.canTrade,
+                cancel: { clearClose() }) {
+                guard let chosen, chosen.generation == session.orderGeneration, session.canTrade else { return }
+                clearClose()
+                Task { await session.submitOpen(chosen) }
             }
         }
     }
