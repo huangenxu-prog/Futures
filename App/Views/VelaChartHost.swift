@@ -35,7 +35,6 @@ struct VelaChartHost: View {
     @State private var window:[MarketBar]=[]
     // Convert candles only when data changes, not when a quote, crosshair,
     // menu or viewport-related SwiftUI update reevaluates the view body.
-    @State private var renderWindow:[VelaBar]=[]
     @State private var sourceRevision=UUID()
     @State private var settings=ChartDisplaySettings.load()
     @State private var error:String?
@@ -56,7 +55,7 @@ struct VelaChartHost: View {
         let mode=ThemeAppearancePreferences.resolve(ThemePalette.storedMode,light:!dark)
         let allowHistory = !isReplay && isInteractive && scene == .active
         let studies=settings.velaStudies(for:mode)
-        return .init(symbol:symbol,timeframe:timeframe,bars:renderWindow,studies:studies,
+        return .init(symbol:symbol,timeframe:timeframe,bars:window,studies:studies,
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:candleAppearance.hollow,
             up:VelaColor.css(candleAppearance.up,dark:dark),
             down:VelaColor.css(candleAppearance.down,dark:dark),
@@ -138,20 +137,16 @@ struct VelaChartHost: View {
         // This also protects a coalesced WebKit update from skipping a correction.
         sourceRevision=UUID()
         window=next
-        renderWindow=next.map(VelaBar.init)
     }
     @MainActor private func acceptTail(_ incoming:[MarketBar]) {
         // Only the authoritative same-timestamp delta path calls this.
         // Historical corrections, initialization and rollover use accept.
-        guard let tail=incoming.last,tail.time==window.last?.time,
-              renderWindow.count==window.count,!renderWindow.isEmpty else {accept(incoming);return}
+        guard let tail=incoming.last,tail.time==window.last?.time else {accept(incoming);return}
         replaceTail(tail)
     }
     @MainActor private func replaceTail(_ tail:MarketBar) {
-        guard let prior=window.last,prior.time==tail.time,
-              renderWindow.count==window.count,!renderWindow.isEmpty else{return}
+        guard window.last?.time==tail.time else{return}
         window[window.count-1]=tail
-        renderWindow[renderWindow.count-1]=VelaBar(tail)
     }
     @MainActor private func older(before:Int64,count:Int) async throws -> [VelaBar] {
         guard isInteractive,!isReplay,scene == .active,before>0,count>0 else{throw CancellationError()}
@@ -331,9 +326,21 @@ struct VelaBar:Codable,Equatable {
         closeInterest=b.closeInterest.flatMap{$0.isFinite && $0>=0 ? $0:nil}
     }
 }
-struct VelaPayload:Codable,Equatable {
+@propertyWrapper
+struct VelaBarEncoding: Encodable, Equatable {
+    var wrappedValue: [MarketBar]
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.unkeyedContainer()
+        for bar in wrappedValue {
+            try container.encode(VelaBar(bar))
+        }
+    }
+}
+
+struct VelaPayload:Encodable,Equatable {
     let symbol,timeframe:String
-    var bars:[VelaBar]
+    @VelaBarEncoding var bars:[MarketBar]
     let studies:[VelaStudy]
     let tick,multiplier:Double?
     let dark,hollow:Bool
@@ -353,6 +360,20 @@ struct VelaPayload:Codable,Equatable {
     // Transport identity, not an independently maintained historical series.
     var sourceRevision:UUID? = nil
 
+    private func sameSettings(as other: VelaPayload) -> Bool {
+        var lhs = self, rhs = other
+        lhs.bars = []
+        rhs.bars = []
+        return lhs == rhs
+    }
+
+    func matches(_ other: VelaPayload) -> Bool {
+        guard sourceRevision != nil else { return self == other }
+        // A matching live source frame identifies the unchanged historical
+        // prefix. Subsequent source events can only replace its last candle.
+        return sameSettings(as: other) && bars.last == other.bars.last
+    }
+
     // Only the forming candle changed; any settings or historical changes
     // must still travel through the full, authoritative snapshot path.
     func tailUpdate(after old: VelaPayload) -> VelaBar? {
@@ -367,9 +388,7 @@ struct VelaPayload:Codable,Equatable {
             guard old.sourceRevision == nil,
                   bars.dropLast().elementsEqual(old.bars.dropLast()) else { return nil }
         }
-        var a = self, b = old
-        a.bars = []; b.bars = []
-        return a == b ? bar : nil
+        return sameSettings(as: old) ? VelaBar(bar) : nil
     }
 }
 
@@ -418,7 +437,7 @@ struct VelaSurface:UIViewRepresentable {
         private var retried=false
         init(_ parent:VelaSurface){self.parent=parent}
         func flush(){
-            guard ready,!closed,let web,sent != parent.payload else{return}
+            guard ready,!closed,let web,sent?.matches(parent.payload) != true else{return}
             let snapshot=parent.payload
             let tail=sent.flatMap { snapshot.tailUpdate(after:$0) }
             let data=tail == nil ? (try? JSONEncoder().encode(snapshot)) : (try? JSONEncoder().encode(tail!))
@@ -442,10 +461,10 @@ struct VelaSurface:UIViewRepresentable {
                     recoverApplication(error.localizedDescription)
                 case .success:
                     retried=false
-                    if sent==snapshot {parent.onError(nil)}
+                    if sent?.matches(snapshot) == true {parent.onError(nil)}
                     if parent.payload.symbol==snapshot.symbol,parent.payload.timeframe==snapshot.timeframe,
                        let last=snapshot.bars.last {
-                        parent.onApplied(last.time/1000,(ProcessInfo.processInfo.systemUptime-started)*1000)
+                        parent.onApplied(last.time,(ProcessInfo.processInfo.systemUptime-started)*1000)
                     }
                 }
             }
@@ -546,7 +565,7 @@ struct VelaIndicatorPreview: View {
     }
     private var payload:VelaPayload {
         let dark=scheme == .dark
-        return .init(symbol:market.symbol,timeframe:timeframe,bars:market.bars.map(VelaBar.init),
+        return .init(symbol:market.symbol,timeframe:timeframe,bars:market.bars,
             studies:studies,tick:market.tick,multiplier:market.multiplier,dark:dark,hollow:candleAppearance.hollow,
             up:VelaColor.css(candleAppearance.up,dark:dark),
             down:VelaColor.css(candleAppearance.down,dark:dark),

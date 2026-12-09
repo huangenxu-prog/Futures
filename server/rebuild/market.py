@@ -568,7 +568,7 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                             recovery.reset()
                         else:
                             send(store.mark,key,"validated_window_empty")
-                        if bars is not previous_rows and len(bars) > 1:
+                        if bars is not previous_rows and not window.tail_only and len(bars) > 1:
                             closed = bars[:-1]
                             changed = closed_archive_delta(queued_closed, closed)
                             if changed:
