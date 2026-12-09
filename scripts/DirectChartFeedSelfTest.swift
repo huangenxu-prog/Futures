@@ -12,16 +12,16 @@ struct DirectChartFeedSelfTest {
         feed.publish(key: "CF/300", snapshot: [1, 3])
         precondition(deliveries == [[1, 2], [1, 3]])
         feed.publish(key: "CF/300", snapshot: [1, 3])
-        precondition(deliveries.count == 2)
+        precondition(deliveries.count == 3)
         feed.publish(key: "CF/900", snapshot: [4, 5])
-        precondition(deliveries.count == 2)
+        precondition(deliveries.count == 3)
         feed.attach(key: "CF/900", owner: b, fallback: []) { _, incoming in deliveries.append(incoming) }
         feed.detach(owner: a)
         feed.publish(key: "CF/900", snapshot: [4, 6])
-        precondition(deliveries == [[1, 2], [1, 3], [4, 5], [4, 6]])
+        precondition(deliveries == [[1, 2], [1, 3], [1, 3], [4, 5], [4, 6]])
         feed.detach(owner: b)
         feed.publish(key: "CF/900", snapshot: [4, 7])
-        precondition(deliveries.count == 4)
+        precondition(deliveries.count == 5)
         let c = UUID()
         var tails: [[Int]] = []
         var full: [[Int]] = []
@@ -29,9 +29,9 @@ struct DirectChartFeedSelfTest {
         feed.publish(key: "CF/900", snapshot: [4, 8], tailOnly: true)
         feed.publish(key: "CF/900", snapshot: [4, 8], tailOnly: true)
         feed.publish(key: "CF/900", snapshot: [5, 8, 9])
-        precondition(tails == [[4, 8]])
+        precondition(tails == [[4, 8], [4, 8]])
         precondition(full == [[4, 7], [5, 8, 9]])
         feed.detach(owner: c)
-        print("Direct chart delivery, replay, dedupe, explicit tail path and lifecycle: OK")
+        print("Direct chart delivery, replay, ordered events, explicit tail path and lifecycle: OK")
     }
 }

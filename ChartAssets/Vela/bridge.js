@@ -27,7 +27,8 @@ function ensurePine(owner){
   pineOwners.add(owner);return true;
 }
 const tf=x=>({D:'1D',W:'1W',M:'1M','1d':'1D','1w':'1W','1h':'60','2h':'120'}[x]||(/^\d+m$/.test(x)?String(x).slice(0,-1):String(x)));
-const equal=(a,b)=>a&&b&&a.time===b.time&&a.open===b.open&&a.high===b.high&&a.low===b.low&&a.close===b.close&&a.volume===b.volume;
+const equal=(a,b)=>a&&b&&a.time===b.time&&a.open===b.open&&a.high===b.high&&a.low===b.low&&a.close===b.close&&a.volume===b.volume&&
+  a.openInterest===b.openInterest&&a.closeInterest===b.closeInterest;
 function belongs(ticker,timeframe){return current && ticker===current.symbol && tf(timeframe)===tf(current.timeframe)}
 function requestOlder(before,count){
   return new Promise((resolve,reject)=>{
@@ -468,9 +469,8 @@ window.qihuiUpdate=p=>submit(async()=>{
 window.qihuiUpdateTail=(identity,bar)=>submit(()=>{
   if(!chart||!current||identity[0]!==current.symbol||identity[1]!==current.timeframe||
      !bar||bar.time!==current.bars.at(-1)?.time)throw new Error('K线增量基准失效');
-  const prior=current.bars.at(-1);
   current.bars[current.bars.length-1]=bar;
-  if(!equal(prior,bar))for(const callback of subscribers)callback(bar);
+  for(const callback of subscribers)callback(bar);
   return true;
 });
 

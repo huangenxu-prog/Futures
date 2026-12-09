@@ -601,18 +601,14 @@ private struct InstrumentDetailPage: View {
         if let rows = event.bars, event.bar == nil {
             guard !rows.isEmpty,
                   !liveKlineReady || (rawBars.last.map { rows.last!.time >= $0.time } ?? true) else { return false }
-            if rawBars != rows {
-                rawBars = rows
-                chartFeed.publish(key: chartKey, snapshot: rows)
-            }
+            rawBars = rows
+            chartFeed.publish(key: chartKey, snapshot: rows)
         } else if let bar = event.bar, event.bars == nil,
                   let prior = rawBars.last, prior.time == bar.time {
             // Explicit SDK delta: no reconstruction or validation of the
             // unchanged window. The unchanged prefix is a wire contract.
-            if prior != bar {
-                rawBars[rawBars.count - 1] = bar
-                chartFeed.publish(key: chartKey, snapshot: rawBars, tailOnly: true)
-            }
+            rawBars[rawBars.count - 1] = bar
+            chartFeed.publish(key: chartKey, snapshot: rawBars, tailOnly: true)
         } else { return false }
         liveKlineReady = true
         KlineDiagnostics.record(event, period: periodSeconds, newest: rawBars.last, started: applyStarted)

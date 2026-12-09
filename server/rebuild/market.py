@@ -193,13 +193,16 @@ class ValidatedSerialWindow:
         self.read = read
         self.frame = None
         self.rows = ()
+        self.tail_only = False
 
     def reset(self):
         self.frame = None
         self.rows = ()
+        self.tail_only = False
 
     def update(self, serial):
         import pandas as pd
+        self.tail_only = False
         if (self.frame is not None and self.rows
                 and isinstance(serial, pd.DataFrame)
                 and len(serial) == len(self.frame)
@@ -211,6 +214,7 @@ class ValidatedSerialWindow:
             if len(tail) == 1 and tail[0]["time"] == self.rows[-1]["time"]:
                 if tail[0] != self.rows[-1]:
                     self.rows = self.rows[:-1] + tail
+                    self.tail_only = True
                 return self.rows
         rows = self.read(serial)
         self.rows = rows
@@ -387,6 +391,7 @@ class Snapshots:
     def __init__(self, keys):
         self.keys = set(keys)
         self.rows = {}
+        self.tail_base = {}
         self.last_time = {}
         self.averages = {}
         self.events = {key: asyncio.Event() for key in keys}
@@ -416,7 +421,7 @@ class Snapshots:
                 for key in sorted(self.keys-self.rows.keys(),
                                   key=lambda k:self.pending_since.get(k,now))[:30]]
 
-    def publish(self, key, bars, convert_seconds=None, queued_at=None):
+    def publish(self, key, bars, convert_seconds=None, queued_at=None, tail_only=False):
         if convert_seconds is not None:
             self.timings.observe("sdk_convert", convert_seconds)
         if queued_at is not None:
@@ -427,8 +432,10 @@ class Snapshots:
         if not bars:
             self.invalidate(key)
             return
-        if self.rows.get(key) == bars:
+        previous_rows = self.rows.get(key)
+        if previous_rows == bars:
             return
+        self.tail_base[key] = previous_rows if tail_only else None
         self.rows[key] = bars
         self.last_time[key] = bars[-1]["time"]
         self.errors.pop(key, None)
@@ -451,6 +458,7 @@ class Snapshots:
 
     def invalidate(self, key):
         self.rows.pop(key, None)
+        self.tail_base.pop(key, None)
         self.averages.pop(key, None)
         self.mark(key,"invalidated")
         self.notify(key)
@@ -555,7 +563,7 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                         bars = window.update(serial)
                         if not bars or bars is not previous_rows:
                             converted = time.monotonic()
-                            send(store.publish, key, bars, converted - started, converted)
+                            send(store.publish, key, bars, converted - started, converted, window.tail_only)
                         if bars:
                             recovery.reset()
                         else:
@@ -1233,6 +1241,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
                      key=Depends(stream_ready)):
         # Native routing encodes ServerSentEvent, pings and cancels on disconnect.
         last_rows = None
+        last_snapshot = None
         last_meta = None
         while True:
             event = store.events[key]
@@ -1247,22 +1256,16 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
             if intraday:
                 averages = store.averages.get(key, {})
                 meta["averages"] = [averages.get(row["time"]) for row in current]
-            if current != last_rows or meta != last_meta:
-                # Compare immutable snapshots directly. Only full frames need
-                # a JSON array; tail updates never build and discard one.
-                # A correction, rollover, or metadata change remains a full frame.
-                if (delta and not intraday and last_rows is not None
-                        and len(current) == len(last_rows)
-                        and current[-1]["time"] == last_rows[-1]["time"]
-                        and current[:-1] == last_rows[:-1]
-                        and current[-1] != last_rows[-1]
-                        and meta == last_meta):
-                    wire = dict(meta, bar=current[-1])
-                else:
-                    wire = dict(meta, bars=list(current))
+            # Only the source adapter classifies a tail replacement. If this
+            # subscriber missed its baseline, send the authoritative window.
+            use_tail = (delta and not intraday and last_snapshot is not None
+                        and store.tail_base.get(key) is last_snapshot and meta == last_meta)
+            if use_tail or current != last_rows or meta != last_meta:
+                wire = dict(meta, bar=current[-1]) if use_tail else dict(meta, bars=list(current))
                 store.timings.observe("sse_prepare", time.monotonic() - prepare_started)
                 yield ServerSentEvent(data=wire)
                 last_rows, last_meta = current, meta
+            last_snapshot = rows
             await event.wait()
 
     return app

@@ -3,7 +3,7 @@ import Combine
 
 /// Use Apple's replaying Combine publisher for chart event delivery.
 /// Identity and ownership remain a thin adapter; no custom callback bus.
-final class DirectChartFeed<Snapshot: Equatable> {
+final class DirectChartFeed<Snapshot> {
     private struct Frame {
         let key: String
         let snapshot: Snapshot
@@ -16,7 +16,6 @@ final class DirectChartFeed<Snapshot: Equatable> {
     @MainActor
     func publish(key: String, snapshot: Snapshot, tailOnly: Bool = false) {
         let previous = frames.value
-        if previous?.key == key && previous?.snapshot == snapshot { return }
         frames.send(Frame(key: key, snapshot: snapshot,
                           tailOnly: tailOnly && previous?.key == key))
     }

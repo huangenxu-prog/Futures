@@ -382,7 +382,7 @@ def test_native_sse_wire_format(tmp_path):
                 if message["type"] == "http.response.body" and b"data:" in message.get("body", b""):
                     sent += 1
                     if sent < len(windows):
-                        store.publish(KEY, windows[sent])
+                        store.publish(KEY, windows[sent], tail_only=sent == 1)
                     else:
                         store.invalidate(KEY)
             await app(scope, receive, observe)
@@ -430,7 +430,7 @@ def test_sse_minute_metadata_and_average_updates(tmp_path):
                 if message["type"]=="http.response.body" and b"data:" in message.get("body",b""):
                     sent+=1
                     if sent==1:
-                        store.publish(key,tail)
+                        store.publish(key,tail,tail_only=True)
                     elif sent==2 and intraday:
                         store.publish_averages(key,{stamps[-1]:1.5})
                     elif sent==(3 if intraday else 2):
@@ -760,19 +760,18 @@ def test_synthetic_live_replay_over_sse(tmp_path):
                        start_feed=False)
         store=app.state.snapshots
         window=tuple(bar(n) for n in range(1,201))
-        windows=[window]
+        windows=[(window,False)]
         for tick in range(1,41):
-            prior=windows[-1]
+            prior=windows[-1][0]
             if tick%10==0:
-                windows.append(prior[1:]+(bar(prior[-1]["time"]+1),))
+                windows.append((prior[1:]+(bar(prior[-1]["time"]+1),),False))
             elif tick%7==0:
-                windows.append(prior[:-2]+(dict(prior[-2],high=3.,close=3.),prior[-1]))
+                rows=prior[:-2]+(dict(prior[-2],high=3.,close=3.),prior[-1])
+                if rows!=prior:
+                    windows.append((rows,False))
             else:
-                windows.append(prior[:-1]+(dict(prior[-1],high=3.,close=1.+tick/100),))
-        # Some correction events may leave a window unchanged; send only distinct
-        # snapshots, matching the production publisher's equality semantics.
-        windows=[w for i,w in enumerate(windows) if i==0 or w!=windows[i-1]]
-        store.publish(KEY,windows[0])
+                windows.append((prior[:-1]+(dict(prior[-1],high=3.,close=1.+tick/100),),True))
+        store.publish(KEY,window)
         store.publish(OTHER,window)
         sent=0
         async def wrapped(scope,receive,send):
@@ -783,7 +782,8 @@ def test_synthetic_live_replay_over_sse(tmp_path):
                     sent+=1
                     store.publish(OTHER,tuple(bar(n+sent) for n in range(1,201)))
                     if sent<len(windows):
-                        store.publish(KEY,windows[sent])
+                        rows, tail_only=windows[sent]
+                        store.publish(KEY,rows,tail_only=tail_only)
                     else:
                         store.invalidate(KEY)
             await app(scope,receive,observe)
@@ -796,7 +796,8 @@ def test_synthetic_live_replay_over_sse(tmp_path):
         frames=[json.loads(line[5:]) for line in response.text.splitlines() if line.startswith("data:")]
         assert len(frames)==len(windows)
         current=[]
-        for frame,expected in zip(frames,windows):
+        for frame,(expected,tail_only) in zip(frames,windows):
+            assert ("bar" in frame)==tail_only
             assert frame["symbol"]==KEY[0] and frame["period"]==KEY[1]
             if "bars" in frame:
                 current=frame["bars"]

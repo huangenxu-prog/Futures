@@ -133,7 +133,7 @@ struct VelaChartHost: View {
         // Vela owns history and its live window. Native retains only the SDK
         // transport baseline (replay retains its existing offline behavior).
         let next=isReplay ? KLineWindow.update(window,incoming:incoming,limit:ChartHistoryBudget.interactiveLimit) : incoming
-        guard next != window else {return}
+        if isReplay && next == window {return}
         // The revision changes only on an authoritative full source frame.
         // This also protects a coalesced WebKit update from skipping a correction.
         sourceRevision=UUID()
@@ -148,7 +148,7 @@ struct VelaChartHost: View {
         replaceTail(tail)
     }
     @MainActor private func replaceTail(_ tail:MarketBar) {
-        guard let prior=window.last,prior.time==tail.time,prior != tail,
+        guard let prior=window.last,prior.time==tail.time,
               renderWindow.count==window.count,!renderWindow.isEmpty else{return}
         window[window.count-1]=tail
         renderWindow[renderWindow.count-1]=VelaBar(tail)
@@ -324,9 +324,10 @@ struct VelaBar:Codable,Equatable {
     let time:Int64
     let open,high,low,close:Double
     let volume:Int64
-    let closeInterest:Double?
+    let openInterest,closeInterest:Double?
     init(_ b:MarketBar){
         time=b.time*1000;open=b.open;high=b.high;low=b.low;close=b.close;volume=b.volume
+        openInterest=b.openInterest.flatMap{$0.isFinite && $0>=0 ? $0:nil}
         closeInterest=b.closeInterest.flatMap{$0.isFinite && $0>=0 ? $0:nil}
     }
 }

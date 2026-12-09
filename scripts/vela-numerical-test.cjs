@@ -31,9 +31,16 @@ const bars=Array.from({length:240},(_,i)=>{
         drawingPersistence:true,immersiveNavigation:true};
       await window.qihuiUpdate(p);
       const owner=chart,delay=ms=>new Promise(r=>setTimeout(r,ms));
-      const original=bars.at(-1), delta={...original,volume:original.volume+1,closeInterest:123};
+      const original=bars.at(-1), delta={...original,openInterest:122,closeInterest:123};
+      const live=[];
+      const stop=owner.on('bar',bar=>live.push(bar));
       await window.qihuiUpdateTail([p.symbol,p.timeframe],delta);
-      if(chart!==owner||current.bars.at(-1).volume!==delta.volume)throw new Error("tail bridge did not apply");
+      const last=live.at(-1);
+      if(chart!==owner||last?.volume!==original.volume||
+        last.openInterest!==122||last.closeInterest!==123)throw new Error('Interest-only delta did not reach Vela');
+      await window.qihuiUpdate({...p,bars:[...bars.slice(0,-1),{...delta,openInterest:124}]});
+      if(live.at(-1)?.openInterest!==124)throw new Error('Interest-only snapshot change did not reach Vela');
+      stop();
       let rejected=false;
       try{await window.qihuiUpdateTail(["wrong",p.timeframe],delta)}catch(e){rejected=true}
       if(!rejected)throw new Error("tail identity not fenced");
@@ -42,21 +49,31 @@ const bars=Array.from({length:240},(_,i)=>{
       while(owner.panes.list().length<2){if(Date.now()>deadline)throw new Error('Resize study pane missing');await delay(25)}
       const surface=[...document.querySelectorAll('#chart canvas')].find(c=>c.style.touchAction==='none');
       if(!surface)throw new Error('Native input canvas missing');
-      const box=surface.getBoundingClientRect(),x=box.left+box.width*.4,y=box.top+box.height*.35;
+      const box=surface.getBoundingClientRect(),x=box.left+box.width*.4;
+      const separator=()=>{
+        const host=document.getElementById('chart');
+        const lowerInset=parseFloat(getComputedStyle(host).getPropertyValue('--vela-price-pane-bottom'));
+        const y=box.bottom-lowerInset;
+        if(!Number.isFinite(y)||y<=box.top||y>=box.bottom)throw new Error('Vela separator geometry missing');
+        if(document.elementFromPoint(x,y)!==surface)throw new Error('Vela separator is not on the input canvas');
+        return y;
+      };
       const weights=()=>owner.panes.list().map(p=>p.heightWeight);
       const pointer=(type,id,x,y)=>surface.dispatchEvent(new PointerEvent(type,{pointerId:id,pointerType:'touch',
         isPrimary:id===1,button:0,buttons:type==='pointerup'?0:1,clientX:x,clientY:y,bubbles:true,cancelable:true}));
-      const before=weights();
+      const before=weights(),y=separator();
       pointer('pointerdown',1,x,y);await delay(300);
       pointer('pointermove',1,x,y-75);pointer('pointerup',1,x,y-75);await delay(50);
       const after=weights();
       if(!(after[0]<before[0]&&after[1]>before[1]))throw new Error('Held vertical drag did not resize '+JSON.stringify({before,after}));
       if(Math.abs(before.reduce((a,b)=>a+b,0)-after.reduce((a,b)=>a+b,0))>1e-6||chart!==owner)
         throw new Error('Pane total or chart identity changed');
-      pointer('pointerdown',1,x,y);pointer('pointermove',1,x,y+80);pointer('pointerup',1,x,y+80);
+      const resizedY=separator();
+      if(Math.abs(resizedY-(y-75))>2)throw new Error('Rendered separator did not follow the drag');
+      pointer('pointerdown',1,x,resizedY);pointer('pointermove',1,x,resizedY+80);pointer('pointerup',1,x,resizedY+80);
       if(JSON.stringify(weights())!==JSON.stringify(after))throw new Error('Quick drag resized panes');
-      pointer('pointerdown',1,x,y);await delay(380);pointer('pointermove',1,x+50,y);
-      pointer('pointerup',1,x+50,y);
+      pointer('pointerdown',1,x,resizedY);await delay(380);pointer('pointermove',1,x+50,resizedY);
+      pointer('pointerup',1,x+50,resizedY);
       if(JSON.stringify(weights())!==JSON.stringify(after))throw new Error('Horizontal hold resized panes');
       // Destroy through the production market-switch path before other tests.
       await window.qihuiUpdate({...p,symbol:'CZCE.MA702',studies:[],immersiveNavigation:false});
