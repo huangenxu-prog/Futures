@@ -182,48 +182,52 @@ def _convert_scalar(serial):
         result.append(bar)
     return tuple(result)
 
-class ValidatedSerialWindow:
-    """Adapt the official SDK DataFrame without rebuilding every closed bar.
+def serial_prefix(frame):
+    """Capture only candle fields exposed by the wire, preserving their dtypes."""
+    import pandas as pd
+    required = ("datetime", "id", "open", "high", "low", "close", "volume")
+    optional = ("open_oi", "close_oi")
+    if (not isinstance(frame, pd.DataFrame) or frame.empty
+            or not frame.columns.is_unique or not all(name in frame for name in required)):
+        return None
+    fields = []
+    for name in (*required, *optional):
+        if name not in frame:
+            continue
+        values = frame[name].to_numpy(copy=False)
+        if values.dtype.kind not in "iuf" or values.dtype.itemsize > 8:
+            return None
+        # The forming candle can change its values, but its ID and timestamp
+        # cannot move without requiring complete window validation.
+        closed = values if name in required[:2] else values[:-1]
+        fields.append((name, values.dtype.str, closed.tobytes()))
+    return tuple(fields)
 
-    Use pandas exact equality, not a guessed last-row-only change flag.
-    A changed prefix, identity, schema or invalid tail takes the existing
-    complete validation path. No mutable SDK references escape its thread.
-    """
+
+class ValidatedSerialWindow:
+    """Validate a notified SDK series without retaining a second DataFrame."""
     def __init__(self, read):
         self.read = read
-        self.frame = None
-        self.rows = ()
-        self.tail_only = False
+        self.reset()
 
     def reset(self):
-        self.frame = None
+        self.prefix = None
         self.rows = ()
         self.tail_only = False
 
     def update(self, serial):
-        import pandas as pd
+        prefix = serial_prefix(serial)
         self.tail_only = False
-        if (self.frame is not None and self.rows
-                and isinstance(serial, pd.DataFrame)
-                and len(serial) == len(self.frame)
-                and serial.columns.equals(self.frame.columns)
-                and serial.iloc[:-1].equals(self.frame.iloc[:-1])
-                and serial.iloc[-1:][["datetime", "id"]].equals(
-                    self.frame.iloc[-1:][["datetime", "id"]])):
+        if self.rows and prefix is not None and prefix == self.prefix:
             tail = self.read(serial.iloc[-1:])
             if len(tail) == 1 and tail[0]["time"] == self.rows[-1]["time"]:
                 if tail[0] != self.rows[-1]:
                     self.rows = self.rows[:-1] + tail
                     self.tail_only = True
                 return self.rows
-        rows = self.read(serial)
-        self.rows = rows
-        self.frame = (serial.copy(deep=True)
-                      if rows and isinstance(serial, pd.DataFrame)
-                      and serial.columns.is_unique
-                      and {"datetime", "id"}.issubset(serial.columns)
-                      else None)
-        return rows
+        self.rows = self.read(serial)
+        self.prefix = prefix if self.rows else None
+        return self.rows
 
 
 def closed_archive_delta(previous, current):

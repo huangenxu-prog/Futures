@@ -111,6 +111,33 @@ def test_validated_serial_window_tail_and_history_corrections():
     assert window.update(frame) == ()
 
 
+def test_serial_prefix_preserves_closed_interest_corrections_on_rollover():
+    import pandas as pd
+    from market import ValidatedSerialWindow
+
+    frame = pd.DataFrame(dict(
+        datetime=[1_800_000_000_000_000_000 + i * 900_000_000_000 for i in range(4)],
+        id=range(4), open=3000., high=3002., low=2999.,
+        close=3001., volume=10, open_oi=100., close_oi=101.,
+        auxiliary=[0., 0., 0., 0.]))
+    window = ValidatedSerialWindow(convert)
+    original = window.update(frame)
+    frame.loc[1, "auxiliary"] = 39.
+    assert window.update(frame) is original
+    frame.loc[3, "close_oi"] = 105.
+    assert window.update(frame)[-1]["closeInterest"] == 105
+    assert window.tail_only
+    frame.loc[2, "open_oi"] = 103.
+    incoming = frame.iloc[-1:].copy()
+    incoming["id"] += 1
+    incoming["datetime"] += 900_000_000_000
+    rolled = pd.concat([frame.iloc[1:], incoming], ignore_index=True)
+    converted = window.update(rolled)
+    assert converted == convert(rolled)
+    assert converted[1]["openInterest"] == 103
+    assert len(converted) == 4 and not window.tail_only
+
+
 def test_closed_archive_delta_preserves_new_and_corrected_candles():
     from market import closed_archive_delta
     a, b, c, d = (dict(time=n, close=float(n), volume=n) for n in range(1, 5))
