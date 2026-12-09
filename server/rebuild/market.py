@@ -726,14 +726,14 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
     quote_requests = WakeQueue()
     quote_symbols = {s for s, _ in config.keys}
     board = QuoteBoard(tuple(sorted({product_for(s) for s, _ in config.keys})))
-    catalog = Catalog(on_replace=board.notify)
+    catalog = Catalog(on_replace=board.notify_structure)
     options = OptionBook()
     option_requests = WakeQueue()
     main_warmed = set()
     async def warm_main_loop():
         previous = None
         while True:
-            changed = board.event
+            changed = board.structure_event
             codes = frozenset(row["code"] for row in board.rows.values() if row["code"] in catalog.contracts)
             if codes != previous:
                 main_warm_batch(board, catalog, store.keys, main_warmed, register, config.capacity, warm_ceiling)

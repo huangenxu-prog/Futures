@@ -357,6 +357,47 @@ def test_native_sse_wire_format(tmp_path):
     asyncio.run(run(False))
     asyncio.run(run(True))
 
+def test_board_structure_events_do_not_follow_market_ticks():
+    from quotes import QuoteBoard
+    from catalog import Catalog
+
+    async def run():
+        board = QuoteBoard({"DCE.m", "SHFE.ag"})
+        catalog = Catalog(on_replace=board.notify_structure)
+        first = dict(code="DCE.m2701",month="2701",last=3000.,time="10:00:00")
+        structural = board.structure_event
+        board.publish("DCE.m",first)
+        assert structural.is_set()
+        structural = board.structure_event
+        # Price/volume changes must notify quote consumers, not the warmer.
+        for n in range(1,1001):
+            tick = board.event
+            board.publish("DCE.m",dict(first,last=3000.+n,volume=n))
+            assert tick.is_set()
+            assert board.structure_event is structural
+            assert not structural.is_set()
+        unchanged = board.event
+        board.publish("DCE.m",dict(first,last=4000.,volume=1000))
+        assert not unchanged.is_set()
+        # Discovery arriving after quotes must wake the warmer too.
+        catalog.replace({}, {"DCE.m2701":{"month":"2701"}})
+        assert structural.is_set()
+        structural = board.structure_event
+        board.publish("DCE.m",dict(first,code="DCE.m2705",month="2705"))
+        assert structural.is_set()
+        structural = board.structure_event
+        board.publish("DCE.m",None)
+        assert structural.is_set()
+        structural = board.structure_event
+        board.configure({"SHFE.ag"})
+        assert structural.is_set()
+        structural = board.structure_event
+        board.reset()
+        assert structural.is_set()
+
+    asyncio.run(run())
+
+
 def test_quote_board_and_contract_rollover(tmp_path):
     from quotes import board_row, QuoteBoard
     q = SimpleNamespace(datetime="2026-11-30 10:00:00.000000", delivery_year=2027,

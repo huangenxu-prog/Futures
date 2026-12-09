@@ -57,11 +57,16 @@ class QuoteBoard:
         self.products = frozenset(products)
         self.rows = {}
         self.event = asyncio.Event()
+        self.structure_event = asyncio.Event()
 
     def configure(self, products):
-        self.products = frozenset(products)
+        products = frozenset(products)
+        changed = products != self.products
+        self.products = products
         self.rows = {p: row for p, row in self.rows.items() if p in self.products}
         self.notify()
+        if changed:
+            self.notify_structure()
 
     def publish(self, product, row):
         if product not in self.products:
@@ -78,6 +83,16 @@ class QuoteBoard:
                 return
             self.rows[product] = row
         self.notify()
+        # Price/volume changes still wake every board reader immediately.
+        # Only identity changes can affect main-contract prewarming.
+        if (old is None or row is None or
+                (old["code"], old.get("month")) != (row["code"], row.get("month"))):
+            self.notify_structure()
+
+    def notify_structure(self):
+        old = self.structure_event
+        self.structure_event = asyncio.Event()
+        old.set()
 
     def notify(self):
         old = self.event
@@ -87,6 +102,7 @@ class QuoteBoard:
     def reset(self):
         self.rows.clear()
         self.notify()
+        self.notify_structure()
 
 async def watch_main(api, product, board, send, on_roll=None):
     """One SDK coroutine per product, independent of HTTP readers.
