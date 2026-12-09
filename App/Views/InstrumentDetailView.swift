@@ -15,6 +15,8 @@ struct InstrumentDetailView: View {
     @Environment(\.mainContracts) private var contracts
     @Environment(\.futuresCatalog) private var catalog
     @Environment(\.scenePhase) private var phase
+    @Environment(\.qihuiThemeRevision) private var themeRevision
+    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject private var favorites: Favorites
 
     init(instrument: FuturesInstrument, selectedContract: MarketDataService.ContractQuote? = nil, sequence: [FuturesInstrument] = []) {
@@ -26,7 +28,10 @@ struct InstrumentDetailView: View {
     }
 
     var body: some View {
-        DetailPager(pages: pages, initial: instrument, period: period, backAction: immersive ? { dismiss() } : nil) { item, active, turnPage in
+        DetailPager(pages: pages, initial: instrument, period: period,
+                    revision: .init(period: period, identities: contracts.mapValues(\.identity), catalog: catalog,
+                                    phase: phase, immersive: immersive, themeRevision: themeRevision, colorScheme: colorScheme),
+                    backAction: immersive ? { dismiss() } : nil) { item, active, turnPage in
             AnyView(InstrumentDetailPage(instrument: item,
                 selectedContract: item.id == instrument.id ? selectedContract : nil,
                 period: $period, isActive: active, turnPage: turnPage, goBack: { dismiss() }, immersive: immersive)
@@ -51,10 +56,22 @@ struct InstrumentDetailView: View {
 private final class ImmersiveBackPan: UIPanGestureRecognizer {}
 
 private struct DetailPager: UIViewControllerRepresentable {
+    // Root controllers depend on structure and contract identities, not every market tick.
+    // Quotes continue through the existing native Combine notification publisher.
+    struct Revision: Equatable {
+        let period: String
+        let identities: [String: MarketDataService.MainContract]
+        let catalog: [FuturesInstrument]
+        let phase: ScenePhase
+        let immersive: Bool
+        let themeRevision: Int
+        let colorScheme: ColorScheme
+    }
     let pages: [FuturesInstrument]
     let initial: FuturesInstrument
     // Invalidate hosted roots when the shared selection changes.
     let period: String
+    let revision: Revision
     let backAction: (() -> Void)?
     let content: (FuturesInstrument, Bool, @escaping (Int) -> Void) -> AnyView
 
@@ -104,8 +121,11 @@ private struct DetailPager: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ pager: UIPageViewController, context: Context) {
+        let previous = context.coordinator.parent.revision
         context.coordinator.parent = self
-        context.coordinator.refresh()
+        // Retain the latest closure for a page transition, but avoid resetting
+        // all three hosting controllers on an unrelated quote tick.
+        if previous != revision { context.coordinator.refresh() }
     }
 
     @MainActor final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate, UIGestureRecognizerDelegate {
@@ -561,10 +581,10 @@ private struct InstrumentDetailPage: View {
                 retryDelay = min(30, retryDelay * 2)
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .qihuiLiveQuotes)) { notification in
-            guard isActive, scenePhase == .active,
-                  let updates = notification.object as? [String: MarketDataService.MainContract],
-                  let incoming = updates[instrument.id], incoming != liveQuote else { return }
+        .onReceive(NotificationCenter.default.publisher(for: .qihuiLiveQuotes)
+            .compactMap { ($0.object as? [String: MarketDataService.MainContract])?[instrument.id] }
+            .removeDuplicates()) { incoming in
+            guard isActive, scenePhase == .active, incoming != liveQuote else { return }
             // A navigation destination may have captured an older environment
             // dictionary. Consume the actual shared live feed directly.
             liveQuote = incoming
@@ -604,7 +624,10 @@ private struct InstrumentDetailPage: View {
             }
         }
         .onChange(of: isActive) { _, active in
-            if !active { selectedCandleTime = nil }
+            // A newly activated host receives the latest board snapshot in its
+            // root. Clear an old page-local quote on deactivation, so its next
+            // activation cannot prefer a stale contract over the fresh board.
+            if !active { selectedCandleTime = nil; liveQuote = nil }
         }
     }
     @MainActor

@@ -77,18 +77,22 @@ enum MarketDataService {
 
     // Keep the transport pool alive across contract/period changes. Each
     // request still owns an independent decoder and cancellation lifecycle.
-    private static let streamRouter = SSEConnectionRouter()
-    private static let streamSession: URLSession = {
+    // URLSession serializes each native delegate queue. Give candles a
+    // dedicated transport so a full-market quote decode cannot delay them.
+    private static let quoteTransport = makeStreamTransport("quotes")
+    private static let candleTransport = makeStreamTransport("candles")
+    private static func makeStreamTransport(_ channel: String) -> (router: SSEConnectionRouter, session: URLSession) {
+        let router = SSEConnectionRouter(channel: channel)
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.timeoutIntervalForRequest = 45
         let delegateQueue = OperationQueue()
-        delegateQueue.name = "qihui.sse.receive"
+        delegateQueue.name = "qihui.sse.receive." + channel
         delegateQueue.maxConcurrentOperationCount = 1
         delegateQueue.qualityOfService = .userInitiated
-        return URLSession(configuration: configuration, delegate: streamRouter, delegateQueue: delegateQueue)
-    }()
+        return (router, URLSession(configuration: configuration, delegate: router, delegateQueue: delegateQueue))
+    }
     // Configure via QIHUI_API_BASE_URL in Info.plist at build time.
     // Must be an authenticated HTTPS gateway reachable from the device.
     static var configuredHost: String { (try? baseURL().host) ?? "--" }
@@ -460,11 +464,14 @@ enum MarketDataService {
         let streamID = String(UUID().uuidString.prefix(8))
         let (frames, continuation) = AsyncThrowingStream<SSEDecodedFrame<T>, Error>.makeStream()
         let receiver = SSEEventReceiver<T>(continuation: continuation, label: label, streamID: streamID)
-        let task = streamSession.dataTask(with: request)
-        streamRouter.register(receiver, for: task.taskIdentifier)
+        let isCandle = endpoint.path.hasSuffix("/stream/klines")
+        let channel = isCandle ? "candles" : "quotes"
+        let transport = isCandle ? candleTransport : quoteTransport
+        let task = transport.session.dataTask(with: request)
+        transport.router.register(receiver, for: task.taskIdentifier)
         defer {
             task.cancel()
-            streamRouter.remove(task.taskIdentifier)
+            transport.router.remove(task.taskIdentifier)
             continuation.finish()
         }
         let requestStarted = ProcessInfo.processInfo.systemUptime
@@ -484,7 +491,7 @@ enum MarketDataService {
                 onEvent(value)
                 let ended = ProcessInfo.processInfo.systemUptime
                 if isFirst, let candle = value as? CandlePush {
-                    DevicePerformanceCapture.shared.record("SSE_FIRST id=\(streamID) task=\(task.taskIdentifier) endpoint=\(label) symbol=\(candle.symbol) bars=\(candle.bars?.count ?? 0) request_to_receive_ms=\(SSEReceiveTrace.ms(frame.uptime-requestStarted)) request_to_apply_ms=\(SSEReceiveTrace.ms(ended-requestStarted)) decode_ms=\(SSEReceiveTrace.ms(frame.decodedUptime-frame.uptime))")
+                    DevicePerformanceCapture.shared.record("SSE_FIRST channel=\(channel) id=\(streamID) task=\(task.taskIdentifier) endpoint=\(label) symbol=\(candle.symbol) bars=\(candle.bars?.count ?? 0) request_to_receive_ms=\(SSEReceiveTrace.ms(frame.uptime-requestStarted)) request_to_apply_ms=\(SSEReceiveTrace.ms(ended-requestStarted)) decode_ms=\(SSEReceiveTrace.ms(frame.decodedUptime-frame.uptime))")
                 }
                 SSEReceiveTrace.record("apply id=\(streamID) seq=\(frame.sequence) queue_ms=\(SSEReceiveTrace.ms(started - frame.decodedUptime)) receive_to_apply_ms=\(SSEReceiveTrace.ms(started - frame.uptime)) apply_ms=\(SSEReceiveTrace.ms(ended - started))")
             }
@@ -715,6 +722,8 @@ private protocol SSETaskReceiver: AnyObject, Sendable {
 private final class SSEConnectionRouter: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let lock = NSLock()
     private var receivers: [Int: any SSETaskReceiver] = [:]
+    private let channel: String
+    init(channel: String) { self.channel = channel; super.init() }
 
     func register(_ receiver: any SSETaskReceiver, for id: Int) {
         lock.lock(); defer { lock.unlock() }
@@ -758,7 +767,7 @@ private final class SSEConnectionRouter: NSObject, URLSessionDataDelegate, @unch
             guard let start, let end else { return "na" }
             return SSEReceiveTrace.ms(end.timeIntervalSince(start))
         }
-        let line = "SSE_TRANSPORT task=\(task.taskIdentifier) protocol=\(tx.networkProtocolName ?? "unknown") reused=\(tx.isReusedConnection) dns_ms=\(elapsed(tx.domainLookupStartDate,tx.domainLookupEndDate)) connect_ms=\(elapsed(tx.connectStartDate,tx.connectEndDate)) tls_ms=\(elapsed(tx.secureConnectionStartDate,tx.secureConnectionEndDate)) ttfb_ms=\(elapsed(tx.requestStartDate,tx.responseStartDate))"
+        let line = "SSE_TRANSPORT channel=\(channel) task=\(task.taskIdentifier) protocol=\(tx.networkProtocolName ?? "unknown") reused=\(tx.isReusedConnection) dns_ms=\(elapsed(tx.domainLookupStartDate,tx.domainLookupEndDate)) connect_ms=\(elapsed(tx.connectStartDate,tx.connectEndDate)) tls_ms=\(elapsed(tx.secureConnectionStartDate,tx.secureConnectionEndDate)) ttfb_ms=\(elapsed(tx.requestStartDate,tx.responseStartDate))"
         SSEReceiveTrace.record(line)
         Task { @MainActor in DevicePerformanceCapture.shared.record(line) }
     }
