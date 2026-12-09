@@ -117,8 +117,10 @@ final class DetailPagerUITests: XCTestCase {
         requireDetailTitle("CZCE.SR")
         XCTAssertFalse(app.buttons["展开行情明细"].exists)
         openDetailTool("行情概览")
-        XCTAssertTrue(app.staticTexts["行情数据"].waitForExistence(timeout: 8))
+        let overview = app.staticTexts["行情数据"]
+        XCTAssertTrue(overview.waitForExistence(timeout: 8))
         drag(0.01,0.5,to:0.65,0.5)
+        XCTAssertTrue(overview.waitForNonExistence(timeout: 8))
         requireDetailTitle("CZCE.SR")
         let favorite = app.buttons["detail.favorite"]
         let headerPeriod = app.buttons["选择周期"]
@@ -413,15 +415,19 @@ final class DetailPagerUITests: XCTestCase {
         order.tap()
         XCTAssertTrue(banner.waitForNonExistence(timeout: 6))
         XCTAssertEqual(tab.frame.minY, baseline.minY, accuracy: 2)
-        app.buttons["关闭"].tap()
+        app.navigationBars.buttons["BackButton"].tap()
+        XCTAssertTrue(probe.waitForNonExistence(timeout: 8))
+        requireDetailTitle("CZCE.SR")
     }
 
     func testRankingEntryIndependentOfMarketData() {
         openImmersiveFixture([])
         openDetailTool("龙虎榜")
-        XCTAssertTrue(app.buttons["多头"].waitForExistence(timeout: 8))
+        let rankingTab = app.buttons["多头"]
+        XCTAssertTrue(rankingTab.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["analysis.term"].exists)
         drag(0.01,0.5,to:0.65,0.5)
+        XCTAssertTrue(rankingTab.waitForNonExistence(timeout: 8))
         requireDetailTitle("CZCE.SR")
         openDetailTool("期限结构")
         XCTAssertTrue(app.buttons["实时"].waitForExistence(timeout: 8))
@@ -502,8 +508,10 @@ final class DetailPagerUITests: XCTestCase {
                     let title = app.navigationBars["交易"]
                     XCTAssertTrue(title.waitForExistence(timeout: 5), "Full trade header did not appear")
                     XCTAssertTrue(title.isHittable, "Full trade header is not visible")
-                    XCTAssertTrue(app.buttons["关闭"].isHittable)
-                    app.buttons["关闭"].tap()
+                    let back = title.buttons["BackButton"]
+                    XCTAssertTrue(back.isHittable)
+                    back.tap()
+                    XCTAssertTrue(title.waitForNonExistence(timeout: 8))
                 }
                 // This case validates immediate navigation, trade sheet and
                 // toolbar geometry, not chart interaction. The dedicated
