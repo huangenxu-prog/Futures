@@ -186,15 +186,18 @@ function settings(p){
 // study's actual transport fields so identical studies survive every tick.
 const studyKey=s=>JSON.stringify([s.id,s.title,s.source,s.placement,s.inputJSON??null,s.nativeType??null]);
 const studyListKey=list=>JSON.stringify(list.map(studyKey));
-function syncStudies(list){
-  // The attached-study scale policy belongs to indicator changes, not a
-  // complete renderer config re-application. Keep the viewport and handles.
-  chart.renderer.set('scalePriceOnly',list.some(s=>s.placement==='attached'));
+function removeStaleStudies(list){
   const next=new Map(list.map(s=>[s.id,s]));
   for(const [id,old] of studies){
     const n=next.get(id);
     if(!n||studyKey(n)!==old.key){old.handle.remove();studies.delete(id)}
   }
+}
+function syncStudies(list){
+  // The attached-study scale policy belongs to indicator changes, not a
+  // complete renderer config re-application. Keep the viewport and handles.
+  chart.renderer.set('scalePriceOnly',list.some(s=>s.placement==='attached'));
+  removeStaleStudies(list);
   const owner=chart;
   const wantsPine=list.some(s=>!s.nativeType);
   const readyPine=!wantsPine||ensurePine(owner);
@@ -457,6 +460,9 @@ async function apply(p){
       // so invalidate cached bars before loading this authoritative window.
       if(typeof barStore.clear==='function')barStore.clear();
       const drawings=sameSymbol&&p.drawingPersistence?chart.drawings.toJSON():null;
+      // Vela reruns mounted studies as soon as the new market is loaded.
+      // Remove the studies excluded by the incoming settings before that pass.
+      removeStaleStudies(p.studies);
       await chart.setMarket({symbol,timeframe:p.timeframe,
         bars:p.bars.length,visibleRange:visibleRange(p),force:true});
       activateMarket(p,drawings);
