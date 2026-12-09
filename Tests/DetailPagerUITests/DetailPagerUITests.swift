@@ -115,13 +115,14 @@ final class DetailPagerUITests: XCTestCase {
         row.tap()
         let title = app.buttons["detail.contract.CZCE.SR"]
         requireDetailTitle("CZCE.SR")
-        XCTAssertTrue(app.buttons["展开行情明细"].exists)
-        app.buttons["展开行情明细"].tap()
-        XCTAssertTrue(app.buttons["收起行情明细"].exists)
-        app.buttons["收起行情明细"].tap()
+        XCTAssertFalse(app.buttons["展开行情明细"].exists)
+        openDetailTool("行情概览")
+        XCTAssertTrue(app.staticTexts["行情数据"].waitForExistence(timeout: 8))
+        drag(0.01,0.5,to:0.65,0.5)
+        requireDetailTitle("CZCE.SR")
         let favorite = app.buttons["detail.favorite"]
         let headerPeriod = app.buttons["选择周期"]
-        let bottomBack = app.buttons["detail.toolbar.back"]
+        XCTAssertFalse(app.buttons["detail.toolbar.back"].exists)
         let toolsButton = app.buttons["图表工具"]
         let indicatorsButton = app.buttons["指标选择"]
         let optionsButton = app.buttons["期权"]
@@ -131,16 +132,19 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertLessThan(title.frame.midX, headerPeriod.frame.midX)
         XCTAssertLessThan(headerPeriod.frame.midX, favorite.frame.midX)
         XCTAssertEqual(headerPeriod.frame.midY, favorite.frame.midY, accuracy: 4)
-        let footerButtons = [bottomBack, toolsButton, indicatorsButton, optionsButton, tradeButton]
+        XCTAssertTrue(toolsButton.isHittable)
+        XCTAssertEqual(toolsButton.frame.midY, headerPeriod.frame.midY, accuracy: 24)
+        let footerButtons = [indicatorsButton, optionsButton, tradeButton]
         for button in footerButtons {
             XCTAssertTrue(button.isHittable)
-            XCTAssertEqual(button.frame.midY, bottomBack.frame.midY, accuracy: 4)
+            XCTAssertEqual(button.frame.midY, indicatorsButton.frame.midY, accuracy: 4)
             XCTAssertGreaterThanOrEqual(button.frame.height, 44)
         }
         for pair in zip(footerButtons, footerButtons.dropFirst()) {
             XCTAssertLessThan(pair.0.frame.midX, pair.1.frame.midX)
         }
-        XCTAssertGreaterThan(bottomBack.frame.midY, headerPeriod.frame.midY)
+        XCTAssertGreaterThan(indicatorsButton.frame.midY, headerPeriod.frame.midY)
+        XCTAssertEqual(optionsButton.frame.midX, app.frame.midX, accuracy: 12)
         let originalFavorite = favorite.label
         favorite.tap()
         XCTAssertNotEqual(favorite.label, originalFavorite)
@@ -149,12 +153,12 @@ final class DetailPagerUITests: XCTestCase {
         openDetailTool("期限结构")
         XCTAssertTrue(app.buttons["实时"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["analysis.ranking"].exists)
-        app.buttons["返回"].tap()
+        drag(0.01,0.5,to:0.65,0.5)
         XCTAssertTrue(title.waitForExistence(timeout: 8))
         openDetailTool("龙虎榜")
         XCTAssertTrue(app.buttons["多头"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["analysis.term"].exists)
-        app.buttons["返回"].tap()
+        drag(0.01,0.5,to:0.65,0.5)
         XCTAssertTrue(title.waitForExistence(timeout: 8))
         let periodMenu = app.buttons["选择周期"]
         periodMenu.tap()
@@ -175,19 +179,21 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(five.waitForNonExistence(timeout: 5))
         openDetailTool("合约切换")
         XCTAssertTrue(app.navigationBars["白糖 · 交割月份"].waitForExistence(timeout: 8))
-        app.buttons["完成"].tap()
+        drag(0.01,0.5,to:0.65,0.5)
+        XCTAssertTrue(title.waitForExistence(timeout:8))
         app.buttons["期权"].tap()
-        XCTAssertTrue(app.buttons["完成"].waitForExistence(timeout: 8))
-        app.buttons["完成"].tap()
+        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 8))
+        drag(0.01,0.5,to:0.65,0.5)
+        XCTAssertTrue(title.waitForExistence(timeout:8))
         app.buttons["指标选择"].tap()
         XCTAssertTrue(app.buttons["设置"].waitForExistence(timeout: 5))
         app.buttons["设置"].tap()
         XCTAssertTrue(app.navigationBars["指标管理"].waitForExistence(timeout: 8))
         app.buttons["关闭"].tap()
         app.buttons["进入交易"].tap()
-        XCTAssertTrue(app.buttons["关闭"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 8))
         XCTAssertFalse(app.staticTexts["快捷开仓"].exists)
-        app.buttons["关闭"].tap()
+        drag(0.01,0.5,to:0.65,0.5)
         XCTAssertTrue(title.waitForExistence(timeout: 8))
         // Wait for modal dismissal to finish, not just for the underlying
         // title to appear in the accessibility hierarchy.
@@ -199,8 +205,8 @@ final class DetailPagerUITests: XCTestCase {
         // A full edge swipe after modal dismissal must NOT pop detail.
         drag(0.01, 0.45, to: 0.65, 0.45)
         XCTAssertTrue(title.exists && title.isHittable)
-        app.buttons["detail.toolbar.back"].tap()
-        XCTAssertTrue(app.buttons["切换行情列表"].waitForExistence(timeout: 8), "Explicit back still returns after modal dismissal")
+        title.tap()
+        XCTAssertTrue(app.buttons["切换行情列表"].waitForExistence(timeout: 8), "Header back still returns after child navigation")
     }
 
     func testImmersiveNativeReturnAndBadge() throws {
@@ -259,10 +265,8 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(title.exists, "Short edge movement must not return")
         drag(0.01, 0.45, to: 0.65, 0.45)
         XCTAssertTrue(title.exists && title.isHittable, "Full edge swipe must not return")
-        drag(0.50, 0.79, to: 0.50, 0.40)
-        XCTAssertTrue(title.exists && title.isHittable, "Upward swipe must not change contract")
         drag(0.50, 0.30, to: 0.50, 0.70)
-        XCTAssertTrue(title.exists && title.isHittable, "Downward swipe must not change contract")
+        XCTAssertTrue(title.exists && title.isHittable, "Main-origin downward swipe must not change contract")
         assertSystemPopDisabled()
         let back = app.buttons["detail.contract.CZCE.SR"]
         XCTAssertTrue(back.waitForExistence(timeout: 8))
@@ -274,10 +278,9 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 8), "Contract name must return")
         row.tap()
         requireDetailTitle("CZCE.SR")
-        let toolbarBack = app.buttons["detail.toolbar.back"]
-        XCTAssertTrue(toolbarBack.isHittable)
-        toolbarBack.tap()
-        XCTAssertTrue(row.waitForExistence(timeout: 8), "Bottom toolbar back must return")
+        XCTAssertFalse(app.buttons["detail.toolbar.back"].exists)
+        drag(0.18,0.84,to:0.75,0.84)
+        XCTAssertTrue(row.waitForExistence(timeout: 8), "Reserved-region right swipe must return")
     }
 
     func testImmersiveFavoriteReorder() {
@@ -418,7 +421,7 @@ final class DetailPagerUITests: XCTestCase {
         openDetailTool("龙虎榜")
         XCTAssertTrue(app.buttons["多头"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["analysis.term"].exists)
-        app.buttons["返回"].tap()
+        drag(0.01,0.5,to:0.65,0.5)
         requireDetailTitle("CZCE.SR")
         openDetailTool("期限结构")
         XCTAssertTrue(app.buttons["实时"].waitForExistence(timeout: 8))

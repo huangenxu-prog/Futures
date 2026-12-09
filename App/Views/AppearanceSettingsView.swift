@@ -166,16 +166,32 @@ struct UnifiedAppearanceFields: View {
         let active=mode == candidate.rawValue
         let _ = revision
         let ink=CandleAppearance.color(ThemePalette.effectiveRGB(.ink,candidate),fallback:.primary)
+        let bg=CandleAppearance.color(ThemePalette.effectiveRGB(.chart,candidate),fallback:.clear)
+        let up=CandleAppearance.color(ThemeAppearancePreferences.value(.candleUp,candidate.rawValue),fallback:.red)
+        let down=CandleAppearance.color(ThemeAppearancePreferences.value(.candleDown,candidate.rawValue),fallback:.green)
+        let upHollow=ThemeAppearancePreferences.value(.risingHollow,candidate.rawValue)==1
+        let downHollow=ThemeAppearancePreferences.value(.fallingHollow,candidate.rawValue)==1
         return Button { mode=candidate.rawValue } label: {
-            HStack(spacing:5) {
-                Text(candidate == .dark ? "深色（默认）" : candidate.title)
-                    .font(.subheadline).foregroundStyle(ink)
-                Spacer(minLength:0)
-                Image(systemName:active ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(active ? CandleAppearance.color(ThemePalette.effectiveRGB(.accent,candidate),fallback:ink) : ink.opacity(0.45))
-            }.padding(.horizontal,10).frame(minHeight:48)
-                .background(CandleAppearance.color(ThemePalette.effectiveRGB(.surface,candidate),fallback:.clear),in:RoundedRectangle(cornerRadius:9))
-                .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(active ? CandleAppearance.color(ThemePalette.effectiveRGB(.accent,candidate),fallback:ink) : ink.opacity(0.25),lineWidth:active ? 2 : 1))
+            VStack(spacing: 6) {
+                HStack(alignment: .center, spacing: 4) {
+                    ForEach(0..<5, id: \.self) { index in
+                        let rising = index != 1 && index != 3
+                        let color = rising ? up : down
+                        let hollow = rising ? upHollow : downHollow
+                        ZStack {
+                            Rectangle().fill(color).frame(width: 1, height: 27)
+                            Rectangle().fill(hollow ? bg : color)
+                                .overlay(Rectangle().strokeBorder(color, lineWidth: 1))
+                                .frame(width: 7, height: CGFloat([13, 10, 18, 12, 16][index]))
+                        }.offset(y: CGFloat([5, 8, 0, 3, -5][index]))
+                    }
+                }.frame(height: 40)
+                Text(candidate.title).font(.caption).foregroundStyle(ink)
+                    .lineLimit(1).minimumScaleFactor(0.75)
+            }.frame(maxWidth: .infinity, minHeight: 68)
+                .padding(.vertical, 5)
+                .background(bg,in:RoundedRectangle(cornerRadius:10))
+                .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(active ? Color.blue : ink.opacity(0.25),lineWidth:active ? 1.5 : 0.5))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
     }
@@ -183,7 +199,7 @@ struct UnifiedAppearanceFields: View {
         Section {
             VStack(alignment:.leading,spacing:10) {
                 Text("主题").font(.subheadline).foregroundStyle(MarketPalette.ink)
-                LazyVGrid(columns:[GridItem(.flexible(),spacing:10)],spacing:8) {
+                LazyVGrid(columns:Array(repeating: GridItem(.flexible(),spacing:8), count:3),spacing:8) {
                     ForEach(AppAppearanceMode.allCases) { candidate in
                         themeButton(candidate)
                     }

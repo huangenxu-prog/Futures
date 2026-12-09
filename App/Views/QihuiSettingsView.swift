@@ -11,40 +11,50 @@ struct QihuiSettingsView: View {
     let favoriteIDs: [String]
     let mainCodes: [String:String]
     private enum SettingsGroup: String { case general, appearance, trade, server }
-    @State private var expandedGroup: SettingsGroup?
     @State private var captureRunning = DevicePerformanceCapture.shared.running
     @State private var reportCopied = false
     @State private var marketConfigured = false
     @State private var marketKey = ""
     @State private var marketKeyError = false
-    private func groupHeader(_ group: SettingsGroup, _ title: String, icon: String) -> some View {
+    private func groupHeader(_ group: SettingsGroup, _ title: String, icon: String, subtitle: String) -> some View {
         Section {
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    expandedGroup = expandedGroup == group ? nil : group
-                }
+            NavigationLink {
+                groupPage(group, title: title)
             } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: icon).frame(width: 24).foregroundStyle(MarketPalette.accent)
-                    Text(title).foregroundStyle(MarketPalette.ink)
-                    Spacer()
-                    Image(systemName: expandedGroup == group ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(MarketPalette.muted)
-                }
-                .frame(minHeight: 35)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityValue(expandedGroup == group ? "已展开" : "已收起")
-            .listRowBackground(backgroundStyle.formRow)
+                    Image(systemName: icon).font(.system(size: 20, weight: .medium))
+                        .foregroundStyle(MarketPalette.accent).frame(width: 30)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(title).font(.headline).foregroundStyle(MarketPalette.ink)
+                        Text(subtitle).font(.caption).foregroundStyle(MarketPalette.muted)
+                    }
+                    Spacer(minLength: 0)
+                }.frame(minHeight: 54).contentShape(Rectangle())
+            }.listRowBackground(backgroundStyle.formRow)
         }
     }
 
     var body: some View {
         QihuiPageStack {
             Form {
-                groupHeader(.general, "常规设置", icon: "gearshape")
-                if expandedGroup == .general {
+                groupHeader(.general, "常规设置", icon: "gearshape", subtitle: "涨跌幅基准、版本与诊断")
+                groupHeader(.appearance, "外观与配色", icon: "paintpalette", subtitle: "主题、界面风格、K线样式")
+                groupHeader(.trade, "交易连接", icon: "wallet.bifold", subtitle: "交易账户与连接配置")
+                groupHeader(.server, "服务器配置", icon: "server.rack", subtitle: "行情服务器与访问密钥")
+            }
+            .scrollContentBackground(backgroundStyle.isCustom ? .hidden : .automatic)
+            .background(backgroundStyle.isCustom ? backgroundStyle.surface : Color.clear)
+            .navigationTitle("设置")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if !inPageStack { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
+            }
+        }.tint(MarketPalette.accent)
+    }
+
+    private func groupPage(_ group: SettingsGroup, title: String) -> some View {
+        Form {
+            if group == .general {
                 Section {
                     Text("涨跌幅基准").font(.caption).foregroundStyle(.secondary)
                     Picker("涨跌幅基准", selection: $changeBasis) {
@@ -79,8 +89,7 @@ struct QihuiSettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }.listRowBackground(backgroundStyle.formRow)
                 }
-                groupHeader(.appearance, "外观与配色", icon: "paintpalette")
-                if expandedGroup == .appearance {
+                if group == .appearance {
                     Section("界面风格") {
                         Picker("界面风格", selection: $interfaceStyle) {
                             Text("经典版").tag(QihuiInterfaceStyle.classic.rawValue)
@@ -89,10 +98,8 @@ struct QihuiSettingsView: View {
                     }.listRowBackground(backgroundStyle.formRow)
                     UnifiedAppearanceFields()
                 }
-                groupHeader(.trade, "交易连接", icon: "wallet.bifold")
-                if expandedGroup == .trade { TradeConnectionFields().listRowBackground(backgroundStyle.formRow) }
-                groupHeader(.server, "服务器配置", icon: "server.rack")
-                if expandedGroup == .server {
+                if group == .trade { TradeConnectionFields().listRowBackground(backgroundStyle.formRow) }
+                if group == .server {
                 Section {
                     LabeledContent("行情服务器", value: MarketDataService.configuredHost)
                     LabeledContent("行情访问密钥", value: marketConfigured ? "已配置" : "未配置")
@@ -118,13 +125,14 @@ struct QihuiSettingsView: View {
             }
             .scrollContentBackground(backgroundStyle.isCustom ? .hidden : .automatic)
             .background(backgroundStyle.isCustom ? backgroundStyle.surface : Color.clear)
-            .navigationTitle("设置")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if !inPageStack { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
+            .toolbar(.visible, for: .navigationBar)
+            .onAppear {
+                if group == .server { marketConfigured = !MarketAccessKey.load().isEmpty }
+                if group == .general { captureRunning = DevicePerformanceCapture.shared.running }
             }
-            .onAppear { marketConfigured = !MarketAccessKey.load().isEmpty }
-            .onDisappear { marketKey = "" }
-        }.tint(MarketPalette.accent)
+            .onDisappear { if group == .server { marketKey = "" } }
+            .tint(MarketPalette.accent)
     }
 }
