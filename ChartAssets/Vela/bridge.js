@@ -4,6 +4,7 @@
 const post=(type,extra={})=>window.webkit.messageHandlers.qihuiVela.postMessage({type,...extra});
 let current=null,chart=null,subscribers=new Set(),studies=new Map(),sequence=0,history=new Map();
 let generation=0,olderFlight=null,lastDrawingCommand=null,drawingEditOwner=null;
+let initialStudyOwner=null;
 let openInterestByTime=new Map();
 const oiRefresh=new Set();
 function updateInterest(rows){
@@ -498,7 +499,6 @@ async function build(p,restoreRange=null,restoreDrawings=null){
     // feed/store per chart owner, retaining all normal incremental/live and
     // ranged caching inside that owner without reusing a prior snapshot.
     {dataFeed:new Vela.MultiProviderFeed(new Vela.BarStore())});
-  chart.registerEngine('pine',new VelaPinets.PineWorkerEngine());
   chart.renderer.onCrosshairMove(e=>{renderDetailOHLC(e);post('crosshair',{time:e.time??null})});
   if(p.viewportProbe)chart.on('viewport:changed',({from,to})=>{
     if(Number.isFinite(from)&&Number.isFinite(to)&&from<to)post('viewport',{from,to});
@@ -508,7 +508,20 @@ async function build(p,restoreRange=null,restoreDrawings=null){
   await chart.ready();
   // Verify actual chart data was accepted, not merely that ready() resolved.
   if(typeof chart.getVisibleRange==='function'&&!chart.getVisibleRange())throw new Error('Vela 未收到有效K线');
-  settings(p);syncStudies(p.studies);
+  settings(p);
+  // The first candle acknowledgement must not depend on study initialization.
+  // Two animation frames give the browser a paint opportunity before studies.
+  // Read current studies at execution, not the potentially obsolete initial list.
+  const studyOwner=chart;
+  initialStudyOwner=studyOwner;
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    if(chart!==studyOwner||initialStudyOwner!==studyOwner)return;
+    initialStudyOwner=null;
+    try{
+      studyOwner.registerEngine('pine',new VelaPinets.PineWorkerEngine());
+      syncStudies(current.studies);
+    }catch(e){post('error',{message:'指标初始化：'+String(e?.message||e)})}
+  }));
   // Immersive touch resizing is direction- and hold-gated by the host.
   // Disable immediate separator dragging only here, avoiding double ownership.
   if(p.immersiveNavigation)chart.renderer.set('paneResize',false);
@@ -612,7 +625,7 @@ async function apply(p){
   // Vela must not prevent this field from repainting.
   for(const refresh of oiRefresh)refresh();
   if(old.dark!==p.dark||old.hollow!==p.hollow||old.downHollow!==p.downHollow||old.up!==p.up||old.down!==p.down||old.background!==p.background||old.appearanceMode!==p.appearanceMode||old.compactDetail!==p.compactDetail)settings(p);
-  if(studyListKey(old.studies)!==studyListKey(p.studies))syncStudies(p.studies);
+  if(initialStudyOwner!==chart&&studyListKey(old.studies)!==studyListKey(p.studies))syncStudies(p.studies);
 }
 // One application at a time; native waits for the tagged completion message.
 window.qihuiUpdate=async p=>{
