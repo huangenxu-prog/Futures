@@ -442,7 +442,7 @@ struct VelaSurface:UIViewRepresentable {
                     var delay=1.0
                     while !Task.isCancelled {
                         do{
-                            try await MarketDataService.streamCandles(symbol:symbol,period:period,count:KlineStartupMerge.initialCount){[weak self] event in
+                            try await MarketDataService.streamCandles(symbol:symbol,period:period,count:KlineStartupMerge.secondaryCount){[weak self] event in
                                 guard let self,!closed,!Task.isCancelled,secondaryStreams[id] != nil,
                                       parent.payload.secondaryHistory,parent.payload.symbol==symbol,
                                       parent.payload.timeframe==mainTimeframe,event.symbol==symbol,

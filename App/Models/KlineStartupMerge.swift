@@ -2,10 +2,11 @@ import Foundation
 
 /// Request constants and response identity checks; no startup merge remains.
 enum KlineStartupMerge {
-    static let initialCount = 200
+    static let initialCount = 1000
+    static let secondaryCount = 200
     static let historyPageCount = 300
 
-    // Common wire-level validation, independent of the 200-bar chart budget.
+    // Common wire-level validation, independent of the initial chart budget.
     // Zero/negative prices are not rejected solely by their sign.
     static func validBar(_ bar: MarketBar) -> Bool {
         bar.time > 0 && bar.volume >= 0 &&
