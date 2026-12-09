@@ -3,6 +3,8 @@ on:
   push:
     branches: [rebuild/pinets-pilot]
     paths:
+      - 'docs/ipa-build-requests/20261209-live-performance.txt'
+      - 'Experiments/VelaDemo/bridge-test.cjs'
       - 'App/Models/VelaStudy.swift'
       - 'App/Models/ThemeAppearancePreferences.swift'
       - 'App/Models/ChartDisplaySettings.swift'

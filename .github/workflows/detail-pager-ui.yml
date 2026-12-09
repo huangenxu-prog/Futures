@@ -2,7 +2,7 @@ name: Detail pager UI regression
 on:
   push:
     branches: [rebuild/pinets-pilot]
-    paths: ['App/Views/InstrumentDetailView.swift', 'App/Views/LightMarketView.swift', 'App/Views/VelaChartHost.swift', 'ChartAssets/Vela/**', 'Tests/DetailPagerUITests/**', 'project.yml', '.github/workflows/detail-pager-ui.yml']
+    paths: ['docs/ipa-build-requests/20261209-live-performance.txt', 'App/Models/MarketDataService.swift', 'App/Views/InstrumentDetailView.swift', 'App/Views/LightMarketView.swift', 'App/Views/VelaChartHost.swift', 'ChartAssets/Vela/**', 'Tests/DetailPagerUITests/**', 'project.yml', '.github/workflows/detail-pager-ui.yml']
   workflow_dispatch:
 
 # Preserve an ongoing simulator acceptance run when a separate chart fix lands.
