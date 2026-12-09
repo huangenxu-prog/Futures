@@ -73,6 +73,7 @@ struct InstrumentDetailView: View {
 private final class DetailPageController: UIPageViewController, UIGestureRecognizerDelegate {
     private var active = false
     private var suppressSystemPop = true
+    private var nativeEdgeReturn = false
     private weak var scopedNavigation: UINavigationController?
     private var savedGestures: [(recognizer: UIGestureRecognizer, enabled: Bool)] = []
     private weak var edgeRecognizer: UIGestureRecognizer?
@@ -92,12 +93,14 @@ private final class DetailPageController: UIPageViewController, UIGestureRecogni
         enforceNavigationPolicy()
     }
 
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
         releaseNavigationPolicy()
     }
 
-    func setSystemPopSuppressed(_ suppressed: Bool) {
+    func setSystemPopSuppressed(_ suppressed: Bool, nativeEdgeReturn: Bool) {
+        if self.nativeEdgeReturn != nativeEdgeReturn { restoreGestures() }
+        self.nativeEdgeReturn = nativeEdgeReturn
         suppressSystemPop = suppressed
         if suppressed { enforceNavigationPolicy() }
         else { restoreGestures() }
@@ -114,7 +117,9 @@ private final class DetailPageController: UIPageViewController, UIGestureRecogni
         if #available(iOS 26.0, *) {
             suppress(nav.interactiveContentPopGestureRecognizer)
         }
-        if let edge = nav.interactivePopGestureRecognizer {
+        if !nativeEdgeReturn {
+            suppress(nav.interactivePopGestureRecognizer)
+        } else if let edge = nav.interactivePopGestureRecognizer {
             if edgeRecognizer !== edge {
                 edgeRecognizer = edge
                 originalEdgeDelegate = edge.delegate
@@ -208,7 +213,7 @@ private struct DetailPager: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> UIPageViewController {
         let pager = DetailPageController(transitionStyle: .scroll, navigationOrientation: .vertical)
-        pager.setSystemPopSuppressed(suppressSystemPop)
+        pager.setSystemPopSuppressed(suppressSystemPop, nativeEdgeReturn: revision.immersive)
         pager.view.clipsToBounds = true
         pager.view.accessibilityIdentifier = "detail.viewport"
         for scroll in pager.view.subviews.compactMap({ $0 as? UIScrollView }) {
@@ -243,7 +248,7 @@ private struct DetailPager: UIViewControllerRepresentable {
         // Destination visibility can change without a market revision. Release
         // root suppression as soon as a child is pushed, even when SwiftUI
         // keeps this representable alive and continues delivering quote updates.
-        (pager as? DetailPageController)?.setSystemPopSuppressed(suppressSystemPop)
+        (pager as? DetailPageController)?.setSystemPopSuppressed(suppressSystemPop, nativeEdgeReturn: revision.immersive)
         if previous != revision {
             context.coordinator.refresh()
         }

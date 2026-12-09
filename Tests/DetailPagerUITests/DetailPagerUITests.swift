@@ -265,9 +265,9 @@ final class DetailPagerUITests: XCTestCase {
         drag(0.65, 0.45, to: 0.08, 0.45)
         XCTAssertTrue(title.exists, "Leftward chart pan must not return")
         // Vertical navigation uses the same rule in the main and study panes.
-        drag(0.50, 0.30, to: 0.50, 0.70)
-        requireDetailTitle("SHFE.au")
         drag(0.50, 0.72, to: 0.50, 0.30)
+        requireDetailTitle("DCE.m")
+        drag(0.50, 0.30, to: 0.50, 0.70)
         requireDetailTitle("CZCE.SR")
         assertEdgePopEnabled()
         drag(0.01, 0.45, to: 0.65, 0.45)
