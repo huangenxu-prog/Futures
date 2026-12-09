@@ -174,7 +174,7 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(returned, "Original edge gesture after dismissing all sheets must return")
     }
 
-    func testImmersiveNativeReturnAndBadge() {
+    func testImmersiveNativeReturnAndBadge() throws {
         app.launchArguments = ["-detail-pager-ui-test", "-test-immersive"]
         app.launch()
         app.buttons["切换行情列表"].tap()
@@ -184,8 +184,32 @@ final class DetailPagerUITests: XCTestCase {
         row.tap()
         let title = app.buttons["detail.contract.CZCE.SR"]
         requireDetailTitle("CZCE.SR")
+        let viewport = element("detail.viewport")
+        // The real rendered range must change as well as the page surviving.
+        // Cover ordinary two-finger zoom before selecting any drawing tool.
+        for scale: CGFloat in [2.0, 0.5, 2.0, 0.5] {
+            let before = try visibleMinutes()
+            viewport.pinch(withScale: scale, velocity: 1)
+            XCTAssertTrue(title.exists && title.isHittable, "Chart pinch must not navigate back")
+            XCTAssertFalse(row.isHittable, "Market list must not be exposed by chart pinch")
+            let changed = NSPredicate { _, _ in
+                let parts = self.app.staticTexts["vela.viewport"].label.split(separator: ",").compactMap { Double($0) }
+                guard parts.count == 2, parts[1] > parts[0] else { return false }
+                let minutes = (parts[1] - parts[0]) / 60000
+                return scale > 1 ? minutes < before : minutes > before
+            }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: changed, object: nil)], timeout: 5), .completed,
+                           "Pinch must change the actual chart range in the requested direction")
+        }
+        let latest = try visibleRange()
         drag(0.20, 0.45, to: 0.60, 0.45)
         XCTAssertTrue(title.exists, "Interior chart pan must not return")
+        let older = NSPredicate { _, _ in
+            let parts = self.app.staticTexts["vela.viewport"].label.split(separator: ",").compactMap { Double($0) }
+            return parts.count == 2 && parts[1] < latest.1
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: older, object: nil)], timeout: 5), .completed,
+                       "Interior rightward pan must move the real chart toward older bars")
         drag(0.08, 0.45, to: 0.65, 0.45)
         XCTAssertTrue(title.exists, "Near-edge chart pan must not return")
         drag(0.65, 0.45, to: 0.08, 0.45)
