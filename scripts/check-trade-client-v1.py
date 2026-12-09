@@ -62,8 +62,14 @@ assert "guard !Task.isCancelled, generation == current, snapshotStreamRun == run
 assert "guard draft.can_confirm, canTrade" in confirm
 assert "guard signedIn, snapshotUsable" in cancel and "$0.id == id && $0.potentiallyOpen" in cancel
 step = view.split("private func stepPrice(",1)[1].split("private func choose(",1)[0]
-assert "prepareGeneration = request" in step
-assert step.index("guard prepareGeneration == request") < step.index("preparing = false")
+# Price editing is local; only a matching server ticket may authorize orders.
+assert "session." not in step and "Task {" not in step
+assert "NSDecimalRound" in step and "selectedPrice =" in step
+ticket = view.split("private var currentTicket:",1)[1].split("private func effectivePrice(",1)[0]
+assert "loadedTicketKey == ticketKey" in ticket and "tradeTicket?.symbol == selected?.symbol" in ticket
+gate = view.split("private func validOrder(",1)[1].split("private var priceInput:",1)[0]
+assert "session.canTrade" in gate and "currentTicket?.buy.enabled" in gate and "currentTicket?.sell.enabled" in gate
+assert "guard !Task.isCancelled, ticketKey == key, session.signedIn" in view
 # Exact quote streams must enforce the same response identity contract
 # as the corresponding HTTP endpoints, before invoking any subscriber.
 market = (root / "App/Models/MarketDataService.swift").read_text()
