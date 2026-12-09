@@ -412,11 +412,10 @@ struct VelaSurface:UIViewRepresentable {
     final class Coordinator:NSObject,WKNavigationDelegate,WKScriptMessageHandler {
         var parent:VelaSurface
         weak var web:WKWebView?
-        var ready=false,busy=false,closed=false
+        var ready=false,closed=false
+        // Last submitted transport snapshot, not an acknowledgement baseline.
         var sent:VelaPayload?
-        private var applicationID=UUID()
-        private var applicationTimeout:Task<Void,Never>?
-        private var startedAt:Double=0
+        private var pageEpoch=UUID()
         private var retried=false
         private var secondaryTasks:[Int:Task<Void,Never>]=[:]
         private var secondaryStreams:[Int:Task<Void,Never>]=[:]
@@ -428,45 +427,41 @@ struct VelaSurface:UIViewRepresentable {
         }
         init(_ parent:VelaSurface){self.parent=parent}
         func flush(){
-            guard ready,!busy,!closed,let web else{return}
-            if sent != parent.payload {
-                let snapshot=parent.payload
-                let tail = sent.flatMap { snapshot.tailUpdate(after: $0) }
-                let data = tail == nil ? (try? JSONEncoder().encode(snapshot)) : (try? JSONEncoder().encode(tail!))
-                guard let data else {
-                    parent.onError("行情图表数据编码失败");return
-                }
-                if let sent, sent.symbol != snapshot.symbol || sent.timeframe != snapshot.timeframe || !snapshot.secondaryHistory {cancelSecondary()}
-                sent=snapshot;busy=true
-                let id=UUID();applicationID=id
-                startedAt=ProcessInfo.processInfo.systemUptime
-                // Keep the plain JSON script bridge. JS acknowledges completion
-                // explicitly; a rejected or parked initialization cannot block forever.
-                applicationTimeout?.cancel()
-                applicationTimeout=Task { @MainActor [weak self] in
-                    do{try await Task.sleep(for:.seconds(20))}catch{return}
-                    guard let self,!closed,busy,applicationID==id else{return}
-                    recoverApplication("图表初始化超时")
-                }
-                let call: String
-                if tail != nil {
-                    let identity = [snapshot.symbol, snapshot.timeframe]
-                    guard let encodedIdentity = try? JSONEncoder().encode(identity) else { recoverApplication("图表标识编码失败"); return }
-                    call = "window.qihuiAcceptTail("+String(decoding:encodedIdentity,as:UTF8.self)+","+String(decoding:data,as:UTF8.self)+",\""+id.uuidString+"\")"
-                } else {
-                    call = "window.qihuiAccept("+String(decoding:data,as:UTF8.self)+",\""+id.uuidString+"\")"
-                }
-                web.evaluateJavaScript(call){[weak self] _,failure in
-                    guard let self,!closed,applicationID==id,busy else{return}
-                    if let failure{recoverApplication(failure.localizedDescription)}
-                }
-                return
+            guard ready,!closed,let web,sent != parent.payload else{return}
+            let snapshot=parent.payload
+            let tail=sent.flatMap { snapshot.tailUpdate(after:$0) }
+            let data=tail == nil ? (try? JSONEncoder().encode(snapshot)) : (try? JSONEncoder().encode(tail!))
+            guard let data else{parent.onError("行情图表数据编码失败");return}
+            if let sent, sent.symbol != snapshot.symbol || sent.timeframe != snapshot.timeframe || !snapshot.secondaryHistory {cancelSecondary()}
+            let body:String
+            var args:[String:Any]=["json":String(decoding:data,as:UTF8.self)]
+            if tail != nil {
+                body="return await window.qihuiUpdateTail(identity, JSON.parse(json));"
+                args["identity"]=[snapshot.symbol,snapshot.timeframe]
+            }else{
+                body="return await window.qihuiUpdate(JSON.parse(json));"
             }
-
+            sent=snapshot
+            let epoch=pageEpoch
+            let started=ProcessInfo.processInfo.systemUptime
+            // Native WebKit async API; no acknowledgement gate.
+            web.callAsyncJavaScript(body,arguments:args,in:nil,contentWorld:.page){[weak self] result in
+                guard let self,!closed,pageEpoch==epoch else{return}
+                switch result{
+                case .failure(let error):
+                    recoverApplication(error.localizedDescription)
+                case .success:
+                    retried=false
+                    if sent==snapshot {parent.onError(nil)}
+                    if parent.payload.symbol==snapshot.symbol,parent.payload.timeframe==snapshot.timeframe,
+                       let last=snapshot.bars.last {
+                        parent.onApplied(last.time/1000,(ProcessInfo.processInfo.systemUptime-started)*1000)
+                    }
+                }
+            }
         }
         func recoverApplication(_ message:String){
-            applicationTimeout?.cancel();applicationTimeout=nil
-            applicationID=UUID();busy=false;sent=nil
+            pageEpoch=UUID();sent=nil
             parent.onError(message)
             guard !retried,!closed else{return}
             retried=true;ready=false;cancelSecondary();web?.reload()
@@ -478,7 +473,7 @@ struct VelaSurface:UIViewRepresentable {
         func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!){ready=true;flush()}
         func webView(_ webView:WKWebView,didFail navigation:WKNavigation!,withError error:Error){parent.onError(error.localizedDescription)}
         func webView(_ webView:WKWebView,didFailProvisionalNavigation navigation:WKNavigation!,withError error:Error){parent.onError(error.localizedDescription)}
-        func webViewWebContentProcessDidTerminate(_ webView:WKWebView){cancelSecondary();applicationTimeout?.cancel();applicationID=UUID();ready=false;busy=false;sent=nil;retried=false;webView.reload()}
+        func webViewWebContentProcessDidTerminate(_ webView:WKWebView){cancelSecondary();pageEpoch=UUID();ready=false;sent=nil;retried=false;webView.reload()}
         func webView(_ webView:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping(WKNavigationActionPolicy)->Void){
             if action.request.url?.isFileURL==true {decisionHandler(.allow);return}
             decisionHandler(.cancel)
@@ -487,18 +482,6 @@ struct VelaSurface:UIViewRepresentable {
         func userContentController(_ controller:WKUserContentController,didReceive message:WKScriptMessage){
             guard !closed,message.frameInfo.isMainFrame,let event=message.body as? [String:Any],let type=event["type"] as? String else{return}
             switch type {
-            case "applied":
-                guard busy,event["id"] as? String==applicationID.uuidString,let snapshot=sent else{return}
-                if event["ok"] as? Bool != true {
-                    recoverApplication(event["message"] as? String ?? "图表应用失败");return
-                }
-                applicationTimeout?.cancel();applicationTimeout=nil;busy=false;retried=false
-                parent.onError(nil)
-                if parent.payload.symbol==snapshot.symbol,parent.payload.timeframe==snapshot.timeframe,
-                   let last=snapshot.bars.last {
-                    parent.onApplied(last.time/1000,(ProcessInfo.processInfo.systemUptime-startedAt)*1000)
-                }
-                flush()
             case "crosshair":parent.onCrosshair((event["time"] as? NSNumber).map{$0.int64Value/1000})
             case "viewport":
                 guard parent.payload.viewportProbe,

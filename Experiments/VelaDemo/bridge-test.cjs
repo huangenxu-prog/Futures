@@ -296,9 +296,15 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(chart.document.drawings.length,0);chart.emit('drawing:created');
  assert.equal(messages.filter(x=>x.type==='drawings').length,saveCount);
  assert.equal(messages.filter(x=>x.type==='error').length,0);
- ctx.window.qihuiAccept({...q,bars:[bar(oldest,5010)]},'probe-ack');await wait();
- assert.equal(messages.filter(x=>x.type==='applied').at(-1).id,'probe-ack');
- assert.equal(messages.filter(x=>x.type==='applied').at(-1).ok,true);
+ // Consecutive submissions without native confirmation.
+ const firstUpdate=ctx.window.qihuiUpdate({...q,bars:[bar(oldest,5010)]});
+ const secondUpdate=ctx.window.qihuiUpdateTail([q.symbol,q.timeframe],bar(oldest,5011));
+ const thirdUpdate=ctx.window.qihuiUpdateTail([q.symbol,q.timeframe],bar(oldest,5012));
+ await Promise.all([firstUpdate,secondUpdate,thirdUpdate]);
+ assert.equal(chart.rows.at(-1).close,5012);
+ await assert.rejects(ctx.window.qihuiUpdateTail(['wrong',q.timeframe],bar(oldest,9999)),/基准失效/);
+ assert.equal(chart.rows.at(-1).close,5012);
+ assert.equal(messages.filter(x=>x.type==='applied').length,0);
  // Native automatic-depth policy: 200 -> 300 -> 400 ... -> 5000.
  // This mock tests bridge lifecycle and requests; the browser suite tests
  // the actual official Vela setMarket/backfill implementation separately.

@@ -32,10 +32,11 @@ const bars=Array.from({length:240},(_,i)=>{
       await window.qihuiUpdate(p);
       const owner=chart,delay=ms=>new Promise(r=>setTimeout(r,ms));
       const original=bars.at(-1), delta={...original,volume:original.volume+1,closeInterest:123};
-      window.qihuiAcceptTail([p.symbol,p.timeframe],delta,"tail-probe");
-      if(chart!==owner||current.bars.at(-1).volume!==delta.volume||!window.nativeEvents.some(e=>e.id==="tail-probe"&&e.ok))throw new Error("tail bridge did not apply");
-      window.qihuiAcceptTail(["wrong",p.timeframe],delta,"bad-tail-probe");
-      if(!window.nativeEvents.some(e=>e.id==="bad-tail-probe"&&!e.ok))throw new Error("tail identity not fenced");
+      await window.qihuiUpdateTail([p.symbol,p.timeframe],delta);
+      if(chart!==owner||current.bars.at(-1).volume!==delta.volume)throw new Error("tail bridge did not apply");
+      let rejected=false;
+      try{await window.qihuiUpdateTail(["wrong",p.timeframe],delta)}catch(e){rejected=true}
+      if(!rejected)throw new Error("tail identity not fenced");
       await window.qihuiUpdate({...p,bars:[...bars.slice(0,-1),original]});
       const deadline=Date.now()+10000;
       while(owner.panes.list().length<2){if(Date.now()>deadline)throw new Error('Resize study pane missing');await delay(25)}
@@ -336,14 +337,7 @@ const bars=Array.from({length:240},(_,i)=>{
       };
       const wma=studies.find(s=>s.title==='WMA20'),macd=studies.find(s=>s.title==='MACD');
       if(!wma||!macd)throw new Error('Missing generated indicator fixtures');
-      let seq=0;
-      const send=async p=>{
-        const id='pane-test-'+(++seq);
-        if(window.qihuiAccept(JSON.parse(JSON.stringify(p)),id)!==true)throw new Error('Native bridge did not accept snapshot');
-        let event;
-        await until(()=>!!(event=window.nativeEvents.find(e=>e.type==='applied'&&e.id===id)),'Snapshot acknowledgement timeout '+id);
-        if(!event.ok)throw new Error(event.message||'Snapshot failed');
-      };
+      const send=p=>window.qihuiUpdate(JSON.parse(JSON.stringify(p)));
       let p={symbol:'CFFEX.IC2612',timeframe:'15',bars,studies:[],tick:.2,dark:true,hollow:true,up:'#ff0000',down:'#00ff00',background:'#111111',drawingToolbar:true};
       // Change market from previous BRT scenario to start clean.
       await send({...p,symbol:'CFFEX.IH2612'});

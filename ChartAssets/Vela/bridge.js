@@ -522,8 +522,15 @@ async function apply(p){
     syncStudies(p.studies);restorePaneWeights(chart,p.paneWeights);
   }else if(initialStudyOwner!==chart&&JSON.stringify(old.paneWeights)!==JSON.stringify(p.paneWeights))restorePaneWeights(chart,p.paneWeights);
 }
-// One application at a time; native waits for the tagged completion message.
-window.qihuiUpdate=async p=>{
+// Submit without waiting for a native acknowledgement. Promise ordering
+// keeps asynchronous Vela initialization from overlapping subsequent input.
+let application=Promise.resolve();
+function submit(action){
+  const next=application.then(action);
+  application=next.catch(()=>{});
+  return next;
+}
+window.qihuiUpdate=p=>submit(async()=>{
   try{await apply(p);applyDrawingCommand(p);return true}
   catch(e){
     hideDetailOHLC();
@@ -531,30 +538,15 @@ window.qihuiUpdate=async p=>{
     current=null;subscribers.clear();studies.clear();
     post('error',{message:'Vela：'+String(e?.message||e)});throw e
   }
-};
-// Plain WebKit evaluateJavaScript returns immediately; completion is an
-// explicit identity-tagged message, independent of Promise result bridging.
-window.qihuiAccept=(p,id)=>{
-  window.qihuiUpdate(p).then(()=>post('applied',{id,ok:true}),e=>post('applied',{id,ok:false,message:String(e?.message||e)}));
+});
+window.qihuiUpdateTail=(identity,bar)=>submit(()=>{
+  if(!chart||!current||identity[0]!==current.symbol||identity[1]!==current.timeframe||
+     !bar||bar.time!==current.bars.at(-1)?.time)throw new Error('K线增量基准失效');
+  const prior=current.bars.at(-1);
+  current.bars[current.bars.length-1]=bar;
+  if(!equal(prior,bar))for(const callback of subscribers)callback(bar);
   return true;
-};
-
- // Acknowledged forming-bar update, independent of historical window size.
- // The full path still owns all metadata changes, historical corrections,
- // rollover and initialization. Never construct a candle from quotes.
-window.qihuiAcceptTail=(identity,bar,id)=>{
-  try{
-    if(!chart||!current||identity[0]!==current.symbol||identity[1]!==current.timeframe||
-       !bar||bar.time!==current.bars.at(-1)?.time)throw new Error('K线增量基准失效');
-    const prior=current.bars.at(-1);
-    // The input snapshot is a transport baseline only; Vela owns its
-    // canonical series. Do not rebuild the entire source array for a tick.
-    current.bars[current.bars.length-1]=bar;
-    if(!equal(prior,bar))for(const callback of subscribers)callback(bar);
-    post('applied',{id,ok:true});
-  }catch(e){post('applied',{id,ok:false,message:String(e?.message||e)})}
-  return true;
-};
+});
 
 const element=document.getElementById('chart');
 // Capture coordinates before Vela handles the same gesture. No interception.
