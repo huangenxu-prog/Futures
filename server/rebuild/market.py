@@ -433,7 +433,7 @@ class Snapshots:
             self.invalidate(key)
             return
         previous_rows = self.rows.get(key)
-        if previous_rows == bars:
+        if not tail_only and previous_rows == bars:
             return
         self.tail_base[key] = previous_rows if tail_only else None
         self.rows[key] = bars
@@ -1240,7 +1240,6 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
                      delta: bool = False,
                      key=Depends(stream_ready)):
         # Native routing encodes ServerSentEvent, pings and cancels on disconnect.
-        last_rows = None
         last_snapshot = None
         last_meta = None
         while True:
@@ -1249,23 +1248,25 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
             if not rows:
                 return
             prepare_started = time.monotonic()
-            current = tuple(rows[-count:])
+            current = rows[-count:] if period == 60 else None
             meta = {"symbol": symbol, "period": period}
             if period == 60:
                 meta.update(intraday_session(current))
             if intraday:
                 averages = store.averages.get(key, {})
                 meta["averages"] = [averages.get(row["time"]) for row in current]
-            # Only the source adapter classifies a tail replacement. If this
-            # subscriber missed its baseline, send the authoritative window.
-            use_tail = (delta and not intraday and last_snapshot is not None
-                        and store.tail_base.get(key) is last_snapshot and meta == last_meta)
-            if use_tail or current != last_rows or meta != last_meta:
-                wire = dict(meta, bar=current[-1]) if use_tail else dict(meta, bars=list(current))
+            if rows is not last_snapshot or meta != last_meta:
+                # Only the source adapter classifies a tail replacement. If
+                # this subscriber missed its baseline, send the full window.
+                use_tail = (delta and not intraday and last_snapshot is not None
+                            and store.tail_base.get(key) is last_snapshot and meta == last_meta)
+                if use_tail:
+                    wire = dict(meta, bar=rows[-1])
+                else:
+                    wire = dict(meta, bars=list(current if current is not None else rows[-count:]))
                 store.timings.observe("sse_prepare", time.monotonic() - prepare_started)
                 yield ServerSentEvent(data=wire)
-                last_rows, last_meta = current, meta
-            last_snapshot = rows
+                last_snapshot, last_meta = rows, meta
             await event.wait()
 
     return app
