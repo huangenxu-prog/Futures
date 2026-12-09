@@ -61,20 +61,28 @@ const bars=Array.from({length:240},(_,i)=>{
       const weights=()=>owner.panes.list().map(p=>p.heightWeight);
       const pointer=(type,id,x,y)=>surface.dispatchEvent(new PointerEvent(type,{pointerId:id,pointerType:'touch',
         isPrimary:id===1,button:0,buttons:type==='pointerup'?0:1,clientX:x,clientY:y,bubbles:true,cancelable:true}));
+      if(owner.renderer.get('paneResize')!==true)throw new Error('Official pane resizing disabled');
       const before=weights(),y=separator();
-      pointer('pointerdown',1,x,y);await delay(300);
-      pointer('pointermove',1,x,y-75);pointer('pointerup',1,x,y-75);await delay(50);
+      const eventStart=window.nativeEvents.length;
+      pointer('pointerdown',1,x,y);
+      pointer('pointermove',1,x,y-110);pointer('pointerup',1,x,y-110);await delay(50);
       const after=weights();
-      if(!(after[0]<before[0]&&after[1]>before[1]))throw new Error('Held vertical drag did not resize '+JSON.stringify({before,after}));
+      if(!(after[0]<before[0]&&after[1]>before[1]))throw new Error('Native immediate drag did not resize '+JSON.stringify({before,after}));
+      const events=window.nativeEvents.slice(eventStart);
+      if(events.some(e=>e.type==='swipe'))throw new Error('Native resize also paged contract');
+      const saved=events.filter(e=>e.type==='paneWeights').at(-1);
+      if(JSON.stringify(saved?.weights)!==JSON.stringify(after))throw new Error('Native weights were not persisted');
       if(Math.abs(before.reduce((a,b)=>a+b,0)-after.reduce((a,b)=>a+b,0))>1e-6||chart!==owner)
         throw new Error('Pane total or chart identity changed');
       const resizedY=separator();
-      if(Math.abs(resizedY-(y-75))>2)throw new Error('Rendered separator did not follow the drag');
-      pointer('pointerdown',1,x,resizedY);pointer('pointermove',1,x,resizedY+80);pointer('pointerup',1,x,resizedY+80);
-      if(JSON.stringify(weights())!==JSON.stringify(after))throw new Error('Quick drag resized panes');
-      pointer('pointerdown',1,x,resizedY);await delay(380);pointer('pointermove',1,x+50,resizedY);
-      pointer('pointerup',1,x+50,resizedY);
-      if(JSON.stringify(weights())!==JSON.stringify(after))throw new Error('Horizontal hold resized panes');
+      if(Math.abs(resizedY-(y-110))>2)throw new Error('Rendered separator did not follow the drag');
+      pointer('pointerdown',1,x,resizedY);pointer('pointermove',1,x,resizedY+110);pointer('pointerup',1,x,resizedY+110);
+      if(weights().some((w,i)=>Math.abs(w-before[i])>1e-6))throw new Error('Reverse native resize failed');
+      if(window.nativeEvents.slice(eventStart).some(e=>e.type==='swipe'))throw new Error('Reverse resize also paged contract');
+      const restoredY=separator();
+      pointer('pointerdown',1,x,restoredY);await delay(380);pointer('pointermove',1,x+50,restoredY);
+      pointer('pointerup',1,x+50,restoredY);
+      if(weights().some((w,i)=>Math.abs(w-before[i])>1e-6))throw new Error('Horizontal hold resized panes');
       // The host submits an empty window while requesting the new period.
       // The first nonempty frame must switch the existing chart to that market.
       const periodBars=bars.map((bar,i)=>({...bar,time:bars[0].time+i*1800000,
@@ -106,7 +114,7 @@ const bars=Array.from({length:240},(_,i)=>{
       if(switched.at(-1)?.openInterest!==456)throw new Error('New contract tail was not delivered');
       return {before,after,periodReused:true,contractReused:true};
     },{bars,studies});
-    console.log('REAL_VELA_HOLD_PANE_RESIZE_OK',JSON.stringify(resizeProbe));
+    console.log('REAL_VELA_NATIVE_PANE_RESIZE_OK',JSON.stringify(resizeProbe));
     const firstFrame=await page.evaluate(async bars=>{
       const p={symbol:'CZCE.MA701',timeframe:'15',bars:[],studies:[],tick:1,dark:true,hollow:true,up:'#ff0000',down:'#00ff00',background:'#111111',drawingToolbar:false,compactDetail:true};
       await window.qihuiUpdate(p);

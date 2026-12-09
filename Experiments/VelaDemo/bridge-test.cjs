@@ -3,7 +3,7 @@ let builds=0,received=[],messages=[],chart,nativeSpecs=new Map(),readyGate=null;
 let frames=[],manualFrames=true;
 const advanceFrame=()=>{const pending=frames;frames=[];for(const cb of pending)cb()};
 class FakeChart {
-  constructor(_,options,deps){this.feed=deps.dataFeed;builds++;this.options=options;this.handles=[];this.data={registerProvider:(_,p)=>{this.provider=p}};this.renderer={onCrosshairMove:fn=>{this.crosshair=fn;return ()=>{}},set:(k,v)=>{if(k==='scalePriceOnly')this.scale=v;if(k==='drawingsInteractive')this.drawingsInteractive=v},applyConfig:c=>{this.config=c;this.configWrites=(this.configWrites||0)+1}};this.events={};this.document={version:1,drawings:[]};this.drawings={getTool:()=>this.tool??null,toolDefaults:()=>this.defaults||{},setToolDefaults:d=>{this.defaults=d},setTool:t=>{this.tool=t;this.toolWrites=(this.toolWrites||0)+1},setMode:m=>{this.mode=m},undo(){},redo(){},clear(){},toJSON:()=>this.document,fromJSON:d=>{this.document=d}};chart=this}
+  constructor(_,options,deps){this.feed=deps.dataFeed;builds++;this.options=options;this.handles=[];this.data={registerProvider:(_,p)=>{this.provider=p}};this.renderer={onCrosshairMove:fn=>{this.crosshair=fn;return ()=>{}},set:(k,v)=>{if(k==='scalePriceOnly')this.scale=v;if(k==='drawingsInteractive')this.drawingsInteractive=v;if(k==='paneResize')this.paneResize=v},applyConfig:c=>{this.config=c;this.configWrites=(this.configWrites||0)+1}};this.events={};this.document={version:1,drawings:[]};this.drawings={getTool:()=>this.tool??null,toolDefaults:()=>this.defaults||{},setToolDefaults:d=>{this.defaults=d},setTool:t=>{this.tool=t;this.toolWrites=(this.toolWrites||0)+1},setMode:m=>{this.mode=m},undo(){},redo(){},clear(){},toJSON:()=>this.document,fromJSON:d=>{this.document=d}};chart=this}
   registerEngine(){this.pineRegistrations=(this.pineRegistrations||0)+1}
   on(event,fn){
     let listeners=this.listeners?.[event];
@@ -332,7 +332,7 @@ const wait=()=>new Promise(r=>setImmediate(r));
    immersiveNavigation:true,drawingDocument:null,drawingCommand:null};
  await ctx.window.qihuiUpdate(immersive);
  const owner=chart;
- assert.equal(owner.drawingsInteractive,false);
+ assert.equal(owner.drawingsInteractive,false);assert.equal(owner.paneResize,true);
  const backs=()=>messages.filter(m=>m.type==='back').length;
  const backCount=backs();
  const beforeHeldVertical=countSwipes();
@@ -344,7 +344,7 @@ const wait=()=>new Promise(r=>setImmediate(r));
  gesture([[5,200],[22,201],[100,201]]);
  gesture([[90,200],[120,201],[190,201]]);
  assert.equal(backs(),backCount,'WebKit never navigates back');
- const canvas={tagName:'CANVAS',style:{touchAction:'none'},getBoundingClientRect(){return {left:0,right:390,top:0,height:622,width:390}}};
+ const canvas={tagName:'CANVAS',style:{touchAction:'none'},getBoundingClientRect(){return {left:0,right:390,top:0,bottom:622,height:622,width:390}}};
  function pointer(type,x,y,id=1){
    let stopped=false;
    const e={type,pointerId:id,pointerType:'touch',target:canvas,clientX:x,clientY:y,
@@ -387,12 +387,17 @@ const wait=()=>new Promise(r=>setImmediate(r));
  vertical(100,360,240);
  vertical(100,530,410);
  assert.equal(countSwipes(),originalSwipes+5,'Both study panes share vertical navigation');
- pointer('pointerdown',100,300);
- await new Promise(r=>setTimeout(r,280));
- pointer('pointermove',100,330);pointer('pointerup',100,350);
- assert.equal(countSwipes(),originalSwipes+5,'Held separator drag does not navigate');
- assert.ok(panes[0].heightWeight>2);
- assert.ok(messages.some(m=>m.type==='paneWeights'));
+ const savedPaneCount=messages.filter(m=>m.type==='paneWeights').length;
+ assert.equal(pointer('pointerdown',100,300),false,'Native Vela receives separator press');
+ assert.equal(pointer('pointermove',100,420),false,'Native Vela receives immediate drag');
+ // The official canvas handler emits pane:changed before the parent bubble.
+ panes[0].heightWeight=2.8;panes[1].heightWeight=.2;owner.emit('pane:changed');
+ assert.equal(pointer('pointerup',100,420),false);
+ assert.equal(countSwipes(),originalSwipes+5,'Official resize action takes precedence over paging');
+ assert.equal(messages.filter(m=>m.type==='paneWeights').length,savedPaneCount+1);
+ assert.deepEqual(Array.from(messages.filter(m=>m.type==='paneWeights').at(-1).weights),[2.8,.2,1]);
+ owner.emit('pane:changed');
+ assert.equal(messages.filter(m=>m.type==='paneWeights').length,savedPaneCount+1,'Non-gesture layout event is not saved');
  await ctx.window.qihuiUpdate({...immersive,drawingCommand:{id:'immersive-draw',action:'hline'}});
  assert.equal(owner.drawingsInteractive,true);assert.equal(owner.tool,'hline');
  gesture([[5,200],[30,200],[100,200]]);

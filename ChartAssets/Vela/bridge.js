@@ -294,7 +294,7 @@ function installHistoryPaging(owner,initial){
 }
 function resetMarketInput(){
   hideDetailOHLC();detailPointerX=null;
-  reservedContact=null;pageContact=null;contacts.clear();
+  pageContact=null;paneContact=null;contacts.clear();
   post('drawingInput',{active:false});
   drawingEditOwner=null;
 }
@@ -344,9 +344,25 @@ function activateMarket(p,restoreDrawings){
       restorePaneWeights(studyOwner,current.paneWeights);
     }catch(e){post('error',{message:'指标初始化：'+String(e?.message||e)})}
   }));
-  // Immersive touch resizing is direction- and hold-gated by the host.
-  // Disable immediate separator dragging only here, avoiding double ownership.
-  chart.renderer.set('paneResize',!p.immersiveNavigation);
+  // Native Vela owns separator hit-testing, dragging and height distribution.
+  chart.renderer.set('paneResize',true);
+  if(p.immersiveNavigation){
+    const owner=chart,symbol=p.symbol;
+    onMarket(owner,'pane:changed',()=>{
+      if(chart!==owner||current?.symbol!==symbol||restoringPaneWeights)return;
+      const a=paneContact;
+      if(!a||a.owner!==owner||a.symbol!==symbol)return;
+      // A renderer layout action takes precedence over contract navigation.
+      pageContact=null;
+      const panes=orderedPanes(owner),weights=panes.map(p=>p.heightWeight);
+      if(panes.length!==a.panes.length||panes.length<2||
+        panes.some((p,i)=>p.id!==a.panes[i].id||p.collapsed||p.maximized)||
+        weights.some(w=>!Number.isFinite(w)||w<=0)||
+        weights.every((w,i)=>w===a.panes[i].heightWeight))return;
+      a.panes=panes;
+      post('paneWeights',{symbol,weights});
+    });
+  }
   installHistoryPaging(chart,p);
   // Restore the official document before listening for user edits. Every
   // closure is bound to its chart and symbol, never the mutable global symbol.
@@ -498,73 +514,32 @@ for(const type of ['pointerdown','pointermove'])element.addEventListener(type,e=
 for(const type of ['touchstart','touchmove'])element.addEventListener(type,e=>{if(e.touches.length===1)detailPointerX=e.touches[0].clientX},{passive:true,capture:true});
 // All panes share Vela input. Observe deliberate single-finger vertical
 // swipes without consuming native pan, pinch or long-press. UIKit owns edge return.
-const paneHoldMS=250,paneMoveSlop=10,paneMinHeight=40,separatorSlop=8,navMinTravel=100;
-let reservedContact=null,pageContact=null;
+const paneHoldMS=250,navMinTravel=100;
+let pageContact=null,paneContact=null,restoringPaneWeights=false;
 const contacts=new Set();
 function orderedPanes(owner){return owner?.panes?.supported?owner.panes.list().slice().sort((a,b)=>a.order-b.order):[]}
-function paneLayout(owner,surface){
-  const rect=surface.getBoundingClientRect(),height=rect.height-22;
-  if(!Number.isFinite(height)||height<=0)return null;
-  const panes=orderedPanes(owner);
-  if(!panes.length||panes.some(p=>p.maximized))return {rect,height,entries:[],boundary:rect.top+height*0.75};
-  const expanded=panes.filter(p=>!p.collapsed),weight=expanded.reduce((sum,p)=>sum+p.heightWeight,0);
-  const flexible=height-(panes.length-expanded.length)*26;
-  if(expanded.some(p=>!Number.isFinite(p.heightWeight)||p.heightWeight<=0)||weight<=0||flexible<=0)return null;
-  const entries=[];let top=rect.top;
-  for(const p of panes){const h=p.collapsed?26:flexible*p.heightWeight/weight;entries.push({...p,top,height:h});top+=h;}
-  return {rect,height,entries,boundary:entries.length>1?entries[1].top:rect.top+height*0.75};
-}
-function separatorAt(layout,y){
-  for(let i=1;i<layout.entries.length;i++){
-    const upper=layout.entries[i-1],lower=layout.entries[i];
-    if(Math.abs(y-lower.top)>separatorSlop||upper.collapsed||lower.collapsed)continue;
-    const span=upper.height+lower.height,total=upper.heightWeight+lower.heightWeight;
-    if(span<2*paneMinHeight)return null;
-    return {upper:upper.id,lower:lower.id,span,total,initial:upper.height,
-      signature:layout.entries.map(p=>[p.id,p.collapsed,p.maximized].join(':')).join('|')};
-  }
-  return null;
-}
 function restorePaneWeights(owner,weights,remaining=3){
   if(chart!==owner||!Array.isArray(weights)||weights.length<2||weights.some(x=>!Number.isFinite(x)||x<=0))return;
   const panes=orderedPanes(owner);
   if(panes.length===weights.length&&panes.every(p=>!p.collapsed&&!p.maximized)){
-    panes.forEach((p,i)=>owner.panes.setHeightWeight(p.id,weights[i]));
+    restoringPaneWeights=true;
+    try{panes.forEach((p,i)=>owner.panes.setHeightWeight(p.id,weights[i]))}
+    finally{restoringPaneWeights=false}
   }else if(remaining>0)requestAnimationFrame(()=>restorePaneWeights(owner,weights,remaining-1));
 }
-function resizeReserved(a,y){
-  if(chart!==a.owner||!a.split)return;
-  const s=a.split,signature=orderedPanes(a.owner).map(p=>[p.id,p.collapsed,p.maximized].join(':')).join('|');
-  if(signature!==s.signature)return;
-  const next=Math.max(paneMinHeight,Math.min(s.span-paneMinHeight,s.initial+y-a.y));
-  if(Math.abs(next-(a.lastHeight??s.initial))<1)return;
-  a.lastHeight=next;
-  const above=s.total*next/s.span;
-  a.owner.panes.setHeightWeight(s.upper,above);a.owner.panes.setHeightWeight(s.lower,s.total-above);
-}
-function eatReserved(e){e.preventDefault();e.stopImmediatePropagation()}
 element.addEventListener('pointerdown',e=>{
-  if(!current?.immersiveNavigation||e.pointerType!=='touch')return;
-  if(reservedContact){contacts.add(e.pointerId);reservedContact.cancelled=true;pageContact=null;eatReserved(e);return}
+  if(!current?.immersiveNavigation)return;
   if(e.target?.tagName!=='CANVAS'||e.target.style.touchAction!=='none')return;
+  if(e.pointerType!=='touch'&&e.pointerType!=='mouse')return;
   contacts.add(e.pointerId);
-  if(contacts.size!==1||drawingOwnsGesture(chart)){pageContact=null;return}
-  const surface=e.target,layout=paneLayout(chart,surface);
-  if(!layout)return;
-  const {rect}=layout;
-  if(e.clientY<rect.top||e.clientY>=rect.top+layout.height||e.clientX<rect.left||e.clientX>=rect.right)return;
-  if(e.clientX<=24)return;
-  const split=separatorAt(layout,e.clientY);
-  if(!split){
-    pageContact={owner:chart,symbol:current.symbol,id:e.pointerId,x:e.clientX,y:e.clientY,
-      t:performance.now(),axis:null,maxX:0};
-    return;
-  }
-  reservedContact={owner:chart,symbol:current.symbol,surface,id:e.pointerId,x:e.clientX,y:e.clientY,
-    t:performance.now(),split,mode:null,cancelled:false};
-  try{surface.setPointerCapture(e.pointerId)}catch{}
-  hideDetailOHLC();post('crosshair',{time:null});eatReserved(e);
-},{capture:true});
+  if(contacts.size!==1||drawingOwnsGesture(chart)){pageContact=null;paneContact=null;return}
+  paneContact={owner:chart,symbol:current.symbol,panes:orderedPanes(chart).map(p=>({...p}))};
+  if(e.pointerType!=='touch')return;
+  const rect=e.target.getBoundingClientRect();
+  if(e.clientY<rect.top||e.clientY>=rect.bottom-22||e.clientX<rect.left||e.clientX>=rect.right||e.clientX<=24)return;
+  pageContact={owner:chart,symbol:current.symbol,id:e.pointerId,x:e.clientX,y:e.clientY,
+    t:performance.now(),axis:null,maxX:0};
+},{passive:true,capture:true});
 function trackPageContact(a,e){
   const dx=e.clientX-a.x,dy=e.clientY-a.y;
   a.maxX=Math.max(a.maxX,Math.abs(dx));
@@ -574,18 +549,8 @@ function trackPageContact(a,e){
 }
 element.addEventListener('pointermove',e=>{
   if(pageContact&&e.pointerId===pageContact.id)trackPageContact(pageContact,e);
-  const a=reservedContact;if(!a)return;eatReserved(e);
-  if(e.pointerId!==a.id||a.cancelled||chart!==a.owner)return;
-  const dx=e.clientX-a.x,dy=e.clientY-a.y;
-  if(!a.mode){
-    if(Math.max(Math.abs(dx),Math.abs(dy))<paneMoveSlop)return;
-    if(a.split&&performance.now()-a.t>=paneHoldMS&&Math.abs(dy)>Math.abs(dx)*1.5)a.mode='resize';
-    else a.mode='ignore';
-  }
-  if(a.mode==='resize')resizeReserved(a,e.clientY);
-},{capture:true});
-function finishReserved(e){
-  if(e.pointerType!=='touch')return;
+},{passive:true,capture:true});
+function finishContact(e){
   contacts.delete(e.pointerId);
   const p=pageContact;
   if(p&&e.pointerId===p.id){
@@ -596,24 +561,11 @@ function finishReserved(e){
         post('swipe',{symbol:p.symbol,direction:dy<0?1:-1});
     }
   }
-  const a=reservedContact;if(!a)return;eatReserved(e);
-  if(e.type!=='pointerup')a.cancelled=true;
-  if(e.pointerId===a.id){
-    if(!a.cancelled&&chart===a.owner&&a.symbol===current?.symbol&&e.type==='pointerup'){
-      const dx=e.clientX-a.x,dy=e.clientY-a.y;
-      if(a.mode==='resize'){
-        resizeReserved(a,e.clientY);
-        const weights=orderedPanes(a.owner).map(p=>p.heightWeight);
-        if(weights.length>1&&weights.every(w=>Number.isFinite(w)&&w>0))post('paneWeights',{symbol:a.symbol,weights});
-      }
-    }
-    try{a.surface.releasePointerCapture(e.pointerId)}catch{}
-    a.cancelled=true;
-  }
-  if(contacts.size===0)reservedContact=null;
+  if(!contacts.size)paneContact=null;
 }
-element.addEventListener('pointerup',finishReserved,{capture:true});
-element.addEventListener('pointercancel',finishReserved,{capture:true});
-for(const kind of ['pointerup','pointercancel'])window.addEventListener(kind,e=>{contacts.delete(e.pointerId);if(!contacts.size){reservedContact=null;pageContact=null}});
-window.addEventListener('blur',()=>{reservedContact=null;pageContact=null;contacts.clear()});
+// Bubble after Vela's canvas handler so its pane:changed action can cancel paging.
+element.addEventListener('pointerup',finishContact,{passive:true});
+element.addEventListener('pointercancel',finishContact,{passive:true});
+for(const kind of ['pointerup','pointercancel'])window.addEventListener(kind,e=>{contacts.delete(e.pointerId);if(!contacts.size){paneContact=null;pageContact=null}});
+window.addEventListener('blur',()=>{paneContact=null;pageContact=null;contacts.clear()});
 window.addEventListener('unhandledrejection',e=>post('error',{message:String(e.reason)}));
