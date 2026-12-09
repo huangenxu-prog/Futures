@@ -173,12 +173,14 @@ jobs:
           print("PACKAGED_IDENTITY", data["CFBundleShortVersionString"], data["CFBundleVersion"], data["QIHUI_SOURCE_COMMIT"])
           PY
           cd "$RUNNER_TEMP/ipa"
-          /usr/bin/zip -r "$RUNNER_TEMP/Futures-${GITHUB_SHA:0:7}-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}.ipa" Payload
+          SHORT_SHA="${GITHUB_SHA:0:8}"
+          echo "IPA_SHORT_SHA=$SHORT_SHA" >> "$GITHUB_ENV"
+          /usr/bin/zip -r "$RUNNER_TEMP/Futures-${SHORT_SHA}-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}.ipa" Payload
 
       - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
         with:
-          name: Futures-unsigned-ipa-${{ github.run_number }}-${{ github.run_attempt }}
+          name: Futures-unsigned-ipa-${{ env.IPA_SHORT_SHA }}-${{ github.run_number }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/Futures-*.ipa
             ${{ runner.temp }}/source-commit.txt
