@@ -119,56 +119,68 @@ struct ImmersiveDetailControls {
     let onTrade: () -> Void
     let onBack: () -> Void
 
-    func icon(_ name: String) -> some View {
-        Image(systemName: name)
-            .font(.system(size: 19, weight: .regular))
-            .foregroundStyle(ImmersivePalette.ink)
-            .frame(maxWidth: .infinity)
-            .frame(height: 48)
-            .contentShape(Rectangle())
-    }
-    private var separator: some View {
-        Rectangle().fill(ImmersivePalette.muted.opacity(0.45))
-            .frame(width: 0.5, height: 19)
+}
+
+// Navigation-backed three-page strip. Only this dedicated bottom region owns
+// horizontal page switches; native pop and chart pan remain independent.
+struct DetailPageStrip: View {
+    let selected: Int
+    var contractReady = true
+    var enabled = true
+    let select: (Int) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(0..<3, id: \.self) { index in
+                Button { choose(index) } label: {
+                    Capsule()
+                        .fill(ImmersivePalette.ink.opacity(index == selected ? 0.85 : 0.25))
+                        .frame(width: index == selected ? 30 : 13, height: 3)
+                        .frame(width: 38, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(["期权页", "K线页", "交易页"][index])
+                .accessibilityIdentifier("detail.page.strip." + String(index))
+                .accessibilityAddTraits(index == selected ? .isSelected : [])
+                .disabled(!enabled || index == selected || (!contractReady && index != 1))
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 24)
+        .contentShape(Rectangle())
+        .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { value in
+            let dx = value.translation.width, dy = value.translation.height
+            guard abs(dx) > abs(dy) * 1.5 else { return }
+            let next = selected + (dx < 0 ? 1 : -1)
+            if (0...2).contains(next) { choose(next) }
+        })
+        .background(ImmersivePalette.chart)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("detail.page.strip")
     }
 
-    func toolbar<Indicator: View>(@ViewBuilder indicator: @escaping () -> Indicator) -> some View {
-        GeometryReader { geo in
-            HStack(spacing: 0) {
-                indicator()
-                separator
-                Button(action: onOptions) { icon("chart.line.uptrend.xyaxis") }
-                    .disabled(!contractReady).accessibilityLabel("期权")
-                separator
-                Button(action: onTrade) { icon("arrow.left.arrow.right") }
-                    .disabled(!contractReady).accessibilityLabel("进入交易")
-            }.buttonStyle(.plain)
-                .padding(.horizontal, 5)
-                .frame(width: geo.size.width * 0.46)
-                .immersiveGlass()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }.frame(height: 48).padding(.top, 8)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("immersive.detail.toolbar")
+    private func choose(_ index: Int) {
+        guard enabled, index != selected, contractReady || index == 1 else { return }
+        select(selected == 1 ? index : 1)
     }
 }
 
-    
 // One quick-selection menu shared by the real chart and its loading state.
 // A separate Settings entry opens the existing full editor.
 // Explicit presentation state and a dedicated scroll view, not a native Menu.
 struct ImmersiveIndicatorMenu: View {
     @Binding var settings: ChartDisplaySettings
-    let controls: ImmersiveDetailControls
     let openSettings: () -> Void
-    @State private var presented = false
+    let goBack: () -> Void
 
     var body: some View {
-        Button { presented = true } label: { controls.icon("waveform.path") }
-            .buttonStyle(.plain)
-            .accessibilityLabel("指标选择")
-            .popover(isPresented: $presented, arrowEdge: .bottom) {
                 VStack(alignment: .leading, spacing: 0) {
+                    Button(action: goBack) {
+                        Label("返回工具", systemImage: "chevron.left")
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                    }.buttonStyle(.plain)
+                    Divider()
                     Text("指标选择").font(.caption).foregroundStyle(MarketPalette.muted).padding(12)
                     ScrollView {
                         VStack(spacing: 0) {
@@ -193,17 +205,13 @@ struct ImmersiveIndicatorMenu: View {
                         .accessibilityIdentifier("indicator.menu.scroll")
                     Divider()
                     Button {
-                        presented = false
                         openSettings()
                     } label: {
                         Label("设置", systemImage: "slider.horizontal.3")
                             .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                     }.buttonStyle(.plain)
                 }
-                .frame(width: 245)
-                .fixedSize(horizontal: true, vertical: true)
-                .presentationCompactAdaptation(.popover)
-            }
+                .frame(width: 265)
     }
 
     private func selection(_ title: String, enabled: Bool, action: @escaping () -> Void) -> some View {

@@ -17,13 +17,15 @@ struct OptionChainView: View {
     let underlyingLast: Double?
     let underlyingName: String
     let productID: String
+    let detailPageStrip: Bool
     @State private var activeCode: String
     @State private var months: [MarketDataService.ContractQuote] = []
     @State private var monthError = false
     @State private var loadID = UUID()
-    init(code: String, underlyingLast: Double? = nil, underlyingName: String? = nil, productID: String? = nil) {
+    init(code: String, underlyingLast: Double? = nil, underlyingName: String? = nil, productID: String? = nil, detailPageStrip: Bool = false) {
         self.code = code; self.underlyingLast = underlyingLast; self.underlyingName = underlyingName ?? code
         self.productID = productID ?? String(code.prefix(while: { !$0.isNumber }))
+        self.detailPageStrip = detailPageStrip
         _activeCode = State(initialValue: code)
     }
     @Environment(\.dismiss) private var dismiss
@@ -132,6 +134,9 @@ struct OptionChainView: View {
                     }
                 }
             }.background(MarketPalette.background)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if detailPageStrip { DetailPageStrip(selected: 0) { _ in dismiss() } }
+            }
             .navigationTitle(name + " 期权").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if !inPageStack { ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } } }

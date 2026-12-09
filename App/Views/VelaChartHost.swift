@@ -38,7 +38,15 @@ struct VelaChartHost: View {
     // Convert candles only when data changes, not when a quote, crosshair,
     // menu or viewport-related SwiftUI update reevaluates the view body.
     @State private var sourceRevision=UUID()
-    @State private var settings=ChartDisplaySettings.load()
+    var externalSettings: Binding<ChartDisplaySettings>? = nil
+    @State private var localSettings=ChartDisplaySettings.load()
+    private var settings: ChartDisplaySettings {
+        get { externalSettings?.wrappedValue ?? localSettings }
+        nonmutating set {
+            if let externalSettings { externalSettings.wrappedValue = newValue }
+            else { localSettings = newValue }
+        }
+    }
     @State private var error:String?
     @State private var testViewport=""
     @State private var drawingCommand:VelaDrawingCommand?
@@ -83,11 +91,7 @@ struct VelaChartHost: View {
             if viewportProbe {Text(testViewport).font(.system(size:8)).accessibilityIdentifier("vela.viewport")}
             #endif
             if let error {Text(error).font(.caption2).foregroundStyle(MarketPalette.muted).lineLimit(2)}
-            if let controls = immersiveControls {
-                controls.toolbar {
-                    ImmersiveIndicatorMenu(settings: $settings, controls: controls) { showingIndicatorSettings = true }
-                }
-            } else {
+            if immersiveControls == nil {
                 toolbar.padding(.horizontal,6)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("classic.detail.toolbar")
@@ -106,7 +110,7 @@ struct VelaChartHost: View {
             if phase == .active && (isInteractive || isReplay){attach()}
             else{feed.detach(owner:owner)}
         }
-        .onChange(of:settings){_,s in s.save()}
+        .onChange(of:settings){_,s in if externalSettings == nil { s.save() }}
         #if DEBUG
         .task(id: isInteractive) {
             // Deterministic chart refresh stress, simulator fixture only.
@@ -228,8 +232,11 @@ struct VelaDrawingPopover: View {
     let confirmClear: () -> Void
     var controls: ImmersiveDetailControls? = nil
     var drawingEnabled = true
+    var indicatorSettings: Binding<ChartDisplaySettings>? = nil
+    var openIndicatorSettings: (() -> Void)? = nil
     @State private var presented = false
     @State private var drawingPage = false
+    @State private var indicatorPage = false
     private let tools: [(String, String, String)] = [
         ("水平线","minus","hline"), ("趋势线","chart.line.uptrend.xyaxis","trendline"),
         ("折线","point.topleft.down.to.point.bottomright.curvepath","polyline"),
@@ -240,7 +247,7 @@ struct VelaDrawingPopover: View {
     ]
 
     var body: some View {
-        Button { drawingPage = false; presented = true } label: {
+        Button { drawingPage = false; indicatorPage = false; presented = true } label: {
             if immersive {
                 Image(systemName: controls == nil ? "pencil" : "ellipsis").font(.system(size: 19, weight: .regular))
                     .foregroundStyle(ImmersivePalette.ink)
@@ -251,8 +258,20 @@ struct VelaDrawingPopover: View {
             }
         }.buttonStyle(.plain).accessibilityLabel(controls == nil ? "图表画线工具" : "图表工具")
         .popover(isPresented: $presented, arrowEdge: controls == nil ? .bottom : .top) {
-            if let controls, !drawingPage {
+            if indicatorPage, let indicatorSettings {
+                ImmersiveIndicatorMenu(settings: indicatorSettings, openSettings: {
+                    presented = false
+                    openIndicatorSettings?()
+                }, goBack: { indicatorPage = false })
+                    .presentationCompactAdaptation(.popover)
+            } else if let controls, !drawingPage {
                 VStack(spacing: 0) {
+                    toolEntry("交易", "arrow.left.arrow.right") { presented = false; controls.onTrade() }
+                        .disabled(!controls.contractReady)
+                    toolEntry("期权", "chart.line.uptrend.xyaxis") { presented = false; controls.onOptions() }
+                        .disabled(!controls.contractReady)
+                    toolEntry("指标", "waveform.path") { indicatorPage = true }
+                        .disabled(indicatorSettings == nil)
                     toolEntry("行情概览", "chart.line.uptrend.xyaxis") { presented = false; controls.onOverview() }
                     toolEntry("期限结构", "chart.xyaxis.line") { presented = false; controls.onTerm() }
                     toolEntry("龙虎榜", "list.number") { presented = false; controls.onRanking() }

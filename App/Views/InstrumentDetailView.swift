@@ -418,7 +418,8 @@ private struct InstrumentDetailPage: View {
                             onVerticalSwipe: immersive ? turnPage : nil,
                             isInteractive: isActive,
                             immersiveControls: immersive ? immersiveControls : nil,
-                            externalDrawingCommand: immersive && headerDrawingKey == chartKey ? headerDrawingCommand : nil
+                            externalDrawingCommand: immersive && headerDrawingKey == chartKey ? headerDrawingCommand : nil,
+                            externalSettings: immersive ? $idleIndicatorSettings : nil
                         )
                         .frame(maxHeight: .infinity)
                         .overlay(alignment: .topTrailing) {
@@ -441,14 +442,10 @@ private struct InstrumentDetailPage: View {
                     }
                 }
                 .frame(maxHeight: .infinity)
-                if immersive && (rawBars.isEmpty || displayedKey != chartKey) {
-                    immersiveControls.toolbar {
-                        ImmersiveIndicatorMenu(settings: $idleIndicatorSettings, controls: immersiveControls) {
-                            idleIndicatorSettings = ChartDisplaySettings.load()
-                            showNoChartIndicators = true
-                        }
-                        .onAppear { idleIndicatorSettings = ChartDisplaySettings.load() }
-                        .onChange(of: idleIndicatorSettings) { _, value in if value.isValid { value.save() } }
+                if immersive {
+                    DetailPageStrip(selected: 1, contractReady: immersiveControls.contractReady) { page in
+                        if page == 0 { openOptions() }
+                        if page == 2 { openTrade() }
                     }
                 }
         }
@@ -542,8 +539,9 @@ private struct InstrumentDetailPage: View {
             liveQuote = incoming
             recordQuoteKlineDifference(source:"quote")
         }
+        .onChange(of: idleIndicatorSettings) { _, value in if value.isValid { value.save() } }
         .sheet(isPresented: $showNoChartIndicators) {
-            IndicatorSettingsView(settings: ChartDisplaySettings.load(), toolbarVisibilityOnly: true) { idleIndicatorSettings = $0 }
+            IndicatorSettingsView(settings: idleIndicatorSettings, toolbarVisibilityOnly: true) { idleIndicatorSettings = $0 }
                 .environment(\.qihuiInPageStack, false)
         }
         .confirmationDialog("清空当前合约画线？", isPresented: $confirmHeaderClear, titleVisibility: .visible) {
@@ -562,6 +560,7 @@ private struct InstrumentDetailPage: View {
             // root. Clear an old page-local quote on deactivation, so its next
             // activation cannot prefer a stale contract over the fresh board.
             if !active { selectedCandleTime = nil; liveQuote = nil }
+            else if immersive { idleIndicatorSettings = ChartDisplaySettings.load() }
         }
     }
     @MainActor
@@ -712,7 +711,12 @@ private struct InstrumentDetailPage: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             VelaDrawingPopover(immersive: true, chooseDrawing: chooseHeaderDrawing,
                 confirmClear: { confirmHeaderClear = true }, controls: immersiveControls,
-                drawingEnabled: !rawBars.isEmpty && displayedKey == chartKey)
+                drawingEnabled: !rawBars.isEmpty && displayedKey == chartKey,
+                indicatorSettings: $idleIndicatorSettings,
+                openIndicatorSettings: {
+                    if !rawBars.isEmpty && displayedKey == chartKey { showChartIndicatorSettings = true }
+                    else { showNoChartIndicators = true }
+                })
                 .frame(width: 42, height: 42)
                 .immersiveGlass()
         }
@@ -731,7 +735,7 @@ private struct InstrumentDetailPage: View {
         openPage(AnyView(TermStructureView(symbol: chartSymbol, name: instrument.name, product: instrument.id, destination: destination)))
     }
     private func openOptions() {
-        openPage(AnyView(OptionChainView(code: chartSymbol, underlyingLast: currentLast, underlyingName: instrument.name, productID: instrument.id)))
+        openPage(AnyView(OptionChainView(code: chartSymbol, underlyingLast: currentLast, underlyingName: instrument.name, productID: instrument.id, detailPageStrip: immersive)))
     }
     private func openContracts() {
         openPage(AnyView(ContractListView(instrument: instrument, currentCode: chartSymbol) { contract in
@@ -914,7 +918,7 @@ private struct InstrumentDetailPage: View {
             ask:selectedContract?.ask ?? snapshot?.ask)
         guard contract.isConcreteFuture else { return }
         openPage(AnyView(TradingCenterView(favoriteIDs: favorites.ids, mainCodes: contracts.mapValues(\.code),
-            initialContract: contract, nativeDetailNavigation: true)))
+            initialContract: contract, nativeDetailNavigation: true, detailPageStrip: immersive)))
     }
 
     private var actions: some View {

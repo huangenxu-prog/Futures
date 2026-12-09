@@ -611,6 +611,7 @@ struct TradingCenterView: View {
     var mainCodes: [String:String] = [:]
     var initialContract: PaperContract? = nil
     var nativeDetailNavigation = false
+    var detailPageStrip = false
 
     var body: some View {
         let _ = themeRevision
@@ -640,6 +641,11 @@ struct TradingCenterView: View {
                 }
             }
             .background(MarketPalette.background)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if detailPageStrip {
+                    DetailPageStrip(selected: 2, enabled: pendingAction == nil && cancelID == nil && closingSide == nil && !preparing && !session.busy) { _ in dismiss() }
+                }
+            }
             .toolbar(session.signedIn && !feedbackLayoutProbe && !nativeDetailNavigation ? .hidden : .visible, for: .navigationBar)
             .navigationBarBackButtonHidden(nativeDetailNavigation && (pendingAction != nil || cancelID != nil || closingSide != nil || preparing))
             .navigationTitle(session.signedIn ? "银河期货" : "交易")
@@ -669,26 +675,37 @@ struct TradingCenterView: View {
                     InstrumentDetailView(instrument: chartProduct, selectedContract: chartQuote)
                 }
             }
-            .navigationDestination(isPresented: $showAccount) {
-                QihuiPageStack {
+            .sheet(isPresented: $showAccount) {
+                NavigationStack {
                     Form {
-                        if let a = session.snapshot?.account {
-                            LabeledContent("账户权益", value: money(a.balance))
-                            LabeledContent("可用资金", value: money(a.available))
-                            LabeledContent("占用保证金", value: money(a.margin))
+                        // Keep the rows mounted even when a live frame is
+                        // temporarily absent. Never use stale values for trading.
+                        Section {
+                            LabeledContent("账户权益", value: money(session.snapshot?.account.balance))
+                            LabeledContent("可用资金", value: money(session.snapshot?.account.available))
+                            LabeledContent("占用保证金", value: money(session.snapshot?.account.margin))
                             LabeledContent("风险度", value: usage)
-                            LabeledContent("浮动盈亏", value: money(a.float_profit))
-                            LabeledContent("平仓盈亏", value: money(a.close_profit))
-                            if let fee = a.commission { LabeledContent("累计手续费", value: money(fee)) }
-                            if let value = a.market_value { LabeledContent("期权市值", value: money(value)) }
+                            LabeledContent("浮动盈亏", value: money(session.snapshot?.account.float_profit))
+                            LabeledContent("平仓盈亏", value: money(session.snapshot?.account.close_profit))
+                            LabeledContent("累计手续费", value: money(session.snapshot?.account.commission))
+                            LabeledContent("期权市值", value: money(session.snapshot?.account.market_value))
+                        } footer: {
+                            if !session.snapshotUsable {
+                                Text("账户快照待更新，未收到的数据以 -- 显示。")
+                            }
                         }
-                        // 银期转账入口暂不提供。
                         Button("退出账户", role: .destructive) {
                             Task { await session.logout(); showAccount = false }
-                        }.disabled(session.busy)
+                        }.disabled(session.busy || !session.signedIn)
                     }
                     .navigationTitle("账户")
-                }.environment(\.qihuiInPageStack,true)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("关闭") { showAccount = false }
+                        }
+                    }
+                }
             }
             .task(id: "\(heldSymbols.joined(separator: ","))-\(scenePhase)-\(session.signedIn)") {
                 let symbols = heldSymbols
@@ -914,6 +931,7 @@ struct TradingCenterView: View {
         .contentShape(Rectangle())
         .onTapGesture { showAccount = true }
         .accessibilityHint("查看账户明细")
+        .accessibilityIdentifier("trade.account.summary")
     }
     private func accountMetric(_ label: String, _ value: String) -> some View {
         HStack(spacing: 3) {
