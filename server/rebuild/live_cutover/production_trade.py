@@ -138,7 +138,7 @@ def create_app(access, ledger_path, *, audit_path=None):
         return data
 
     def current(s):
-        return dict(client_v1.project_snapshot(live_data(s)), direct_open_supported=True, direct_close_supported=True)
+        return dict(client_v1.project_snapshot(live_data(s)), direct_open_supported=True, direct_close_supported=True, order_feedback_supported=True)
 
     @app.post("/v1/trade/login")
     def login(body: Login):
@@ -289,6 +289,20 @@ def create_app(access, ledger_path, *, audit_path=None):
                     raise HTTPException(401)
                 return {"snapshot":current(session)}
         async for event in updates(session,authorization,read,snapshot=True):
+            yield event
+
+    @app.get("/v1/trade/stream/orders",response_class=EventSourceResponse)
+    async def stream_orders(identity=Depends(stream_session)):
+        session, authorization = identity
+        def read():
+            with sdk.LOCK:
+                if authenticated(authorization) is not session:
+                    raise HTTPException(401)
+                rows = session.read_order_feedback()
+                if rows is None:
+                    raise HTTPException(503)
+                return {"order_feedback": rows}
+        async for event in updates(session, authorization, read):
             yield event
 
     @app.post("/v1/trade/stream/ticket",response_class=EventSourceResponse)

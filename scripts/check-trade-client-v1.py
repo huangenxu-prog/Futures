@@ -52,7 +52,8 @@ assert confirm.count("if feedbackTracker.waitingForOrderFeedback(draft.order_id)
 cancel = view.split("func cancel(_ id:",1)[1].split("private let http:",1)[0]
 assert "feedbackTracker.trackCancel(id)" in cancel
 assert cancel.count("if feedbackTracker.waitingForCancel(id)") == 2
-assert "feedbackTracker.reconcile(data.orders ?? [])" in view
+assert "reconcileOrders(data.orders ?? [])" in view and "feedbackTracker.reconcile(rows)" in view
+assert 'events(path: "orders", fields: nil)' in view and "if !separateOrderFeedback { reconcile(data) }" in view
 # Snapshot stream ownership and stale-state invalidation, not a network simulation.
 stream = view.split("func followSnapshots()",1)[1].split("func followTicket(",1)[0]
 assert stream.index("snapshotStreamRun = run") < stream.index("snapshot = nil; latencyMS = nil") < stream.index("while !Task.isCancelled")

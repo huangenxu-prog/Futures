@@ -100,6 +100,7 @@ private final class CloudTradeSession: ObservableObject {
     private var generation = UUID()
     var orderGeneration: UUID { generation }
     private var snapshotStreamRun: UUID?
+    private var separateOrderFeedback = false
     var snapshotUsable: Bool { snapshot?.snapshot_ready == true }
     private var activeAddress = ""
     private var recovering = false
@@ -124,7 +125,10 @@ private final class CloudTradeSession: ObservableObject {
     func showLayoutProbeFeedback() { showFeedback("布局测试 · 非真实委托") }
     #endif
     private func reconcile(_ data: CloudSnapshot) {
-        let updates = feedbackTracker.reconcile(data.orders ?? [])
+        reconcileOrders(data.orders ?? [])
+    }
+    private func reconcileOrders(_ rows: [CloudSnapshot.Order]) {
+        let updates = feedbackTracker.reconcile(rows)
         // Keep the existing single notice. Prefer a terminal update, then the
         // server's newest-first order. All orders remain in the account list.
         guard let order = updates.first(where: { $0.terminal }) ?? updates.first else { return }
@@ -140,6 +144,7 @@ private final class CloudTradeSession: ObservableObject {
         self.token = token; endpoint = url; accessKey = record.key; activeAddress = address
         generation = UUID()
         reconcile(data)
+        separateOrderFeedback = data.order_feedback_supported == true
         snapshot = data; signedIn = true
         error = nil
     }
@@ -395,6 +400,12 @@ private final class CloudTradeSession: ObservableObject {
         let current = generation
         let run = UUID()
         snapshotStreamRun = run
+        // A separate event stream owns feedback for new gateways, avoiding
+        // older account frames reverting the order-feedback state.
+        let orderTask = Task { [weak self] in
+            await self?.followOrderFeedback(generation: current, run: run)
+        }
+        defer { orderTask.cancel() }
         // A previously visible page may have stopped consuming events.
         // Do not authorize trading from a retained snapshot on re-entry.
         snapshot = nil; latencyMS = nil
@@ -419,7 +430,7 @@ private final class CloudTradeSession: ObservableObject {
                         first = false
                     }
                     retry.delivered()
-                    reconcile(data)
+                    if !separateOrderFeedback { reconcile(data) }
                 }
             } catch {
                 guard !Task.isCancelled, generation == current, snapshotStreamRun == run else { return }
@@ -429,6 +440,30 @@ private final class CloudTradeSession: ObservableObject {
                 }
                 snapshot = nil; latencyMS = nil
                 self.error = error.localizedDescription
+                do { try await Task.sleep(for: .seconds(retry.failureDelay())) } catch { return }
+            }
+        }
+    }
+    private func followOrderFeedback(generation current: UUID, run: UUID) async {
+        guard separateOrderFeedback else { return }
+        var retry = TradeReconnectBackoff()
+        while !Task.isCancelled && signedIn && generation == current && snapshotStreamRun == run {
+            retry.begin()
+            do {
+                try await events(path: "orders", fields: nil) { reply in
+                    guard !Task.isCancelled, generation == current, snapshotStreamRun == run else {
+                        throw CancellationError()
+                    }
+                    guard let rows = reply.order_feedback else { throw CloudTradeError.incompatible }
+                    retry.delivered()
+                    reconcileOrders(rows)
+                }
+            } catch {
+                guard !Task.isCancelled, generation == current, snapshotStreamRun == run else { return }
+                if let failure = error as? CloudTradeError, case .expired = failure {
+                    expireSession()
+                    return
+                }
                 do { try await Task.sleep(for: .seconds(retry.failureDelay())) } catch { return }
             }
         }

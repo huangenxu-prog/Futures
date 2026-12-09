@@ -85,6 +85,7 @@ struct CloudSnapshot: Decodable {
     let maintenance: Bool?
     let direct_open_supported: Bool?
     let direct_close_supported: Bool?
+    let order_feedback_supported: Bool?
     let snapshot_age_ms: Int?
     var supportsV1: Bool {
         protocol_version == TradeWireV1.version && trade_mode == "live" && simulation_orders == false && order_submission_enabled != nil
@@ -157,6 +158,7 @@ struct CloudDraft: Decodable {
 struct CloudReply: Decodable {
     let token: String?
     let snapshot: CloudSnapshot?
+    let order_feedback: [CloudSnapshot.Order]?
     let ticket: CloudTicket?
     let draft: CloudDraft?
     let limit_price: String?

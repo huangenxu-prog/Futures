@@ -600,6 +600,8 @@ def test_native_trade_sse_wire_and_update_delivery(monkeypatch,tmp_path):
           "trade_mode":"live","simulation_orders":False,"order_submission_enabled":True,"snapshot_age_ms":0}
     q=NS(ask_price1=2001.,bid_price1=1999.,last_price=2000.,price_tick=1.,expired=False)
     s.read=lambda:dict(data,account=dict(data["account"]))
+    feedback=[]
+    s.read_order_feedback=lambda:list(feedback)
     def wake():
         action,fields,done,result=s.commands.get_nowait()
         assert action=="ticket"
@@ -625,6 +627,8 @@ def test_native_trade_sse_wire_and_update_delivery(monkeypatch,tmp_path):
                     if len(frames)==1:
                         if kind=="snapshot":
                             data["account"]["balance"]=5678.
+                        elif kind=="orders":
+                            feedback.append({"id":"fixture-order","feedback_text":"柜台回报"})
                         else:
                             q.ask_price1=2002.
                         s.notify_updates()
@@ -636,7 +640,7 @@ def test_native_trade_sse_wire_and_update_delivery(monkeypatch,tmp_path):
             path="/v1/trade/stream/"+kind
             fields=dict(symbol="DCE.m2701",price_mode="opponent",limit_price="",quantity="1",
                         holding_side="",change_basis="settlement")
-            if kind=="snapshot":
+            if kind in ("snapshot","orders"):
                 call=client.get(path,headers=headers)
             else:
                 call=client.post(path,headers=headers,json=fields)
@@ -645,10 +649,13 @@ def test_native_trade_sse_wire_and_update_delivery(monkeypatch,tmp_path):
             assert len(frames)==2 and not s.subscribers
             if kind=="snapshot":
                 assert [x["snapshot"]["account"]["balance"] for x in frames]==[1234.,5678.]
+            elif kind=="orders":
+                assert frames == [{"order_feedback":[]},{"order_feedback":[{"id":"fixture-order","feedback_text":"柜台回报"}]}]
             else:
                 assert [x["ticket"]["buy"]["price"] for x in frames]==[2001.,2002.]
     asyncio.run(exercise("snapshot"))
     asyncio.run(exercise("ticket"))
+    asyncio.run(exercise("orders"))
 
     async def invalidate_during_read(kind, reason):
         s.token="fixture-token"
@@ -657,7 +664,7 @@ def test_native_trade_sse_wire_and_update_delivery(monkeypatch,tmp_path):
         observed=[]
         async def rotate_after_read(fn,*args,**kwargs):
             payload=await original(fn,*args,**kwargs)
-            if isinstance(payload,dict) and kind in payload:
+            if isinstance(payload,dict) and ("order_feedback" if kind=="orders" else kind) in payload:
                 observed.append(kind)
                 with sdk.LOCK:
                     if reason=="rotation":
@@ -673,7 +680,7 @@ def test_native_trade_sse_wire_and_update_delivery(monkeypatch,tmp_path):
                     path="/v1/trade/stream/"+kind
                     fields=dict(symbol="DCE.m2701",price_mode="opponent",limit_price="",quantity="1",
                                 holding_side="",change_basis="settlement")
-                    call=client.get(path,headers=headers) if kind=="snapshot" else client.post(path,headers=headers,json=fields)
+                    call=client.get(path,headers=headers) if kind in ("snapshot","orders") else client.post(path,headers=headers,json=fields)
                     reply=await asyncio.wait_for(call,timeout=3)
                     assert reply.status_code==200
                     assert observed==[kind]
@@ -682,7 +689,7 @@ def test_native_trade_sse_wire_and_update_delivery(monkeypatch,tmp_path):
         finally:
             s.closing=False
             s.token="fixture-token"
-    for kind in ("snapshot","ticket"):
+    for kind in ("snapshot","ticket","orders"):
         for reason in ("rotation","logout"):
             asyncio.run(invalidate_during_read(kind,reason))
 

@@ -303,7 +303,24 @@ def close_capacity(positions, symbol, direction, offset):
     return capacity
 
 
-def snapshot(account, positions, orders=None, fills=None):
+def order_records(orders):
+    # SDK owner thread only. Retain the existing order-state classifier.
+    rows = []
+    try:
+        for key, value in (orders or {}).items():
+            if not value.instrument_id:
+                continue
+            count = position_count(value.volume_orign)
+            if count is None:
+                return None
+            if count:
+                rows.append(order_row(key, value))
+    except (AttributeError, TypeError, ValueError, OverflowError):
+        return None
+    return sorted(rows, key=lambda x: (x["time_ns"], x["id"]), reverse=True)
+
+
+def snapshot(account, positions, orders=None, fills=None, *, cached_orders=None):
     fields = ("balance", "available", "margin", "float_profit", "close_profit", "commission", "market_value", "risk_ratio", "frozen_margin", "frozen_commission", "premium")
     data = {field: number(getattr(account, field, None)) for field in fields}
     if data["balance"] is None or data["available"] is None:
@@ -338,16 +355,11 @@ def snapshot(account, positions, orders=None, fills=None):
     # Named SDK records can be transiently incomplete. Never silently truncate
     # quantities, omit malformed nonempty records, or terminate the session.
     # An unavailable snapshot can recover on the next SDK update.
-    order_rows, fill_rows = [], []
+    order_rows = cached_orders if cached_orders is not None else order_records(orders)
+    if order_rows is None:
+        return None
+    fill_rows = []
     try:
-        for key, value in (orders or {}).items():
-            if not value.instrument_id:
-                continue
-            count = position_count(value.volume_orign)
-            if count is None:
-                return None
-            if count:
-                order_rows.append(order_row(key, value))
         for key, value in (fills or {}).items():
             if not value.instrument_id:
                 continue
@@ -359,7 +371,7 @@ def snapshot(account, positions, orders=None, fills=None):
     except (AttributeError, TypeError, ValueError, OverflowError):
         return None
     return {"account": data, "positions": sorted(rows, key=lambda x: x["symbol"]),
-            "orders": sorted(order_rows, key=lambda x: (x["time_ns"], x["id"]), reverse=True),
+            "orders": order_rows,
             "fills": fill_rows,
             "simulation_orders": False}
 
@@ -548,6 +560,7 @@ class Session:
         self.data_lock = threading.Lock()
         self.subscribers = set()
         self.data = None
+        self.feedback_orders = None
         self.commands = queue.Queue()
         self.command_dispatch = None
         self.quotes = {}
@@ -746,12 +759,25 @@ class Session:
             with LOCK:
                 self.command_dispatch = (sdk_loop, dispatch_commands)
             data = None
+            cached_orders = None
             while not self.stop.is_set():
                 phase = "wait_update"
                 updated = api.wait_update(deadline=time.time() + 0.5)
                 if updated:
                     with self.data_lock:
                         self.sdk_update_monotonic = time.monotonic()
+                # Forward actual SDK order changes before margin work and
+                # full account projection. Order feedback remains independent
+                # of account/position validity and never implies a fill itself.
+                orders_changed = cached_orders is None or (updated and api.is_changing(orders))
+                if orders_changed:
+                    cached_orders = order_records(orders)
+                    feedback = None if cached_orders is None else [client_v1.project_order(row) for row in cached_orders]
+                    with self.data_lock:
+                        changed = feedback != self.feedback_orders
+                        self.feedback_orders = feedback
+                    if changed:
+                        self.notify_updates()
                 # Preview has its own deadline and flow control, never blocks
                 # the normal wait_update or the live order command queue.
                 before_margins=dict(self.margin_preview.cache)
@@ -764,7 +790,7 @@ class Session:
                 phase = "build_snapshot"
                 snapshot_changed = data is None or (updated and any(api.is_changing(obj) for obj in (account, positions, orders, fills)))
                 if snapshot_changed:
-                    data = snapshot(account, positions, orders, fills)
+                    data = snapshot(account, positions, orders, fills, cached_orders=cached_orders)
                     if data is not None:
                         data["simulation_orders"] = False
                         data["trade_mode"] = self.mode
@@ -809,6 +835,7 @@ class Session:
                     done.set()
             with self.data_lock:
                 self.data = None
+                self.feedback_orders = None
             self.ready.set()
             self.notify_updates()
             if api is not None:
@@ -882,6 +909,10 @@ class Session:
         audit("sdk_insert_returned", id=oid, elapsed_ms=round((time.monotonic()-sdk_started)*1000,3))
         self.submitted.add(oid)
         return 200
+
+    def read_order_feedback(self):
+        with self.data_lock:
+            return self.feedback_orders
 
     def read(self):
         with self.data_lock:
