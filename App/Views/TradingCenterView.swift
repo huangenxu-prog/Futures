@@ -86,32 +86,42 @@ private struct PaperContractList:View {
 // Entry and read-only layout only. No bank credentials, API calls, fake
 // transfers, or changes to the paper ledger.
 
-private struct TradeOptionPicker: View {
+struct TradeOptionPicker: View {
     let underlying: String
     let name: String
     let onPick: (PaperContract) -> Void
     @State private var rows: [MarketDataService.OptionQuote] = []
-    @State private var side = "PUT"
     @State private var loading = true
     @State private var error: String?
+    private var strikes: [Double] { Array(Set(rows.map(\.strike))).sorted() }
     var body: some View {
         List {
-            Picker("方向", selection: $side) {
-                Text("认沽").tag("PUT"); Text("认购").tag("CALL")
-            }.pickerStyle(.segmented)
+            HStack {
+                Text("认购").frame(maxWidth: .infinity)
+                Text("行权价").frame(width: 82)
+                Text("认沽").frame(maxWidth: .infinity)
+            }.font(.subheadline.weight(.semibold)).foregroundStyle(MarketPalette.muted)
             if loading { ProgressView("读取期权合约") }
             if let error { Text(error).font(.caption); Button("重试") { Task { await load() } } }
-            ForEach(rows.filter { $0.side == side }.sorted { $0.strike < $1.strike }, id: \.code) { q in
-                let contract = q.paperContract(underlying: underlying, name: name)
-                Button { onPick(contract) } label: {
-                    HStack {
-                        Text(q.code)
-                        Spacer()
-                        Text(q.last.map { $0.formatted() } ?? "--").foregroundStyle(.secondary)
-                    }
-                }.disabled(!contract.hasMetadata)
+            ForEach(strikes, id: \.self) { strike in
+                HStack(spacing: 8) {
+                    optionCell(rows.first { $0.strike == strike && $0.side == "CALL" })
+                    Text(strike.formatted(.number.grouping(.never))).font(.subheadline).monospacedDigit().frame(width: 82)
+                    optionCell(rows.first { $0.strike == strike && $0.side == "PUT" })
+                }
             }
         }.navigationTitle(name + " 期权").task { await load() }
+    }
+    @ViewBuilder private func optionCell(_ quote: MarketDataService.OptionQuote?) -> some View {
+        if let quote {
+            let contract = quote.paperContract(underlying: underlying, name: name)
+            Button { onPick(contract) } label: {
+                Text(quote.last.map { $0.formatted(.number.grouping(.never)) } ?? "--")
+                    .monospacedDigit().frame(maxWidth: .infinity, minHeight: 34)
+            }.buttonStyle(.borderless).disabled(!contract.hasMetadata)
+        } else {
+            Text("--").foregroundStyle(MarketPalette.muted).frame(maxWidth: .infinity)
+        }
     }
     @MainActor private func load() async {
         loading = true; error = nil
