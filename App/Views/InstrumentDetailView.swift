@@ -52,6 +52,85 @@ struct InstrumentDetailView: View {
     }
 }
 
+// Scope navigation gesture ownership to the existing detail controller.
+// UIKit's iOS 26 content-pop recognizer covers the entire chart, even
+// though our own navigation gesture only accepts the screen edge.
+private final class DetailPageController: UIPageViewController {
+    var ownsEdgeReturn = false
+    private var active = false
+    private weak var scopedNavigation: UINavigationController?
+    private var savedGestures: [(recognizer: UIGestureRecognizer, enabled: Bool)] = []
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        active = true
+        enforceNavigationPolicy()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        active = true
+        // SwiftUI may finish configuring its navigation controller during
+        // appearance. Reapply once, with the original values still saved.
+        enforceNavigationPolicy()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        releaseNavigationPolicy()
+    }
+
+    func enforceNavigationPolicy() {
+        guard active, let nav = navigationController else { return }
+        if scopedNavigation !== nav {
+            restoreGestures()
+            scopedNavigation = nav
+        }
+        // Save each original state only once per appearance. No navigation
+        // controller delegate, private API, or app-wide gesture setting.
+        if #available(iOS 26.0, *) {
+            suppress(nav.interactiveContentPopGestureRecognizer)
+        }
+        if ownsEdgeReturn {
+            suppress(nav.interactivePopGestureRecognizer)
+        }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-nav-pop-diagnostics") {
+            func status(_ gesture: UIGestureRecognizer?) -> String {
+                guard let gesture else { return "absent" }
+                return gesture.isEnabled ? "on" : "off"
+            }
+            var content = "unavailable"
+            if #available(iOS 26.0, *) {
+                content = status(nav.interactiveContentPopGestureRecognizer)
+            }
+            let value = "nav=present content=" + content + " edge=" + status(nav.interactivePopGestureRecognizer)
+            view.accessibilityValue = value
+            print("DETAIL_NAV_POLICY " + value)
+        }
+        #endif
+    }
+
+    private func suppress(_ gesture: UIGestureRecognizer?) {
+        guard let gesture else { return }
+        if !savedGestures.contains(where: { $0.recognizer === gesture }) {
+            savedGestures.append((gesture, gesture.isEnabled))
+        }
+        if gesture.isEnabled { gesture.isEnabled = false }
+    }
+
+    private func restoreGestures() {
+        for saved in savedGestures { saved.recognizer.isEnabled = saved.enabled }
+        savedGestures.removeAll()
+        scopedNavigation = nil
+    }
+
+    func releaseNavigationPolicy() {
+        active = false
+        restoreGestures()
+    }
+}
+
 private struct DetailPager: UIViewControllerRepresentable {
     // Root controllers depend on structure and contract identities, not every market tick.
     // Quotes continue through the existing native Combine notification publisher.
@@ -75,7 +154,8 @@ private struct DetailPager: UIViewControllerRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIViewController(context: Context) -> UIPageViewController {
-        let pager = UIPageViewController(transitionStyle: .scroll, navigationOrientation: .vertical)
+        let pager = DetailPageController(transitionStyle: .scroll, navigationOrientation: .vertical)
+        pager.ownsEdgeReturn = backAction != nil
         pager.view.clipsToBounds = true
         pager.view.accessibilityIdentifier = "detail.viewport"
         for scroll in pager.view.subviews.compactMap({ $0 as? UIScrollView }) {
@@ -123,7 +203,14 @@ private struct DetailPager: UIViewControllerRepresentable {
         context.coordinator.parent = self
         // Retain the latest closure for a page transition, but avoid resetting
         // all three hosting controllers on an unrelated quote tick.
-        if previous != revision { context.coordinator.refresh() }
+        if previous != revision {
+            (pager as? DetailPageController)?.enforceNavigationPolicy()
+            context.coordinator.refresh()
+        }
+    }
+
+    static func dismantleUIViewController(_ pager: UIPageViewController, coordinator: Coordinator) {
+        (pager as? DetailPageController)?.releaseNavigationPolicy()
     }
 
     @MainActor final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate, UIGestureRecognizerDelegate {

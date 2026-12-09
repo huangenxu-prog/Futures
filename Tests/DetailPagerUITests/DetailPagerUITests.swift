@@ -175,7 +175,7 @@ final class DetailPagerUITests: XCTestCase {
     }
 
     func testImmersiveNativeReturnAndBadge() throws {
-        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive"]
+        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive", "-nav-pop-diagnostics"]
         app.launch()
         app.buttons["切换行情列表"].tap()
         app.buttons["全部商品"].tap()
@@ -185,6 +185,17 @@ final class DetailPagerUITests: XCTestCase {
         let title = app.buttons["detail.contract.CZCE.SR"]
         requireDetailTitle("CZCE.SR")
         let viewport = element("detail.viewport")
+        func assertSingleBackOwner() {
+            let policy = NSPredicate { _, _ in
+                guard let value = viewport.value as? String else { return false }
+                return value.contains("nav=present") &&
+                    (value.contains("content=off") || value.contains("content=absent") || value.contains("content=unavailable")) &&
+                    (value.contains("edge=off") || value.contains("edge=absent"))
+            }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: policy, object: nil)], timeout: 8), .completed,
+                           "Ancestor navigation must not compete with the detail edge recognizer")
+        }
+        assertSingleBackOwner()
         // The real rendered range must change as well as the page surviving.
         // Cover ordinary two-finger zoom before selecting any drawing tool.
         for scale: CGFloat in [2.0, 0.5, 2.0, 0.5] {
@@ -221,6 +232,8 @@ final class DetailPagerUITests: XCTestCase {
         drag(0.01, 0.45, to: 0.35, 0.45)
         XCTAssertTrue(row.waitForExistence(timeout: 8), "Native edge pan must return from chart")
         row.tap()
+        requireDetailTitle("CZCE.SR")
+        assertSingleBackOwner()
         let badge = app.buttons["immersive.detail.back"]
         XCTAssertTrue(badge.waitForExistence(timeout: 8))
         badge.tap()
