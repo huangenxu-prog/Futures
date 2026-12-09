@@ -26,6 +26,7 @@ struct VelaChartHost: View {
     var onVerticalSwipe:((Int)->Void)?
     var isInteractive=true
     var immersiveControls: ImmersiveDetailControls? = nil
+    var externalDrawingCommand: VelaDrawingCommand? = nil
     private var chartBackground: Color { immersiveControls == nil ? backgroundStyle.chart : ImmersivePalette.chart }
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var scene
@@ -60,7 +61,7 @@ struct VelaChartHost: View {
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:candleAppearance.hollow,
             up:VelaColor.css(candleAppearance.up,dark:dark),
             down:VelaColor.css(candleAppearance.down,dark:dark),
-            background:VelaColor.css(chartBackground,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),secondaryHistory:allowSecondary,viewportProbe:viewportProbe,historyLimit:allowSecondary ? ChartHistoryBudget.interactiveLimit : 0,hostAttribution:true,drawingCommand:drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode,immersiveNavigation:immersiveControls != nil)
+            background:VelaColor.css(chartBackground,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),secondaryHistory:allowSecondary,viewportProbe:viewportProbe,historyLimit:allowSecondary ? ChartHistoryBudget.interactiveLimit : 0,hostAttribution:true,drawingCommand:externalDrawingCommand ?? drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode,immersiveNavigation:immersiveControls != nil, paneWeights: immersiveControls == nil ? nil : VelaPanePreferences.load(studies))
     }
     var body:some View {
         VStack(spacing:0) {
@@ -81,8 +82,6 @@ struct VelaChartHost: View {
             if let controls = immersiveControls {
                 controls.toolbar {
                     ImmersiveIndicatorMenu(settings: $settings, controls: controls) { showingIndicatorSettings = true }
-                } drawing: {
-                    drawingMenu
                 }
             } else {
                 toolbar.padding(.horizontal,6)
@@ -230,15 +229,16 @@ struct VelaDrawingPopover: View {
             if immersive {
                 Image(systemName: controls == nil ? "pencil" : "ellipsis").font(.system(size: 19, weight: .regular))
                     .foregroundStyle(ImmersivePalette.ink)
-                    .frame(maxWidth: .infinity).frame(height: 48).contentShape(Rectangle())
+                    .frame(maxWidth: .infinity).frame(height: controls == nil ? 48 : 42).contentShape(Rectangle())
             } else {
                 Image(systemName:"pencil").font(.system(size:16,weight:.medium))
                     .foregroundStyle(MarketPalette.ink).frame(width:30,height:32).contentShape(Rectangle())
             }
         }.buttonStyle(.plain).accessibilityLabel(controls == nil ? "图表画线工具" : "图表工具")
-        .popover(isPresented: $presented, arrowEdge: .bottom) {
+        .popover(isPresented: $presented, arrowEdge: controls == nil ? .bottom : .top) {
             if let controls, !drawingPage {
                 VStack(spacing: 0) {
+                    toolEntry("行情概览", "chart.line.uptrend.xyaxis") { presented = false; controls.onOverview() }
                     toolEntry("期限结构", "chart.xyaxis.line") { presented = false; controls.onTerm() }
                     toolEntry("龙虎榜", "list.number") { presented = false; controls.onRanking() }
                     toolEntry("画线", "pencil") { drawingPage = true }
@@ -347,6 +347,7 @@ struct VelaPayload:Codable,Equatable {
     var downHollow:Bool? = nil
     var appearanceMode:String? = nil
     var immersiveNavigation:Bool = false
+    var paneWeights:[Double]? = nil
 
     // Only the forming candle changed; any settings or historical changes
     // must still travel through the full, authoritative snapshot path.
@@ -497,7 +498,19 @@ struct VelaSurface:UIViewRepresentable {
                 #if DEBUG
                 if parent.payload.viewportProbe { print("PAGE_SWIPE_PROBE interactive=\(parent.interactive) \(event)") }
                 #endif
-            case "swipe":if parent.interactive,let n=event["direction"] as? Int {parent.onSwipe(n)}
+            case "swipe":
+                if parent.interactive, parent.payload.immersiveNavigation,
+                   event["symbol"] as? String == parent.payload.symbol,
+                   let n = event["direction"] as? Int, abs(n) == 1 { parent.onSwipe(n) }
+            case "back":
+                if parent.interactive, parent.payload.immersiveNavigation,
+                   event["symbol"] as? String == parent.payload.symbol { parent.onBack?() }
+            case "paneWeights":
+                if parent.interactive, parent.payload.immersiveNavigation,
+                   event["symbol"] as? String == parent.payload.symbol,
+                   let weights = event["weights"] as? [Double] {
+                    VelaPanePreferences.save(weights, studies: parent.payload.studies)
+                }
             case "drawingInput":
                 if let view=web as? QihuiVelaWebView {view.drawingOwnsInput=event["active"] as? Bool ?? false}
             case "drawings":
@@ -709,5 +722,18 @@ private enum VelaSecondaryHistory {
             rows=page+rows
         }
         return rows.filter{$0.time>=lower && $0.time<=upper}.suffix(count).map(VelaBar.init)
+    }
+}
+
+private enum VelaPanePreferences {
+    private static func key(_ studies: [VelaStudy]) -> String {
+        "qihui.vela.pane.weights.v1." + studies.filter { $0.placement == "pane" }.map(\.id).joined(separator: "|")
+    }
+    static func load(_ studies: [VelaStudy]) -> [Double]? {
+        UserDefaults.standard.array(forKey: key(studies)) as? [Double]
+    }
+    static func save(_ weights: [Double], studies: [VelaStudy]) {
+        guard weights.count > 1, weights.allSatisfy({ $0.isFinite && $0 > 0 }) else { return }
+        UserDefaults.standard.set(weights, forKey: key(studies))
     }
 }

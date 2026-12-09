@@ -8,13 +8,14 @@ struct ContractListView: View {
     var onSelect: ((MarketDataService.ContractQuote) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.qihuiInPageStack) private var inPageStack
     @Environment(\.mainContracts) private var mainQuotes
     @State private var contracts: [MarketDataService.ContractQuote] = []
     @State private var isLoading = true
     @State private var errorText: String?
 
     var body: some View {
-        NavigationStack {
+        QihuiPageStack {
             Group {
                 if isLoading {
                     ProgressView("查询挂牌合约")
@@ -54,8 +55,10 @@ struct ContractListView: View {
             .navigationTitle(instrument.name + " · 交割月份")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") { dismiss() }
+                if !inPageStack {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("完成") { dismiss() }
+                    }
                 }
             }
             .task { await load() }

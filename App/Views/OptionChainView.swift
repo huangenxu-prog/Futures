@@ -11,6 +11,7 @@ private func optionDays(_ value: Double?) -> String {
 }
 
 struct OptionChainView: View {
+    @Environment(\.qihuiInPageStack) private var inPageStack
     @Environment(\.qihuiThemeRevision) private var themeRevision
     let code: String
     let underlyingLast: Double?
@@ -96,7 +97,7 @@ struct OptionChainView: View {
         let _ = themeRevision
         let visibleRows = tableRows
         let atmStrike = nearest
-        NavigationStack {
+        QihuiPageStack {
             VStack(spacing: 10) {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
@@ -133,7 +134,7 @@ struct OptionChainView: View {
             }.background(MarketPalette.background)
             .navigationTitle(name + " 期权").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } }
+                if !inPageStack { ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } } }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         if months.isEmpty {
@@ -602,9 +603,9 @@ private struct OptionDetailView: View {
                 .background(MarketPalette.background)
         }
         .navigationTitle(name + " " + label).navigationBarTitleDisplayMode(.inline)
-        .fullScreenCover(isPresented: $trading) {
-            TradingCenterView(initialContract: q.paperContract(underlying: underlying, name: name))
-                .environment(\.qihuiInPageStack, false)
+        .navigationDestination(isPresented: $trading) {
+            TradingCenterView(initialContract: q.paperContract(underlying: underlying, name: name), nativeDetailNavigation: true)
+                .environment(\.qihuiInPageStack, true)
         }
         .task(id: "\(period)-\(scenePhase)") {
             guard scenePhase == .active else { return }

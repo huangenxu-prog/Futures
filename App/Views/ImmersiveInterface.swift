@@ -111,6 +111,7 @@ struct ImmersiveDetailControls {
     let isFavorite: Bool
     let contractReady: Bool
     let onFavorite: () -> Void
+    let onOverview: () -> Void
     let onTerm: () -> Void
     let onRanking: () -> Void
     let onContracts: () -> Void
@@ -131,50 +132,24 @@ struct ImmersiveDetailControls {
             .frame(width: 0.5, height: 19)
     }
 
-    // The existing Vela host supplies the actual indicator and drawing controls.
-    func toolbar<Indicator: View, Drawing: View>(@ViewBuilder indicator: @escaping () -> Indicator,
-                                                 @ViewBuilder drawing: @escaping () -> Drawing) -> some View {
+    func toolbar<Indicator: View>(@ViewBuilder indicator: @escaping () -> Indicator) -> some View {
         GeometryReader { geo in
-            // Owner's final layout swaps the reference capsule widths:
-            // left ~37% (two actions), right ~46% (three actions).
-            let inset = geo.size.width * 0.07
-            let gap = geo.size.width * 0.03
-            HStack(spacing: gap) {
-                HStack(spacing: 0) {
-                    Button(action: onBack) { icon("arrow.uturn.backward") }
-                        .accessibilityLabel("返回首页")
-                        .accessibilityIdentifier("detail.toolbar.back")
-                    separator
-                    drawing()
-                }
-                .foregroundStyle(ImmersivePalette.ink)
-                .buttonStyle(.plain)
+            HStack(spacing: 0) {
+                indicator()
+                separator
+                Button(action: onOptions) { icon("chart.line.uptrend.xyaxis") }
+                    .disabled(!contractReady).accessibilityLabel("期权")
+                separator
+                Button(action: onTrade) { icon("arrow.left.arrow.right") }
+                    .disabled(!contractReady).accessibilityLabel("进入交易")
+            }.buttonStyle(.plain)
                 .padding(.horizontal, 5)
-                .frame(width: max(0, geo.size.width * 0.37))
+                .frame(width: geo.size.width * 0.46)
                 .immersiveGlass()
-                HStack(spacing: 0) {
-                    indicator()
-                    separator
-                    Button(action: onOptions) { icon("chart.line.uptrend.xyaxis") }
-                        .disabled(!contractReady)
-                        .accessibilityLabel("期权")
-                    separator
-                    Button(action: onTrade) { icon("arrow.left.arrow.right") }
-                        .disabled(!contractReady)
-                        .accessibilityLabel("进入交易")
-                }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 5)
-                .frame(maxWidth: .infinity)
-                .immersiveGlass()
-            }
-            .padding(.horizontal, inset)
-        }
-        .frame(height: 48)
-        .padding(.top, 8)
-        .padding(.bottom, 0)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("immersive.detail.toolbar")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.frame(height: 48).padding(.top, 8)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("immersive.detail.toolbar")
     }
 }
 

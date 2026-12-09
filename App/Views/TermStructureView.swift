@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct TermStructureView: View {
+    @Environment(\.qihuiInPageStack) private var inPageStack
     enum Destination: String, Identifiable {
         case combined, term, ranking
         var id: String { rawValue }
@@ -96,7 +97,7 @@ struct TermStructureView: View {
         return (signed && v > 0 ? "+" : "") + v.formatted(.number.precision(.fractionLength(0...2)))
     }
     var body: some View {
-        NavigationStack {
+        QihuiPageStack {
             GeometryReader { geo in
                 VStack(spacing: 8) {
                     // Keep the legacy combined entry for classic layout only.
@@ -120,9 +121,11 @@ struct TermStructureView: View {
             .navigationTitle(pageTitle + (destination == .combined ? "" : destination == .ranking ? " · 龙虎榜" : " · 期限结构"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Image(systemName: "chevron.left") }
-                        .accessibilityLabel("返回")
+                if !inPageStack {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button { dismiss() } label: { Image(systemName: "chevron.left") }
+                            .accessibilityLabel("返回")
+                    }
                 }
             }
             .task(id: "\(period)-\(scenePhase)-\(selectedTab)") {

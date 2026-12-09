@@ -2,11 +2,15 @@ import SwiftUI
 import UIKit
 import WebKit
 import Combine
+import Charts
 
 struct InstrumentDetailView: View {
     private var backgroundStyle = MarketBackgroundStyle()
     let instrument: FuturesInstrument
     let selectedContract: MarketDataService.ContractQuote?
+    private let pages: [FuturesInstrument]
+    @State private var detailDestination: AnyView?
+    @State private var showDetailDestination = false
     @State private var period = "15分"
     @AppStorage(QihuiInterfaceStyle.key) private var interfaceStyle = QihuiInterfaceStyle.defaultValue
     private var immersive: Bool { QihuiInterfaceStyle.isImmersive(interfaceStyle) }
@@ -21,19 +25,25 @@ struct InstrumentDetailView: View {
     init(instrument: FuturesInstrument, selectedContract: MarketDataService.ContractQuote? = nil, sequence: [FuturesInstrument] = []) {
         self.instrument = instrument
         self.selectedContract = selectedContract
-        // Keep the caller's sequence parameter for source compatibility.
-        // Detail is now a single selected instrument, not a swipe pager.
+        var seen = Set<String>()
+        let unique = sequence.filter { seen.insert($0.id).inserted }
+        pages = seen.contains(instrument.id) ? unique : [instrument]
     }
 
     var body: some View {
-        DetailPager(revision: .init(period: period, identities: contracts.mapValues(\.identity), catalog: catalog,
-                                    phase: phase, immersive: immersive, themeRevision: themeRevision, colorScheme: colorScheme)) {
-            AnyView(InstrumentDetailPage(instrument: instrument,
-                selectedContract: selectedContract,
-                period: $period, isActive: true, goBack: { dismiss() }, immersive: immersive)
+        DetailPager(pages: immersive ? pages : [instrument], initial: instrument,
+                    revision: .init(period: period, identities: contracts.mapValues(\.identity), catalog: catalog,
+                                    phase: phase, immersive: immersive, themeRevision: themeRevision, colorScheme: colorScheme)) { item, active, turnPage in
+            AnyView(InstrumentDetailPage(instrument: item,
+                selectedContract: item.id == instrument.id ? selectedContract : nil,
+                period: $period, isActive: active, goBack: { dismiss() }, immersive: immersive,
+                turnPage: turnPage, openPage: { page in
+                    detailDestination = page
+                    showDetailDestination = true
+                }, closePage: { showDetailDestination = false })
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("detail.page." + instrument.id)
+                .accessibilityIdentifier("detail.page." + item.id)
                 .environment(\.mainContracts, contracts)
                 .environment(\.futuresCatalog, catalog)
                 .environment(\.scenePhase, phase)
@@ -43,6 +53,15 @@ struct InstrumentDetailView: View {
         .padding(.top, immersive ? -8 : 0)
         .background((immersive ? ImmersivePalette.chart : (ThemePalette.storedMode == "light" ? backgroundStyle.raised : backgroundStyle.surface)).ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .navigationDestination(isPresented: $showDetailDestination) {
+            if let detailDestination {
+                detailDestination
+                    .environment(\.qihuiInPageStack, true)
+                    .environment(\.mainContracts, contracts)
+                    .environment(\.futuresCatalog, catalog)
+                    .environmentObject(favorites)
+            }
+        }
         .onAppear { NotificationCenter.default.post(name: .qihuiDetailVisibility, object: true) }
         .onDisappear { NotificationCenter.default.post(name: .qihuiDetailVisibility, object: false) }
     }
@@ -135,32 +154,37 @@ private struct DetailPager: UIViewControllerRepresentable {
         let themeRevision: Int
         let colorScheme: ColorScheme
     }
+    let pages: [FuturesInstrument]
+    let initial: FuturesInstrument
     let revision: Revision
-    let content: () -> AnyView
+    let content: (FuturesInstrument, Bool, @escaping (Int) -> Void) -> AnyView
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIViewController(context: Context) -> UIPageViewController {
-        // Preserve the existing safe-area and chart layout, but mount one
-        // host only. No custom pan/edge recognizers, no adjacent hosts and
-        // no page data source means no user-driven page transitions.
         let pager = DetailPageController(transitionStyle: .scroll, navigationOrientation: .vertical)
         pager.view.clipsToBounds = true
         pager.view.accessibilityIdentifier = "detail.viewport"
         for scroll in pager.view.subviews.compactMap({ $0 as? UIScrollView }) {
             scroll.contentInsetAdjustmentBehavior = .never
+            scroll.panGestureRecognizer.maximumNumberOfTouches = 1
+            scroll.isDirectionalLockEnabled = true
+            // Disable the ungated system scroll pan; programmatic animated
+            // page turns still use the existing UIPageViewController.
             scroll.alwaysBounceVertical = false
             scroll.panGestureRecognizer.isEnabled = false
-            scroll.isScrollEnabled = false
         }
-        let host = UIHostingController(rootView: content())
-        host.safeAreaRegions = []
-        host.view.backgroundColor = .clear
-        context.coordinator.host = host
+        let coordinator = context.coordinator
+        // No competing native pan or edge recognizer. Only chart messages turn pages.
+        coordinator.pager = pager
+        // nil dataSource disables UIKit's uncontrolled interactive paging.
+        // The coordinator still owns adjacent pages and animated turns.
         pager.dataSource = nil
-        pager.setViewControllers([host], direction: .forward, animated: false)
+        pager.delegate = coordinator
+        pager.setViewControllers([coordinator.host(for: initial)], direction: .forward, animated: false)
+        coordinator.keepNeighbors()
         #if DEBUG
-        pager.view.accessibilityValue = "pages=1"
+        pager.view.accessibilityValue = "pages=" + String(pages.count)
         #endif
         return pager
     }
@@ -168,22 +192,115 @@ private struct DetailPager: UIViewControllerRepresentable {
     func updateUIViewController(_ pager: UIPageViewController, context: Context) {
         let previous = context.coordinator.parent.revision
         context.coordinator.parent = self
-        (pager as? DetailPageController)?.enforceNavigationPolicy()
-        // Preserve the active host and avoid root refresh on ordinary ticks.
+        // Retain the latest closure for a page transition, but avoid resetting
+        // all three hosting controllers on an unrelated quote tick.
         if previous != revision {
-            context.coordinator.host?.rootView = content()
+            (pager as? DetailPageController)?.enforceNavigationPolicy()
+            context.coordinator.refresh()
         }
     }
 
     static func dismantleUIViewController(_ pager: UIPageViewController, coordinator: Coordinator) {
         (pager as? DetailPageController)?.releaseNavigationPolicy()
-        coordinator.host = nil
     }
 
-    @MainActor final class Coordinator {
+    @MainActor final class Coordinator: NSObject, UIPageViewControllerDelegate {
         var parent: DetailPager
-        var host: UIHostingController<AnyView>?
-        init(_ parent: DetailPager) { self.parent = parent }
+        weak var pager: UIPageViewController?
+        private var transitioning = false
+        private let diagnosticTransition = UUID()
+        var activeID: String
+        private var hosts: [String: UIHostingController<AnyView>] = [:]
+
+        init(_ parent: DetailPager) {
+            self.parent = parent
+            activeID = parent.initial.id
+        }
+
+        func host(for item: FuturesInstrument) -> UIHostingController<AnyView> {
+            if let existing = hosts[item.id] { return existing }
+            let started = DevicePerformanceCapture.shared.beginTiming()
+            defer { DevicePerformanceCapture.shared.endTiming("pager_host_create", started, detail: "page=\(item.id)") }
+            let host = UIHostingController(rootView: root(for: item))
+            host.safeAreaRegions = []
+            host.view.backgroundColor = .clear
+            host.view.accessibilityElementsHidden = item.id != activeID
+            hosts[item.id] = host
+            return host
+        }
+
+        private func root(for item: FuturesInstrument) -> AnyView {
+            parent.content(item, item.id == activeID) { [weak self] offset in
+                self?.turnPage(from: item.id, offset: offset)
+            }
+        }
+
+        // The WebKit bridge alone owns reserved-region contract navigation.
+        private func turnPage(from id: String, offset: Int) {
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-detail-pager-ui-test") {
+                print("PAGE_TURN_REQUEST from=\(id) active=\(activeID) offset=\(offset) transitioning=\(transitioning)")
+            }
+            #endif
+            guard !transitioning, id == activeID, let pager, let visible = pager.viewControllers?.first,
+                  let next = neighbor(of: visible, offset: offset) else { return }
+            transitioning = true
+            DevicePerformanceCapture.shared.beginSwipe(diagnosticTransition, kind: "programmatic")
+            pager.setViewControllers([next], direction: offset > 0 ? .forward : .reverse, animated: true) { [weak self] _ in
+                self?.finishTransition()
+            }
+        }
+
+        private func finishTransition() {
+            transitioning = false
+            guard let visible = pager?.viewControllers?.first,
+                  let id = hosts.first(where: { $0.value === visible })?.key else {
+                DevicePerformanceCapture.shared.endSwipe(diagnosticTransition, kind: "transition_no_visible")
+                return
+            }
+            activeID = id
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-detail-pager-ui-test") { print("PAGE_TURN_DONE active=\(id)") }
+            #endif
+            refresh()
+            keepNeighbors()
+            DevicePerformanceCapture.shared.endSwipe(diagnosticTransition, kind: "transition")
+        }
+
+        func keepNeighbors() {
+            guard let center = parent.pages.firstIndex(where: { $0.id == activeID }) else { return }
+            let neighbors = parent.pages[max(0, center - 1)...min(parent.pages.count - 1, center + 1)]
+            let ids = Set(neighbors.map(\.id))
+            hosts = hosts.filter { ids.contains($0.key) }
+            for item in neighbors { _ = host(for: item) }
+        }
+
+        func refresh() {
+            let started = DevicePerformanceCapture.shared.beginTiming()
+            defer { DevicePerformanceCapture.shared.endTiming("pager_refresh", started, detail: "hosts=\(hosts.count) transitioning=\(transitioning)") }
+            for (id, host) in hosts {
+                guard let item = parent.pages.first(where: { $0.id == id }) else { continue }
+                host.rootView = root(for: item)
+                host.view.accessibilityElementsHidden = id != activeID
+            }
+        }
+
+        private func neighbor(of controller: UIViewController, offset: Int) -> UIViewController? {
+            guard let id = hosts.first(where: { $0.value === controller })?.key,
+                  let index = parent.pages.firstIndex(where: { $0.id == id }),
+                  parent.pages.indices.contains(index + offset) else { return nil }
+            return host(for: parent.pages[index + offset])
+        }
+
+        func pageViewController(_ pager: UIPageViewController, willTransitionTo pendingViewControllers: [UIViewController]) {
+            transitioning = true
+            DevicePerformanceCapture.shared.beginSwipe(diagnosticTransition, kind: "native")
+        }
+
+        func pageViewController(_ pager: UIPageViewController, didFinishAnimating finished: Bool,
+                                previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
+            finishTransition()
+        }
     }
 }
 
@@ -191,24 +308,28 @@ private struct InstrumentDetailPage: View {
     private var backgroundStyle = MarketBackgroundStyle()
     @Environment(\.mainContracts) private var contracts
     @EnvironmentObject private var favorites: Favorites
-    @State private var showOptions = false
-    @State private var analysisDestination: TermStructureView.Destination?
-    @State private var fullTradeContract: PaperContract?
-    @State private var showStatistics = false
+    @State private var headerDrawingCommand: VelaDrawingCommand?
+    @State private var headerDrawingKey = ""
+    @State private var confirmHeaderClear = false
     @State private var showNoChartIndicators = false
     @State private var idleIndicatorSettings = ChartDisplaySettings.load()
     private let immersive: Bool
-    @State private var showContracts = false
     @State private var showChartIndicatorSettings = false
     private let instrument: FuturesInstrument
     private let isActive: Bool
     let goBack: () -> Void
+    let turnPage: (Int) -> Void
+    let openPage: (AnyView) -> Void
+    let closePage: () -> Void
     @Binding private var period: String
     @State private var selectedContract: MarketDataService.ContractQuote?
 
-    init(instrument: FuturesInstrument, selectedContract: MarketDataService.ContractQuote?, period: Binding<String>, isActive: Bool, goBack: @escaping () -> Void, immersive: Bool) {
+    init(instrument: FuturesInstrument, selectedContract: MarketDataService.ContractQuote?, period: Binding<String>, isActive: Bool, goBack: @escaping () -> Void, immersive: Bool, turnPage: @escaping (Int) -> Void, openPage: @escaping (AnyView) -> Void, closePage: @escaping () -> Void) {
         self.instrument = instrument
         self.goBack = goBack
+        self.turnPage = turnPage
+        self.openPage = openPage
+        self.closePage = closePage
         self.immersive = immersive
         self.isActive = isActive
         _period = period
@@ -289,8 +410,10 @@ private struct InstrumentDetailPage: View {
                         previousSettlement: selectedContract == nil ? quote?.settlement : selectedContract?.settlement,
                         showingIndicatorSettings: $showChartIndicatorSettings,
                         selectedCandleTime: $selectedCandleTime,
+                        onVerticalSwipe: immersive ? turnPage : nil,
                         isInteractive: isActive,
-                        immersiveControls: immersive ? immersiveControls : nil
+                        immersiveControls: immersive ? immersiveControls : nil,
+                        externalDrawingCommand: immersive && headerDrawingKey == chartKey ? headerDrawingCommand : nil
                     )
                     .id(chartKey)
                     .frame(maxHeight: .infinity)
@@ -313,9 +436,6 @@ private struct InstrumentDetailPage: View {
                         }
                         .onAppear { idleIndicatorSettings = ChartDisplaySettings.load() }
                         .onChange(of: idleIndicatorSettings) { _, value in if value.isValid { value.save() } }
-                    } drawing: {
-                        VelaDrawingPopover(immersive: true, chooseDrawing: { _ in }, confirmClear: {},
-                                           controls: immersiveControls, drawingEnabled: false)
                     }
                 }
         }
@@ -411,31 +531,13 @@ private struct InstrumentDetailPage: View {
             liveQuote = incoming
             recordQuoteKlineDifference(source:"quote")
         }
-        .fullScreenCover(item: $fullTradeContract) { contract in
-            TradingCenterView(favoriteIDs: favorites.ids, mainCodes: contracts.mapValues(\.code),
-                              initialContract: contract)
-                .environment(\.qihuiInPageStack, false)
-        }
         .sheet(isPresented: $showNoChartIndicators) {
             IndicatorSettingsView(settings: ChartDisplaySettings.load(), toolbarVisibilityOnly: true) { idleIndicatorSettings = $0 }
                 .environment(\.qihuiInPageStack, false)
         }
-        .fullScreenCover(item: $analysisDestination) { destination in
-            TermStructureView(symbol: chartSymbol, name: instrument.name, product: instrument.id, destination: destination)
-        }
-        .fullScreenCover(isPresented: $showOptions) {
-            OptionChainView(code: chartSymbol, underlyingLast: currentLast,underlyingName:instrument.name, productID: instrument.id)
-        }
-        .sheet(isPresented: $showContracts) {
-            ContractListView(instrument: instrument, currentCode: chartSymbol) { contract in
-                if contract.code != chartSymbol || contract.month != chartDelivery {
-                    selectedContract = contract
-                    currentPriceTick = contract.priceTick
-                    currentVolumeMultiple = contract.volumeMultiple
-                    // The chart-key task reads the new contract cache off the main actor.
-                }
-                showContracts = false
-            }
+        .confirmationDialog("清空当前合约画线？", isPresented: $confirmHeaderClear, titleVisibility: .visible) {
+            Button("清空画线", role: .destructive) { chooseHeaderDrawing("clear") }
+            Button("取消", role: .cancel) {}
         }
         .sheet(isPresented: $showPeriodOrder) {
             PeriodOrderView(order: periods, label: periodLabel) { updated in
@@ -534,10 +636,11 @@ private struct InstrumentDetailPage: View {
             isFavorite: favorites.ids.contains(instrument.id),
             contractReady: selectedContract != nil || quote != nil,
             onFavorite: { favorites.toggle(instrument.id) },
-            onTerm: { analysisDestination = .term },
-            onRanking: { analysisDestination = .ranking },
-            onContracts: { showContracts = true },
-            onOptions: { showOptions = true },
+            onOverview: { openOverview() },
+            onTerm: { openAnalysis(.term) },
+            onRanking: { openAnalysis(.ranking) },
+            onContracts: { openContracts() },
+            onOptions: { openOptions() },
             onTrade: { openTrade() },
             onBack: { goBack() })
     }
@@ -553,8 +656,7 @@ private struct InstrumentDetailPage: View {
     }
 
     private var immersiveHeader: some View {
-        // The optional quote facts occupy the right side of the SAME fixed
-        // header. Toggling them must never move the plot or create a third row.
+        // Single header tools entry, independent of quote ticks.
         HStack(spacing: 4) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 7) {
@@ -596,18 +698,11 @@ private struct InstrumentDetailPage: View {
                     .lineLimit(1).minimumScaleFactor(0.65)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 3) {
-                immersiveStatistics
-                    .opacity(showStatistics ? 1 : 0)
-                    .accessibilityHidden(!showStatistics)
-                Button { showStatistics.toggle() } label: {
-                    Image(systemName: showStatistics ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 10, weight: .regular))
-                        .foregroundStyle(ImmersivePalette.ink)
-                        .frame(width: 22, height: 44)
-                        .contentShape(Rectangle())
-                }.accessibilityLabel(showStatistics ? "收起行情明细" : "展开行情明细")
-            }.frame(width: 115)
+            VelaDrawingPopover(immersive: true, chooseDrawing: chooseHeaderDrawing,
+                confirmClear: { confirmHeaderClear = true }, controls: immersiveControls,
+                drawingEnabled: !rawBars.isEmpty && displayedKey == chartKey)
+                .frame(width: 42, height: 42)
+                .immersiveGlass()
         }
         .buttonStyle(.plain)
         .frame(height: 46)
@@ -616,29 +711,32 @@ private struct InstrumentDetailPage: View {
         // Preserve the individual button identifiers.
     }
 
-    private var immersiveStatistics: some View {
-        let exact = statisticsQuote?.code == chartSymbol && statisticsQuote?.month == chartDelivery ? statisticsQuote : nil
-        let current = quote?.code == chartSymbol ? quote : nil
-        let interest = selectedContract == nil ? current?.interest : exact?.interest ?? selectedContract?.interest
-        let added = selectedContract == nil ? current?.interestChange : exact?.interestChange ?? selectedContract?.interestChange
-        let volume = selectedContract == nil ? current?.volume : exact?.volume ?? selectedContract?.volume
-        return VStack(spacing: 1) {
-            immersiveStatistic("持仓", CompactMarketQuantity.format(interest))
-            immersiveStatistic("成交", CompactMarketQuantity.format(volume))
-            immersiveStatistic("增仓", added?.formatted() ?? "--")
-        }
-        .font(.system(size: 10.5, weight: .regular))
-        .monospacedDigit()
-        .frame(maxWidth: .infinity, alignment: .trailing)
+    private func chooseHeaderDrawing(_ action: String) {
+        headerDrawingKey = chartKey
+        headerDrawingCommand = .init(action: action)
     }
-
-    private func immersiveStatistic(_ title: String, _ value: String) -> some View {
-        HStack(spacing: 4) {
-            Text(title).foregroundStyle(ImmersivePalette.muted).fixedSize()
-            Spacer(minLength: 0)
-            Text(value).foregroundStyle(ImmersivePalette.ink)
-                .lineLimit(1).minimumScaleFactor(0.75)
-        }
+    private func openAnalysis(_ destination: TermStructureView.Destination) {
+        openPage(AnyView(TermStructureView(symbol: chartSymbol, name: instrument.name, product: instrument.id, destination: destination)))
+    }
+    private func openOptions() {
+        openPage(AnyView(OptionChainView(code: chartSymbol, underlyingLast: currentLast, underlyingName: instrument.name, productID: instrument.id)))
+    }
+    private func openContracts() {
+        openPage(AnyView(ContractListView(instrument: instrument, currentCode: chartSymbol) { contract in
+            if contract.code != chartSymbol || contract.month != chartDelivery {
+                selectedContract = contract
+                currentPriceTick = contract.priceTick
+                currentVolumeMultiple = contract.volumeMultiple
+                headerDrawingCommand = nil
+            }
+            closePage()
+        }))
+    }
+    private func openOverview() {
+        let exact = statisticsQuote?.code == chartSymbol && statisticsQuote?.month == chartDelivery ? statisticsQuote : nil
+        openPage(AnyView(DetailMarketOverview(symbol: chartSymbol, name: instrument.name,
+            exchange: instrument.exchange, month: chartDelivery ?? "", initial: exact ?? selectedContract,
+            board: displayMainQuote, priceTick: currentPriceTick, volumeMultiple: currentVolumeMultiple)))
     }
 
     private var topBar: some View {
@@ -651,7 +749,7 @@ private struct InstrumentDetailPage: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("detail.back")
-            Button { showContracts = true } label: {
+            Button { openContracts() } label: {
                 HStack(spacing: 6) {
                     Text(instrument.name + (selectedContract?.month ?? quote?.month ?? ""))
                         .font(.system(size: 17, weight: .semibold))
@@ -671,7 +769,7 @@ private struct InstrumentDetailPage: View {
             .accessibilityLabel("切换合约月份")
             .accessibilityIdentifier("detail.contract." + instrument.id)
             Spacer(minLength: 2)
-            headerAction("期权") { showOptions = true }
+            headerAction("期权") { openOptions() }
             headerAction("下单") { openTrade() }
             Button { favorites.toggle(instrument.id) } label: {
                 Image(systemName: favorites.ids.contains(instrument.id) ? "star.fill" : "star")
@@ -724,7 +822,7 @@ private struct InstrumentDetailPage: View {
             .monospacedDigit()
             .lineLimit(1)
             .minimumScaleFactor(0.7)
-            Button { analysisDestination = .combined } label: {
+            Button { openAnalysis(.combined) } label: {
                 Image(systemName: "chart.xyaxis.line").font(.system(size: 17, weight: .medium))
                     .foregroundStyle(MarketPalette.muted).frame(width: 30, height: 40)
                     .contentShape(Rectangle())
@@ -803,7 +901,8 @@ private struct InstrumentDetailPage: View {
             bid:selectedContract?.bid ?? snapshot?.bid,
             ask:selectedContract?.ask ?? snapshot?.ask)
         guard contract.isConcreteFuture else { return }
-        fullTradeContract = contract
+        openPage(AnyView(TradingCenterView(favoriteIDs: favorites.ids, mainCodes: contracts.mapValues(\.code),
+            initialContract: contract, nativeDetailNavigation: true)))
     }
 
     private var actions: some View {
@@ -954,5 +1053,141 @@ struct PeriodOrderView: View {
                 }
             }
         }
+    }
+}
+
+private struct DetailMarketOverview: View {
+    let symbol: String
+    let name: String
+    let exchange: String
+    let month: String
+    let initial: MarketDataService.ContractQuote?
+    let board: MarketDataService.MainContract?
+    let priceTick: Double?
+    let volumeMultiple: Double?
+    @State private var live: MarketDataService.ContractQuote?
+    @State private var bars: [MarketBar] = []
+    @State private var averages: [Double?] = []
+    @State private var sessionComplete: Bool?
+    @State private var chartStatus = "正在获取分时"
+    @State private var quoteStatus = "正在获取行情"
+    @AppStorage("qihui.change.basis.v1") private var basis = "settlement"
+    @Environment(\.scenePhase) private var scene
+    private var exact: MarketDataService.ContractQuote? {
+        live ?? (initial?.code == symbol && initial?.month == month ? initial : nil)
+    }
+    private var main: MarketDataService.MainContract? {
+        guard exact == nil, board?.code == symbol, board?.month == month else { return nil }
+        return board
+    }
+    private func row(_ title: String, _ value: Double?) -> some View {
+        LabeledContent(title, value: value.flatMap { $0.isFinite ? $0.formatted() : nil } ?? "--").monospacedDigit()
+    }
+    private var minuteChart: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if bars.isEmpty {
+                Text(chartStatus).foregroundStyle(MarketPalette.muted)
+                    .frame(maxWidth: .infinity, minHeight: 160)
+            } else {
+                Chart {
+                    ForEach(bars.indices, id: \.self) { i in
+                        LineMark(x: .value("分钟", i), y: .value("价格", bars[i].close), series: .value("曲线", "分时"))
+                            .foregroundStyle(MarketPalette.accent)
+                        if averages.indices.contains(i), let average = averages[i], average.isFinite {
+                            LineMark(x: .value("分钟", i), y: .value("价格", average), series: .value("曲线", "均价"))
+                                .foregroundStyle(Color.orange)
+                        }
+                    }
+                }.chartYScale(domain: .automatic(includesZero: false))
+                    .chartXAxis(.hidden).frame(height: 180)
+                Chart(bars.indices, id: \.self) { i in
+                    BarMark(x: .value("分钟", i), y: .value("成交量", bars[i].volume))
+                        .foregroundStyle(MarketPalette.muted)
+                }.chartXAxis(.hidden).frame(height: 65)
+                HStack {
+                    Text(Date(timeIntervalSince1970: Double(bars.first?.time ?? 0)), style: .time)
+                    Spacer()
+                    Text(Date(timeIntervalSince1970: Double(bars.last?.time ?? 0)), style: .time)
+                }.font(.caption2).foregroundStyle(MarketPalette.muted)
+                    .environment(\.timeZone, TimeZone(identifier: "Asia/Shanghai") ?? .current)
+                Text(averages.contains(where: { $0 != nil }) ? "分时价格 · 橙线：SDK均价" : "分时价格 · 均价暂不可用")
+                    .font(.caption2).foregroundStyle(MarketPalette.muted)
+                if sessionComplete != true { Text("当前交易日覆盖可能不完整").font(.caption2).foregroundStyle(.orange) }
+                if !chartStatus.isEmpty { Text(chartStatus).font(.caption2).foregroundStyle(.orange) }
+            }
+        }
+    }
+    var body: some View {
+        List {
+            Section("分时走势") { minuteChart }
+            Section("行情数据") {
+                if !quoteStatus.isEmpty { Text(quoteStatus).font(.caption).foregroundStyle(MarketPalette.muted) }
+                row("最新价", exact?.last ?? main?.last)
+                row("涨跌", exact?.change(basis: basis) ?? main?.change(basis: basis))
+                LabeledContent("涨跌幅", value: exact?.changePercent(basis: basis) ?? main?.changePercent(basis: basis) ?? "--")
+                row("今开", exact?.opening ?? main?.opening)
+                row("最高", exact?.highest ?? main?.highest)
+                row("最低", exact?.lowest ?? main?.lowest)
+                row("昨结", exact?.settlement ?? main?.settlement)
+                row("成交量", exact?.volume ?? main?.volume)
+                row("持仓量", exact?.interest ?? main?.interest)
+                row("日增仓", exact?.interestChange ?? main?.interestChange)
+                row("买一", exact?.bid ?? main?.bid)
+                row("买一量", exact?.bidVolume ?? main?.bidVolume)
+                row("卖一", exact?.ask ?? main?.ask)
+                row("卖一量", exact?.askVolume ?? main?.askVolume)
+                row("涨停价", exact?.upperLimit)
+                row("跌停价", exact?.lowerLimit)
+                LabeledContent("行情时间", value: exact?.time ?? main?.time ?? "--")
+            }
+            Section("合约资料") {
+                LabeledContent("交易所", value: ImmersivePalette.exchangeName(exchange))
+                LabeledContent("合约代码", value: symbol)
+                LabeledContent("交割月份", value: month.isEmpty ? "--" : month)
+                row("最小变动价位", exact?.priceTick ?? priceTick)
+                row("合约乘数", exact?.volumeMultiple ?? volumeMultiple)
+            }
+        }.navigationTitle(name + month + " · 行情概览")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.visible, for: .navigationBar)
+            .task(id: scene) {
+                guard scene == .active else { return }
+                while !Task.isCancelled {
+                    do {
+                        try await MarketDataService.streamCandles(symbol: symbol, period: 60, count: 1000, intraday: true) { event in
+                            guard !Task.isCancelled, let received = event.bars, let start = event.session_start else { return }
+                            let selected = received.indices.filter { received[$0].time >= start }
+                            bars = selected.map { received[$0] }
+                            averages = selected.map { i in
+                                guard let a = event.averages, a.count == received.count else { return nil }
+                                return a[i]
+                            }
+                            sessionComplete = event.session_complete
+                            chartStatus = bars.isEmpty ? "暂无本交易日分时" : ""
+                        }
+                    } catch {
+                        if Task.isCancelled { return }
+                        chartStatus = bars.isEmpty ? "分时暂不可用，正在重试" : "分时连接中断 · 保留最后快照"
+                    }
+                    do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                }
+            }
+            .task(id: scene) {
+                guard scene == .active else { return }
+                while !Task.isCancelled {
+                    do {
+                        try await MarketDataService.streamContractQuote(symbol: symbol) { value in
+                            guard !Task.isCancelled, value.code == symbol, value.month == month else { return }
+                            if let previous = exact?.time, (value.time ?? "") < previous { return }
+                            live = value
+                            quoteStatus = value.time == nil ? "行情时间不可用" : ""
+                        }
+                    } catch {
+                        if Task.isCancelled { return }
+                        quoteStatus = "行情连接中断 · 保留最后快照"
+                    }
+                    do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                }
+            }
     }
 }

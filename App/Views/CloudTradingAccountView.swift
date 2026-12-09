@@ -610,6 +610,7 @@ struct TradingCenterView: View {
     var favoriteIDs: [String] = []
     var mainCodes: [String:String] = [:]
     var initialContract: PaperContract? = nil
+    var nativeDetailNavigation = false
 
     var body: some View {
         let _ = themeRevision
@@ -639,7 +640,8 @@ struct TradingCenterView: View {
                 }
             }
             .background(MarketPalette.background)
-            .toolbar(session.signedIn && !feedbackLayoutProbe ? .hidden : .visible, for: .navigationBar)
+            .toolbar(session.signedIn && !feedbackLayoutProbe && !nativeDetailNavigation ? .hidden : .visible, for: .navigationBar)
+            .navigationBarBackButtonHidden(nativeDetailNavigation && (pendingAction != nil || cancelID != nil || closingSide != nil || preparing))
             .navigationTitle(session.signedIn ? "银河期货" : "交易")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -815,10 +817,12 @@ struct TradingCenterView: View {
     }
     private var tradeBrokerHeader: some View {
         HStack(spacing: 16) {
-            Button { dismiss() } label: {
-                Image(systemName: "chevron.left").font(.system(size: 22, weight: .light))
-                    .frame(width: 25, height: 44)
-            }.buttonStyle(.plain).accessibilityLabel("关闭")
+            if !nativeDetailNavigation {
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.left").font(.system(size: 22, weight: .light))
+                        .frame(width: 25, height: 44)
+                }.buttonStyle(.plain).accessibilityLabel("关闭")
+            }
             Button { showAccount = true } label: {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 5) {
