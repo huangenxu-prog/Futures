@@ -7,3 +7,5 @@ Owner follow-up: initial primary candle subscription increased from 200 to 1000;
 Owner explicitly requested another device IPA after strategy UI exclusion and local trade display changes. Source parent: 4cf70f099bd09e70d402f64c9934dd9506a3d01c. Compile-only and read-only funding contract passed; detail pager UI regression remains unresolved. No production deployment or SDK changes.
 
 Superseding candidate after owner correction: compact trading layout based on supplied 12-36-26 recording, source parent 55c17c3b9e9286c02c1ed5cab2aa2cfb98f5bc5a. UI compilation and visual device review pending; no live server deployment or changes to order submission.
+
+Owner follow-up: futures/options separated, original manual price mode retained, simplified display-only funding estimate using existing gateway fields. Source parent 430dba9ae4c8882fdec063b12727a53529798377. Read-only funding contract passed; compilation and device acceptance pending. No live server deployment or changes to order submission.
