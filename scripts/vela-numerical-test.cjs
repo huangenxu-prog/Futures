@@ -438,8 +438,8 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
         const initial=owner.getVisibleRange();
         if(initial.to!==tape.at(-1).time)throw new Error('Latest candle not framed '+JSON.stringify(initial));
         const levels=[];
-        for(let target=500;target<=5000;target+=300){
-          const loaded=target-300,start=tape.length-loaded;
+        for(let target=300;target<=5000;target+=100){
+          const loaded=target-100,start=tape.length-loaded;
           owner.setVisibleRange({from:tape.at(-80).time,to:tape.at(-1).time});
           await until(()=>owner.getVisibleRange()?.from>=tape.at(-100).time,'Pan to recent bars failed');
           owner.setVisibleRange({from:tape[start].time,to:tape[start+60].time});
@@ -458,8 +458,8 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
         return {levels,pages:total,initial,errors:window.nativeEvents.filter(e=>e.type==='error')};
       }finally{port.postMessage=original}
     });
-    assert.equal(historyProbe.levels.length,16);
-    assert.equal(historyProbe.pages,16);
+    assert.equal(historyProbe.levels.length,48);
+    assert.equal(historyProbe.pages,48);
     assert.deepEqual(historyProbe.errors,[],'Real Vela paging errors');
     console.log('REAL_VELA_5000_PAGING_OK',JSON.stringify(historyProbe));
     // Use the actual renderer input surface, not a fake chart or programmatic zoom.

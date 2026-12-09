@@ -23,11 +23,11 @@ struct KlineStartupMergeSelfTest {
         precondition(!valid([],[]))
         precondition(!valid([],Array(full.reversed())))
         precondition(!valid([],full+[full.last!]))
-        let long = (1...1000).map { B(time:Int64($0),price:$0) }
+        let long = (1...200).map { B(time:Int64($0),price:$0) }
         precondition(valid([],long))
-        precondition(!valid([],long+[B(time:1001,price:1001)]))
-        precondition(valid(long,Array(long.dropFirst())+[B(time:1001,price:1001)]))
-        precondition(KlineStartupMerge.initialCount == 1000 && KlineStartupMerge.secondaryCount == 200 && KlineStartupMerge.historyPageCount == 300)
+        precondition(!valid([],long+[B(time:201,price:201)]))
+        precondition(valid(long,Array(long.dropFirst())+[B(time:201,price:201)]))
+        precondition(KlineStartupMerge.initialCount == 200 && KlineStartupMerge.secondaryCount == 200 && KlineStartupMerge.historyPageCount == 100)
         precondition(ChartHistoryBudget.remainingInteractive(loaded: 4800) == 200)
         precondition(ChartHistoryBudget.remainingInteractive(loaded: 5000) == 0)
         precondition(ChartHistoryBudget.remainingInteractive(loaded: 5100) == 0)

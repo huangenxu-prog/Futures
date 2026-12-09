@@ -347,7 +347,7 @@ const wait=()=>new Promise(r=>setImmediate(r));
  ctx.window.qihuiAccept({...q,bars:[bar(oldest,5010)]},'probe-ack');await wait();
  assert.equal(messages.filter(x=>x.type==='applied').at(-1).id,'probe-ack');
  assert.equal(messages.filter(x=>x.type==='applied').at(-1).ok,true);
- // Native automatic-depth policy: 200 -> 500 -> 800 ... -> 5000.
+ // Native automatic-depth policy: 200 -> 300 -> 400 ... -> 5000.
  // This mock tests bridge lifecycle and requests; the browser suite tests
  // the actual official Vela setMarket/backfill implementation separately.
  const tape=Array.from({length:5300},(_,i)=>bar(1700000000000+i*300000,3200+i%20));
@@ -356,7 +356,7 @@ const wait=()=>new Promise(r=>setImmediate(r));
  const pager=chart,baseRequests=messages.filter(m=>m.type==='history').length;
  assert.equal(pager.rows.length,200);
  let responded=baseRequests;
- for(let expected=500;expected<=5000;expected+=300){
+ for(let expected=300;expected<=5000;expected+=100){
    const left=pager.rows[0].time;
    // Previous viewport must actually move toward the older edge.
    pager.events['viewport:changed']({from:pager.rows.at(-20).time,to:pager.rows.at(-1).time});
@@ -367,13 +367,13 @@ const wait=()=>new Promise(r=>setImmediate(r));
      for(;responded<pending.length;responded++){
        const m=pending[responded];
        assert.equal(m.before,left);
-       ctx.window.qihuiHistory(m.id,tape.filter(b=>b.time<m.before).slice(-300),false);
+       ctx.window.qihuiHistory(m.id,tape.filter(b=>b.time<m.before).slice(-m.count),false);
      }
    }
    await wait();
    assert.equal(pager.rows.length,expected);assert.equal(chart,pager);
  }
- assert.equal(responded-baseRequests,16);
+ assert.equal(responded-baseRequests,48);
  pager.events['viewport:changed']({from:pager.rows.at(-20).time,to:pager.rows.at(-1).time});
  pager.events['viewport:changed']({from:pager.rows[0].time,to:pager.rows[50].time});
  await wait();assert.equal(messages.filter(m=>m.type==='history').length,responded);

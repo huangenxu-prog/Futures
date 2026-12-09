@@ -158,8 +158,8 @@ struct VelaChartHost: View {
         let remaining=ChartHistoryBudget.remainingInteractive(loaded:window.count)
         guard remaining>0 else{return []}
         fetching=true;defer{fetching=false}
-        let requested=min(300,min(max(5,count),remaining))
-        let depth=min(8964,max(500,window.count+requested))
+        let requested=min(KlineStartupMerge.historyPageCount,min(max(5,count),remaining))
+        let depth=min(8964,window.count+requested)
         let page=try await MarketDataService.fetchOlder(symbol:symbol,period:period,before:before,count:max(5,requested),depth:depth)
         try Task.checkCancellation()
         guard isInteractive,scene == .active,window.first?.time==first else{throw CancellationError()}
@@ -540,7 +540,7 @@ struct VelaSurface:UIViewRepresentable {
                     web?.evaluateJavaScript("window.qihuiHistory(\(id),[],true)",completionHandler:nil)
                     return
                 }
-                let count=max(5,min(300,event["count"] as? Int ?? 300))
+                let count=max(5,min(KlineStartupMerge.historyPageCount,event["count"] as? Int ?? KlineStartupMerge.historyPageCount))
                 Task { @MainActor [weak self] in
                     guard let self,!closed else{return}
                     do {

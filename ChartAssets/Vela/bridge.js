@@ -243,7 +243,7 @@ const provider={
     const epoch=generation;
     // Explicit ranges can overlap the existing window or lie wholly before
     // it. Initial limit-only loads must not trigger extra historical fetches.
-    for(let page=0;page<30;page++){
+    for(let page=0;page<50;page++){
       if(epoch!==generation||!belongs(ticker,timeframe))throw new Error('历史请求已失效：合约或周期已切换');
       const selected=selectBars(current.bars,range);
       const first=current.bars[0]?.time;
@@ -252,7 +252,7 @@ const provider={
       const beforeWindow=(range.from!=null&&range.from<first)||
         (range.to!=null&&(range.to<first||(countShort&&(range.from==null||range.from<first))));
       if(!beforeWindow||(range.limit!=null&&selected.length>=Math.max(1,range.limit)))return selected;
-      const rows=await extendOlder(epoch,first,300);
+      const rows=await extendOlder(epoch,first,100);
       if(epoch!==generation)throw new Error('历史请求已失效：合约或周期已切换');
       if(!rows.length||current.bars[0]?.time>=first)break;
     }
@@ -456,7 +456,7 @@ function installHistoryPaging(owner,initial){
     const rows=current.bars,index=rows.findIndex(b=>b.time>=oldest);
     if(index<0||from>rows[Math.min(index+19,rows.length-1)].time)return;
     busy=true;
-    const target=Math.min(cap,loaded+300);
+    const target=Math.min(cap,loaded+100);
     void (async()=>{
       try{
         // If the prior request was incomplete, reset only the requested
