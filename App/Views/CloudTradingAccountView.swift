@@ -1,5 +1,6 @@
 
 import SwiftUI
+import UIKit
 import Foundation
 import Security
 
@@ -646,7 +647,7 @@ struct TradingCenterView: View {
                     DetailPageStrip(selected: 2, enabled: pendingAction == nil && cancelID == nil && closingSide == nil && !preparing && !session.busy) { _ in dismiss() }
                 }
             }
-            .toolbar(session.signedIn && !feedbackLayoutProbe && !nativeDetailNavigation ? .hidden : .visible, for: .navigationBar)
+            .toolbar(.visible, for: .navigationBar)
             .navigationBarBackButtonHidden(nativeDetailNavigation && (pendingAction != nil || cancelID != nil || closingSide != nil || preparing))
             .navigationTitle(session.signedIn ? "银河期货" : "交易")
             .navigationBarTitleDisplayMode(.inline)
@@ -802,11 +803,11 @@ struct TradingCenterView: View {
         #endif
     }
 
-    private var tradeOutline: Color { Color(red: 0.31, green: 0.40, blue: 0.72) }
-    private var tradeStepFill: Color { MarketPalette.tradeControl(Color(red: 0.14, green: 0.16, blue: 0.22)) }
+    private var tradeOutline: Color { MarketPalette.divider }
+    private var tradeStepFill: Color { ThemePalette.color(.control) }
+    private var tradeDisabledFill: Color { ThemePalette.color(.control) }
     private var signedInPanel: some View {
         VStack(spacing: 0) {
-            if session.signedIn && !feedbackLayoutProbe { tradeBrokerHeader }
             if let warning = ticketQuoteWarning {
                 Text(warning).font(.system(size: 12)).foregroundStyle(MarketPalette.ink)
                     .lineLimit(1).minimumScaleFactor(0.7)
@@ -832,34 +833,6 @@ struct TradingCenterView: View {
             if let message = session.error { Text(message).font(.caption).foregroundStyle(.red) }
         }
     }
-    private var tradeBrokerHeader: some View {
-        HStack(spacing: 16) {
-            if !nativeDetailNavigation {
-                Button { dismiss() } label: {
-                    Image(systemName: "chevron.left").font(.system(size: 22, weight: .light))
-                        .frame(width: 25, height: 44)
-                }.buttonStyle(.plain).accessibilityLabel("关闭")
-            }
-            Button { showAccount = true } label: {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 5) {
-                        Text("银河期货").font(.system(size: 17, weight: .semibold))
-                        Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold))
-                    }
-                    HStack(spacing: 5) {
-                        Text("期汇实盘").font(.system(size: 11)).foregroundStyle(.white)
-                            .padding(.horizontal, 5).padding(.vertical, 2)
-                            .background(quickClose, in: RoundedRectangle(cornerRadius: 2))
-                        Circle().fill(session.snapshotUsable ? Color.green : Color.orange).frame(width: 5, height: 5)
-                        Text(session.snapshotUsable ? "已连接" : "待更新").font(.system(size: 11)).foregroundStyle(MarketPalette.muted)
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-            }.buttonStyle(.plain).accessibilityLabel("银河期货，账户明细")
-            Button { showAccount = true } label: {
-                Image(systemName: "line.3.horizontal").font(.system(size: 23, weight: .light)).frame(width: 30, height: 44)
-            }.buttonStyle(.plain).accessibilityLabel("账户明细与设置")
-        }.foregroundStyle(MarketPalette.ink).padding(.horizontal, 15).frame(height: 60)
-    }
     private var tradeProductTabs: some View {
         HStack(spacing: 24) {
             ForEach([false, true], id: \.self) { option in
@@ -867,7 +840,7 @@ struct TradingCenterView: View {
                     VStack(spacing: 5) {
                         Text(option ? "期权" : "期货").font(.system(size: 17, weight: optionsMode == option ? .semibold : .regular))
                             .foregroundStyle(optionsMode == option ? MarketPalette.ink : MarketPalette.muted)
-                        Capsule().fill(optionsMode == option ? tradeOutline : Color.clear).frame(width: 12, height: 3)
+                        Capsule().fill(optionsMode == option ? MarketPalette.accent : Color.clear).frame(width: 12, height: 3)
                     }.frame(minWidth: 34, minHeight: 40)
                 }.buttonStyle(.plain).accessibilityIdentifier(option ? "trade.product.option" : "trade.product.future")
             }
@@ -995,7 +968,7 @@ struct TradingCenterView: View {
     private var priceInput: some View {
         HStack(spacing: 0) {
             Button { stepPrice(-1) } label: { Image(systemName: "minus").font(.system(size: 19, weight: .medium)).frame(width: 40, height: 40)
-                    .foregroundStyle(tradeOutline).background(tradeStepFill) }
+                    .foregroundStyle(MarketPalette.ink).background(tradeStepFill) }
                 .buttonStyle(.plain).disabled(!canStepPrice)
             Rectangle().fill(tradeOutline).frame(width: 0.5)
             if priceMode == .limit {
@@ -1014,7 +987,7 @@ struct TradingCenterView: View {
             }
             Rectangle().fill(tradeOutline).frame(width: 0.5)
             Button { stepPrice(1) } label: { Image(systemName: "plus").font(.system(size: 19, weight: .medium)).frame(width: 40, height: 40)
-                    .foregroundStyle(tradeOutline).background(tradeStepFill) }
+                    .foregroundStyle(MarketPalette.ink).background(tradeStepFill) }
                 .buttonStyle(.plain).disabled(!canStepPrice)
         }.frame(height: 40).background(MarketPalette.background).clipShape(RoundedRectangle(cornerRadius: 5)).overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(tradeOutline, lineWidth: 0.6))
             .contextMenu {
@@ -1031,7 +1004,7 @@ struct TradingCenterView: View {
         HStack(spacing: 0) {
             Button { if selectedQuantity > 1 { selectedQuantity -= 1 } else { selectedQuantity = 1 } } label: {
                 Image(systemName: "minus").font(.system(size: 19, weight: .medium)).frame(width: 40, height: 40)
-                    .foregroundStyle(tradeOutline).background(tradeStepFill)
+                    .foregroundStyle(MarketPalette.ink).background(tradeStepFill)
             }.buttonStyle(.plain).accessibilityLabel("减少手数")
             Rectangle().fill(tradeOutline).frame(width: 0.5)
             TextField("手数", text: $selectedQuantityText)
@@ -1043,7 +1016,7 @@ struct TradingCenterView: View {
             Rectangle().fill(tradeOutline).frame(width: 0.5)
             Button { if selectedQuantity < Int.max { selectedQuantity += 1 } } label: {
                 Image(systemName: "plus").font(.system(size: 19, weight: .medium)).frame(width: 40, height: 40)
-                    .foregroundStyle(tradeOutline).background(tradeStepFill)
+                    .foregroundStyle(MarketPalette.ink).background(tradeStepFill)
             }.buttonStyle(.plain).accessibilityLabel("增加手数")
         }.frame(height: 40).background(MarketPalette.background).clipShape(RoundedRectangle(cornerRadius: 5)).overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(tradeOutline, lineWidth: 0.6))
     }
@@ -1053,9 +1026,16 @@ struct TradingCenterView: View {
         }
     }
 
-    private let quickBuy = Color(red: 0.92, green: 0.22, blue: 0.23)
-    private let quickSell = Color(red: 0.29, green: 0.63, blue: 0.31)
-    private let quickClose = Color(red: 0.24, green: 0.37, blue: 0.94)
+    private var quickBuy: Color { MarketPalette.up }
+    private var quickSell: Color { MarketPalette.down }
+    private var quickClose: Color { MarketPalette.accent }
+    private func tradeButtonInk(_ color: Color) -> Color {
+        let resolved = UIColor(color).resolvedColor(with: UITraitCollection(userInterfaceStyle: appearanceScheme == .light ? .light : .dark))
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard resolved.getRed(&r, green: &g, blue: &b, alpha: &a) else { return .white }
+        let rgb = (Int((r * 255).rounded()) << 16) | (Int((g * 255).rounded()) << 8) | Int((b * 255).rounded())
+        return ThemeAppearancePreferences.prefersLightText(on: rgb) ? .white : .black
+    }
     private let quickDialogRed = Color(red: 223.0 / 255, green: 31.0 / 255, blue: 23.0 / 255)
     private var dialogMode: AppAppearanceMode {
         ThemePalette.resolvedMode(ThemePalette.storedMode,light:appearanceScheme == .light)
@@ -1091,7 +1071,7 @@ struct TradingCenterView: View {
                     else { selecting = true }
                 } label: {
                     Text("T").font(.system(size: 24, weight: .semibold))
-                        .foregroundStyle(tradeOutline).frame(width: 40, height: 40)
+                        .foregroundStyle(MarketPalette.ink).frame(width: 40, height: 40)
                         .background(MarketPalette.background, in: RoundedRectangle(cornerRadius: 5))
                         .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(tradeOutline, lineWidth: 0.6))
                 }.buttonStyle(.plain).accessibilityLabel("T型期权报价")
@@ -1122,14 +1102,13 @@ struct TradingCenterView: View {
                     VStack(alignment: .leading, spacing: 9) {
                         VStack(spacing: 0) {
                             tradeLatestLine
-                            Rectangle().fill(tradeOutline).frame(height: 0.6)
+                            Rectangle().fill(MarketPalette.divider).frame(height: 0.6)
                             quoteLine("卖", selected?.ask, volume: optionQuote?.askVolume ?? detailedQuote?.askVolume)
                                 .frame(height: 30)
                             quoteLine("买", selected?.bid, volume: optionQuote?.bidVolume ?? detailedQuote?.bidVolume)
                                 .frame(height: 30)
                         }.padding(.horizontal, 6)
                             .background(MarketPalette.background, in: RoundedRectangle(cornerRadius: 5))
-                            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(tradeOutline, lineWidth: 0.6))
                         VStack(alignment: .leading, spacing: 3) {
                             if optionsMode {
                                 if selectedQuantity > 0 {
@@ -1225,9 +1204,9 @@ struct TradingCenterView: View {
             VStack(spacing: 5) {
                 Text(side == nil ? (closeCandidates.isEmpty ? (selectedSDKPosition == nil ? "无持仓" : "--") : "锁仓状态") : tradePrice(effectivePrice(buy: side == false), option: selected?.isOption == true)).font(.system(size: 19).monospacedDigit())
                 Text("平仓").font(.system(size: 14, weight: .medium))
-            }.foregroundStyle(.white)
+            }.foregroundStyle(enabled ? tradeButtonInk(quickClose) : MarketPalette.muted)
                 .frame(maxWidth: .infinity).frame(height: 47)
-                .background(quickClose.opacity(enabled ? 1 : 0.55), in: RoundedRectangle(cornerRadius: 5))
+                .background(enabled ? quickClose : tradeDisabledFill, in: RoundedRectangle(cornerRadius: 5))
         }.buttonStyle(.plain).disabled(!enabled)
             .confirmationDialog("选择平仓方向", isPresented: $chooseCloseSide) {
                 Button("平多") { beginClose(long: true) }.disabled(!closeCandidates.contains(true))
@@ -1259,8 +1238,9 @@ struct TradingCenterView: View {
                 Text(tradePrice(effectivePrice(buy: action == "开多"), option: selected?.isOption == true)).font(.system(size: 16, weight: .semibold).monospacedDigit())
                 Text(title ?? (selected?.option != nil ? (action == "开多" ? "买开" : "卖开") : action))
             }.font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 47)
-                .background(color.opacity(validOrder(action) ? 1 : 0.4), in: RoundedRectangle(cornerRadius: 5))
+                .foregroundStyle(validOrder(action) ? tradeButtonInk(color) : MarketPalette.muted)
+                .frame(maxWidth: .infinity).frame(height: 47)
+                .background(validOrder(action) ? color : tradeDisabledFill, in: RoundedRectangle(cornerRadius: 5))
         }.buttonStyle(.borderless).disabled(!validOrder(action))
     }
     private var canStepPrice: Bool {
@@ -1835,8 +1815,8 @@ struct TradingCenterView: View {
             }.buttonStyle(.plain)
             Button(action: confirm) {
                 Text("确认").font(.system(size: 16)).frame(maxWidth: .infinity).frame(height: 38)
-                    .foregroundStyle(.white)
-                    .background(quickClose.opacity(enabled ? 1 : 0.35), in: RoundedRectangle(cornerRadius: 5))
+                    .foregroundStyle(enabled ? tradeButtonInk(quickClose) : MarketPalette.muted)
+                    .background(enabled ? quickClose : tradeDisabledFill, in: RoundedRectangle(cornerRadius: 5))
             }.buttonStyle(.plain).disabled(!enabled)
         }
     }

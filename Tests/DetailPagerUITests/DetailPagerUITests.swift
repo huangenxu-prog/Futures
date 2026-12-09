@@ -466,6 +466,33 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(app.buttons["detail.contract.CZCE.SR"].exists)
     }
 
+    func testHomeScopeMenuUnderRefresh() {
+        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive", "-home-menu-refresh-probe"]
+        app.launch()
+        let scope = app.buttons["切换行情列表"]
+        XCTAssertTrue(scope.waitForExistence(timeout: 8))
+        for name in ["全部商品", "自选", "全部商品"] {
+            scope.tap()
+            let panel = element("home.scope.panel")
+            XCTAssertTrue(panel.waitForExistence(timeout: 5))
+            let choice = app.buttons[name]
+            XCTAssertTrue(choice.isHittable)
+            let frame = choice.frame
+            RunLoop.current.run(until: Date().addingTimeInterval(2))
+            XCTAssertTrue(choice.isHittable)
+            XCTAssertEqual(choice.frame.midY, frame.midY, accuracy: 3)
+            choice.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).tap()
+            XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
+            XCTAssertEqual(scope.value as? String, name)
+        }
+        scope.tap()
+        let panel = element("home.scope.panel")
+        XCTAssertTrue(panel.waitForExistence(timeout: 5))
+        point(0.92, 0.75).tap()
+        XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(scope.value as? String, "全部商品")
+    }
+
     func testHomeMoreMenuUnderRefresh() {
         app.launchArguments = ["-detail-pager-ui-test", "-test-immersive", "-home-menu-refresh-probe"]
         app.launch()

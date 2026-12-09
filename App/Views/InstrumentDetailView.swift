@@ -1194,7 +1194,8 @@ private struct DetailMarketOverview: View {
                 row("卖一量", exact?.askVolume ?? main?.askVolume)
                 row("涨停价", exact?.upperLimit)
                 row("跌停价", exact?.lowerLimit)
-                LabeledContent("行情时间", value: exact?.time ?? main?.time ?? "--")
+                LabeledContent("行情时间", value: (exact?.time ?? main?.time ?? "--").replacingOccurrences(
+                    of: #"(?<=\d{2}:\d{2}:\d{2})\.\d+"#, with: "", options: .regularExpression))
             }
             Section("合约资料") {
                 LabeledContent("交易所", value: ImmersivePalette.exchangeName(exchange))

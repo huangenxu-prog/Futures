@@ -161,6 +161,7 @@ struct LightMarketView: View {
     @State private var selectedCategory = "全部"
     @State private var sortBy = "默认"
     @State private var homeMorePresented = false
+    @State private var homeScopePresented = false
     @State private var onDemandQuotes: [String: MarketDataService.MainContract] = [:]
     @State private var lastWarmedCodes = ""
     @State private var lastWarmRequest = Date.distantPast
@@ -489,8 +490,8 @@ struct LightMarketView: View {
                 classicList
             }
         }
-        .allowsHitTesting(!homeMorePresented)
-        .accessibilityHidden(homeMorePresented)
+        .allowsHitTesting(!homeMorePresented && !homeScopePresented)
+        .accessibilityHidden(homeMorePresented || homeScopePresented)
         .background((immersive ? ImmersivePalette.surface : backgroundStyle.raised).ignoresSafeArea())
         .overlay(alignment: .topLeading) {
             if immersive && homeMorePresented {
@@ -522,10 +523,44 @@ struct LightMarketView: View {
                 .zIndex(1)
             }
         }
+        .overlay(alignment: .top) {
+            if immersive && homeScopePresented {
+                // Match the existing stable home-menu overlay: keep the
+                // selection surface separate from the quote-refreshed list.
+                ZStack(alignment: .top) {
+                    Color.black.opacity(0.001)
+                        .contentShape(Rectangle())
+                        .onTapGesture { homeScopePresented = false }
+                        .accessibilityHidden(true)
+                    VStack(spacing: 0) {
+                        ImmersiveMenuSelectionRow(title: "自选", selected: scope == .favorites) {
+                            homeScopePresented = false
+                            selectImmersiveScope(.favorites)
+                        }
+                        ImmersiveMenuSelectionRow(title: "全部商品", selected: scope == .catalog) {
+                            homeScopePresented = false
+                            selectImmersiveScope(.catalog)
+                        }
+                    }
+                    .padding(.vertical, 8)
+                    .frame(width: 200)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
+                    .background(ImmersivePalette.surface, in: RoundedRectangle(cornerRadius: 22))
+                    .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(ImmersivePalette.divider, lineWidth: 0.5).allowsHitTesting(false))
+                    .contentShape(RoundedRectangle(cornerRadius: 22))
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("home.scope.panel")
+                    .padding(.top, 52)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .zIndex(1)
+            }
+        }
         .tint(HomeMarketPalette.accent)
         .toolbar(.hidden, for: .navigationBar)
         .onChange(of: interfaceStyle) { _, _ in
             homeMorePresented = false
+            homeScopePresented = false
             selectedCategory = "全部"
             editing = false
             immersiveSearching = immersive && !search.isEmpty
@@ -602,20 +637,15 @@ struct LightMarketView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("更多")
             Spacer()
-            Menu {
-                Button { selectImmersiveScope(.favorites) } label: {
-                    if scope == .favorites { Label("自选", systemImage: "checkmark") } else { Text("自选") }
-                }
-                Button { selectImmersiveScope(.catalog) } label: {
-                    if scope == .catalog { Label("全部商品", systemImage: "checkmark") } else { Text("全部商品") }
-                }
-            } label: {
+            Button { homeScopePresented = true } label: {
                 HStack(spacing: 6) {
                     Text(scope == .catalog ? "全部商品" : scope.rawValue)
                         .font(.system(size: 18, weight: .regular))
                     Image(systemName: "chevron.down").font(.system(size: 13, weight: .regular))
-                }.frame(height: 42)
+                }.frame(minWidth: 100, minHeight: 44)
+                    .contentShape(Rectangle())
             }.accessibilityLabel("切换行情列表")
+                .accessibilityValue(scope == .catalog ? "全部商品" : scope.rawValue)
             Spacer()
             Button {
                 immersiveSearching.toggle()
