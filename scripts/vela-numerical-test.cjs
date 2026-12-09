@@ -404,7 +404,7 @@ const bars=Array.from({length:240},(_,i)=>{
       };
       try{
         const p={...current,symbol:'CZCE.MA709',timeframe:'5',bars:tape.slice(-200),studies:[],
-          historyLimit:5000,secondaryHistory:true,drawingPersistence:true,drawingDocument:null,drawingCommand:null};
+          historyLimit:5000,drawingPersistence:true,drawingDocument:null,drawingCommand:null};
         await window.qihuiUpdate(p);
         const owner=chart;
         await delay(200);
@@ -440,7 +440,7 @@ const bars=Array.from({length:240},(_,i)=>{
     const drawingPinch=await page.evaluate(async bars=>{
       const p={...current,symbol:'SHFE.rb2705',timeframe:'15',bars,studies:[],
         drawingPersistence:true,drawingDocument:null,drawingCommand:null,historyLimit:0,
-        secondaryHistory:false,immersiveNavigation:true};
+        immersiveNavigation:true};
       await window.qihuiUpdate(p);
       const owner=chart,delay=ms=>new Promise(r=>setTimeout(r,ms));
       await delay(120);
@@ -476,7 +476,7 @@ const bars=Array.from({length:240},(_,i)=>{
     console.log('REAL_VELA_DRAWING_PINCH_OK',JSON.stringify(drawingPinch));
     // Official native integration only; do not reimplement upstream algorithms.
     const nativeProbe=await page.evaluate(async({bars,studies:fixtures})=>{
-      const p={...current,symbol:'SHFE.ag2702',timeframe:'15',bars,studies:fixtures,historyLimit:0,secondaryHistory:false,drawingPersistence:false,drawingCommand:null};
+      const p={...current,symbol:'SHFE.ag2702',timeframe:'15',bars,studies:fixtures,historyLimit:0,drawingPersistence:false,drawingCommand:null};
       await window.qihuiUpdate(p);
       const owner=chart,deadline=Date.now()+15000;
       while(fixtures.some(s=>!studies.has(s.id)||!owner.inspect().indicators.some(m=>m.id===studies.get(s.id).handle.id))){

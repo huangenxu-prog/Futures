@@ -27,76 +27,6 @@ function ensurePine(owner){
   pineOwners.add(owner);return true;
 }
 const tf=x=>({D:'1D',W:'1W',M:'1M','1d':'1D','1w':'1W','1h':'60','2h':'120'}[x]||(/^\d+m$/.test(x)?String(x).slice(0,-1):String(x)));
-const allowedTimeframes=new Set(['1','3','5','10','15','30','60','120','1D','1W','1M']);
-const secondary=new Map(),secondaryFlights=new Map();
-const liveSecondary=new Map(),liveByID=new Map();
-function startSecondaryStream(entry){
-  if(entry.id!=null||!current?.secondaryHistory||entry.symbol!==current.symbol)return;
-  entry.id=++sequence;liveByID.set(entry.id,entry);
-  post('secondarySubscribe',{id:entry.id,symbol:entry.symbol,timeframe:entry.timeframe});
-}
-function stopSecondaryStream(entry){
-  if(entry.id==null)return;
-  const id=entry.id;entry.id=null;liveByID.delete(id);post('secondaryUnsubscribe',{id});
-}
-function stopSecondaryStreams(clear){
-  for(const entry of liveSecondary.values())stopSecondaryStream(entry);
-  if(clear)liveSecondary.clear();
-}
-window.qihuiSecondaryBars=(id,rows)=>{
-  const entry=liveByID.get(id);
-  if(!entry||entry.symbol!==current?.symbol||!current.secondaryHistory||!Array.isArray(rows))return;
-  if(rows.some((b,i)=>!Number.isFinite(b.time)||(i>0&&rows[i-1].time>=b.time)))return;
-  for(const b of rows)for(const callback of [...entry.callbacks])callback(b);
-};
-function subscribeSecondary(ticker,timeframe,onBar){
-  const period=tf(timeframe);
-  if(ticker!==current?.symbol||!allowedTimeframes.has(period))return ()=>{};
-  const key=JSON.stringify([ticker,period]);
-  let entry=liveSecondary.get(key);
-  if(!entry){
-    if(liveSecondary.size>=4){post('error',{message:'跨周期实时订阅超出上限'});return ()=>{}}
-    entry={symbol:ticker,timeframe:period,id:null,callbacks:new Set()};liveSecondary.set(key,entry);
-  }
-  entry.callbacks.add(onBar);startSecondaryStream(entry);
-  return ()=>{
-    if(liveSecondary.get(key)!==entry)return;
-    entry.callbacks.delete(onBar);
-    if(!entry.callbacks.size){stopSecondaryStream(entry);liveSecondary.delete(key)}
-  };
-}
-function cancelSecondary(){
-  for(const item of secondary.values()){clearTimeout(item.timer);item.reject(new Error('跨周期请求已失效'))}
-  secondary.clear();secondaryFlights.clear();
-}
-window.qihuiSecondaryHistory=(id,rows,failed)=>{
-  const item=secondary.get(id);if(!item)return;
-  clearTimeout(item.timer);secondary.delete(id);
-  if(failed)item.reject(new Error('跨周期行情暂不可用'));else item.resolve(rows);
-};
-async function getSecondary(ticker,timeframe,range){
-  const period=tf(timeframe),epoch=generation;
-  if(!current?.secondaryHistory||ticker!==current.symbol||!allowedTimeframes.has(period))
-    throw new Error('仅支持当前合约的已接入周期历史行情');
-  const count=Math.max(1,Math.min(1200,Math.trunc(range.limit||500)));
-  const from=Number.isFinite(range.from)?Math.trunc(range.from):null;
-  const to=Number.isFinite(range.to)?Math.trunc(range.to):null;
-  const key=JSON.stringify([ticker,period,from,to,count]);
-  if(secondaryFlights.has(key))return secondaryFlights.get(key);
-  if(secondary.size>=4)throw new Error('跨周期请求过多');
-  const flight=new Promise((resolve,reject)=>{
-    const id=++sequence;
-    const timer=setTimeout(()=>{secondary.delete(id);reject(new Error('跨周期行情查询超时'))},60000);
-    secondary.set(id,{resolve,reject,timer});
-    post('secondaryHistory',{id,symbol:ticker,timeframe:period,from,to,count});
-  }).then(rows=>{
-    if(epoch!==generation)throw new Error('跨周期请求已失效');
-    if(!Array.isArray(rows)||rows.some((b,i)=>!Number.isFinite(b.time)||(i>0&&rows[i-1].time>=b.time)))
-      throw new Error('跨周期时间序列无效');
-    return selectBars(rows,range);
-  }).finally(()=>{if(secondaryFlights.get(key)===flight)secondaryFlights.delete(key)});
-  secondaryFlights.set(key,flight);return flight;
-}
 const equal=(a,b)=>a&&b&&a.time===b.time&&a.open===b.open&&a.high===b.high&&a.low===b.low&&a.close===b.close&&a.volume===b.volume;
 function belongs(ticker,timeframe){return current && ticker===current.symbol && tf(timeframe)===tf(current.timeframe)}
 function requestOlder(before,count){
@@ -122,7 +52,7 @@ function selectBars(rows,range){
 // returns one source answer; it never grows a second OHLCV history window.
 const provider={
   async getBars(ticker,timeframe,range={}){
-    if(!belongs(ticker,timeframe))return getSecondary(ticker,timeframe,range);
+    if(!belongs(ticker,timeframe))throw new Error('仅支持当前合约及当前周期行情');
     const epoch=generation;
     const live=current.bars,first=live[0]?.time;
     const selected=selectBars(live,range);
@@ -154,7 +84,7 @@ const provider={
       ...(current.multiplier>0?{pointvalue:current.multiplier}:{})};
   },
   subscribe(ticker,timeframe,onBar){
-    if(!belongs(ticker,timeframe))return subscribeSecondary(ticker,timeframe,onBar);
+    if(!belongs(ticker,timeframe))return ()=>{};
     subscribers.add(onBar);return ()=>subscribers.delete(onBar);
   }
 };
@@ -492,14 +422,10 @@ async function apply(p){
   if(changed||metadataChanged){
     hideDetailOHLC();detailPointerX=null;
     generation++;
-    cancelSecondary();
-    stopSecondaryStreams(true);
     if(chart){chart.destroy();chart=null}
     subscribers.clear();studies.clear();
   }
-  if(old?.secondaryHistory&&!p.secondaryHistory){cancelSecondary();stopSecondaryStreams(false)}
   current=p;
-  if(p.secondaryHistory&&!old?.secondaryHistory)for(const entry of liveSecondary.values())startSecondaryStream(entry);
   if(!p.bars.length)return;
   if(!chart||changed||metadataChanged){await build(p,restoreRange,restoreDrawings);return}
   // Ordinary live updates retain the timestamp prefix. Avoid allocating a

@@ -48,7 +48,7 @@ struct BuiltInIndicatorEditor:View {
             let studies:[VelaStudy]=previewSettings.velaStudies(for:appearanceMode)
             let height:CGFloat=(type != nil || kind.map{ChartDisplaySettings.mainKinds.contains($0)} == true) ? 170 : 250
             Text("效果预览").font(.subheadline.weight(.semibold)).foregroundStyle(MarketPalette.muted)
-            VelaIndicatorPreview(market:market,studies:studies,allowSecondaryHistory:false).frame(height:height)
+            VelaIndicatorPreview(market:market,studies:studies).frame(height:height)
         }
     }
     private func add(_ type:MovingAverageType) {

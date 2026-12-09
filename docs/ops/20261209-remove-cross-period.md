@@ -1,0 +1,3 @@
+# Owner directive — no secondary chart feeds
+
+Remove Swift secondary historical fetching, live SSE subscriptions, request/stream bookkeeping, JS request coalescing, subscriber sharing, response handlers and preview flags. Vela provider accepts only the active symbol and timeframe; other historical requests fail explicitly and live subscriptions are no-ops. Normal period selection, current-period history paging and user formula source remain unchanged. Cross-timeframe/cross-symbol Pine requests requiring a secondary source are unsupported; no primary-period substitution. Other server business consumers are not changed. JS syntax and mock bridge tests passed; iOS and actual browser validation pending. No build requested.

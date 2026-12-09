@@ -63,7 +63,7 @@ vm.runInContext(fs.readFileSync('ChartAssets/Vela/bridge.js','utf8'),ctx);
 const bar=(time,close)=>({time,open:3200,high:Math.max(3200,close),low:Math.min(3200,close),close,volume:100});
 const wait=()=>new Promise(r=>setImmediate(r));
 (async()=>{
- let p={symbol:'CZCE.MA701',timeframe:'15',secondaryHistory:true,historyLimit:5000,bars:[bar(1700000000000,3200),bar(1700000900000,3201)],studies:[],tick:1,dark:true,up:'#ff0000',down:'#00ff00',background:'#111111',compactDetail:true};
+ let p={symbol:'CZCE.MA701',timeframe:'15',historyLimit:5000,bars:[bar(1700000000000,3200),bar(1700000900000,3201)],studies:[],tick:1,dark:true,up:'#ff0000',down:'#00ff00',background:'#111111',compactDetail:true};
  // Acknowledgement must wait for actual chart initialization.
  let release;
  readyGate=new Promise(resolve=>{release=resolve});
@@ -210,40 +210,13 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(chart.defaults.position.props.showPrices,true);
  p={...p,drawingCommand:{id:'new-cancel',action:'cancel'}};
  await ctx.window.qihuiUpdate(p);assert.equal(chart.tool,null);
- // Multiple scripts share a single native subscription per resolution.
- const a=[],b=[];
- const unsubA=chart.provider.subscribe(p.symbol,'60',row=>a.push(row));
- const unsubB=chart.provider.subscribe(p.symbol,'1h',row=>b.push(row));
- const opened=messages.filter(m=>m.type==='secondarySubscribe');
- assert.equal(opened.length,1);assert.equal(opened[0].timeframe,'60');
- ctx.window.qihuiSecondaryBars(opened[0].id,[bar(1700003600000,4020)]);
- assert.equal(a[0].close,4020);assert.equal(b[0].close,4020);
- unsubA();assert.equal(messages.filter(m=>m.type==='secondaryUnsubscribe').length,0);
- ctx.window.qihuiUpdate({...p,secondaryHistory:false});await wait();
- assert.equal(messages.filter(m=>m.type==='secondaryUnsubscribe').length,1);
- ctx.window.qihuiSecondaryBars(opened[0].id,[bar(1700003600000,9999)]);
- assert.equal(b.length,1);
- ctx.window.qihuiUpdate(p);await wait();
- const resumed=messages.filter(m=>m.type==='secondarySubscribe').at(-1);
- assert.notEqual(resumed.id,opened[0].id);
- ctx.window.qihuiSecondaryBars(resumed.id,[bar(1700003600000,4030)]);
- assert.equal(b[1].close,4030);assert.equal(a.length,1);
- unsubB();assert.equal(messages.filter(m=>m.type==='secondaryUnsubscribe').length,2);
- // Cross-period requests use their own source and coalesce identical reads.
- const x=chart.provider.getBars(p.symbol,'60',{limit:2});
- const y=chart.provider.getBars(p.symbol,'1h',{limit:2});
- await wait();
- const remote=messages.filter(m=>m.type==='secondaryHistory');
- assert.equal(remote.length,1);assert.equal(remote[0].timeframe,'60');assert.equal(remote[0].symbol,p.symbol);
- ctx.window.qihuiSecondaryHistory(remote[0].id,[bar(1700000000000,4000),bar(1700003600000,4001)],false);
- for(const rows of await Promise.all([x,y]))assert.equal(rows[1].close,4001);
- await assert.rejects(chart.provider.getBars('OTHER','60',{limit:2}),/当前合约/);
- await assert.rejects(chart.provider.getBars(p.symbol,'2M',{limit:2}),/已接入周期/);
- const staleLive=[];
- const staleUnsubscribe=chart.provider.subscribe(p.symbol,'5',row=>staleLive.push(row));
- const staleStream=messages.filter(m=>m.type==='secondarySubscribe').at(-1);
- const pendingSecondary=chart.provider.getBars(p.symbol,'5',{limit:2});
- const cancelledSecondary=assert.rejects(pendingSecondary,/已失效/);
+ // Unsupported cross-period data never reaches the native gateway.
+ const other=[];
+ const off=chart.provider.subscribe(p.symbol,'60',b=>other.push(b));
+ await assert.rejects(chart.provider.getBars(p.symbol,'60',{limit:2}),/当前周期/);
+ await assert.rejects(chart.provider.getBars('OTHER',p.timeframe,{limit:2}),/当前合约/);
+ assert.equal(other.length,0);off();
+ assert.equal(messages.filter(m=>m.type.startsWith('secondary')).length,0);
  // Provider tests exercise the transport contract, not the official
  // CachingDataFeed's separate cache/request behavior.
  const oldest=p.bars[0].time,earlier=oldest-900000;
@@ -276,8 +249,7 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(builds,2);assert.equal(chart.rows[0].close,5000);assert.equal(chart.options.drawings.toolbar,false);
   assert.notEqual(chart.feed,initialFeed);assert.notEqual(chart.feed.store,initialFeed.store);
  ctx.window.qihuiHistory(requests[3].id,[bar(earlier-2700000,3196)],false);
- await rejected;await cancelledSecondary;
- ctx.window.qihuiSecondaryBars(staleStream.id,[bar(oldest,9999)]);assert.equal(staleLive.length,0);staleUnsubscribe();
+ await rejected;
  assert.equal((await chart.provider.getBars(q.symbol,q.timeframe,{limit:100})).length,1);
  // Official drawings are saved on create/edit/delete/undo and restored per symbol.
  const document={version:1,drawings:[{id:'line1',type:'trendline'}]};

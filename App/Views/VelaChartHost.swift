@@ -54,13 +54,13 @@ struct VelaChartHost: View {
     private var payload:VelaPayload {
         let dark=scheme == .dark
         let mode=ThemeAppearancePreferences.resolve(ThemePalette.storedMode,light:!dark)
-        let allowSecondary = !isReplay && isInteractive && scene == .active
+        let allowHistory = !isReplay && isInteractive && scene == .active
         let studies=settings.velaStudies(for:mode)
         return .init(symbol:symbol,timeframe:timeframe,bars:renderWindow,studies:studies,
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:candleAppearance.hollow,
             up:VelaColor.css(candleAppearance.up,dark:dark),
             down:VelaColor.css(candleAppearance.down,dark:dark),
-            background:VelaColor.css(chartBackground,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),secondaryHistory:allowSecondary,viewportProbe:viewportProbe,historyLimit:allowSecondary ? ChartHistoryBudget.interactiveLimit : 0,hostAttribution:true,drawingCommand:externalDrawingCommand ?? drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode,immersiveNavigation:immersiveControls != nil, paneWeights: immersiveControls == nil ? nil : VelaPanePreferences.load(studies), sourceRevision: isReplay ? nil : sourceRevision)
+            background:VelaColor.css(chartBackground,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),viewportProbe:viewportProbe,historyLimit:allowHistory ? ChartHistoryBudget.interactiveLimit : 0,hostAttribution:true,drawingCommand:externalDrawingCommand ?? drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode,immersiveNavigation:immersiveControls != nil, paneWeights: immersiveControls == nil ? nil : VelaPanePreferences.load(studies), sourceRevision: isReplay ? nil : sourceRevision)
     }
     var body:some View {
         VStack(spacing:0) {
@@ -340,7 +340,6 @@ struct VelaPayload:Codable,Equatable {
     var drawingToolbar:Bool = true
     var drawingPersistence:Bool = false
     var drawingDocument:String? = nil
-    var secondaryHistory:Bool = false
     var viewportProbe:Bool = false
     var historyLimit:Int = 0
     var hostAttribution:Bool = false
@@ -405,7 +404,6 @@ struct VelaSurface:UIViewRepresentable {
     }
     static func dismantleUIView(_ view:WKWebView,coordinator:Coordinator){
         coordinator.closed=true
-        coordinator.cancelSecondary()
         view.configuration.userContentController.removeScriptMessageHandler(forName:"qihuiVela")
         view.stopLoading()
     }
@@ -417,14 +415,6 @@ struct VelaSurface:UIViewRepresentable {
         var sent:VelaPayload?
         private var pageEpoch=UUID()
         private var retried=false
-        private var secondaryTasks:[Int:Task<Void,Never>]=[:]
-        private var secondaryStreams:[Int:Task<Void,Never>]=[:]
-        func cancelSecondary(){
-            for task in secondaryTasks.values{task.cancel()}
-            secondaryTasks.removeAll()
-            for task in secondaryStreams.values{task.cancel()}
-            secondaryStreams.removeAll()
-        }
         init(_ parent:VelaSurface){self.parent=parent}
         func flush(){
             guard ready,!closed,let web,sent != parent.payload else{return}
@@ -432,7 +422,6 @@ struct VelaSurface:UIViewRepresentable {
             let tail=sent.flatMap { snapshot.tailUpdate(after:$0) }
             let data=tail == nil ? (try? JSONEncoder().encode(snapshot)) : (try? JSONEncoder().encode(tail!))
             guard let data else{parent.onError("行情图表数据编码失败");return}
-            if let sent, sent.symbol != snapshot.symbol || sent.timeframe != snapshot.timeframe || !snapshot.secondaryHistory {cancelSecondary()}
             let body:String
             var args:[String:Any]=["json":String(decoding:data,as:UTF8.self)]
             if tail != nil {
@@ -464,16 +453,12 @@ struct VelaSurface:UIViewRepresentable {
             pageEpoch=UUID();sent=nil
             parent.onError(message)
             guard !retried,!closed else{return}
-            retried=true;ready=false;cancelSecondary();web?.reload()
-        }
-        private func replySecondary(_ id:Int,rows:[VelaBar],failed:Bool){
-            guard let data=try? JSONEncoder().encode(rows) else{return}
-            web?.evaluateJavaScript("window.qihuiSecondaryHistory(\(id),"+String(decoding:data,as:UTF8.self)+",\(failed))",completionHandler:nil)
+            retried=true;ready=false;web?.reload()
         }
         func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!){ready=true;flush()}
         func webView(_ webView:WKWebView,didFail navigation:WKNavigation!,withError error:Error){parent.onError(error.localizedDescription)}
         func webView(_ webView:WKWebView,didFailProvisionalNavigation navigation:WKNavigation!,withError error:Error){parent.onError(error.localizedDescription)}
-        func webViewWebContentProcessDidTerminate(_ webView:WKWebView){cancelSecondary();pageEpoch=UUID();ready=false;sent=nil;retried=false;webView.reload()}
+        func webViewWebContentProcessDidTerminate(_ webView:WKWebView){pageEpoch=UUID();ready=false;sent=nil;retried=false;webView.reload()}
         func webView(_ webView:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping(WKNavigationActionPolicy)->Void){
             if action.request.url?.isFileURL==true {decisionHandler(.allow);return}
             decisionHandler(.cancel)
@@ -513,70 +498,6 @@ struct VelaSurface:UIViewRepresentable {
                       let symbol=event["symbol"] as? String,symbol==parent.payload.symbol,
                       let document=event["document"] as? String else{return}
                 VelaDrawingStore.save(document,symbol:symbol)
-            case "secondarySubscribe":
-                guard let id=event["id"] as? Int,
-                      let symbol=event["symbol"] as? String,
-                      let timeframe=event["timeframe"] as? String,
-                      let period=VelaSecondaryHistory.period(timeframe),
-                      parent.payload.secondaryHistory,symbol==parent.payload.symbol,
-                      timeframe != parent.payload.timeframe,
-                      secondaryStreams.count<4,secondaryStreams[id]==nil else{return}
-                let mainTimeframe=parent.payload.timeframe
-                secondaryStreams[id]=Task { @MainActor [weak self] in
-                    var previous:[MarketBar]=[]
-                    var delay=1.0
-                    while !Task.isCancelled {
-                        do{
-                            try await MarketDataService.streamCandles(symbol:symbol,period:period,count:KlineStartupMerge.secondaryCount){[weak self] event in
-                                guard let self,!closed,!Task.isCancelled,secondaryStreams[id] != nil,
-                                      parent.payload.secondaryHistory,parent.payload.symbol==symbol,
-                                      parent.payload.timeframe==mainTimeframe,event.symbol==symbol,
-                                      let rows=KlineStreamWindow.resolve(full:event.bars,tail:event.bar,previous:previous,timestamp:{$0.time}) else{return}
-                                let prior=Dictionary(uniqueKeysWithValues:previous.map{($0.time,$0)})
-                                let tail=previous.last?.time
-                                let changed=tail == nil ? Array(rows.suffix(1)) : rows.filter{row in
-                                    if let before=prior[row.time]{return before != row}
-                                    return row.time > (tail ?? 0)
-                                }
-                                previous=rows;delay=1
-                                guard !changed.isEmpty,let data=try? JSONEncoder().encode(changed.map(VelaBar.init)) else{return}
-                                web?.evaluateJavaScript("window.qihuiSecondaryBars(\(id),"+String(decoding:data,as:UTF8.self)+")",completionHandler:nil)
-                            }
-                        }catch is CancellationError{return}
-                        catch{if Task.isCancelled{return}}
-                        do{try await Task.sleep(for:.seconds(delay))}catch{return}
-                        delay=min(30,delay*2)
-                    }
-                }
-            case "secondaryUnsubscribe":
-                if let id=event["id"] as? Int{secondaryStreams.removeValue(forKey:id)?.cancel()}
-            case "secondaryHistory":
-                guard let id=event["id"] as? Int else{return}
-                let symbol=event["symbol"] as? String ?? ""
-                let timeframe=event["timeframe"] as? String ?? ""
-                let period=VelaSecondaryHistory.period(timeframe)
-                let from=(event["from"] as? NSNumber)?.int64Value
-                let to=(event["to"] as? NSNumber)?.int64Value
-                let count=max(1,min(1200,event["count"] as? Int ?? 500))
-                guard parent.payload.secondaryHistory,symbol==parent.payload.symbol,
-                      let period,secondaryTasks.count<4,secondaryTasks[id]==nil,
-                      VelaSecondaryHistory.validRange(from:from,to:to) else{
-                    replySecondary(id,rows:[],failed:true);return
-                }
-                let mainTimeframe=parent.payload.timeframe
-                secondaryTasks[id]=Task { @MainActor [weak self] in
-                    guard let self,!closed else{return}
-                    defer{secondaryTasks.removeValue(forKey:id)}
-                    do{
-                        let bars=try await VelaSecondaryHistory.fetch(symbol:symbol,period:period,from:from,to:to,count:count)
-                        try Task.checkCancellation()
-                        guard !closed,parent.payload.secondaryHistory,parent.payload.symbol==symbol,
-                              parent.payload.timeframe==mainTimeframe else{return}
-                        replySecondary(id,rows:bars,failed:false)
-                    }catch{
-                        if !Task.isCancelled && !closed{replySecondary(id,rows:[],failed:true)}
-                    }
-                }
             case "history":
                 guard let id=event["id"] as? Int,let before=event["before"] as? NSNumber else{return}
                 guard parent.payload.historyLimit>0,parent.interactive else{
@@ -606,14 +527,13 @@ struct VelaSurface:UIViewRepresentable {
 struct VelaIndicatorPreview: View {
     let market:PineChartSnapshot
     let studies:[VelaStudy]
-    let allowSecondaryHistory:Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var scene
     private var candleAppearance=CandleAppearanceStyle()
     @State private var error:String?
     private var backgroundStyle=MarketBackgroundStyle()
-    init(market:PineChartSnapshot,studies:[VelaStudy],allowSecondaryHistory:Bool=false){
-        self.market=market;self.studies=studies;self.allowSecondaryHistory=allowSecondaryHistory
+    init(market:PineChartSnapshot,studies:[VelaStudy]){
+        self.market=market;self.studies=studies
     }
     private var timeframe:String {
         switch market.period {
@@ -625,12 +545,11 @@ struct VelaIndicatorPreview: View {
     }
     private var payload:VelaPayload {
         let dark=scheme == .dark
-        let secondary=allowSecondaryHistory && scene == .active
         return .init(symbol:market.symbol,timeframe:timeframe,bars:market.bars.map(VelaBar.init),
             studies:studies,tick:market.tick,multiplier:market.multiplier,dark:dark,hollow:candleAppearance.hollow,
             up:VelaColor.css(candleAppearance.up,dark:dark),
             down:VelaColor.css(candleAppearance.down,dark:dark),
-            background:VelaColor.css(backgroundStyle.chart,dark:dark),drawingToolbar:false,secondaryHistory:secondary,hostAttribution:true,downHollow:candleAppearance.downHollow)
+            background:VelaColor.css(backgroundStyle.chart,dark:dark),drawingToolbar:false,hostAttribution:true,downHollow:candleAppearance.downHollow)
     }
     var body:some View {
         VStack(spacing:4) {
@@ -669,55 +588,6 @@ private enum VelaDrawingStore {
     }
 }
 
-
-/// Read-only secondary-series transport. No client aggregation and no
-/// substitution of the primary timeframe. Historical replay is deliberately
-/// excluded so a request cannot leak present-day data into replay.
-private enum VelaSecondaryHistory {
-    static func period(_ timeframe:String)->Int? {
-        switch timeframe {
-        case "1":return 60
-        case "3":return 180
-        case "5":return 300
-        case "10":return 600
-        case "15":return 900
-        case "30":return 1800
-        case "60":return 3600
-        case "120":return 7200
-        case "D","1D":return 86400
-        case "W","1W":return 604800
-        case "M","1M":return 2592000
-        default:return nil
-        }
-    }
-    static func validRange(from:Int64?,to:Int64?)->Bool {
-        let maxTime:Int64=4_102_444_800_000
-        guard [from,to].compactMap({$0}).allSatisfy({$0>0 && $0<=maxTime}) else{return false}
-        return from==nil || to==nil || from!<=to!
-    }
-    static func fetch(symbol:String,period:Int,from:Int64?,to:Int64?,count:Int) async throws->[VelaBar] {
-        let now=Int64(Date().timeIntervalSince1970)
-        let upper=min(now,to.map{$0/1000} ?? now)
-        let lower=from.map{($0+999)/1000} ?? 0
-        var rows:[MarketBar]
-        if upper<now-Int64(period) {
-            rows=try await MarketDataService.fetchOlder(symbol:symbol,period:period,before:upper+1,count:min(300,max(5,count)),depth:8964)
-        }else{
-            rows=try await MarketDataService.fetch(symbol:symbol,period:period,count:min(500,max(5,count)),requirePeriod:true)
-        }
-        guard zip(rows,rows.dropFirst()).allSatisfy({$0.0.time<$0.1.time}) else{throw MarketDataError.invalidResponse}
-        for _ in 0..<4 {
-            try Task.checkCancellation()
-            let selected=rows.filter{$0.time>=lower && $0.time<=upper}
-            guard selected.count<count,let first=rows.first?.time,first>lower else{break}
-            let page=try await MarketDataService.fetchOlder(symbol:symbol,period:period,before:first,
-                count:min(300,max(5,count-selected.count)),depth:8964)
-            guard !page.isEmpty else{break}
-            rows=page+rows
-        }
-        return rows.filter{$0.time>=lower && $0.time<=upper}.suffix(count).map(VelaBar.init)
-    }
-}
 
 private enum VelaPanePreferences {
     private static func key(_ studies: [VelaStudy]) -> String {
