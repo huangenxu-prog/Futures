@@ -63,7 +63,7 @@ vm.runInContext(fs.readFileSync('ChartAssets/Vela/bridge.js','utf8'),ctx);
 const bar=(time,close)=>({time,open:3200,high:Math.max(3200,close),low:Math.min(3200,close),close,volume:100});
 const wait=()=>new Promise(r=>setImmediate(r));
 (async()=>{
- let p={symbol:'CZCE.MA701',timeframe:'15',secondaryHistory:true,bars:[bar(1700000000000,3200),bar(1700000900000,3201)],studies:[],tick:1,dark:true,up:'#ff0000',down:'#00ff00',background:'#111111',compactDetail:true};
+ let p={symbol:'CZCE.MA701',timeframe:'15',secondaryHistory:true,historyLimit:5000,bars:[bar(1700000000000,3200),bar(1700000900000,3201)],studies:[],tick:1,dark:true,up:'#ff0000',down:'#00ff00',background:'#111111',compactDetail:true};
  // Acknowledgement must wait for actual chart initialization.
  let release;
  readyGate=new Promise(resolve=>{release=resolve});
