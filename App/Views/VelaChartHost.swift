@@ -32,6 +32,9 @@ struct VelaChartHost: View {
     var candleAppearance=CandleAppearanceStyle()
     @State private var owner=UUID()
     @State private var window:[MarketBar]=[]
+    // Convert candles only when data changes, not when a quote, crosshair,
+    // menu or viewport-related SwiftUI update reevaluates the view body.
+    @State private var renderWindow:[VelaBar]=[]
     @State private var settings=ChartDisplaySettings.load()
     @State private var error:String?
     @State private var fetching=false
@@ -54,7 +57,7 @@ struct VelaChartHost: View {
         let studies=settings.velaStudies(for:mode).filter {
             period >= 86400 || allowSecondary || $0.id != ChartIndicatorKind.pivotPoints.rawValue
         }
-        return .init(symbol:symbol,timeframe:timeframe,bars:window.map(VelaBar.init),studies:studies,
+        return .init(symbol:symbol,timeframe:timeframe,bars:renderWindow,studies:studies,
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:candleAppearance.hollow,
             up:VelaColor.css(candleAppearance.up,dark:dark),
             down:VelaColor.css(candleAppearance.down,dark:dark),
@@ -63,7 +66,7 @@ struct VelaChartHost: View {
     var body:some View {
         VStack(spacing:0) {
             VelaSurface(payload:payload,interactive:isInteractive || isReplay,
-                onCrosshair:{selectedCandleTime=$0},onError:{error=$0},
+                onCrosshair:{if selectedCandleTime != $0 {selectedCandleTime=$0}},onError:{if error != $0 {error=$0}},
                 onHistory:{before,count in try await older(before:before,count:count)},
                 onSwipe:{direction in if isInteractive && !isReplay {onVerticalSwipe?(direction)}},
                 onApplied:{bar,ms in
@@ -108,10 +111,11 @@ struct VelaChartHost: View {
                 do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
                 guard !Task.isCancelled, let tail = window.last,
                       tail.volume < Int64.max else { continue }
-                window[window.count - 1] = MarketBar(time: tail.time, open: tail.open,
+                let changed = MarketBar(time: tail.time, open: tail.open,
                     high: tail.high, low: tail.low, close: tail.close,
                     preSettlement: tail.preSettlement, volume: tail.volume + 1,
                     openInterest: tail.openInterest, closeInterest: tail.closeInterest)
+                replaceTail(changed)
             }
         }
         #endif
@@ -125,11 +129,27 @@ struct VelaChartHost: View {
         }
     }
     @MainActor private func attach(){
-        feed.attach(key:feedKey,owner:owner,fallback:bars,receiveTail:{accept($0)}){_,incoming in accept(incoming)}
+        feed.attach(key:feedKey,owner:owner,fallback:bars,receiveTail:{acceptTail($0)}){_,incoming in accept(incoming)}
     }
     @MainActor private func accept(_ incoming:[MarketBar]){
         guard !incoming.isEmpty,zip(incoming,incoming.dropFirst()).allSatisfy({$0.0.time<$0.1.time}) else{return}
-        window=KLineWindow.update(window,incoming:incoming,limit:ChartHistoryBudget.interactiveLimit)
+        let next=KLineWindow.update(window,incoming:incoming,limit:ChartHistoryBudget.interactiveLimit)
+        guard next != window else {return}
+        window=next
+        renderWindow=next.map(VelaBar.init)
+    }
+    @MainActor private func acceptTail(_ incoming:[MarketBar]) {
+        // Only the authoritative same-timestamp delta path calls this.
+        // Historical corrections, initialization and rollover use accept.
+        guard let tail=incoming.last,tail.time==window.last?.time,
+              renderWindow.count==window.count,!renderWindow.isEmpty else {accept(incoming);return}
+        replaceTail(tail)
+    }
+    @MainActor private func replaceTail(_ tail:MarketBar) {
+        guard let prior=window.last,prior.time==tail.time,prior != tail,
+              renderWindow.count==window.count,!renderWindow.isEmpty else{return}
+        window[window.count-1]=tail
+        renderWindow[renderWindow.count-1]=VelaBar(tail)
     }
     @MainActor private func older(before:Int64,count:Int) async throws -> [VelaBar] {
         guard isInteractive,!isReplay,scene == .active,
@@ -147,6 +167,7 @@ struct VelaChartHost: View {
         let valid=Array(page.filter{$0.time<before}.suffix(min(requested,available)))
         guard !valid.isEmpty,zip(valid,valid.dropFirst()).allSatisfy({$0.0.time<$0.1.time}) else{throw MarketDataError.invalidResponse}
         window=valid+window
+        renderWindow=valid.map(VelaBar.init)+renderWindow
         DevicePerformanceCapture.shared.record("KLINE_HISTORY symbol=\(symbol) period=\(period) before=\(before) added=\(valid.count) total=\(window.count)")
         return valid.map(VelaBar.init)
     }
