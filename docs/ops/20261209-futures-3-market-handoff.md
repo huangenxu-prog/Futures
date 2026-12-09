@@ -15,7 +15,7 @@
 ## 自动化验收和接管入口
 
 - 最终服务端源码 Python 语法检查和本地回归 215 项通过。[网关 CI](https://github.com/huangenxu-prog/Futures/actions/runs/48316603910)及[K 线恢复 CI](https://github.com/huangenxu-prog/Futures/actions/runs/48316604076)通过。
-- JavaScript 语法、模拟桥接、原生源码清单均已检查。[上一笔 Swift 与验收用例提交的完整双浏览器 CI](https://github.com/huangenxu-prog/Futures/actions/runs/48315579218)通过。引入旧指标提前清理后的[完整双浏览器 CI](https://github.com/huangenxu-prog/Futures/actions/runs/48315867734)须以最终结果为准。该修复已通过两种浏览器的定向实际运行。
-- [Swift 模拟器编译及直接行情分发测试](https://github.com/huangenxu-prog/Futures/actions/runs/48315579175)跟踪最近一次 Swift 源码变化。当前 Runtime 的[详情页模拟器回归](https://github.com/huangenxu-prog/Futures/actions/runs/48315867842)受同分支[较早运行](https://github.com/huangenxu-prog/Futures/actions/runs/48311497429)串行占用，需等当前 Runtime 的完整结果。
+- JavaScript 语法、模拟桥接、原生源码清单均已检查。[上一笔 Swift 与验收用例提交的完整双浏览器 CI](https://github.com/huangenxu-prog/Futures/actions/runs/48315579218)通过。引入旧指标提前清理后的[完整双浏览器 CI](https://github.com/huangenxu-prog/Futures/actions/runs/48315867734)已通过 Chromium 和 WebKit。
+- [Swift 模拟器编译及直接行情分发测试](https://github.com/huangenxu-prog/Futures/actions/runs/48315579175)已通过。较早的[详情页模拟器回归](https://github.com/huangenxu-prog/Futures/actions/runs/48311497429)有五项失败。提交 `6de6a04027b85747520e990299020ae5c4bd24e0` 修复缩小手势速度方向。提交 `4bb7a6aba1e0e38dd4595e5e5a2ba447c51f76a6` 将两个交易测试改为验证原生返回入口，并在行情概览和龙虎榜测试中明确等待子页退出。两次修改均只涉及 UI 测试，原有导航及几何断言保留。最新[详情页模拟器回归](https://github.com/huangenxu-prog/Futures/actions/runs/48318554853)仍在等待[前序运行](https://github.com/huangenxu-prog/Futures/actions/runs/48315867842)释放分支并发组。
 - 离线验收通过后，通过 `.github/workflows/ios-device-ipa.yml` 的既有授权入口构建一次 unsigned IPA。交付记录须包含具体 Actions 运行、产物链接、内置提交 SHA 和 IPA 校验值。现阶段无最终 IPA 或下载入口。
 - 生产未部署。制品打包、只读预检、隔离联调与回滚指引见 [行情网关部署与回滚](20261209-market-acceptance-and-rollback.md)。真实天勤行情、真机验收和生产环境核对待用户配合。
