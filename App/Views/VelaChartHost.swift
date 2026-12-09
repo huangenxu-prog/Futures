@@ -36,6 +36,7 @@ struct VelaChartHost: View {
     // Convert candles only when data changes, not when a quote, crosshair,
     // menu or viewport-related SwiftUI update reevaluates the view body.
     @State private var renderWindow:[VelaBar]=[]
+    @State private var sourceRevision=UUID()
     @State private var settings=ChartDisplaySettings.load()
     @State private var error:String?
     @State private var testViewport=""
@@ -61,7 +62,7 @@ struct VelaChartHost: View {
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:candleAppearance.hollow,
             up:VelaColor.css(candleAppearance.up,dark:dark),
             down:VelaColor.css(candleAppearance.down,dark:dark),
-            background:VelaColor.css(chartBackground,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),secondaryHistory:allowSecondary,viewportProbe:viewportProbe,historyLimit:allowSecondary ? ChartHistoryBudget.interactiveLimit : 0,hostAttribution:true,drawingCommand:externalDrawingCommand ?? drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode,immersiveNavigation:immersiveControls != nil, paneWeights: immersiveControls == nil ? nil : VelaPanePreferences.load(studies))
+            background:VelaColor.css(chartBackground,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),secondaryHistory:allowSecondary,viewportProbe:viewportProbe,historyLimit:allowSecondary ? ChartHistoryBudget.interactiveLimit : 0,hostAttribution:true,drawingCommand:externalDrawingCommand ?? drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode,immersiveNavigation:immersiveControls != nil, paneWeights: immersiveControls == nil ? nil : VelaPanePreferences.load(studies), sourceRevision: isReplay ? nil : sourceRevision)
     }
     var body:some View {
         VStack(spacing:0) {
@@ -135,6 +136,9 @@ struct VelaChartHost: View {
         // transport baseline (replay retains its existing offline behavior).
         let next=isReplay ? KLineWindow.update(window,incoming:incoming,limit:ChartHistoryBudget.interactiveLimit) : incoming
         guard next != window else {return}
+        // The revision changes only on an authoritative full source frame.
+        // This also protects a coalesced WebKit update from skipping a correction.
+        sourceRevision=UUID()
         window=next
         renderWindow=next.map(VelaBar.init)
     }
@@ -348,13 +352,23 @@ struct VelaPayload:Codable,Equatable {
     var appearanceMode:String? = nil
     var immersiveNavigation:Bool = false
     var paneWeights:[Double]? = nil
+    // Transport identity, not an independently maintained historical series.
+    var sourceRevision:UUID? = nil
 
     // Only the forming candle changed; any settings or historical changes
     // must still travel through the full, authoritative snapshot path.
     func tailUpdate(after old: VelaPayload) -> VelaBar? {
         guard let bar = bars.last, let prior = old.bars.last, bar.time == prior.time,
-              bar != prior, bars.count == old.bars.count,
-              bars.dropLast().elementsEqual(old.bars.dropLast()) else { return nil }
+              bar != prior, bars.count == old.bars.count else { return nil }
+        // For live SDK frames, equality of the full-frame revision proves
+        // the prefix is unchanged, including when WebKit coalesces ticks.
+        // Preview/replay retain the existing explicit prefix comparison.
+        if let sourceRevision {
+            guard sourceRevision == old.sourceRevision else { return nil }
+        } else {
+            guard old.sourceRevision == nil,
+                  bars.dropLast().elementsEqual(old.bars.dropLast()) else { return nil }
+        }
         var a = self, b = old
         a.bars = []; b.bars = []
         return a == b ? bar : nil

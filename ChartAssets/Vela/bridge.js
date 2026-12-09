@@ -242,6 +242,7 @@ const provider={
     updateInterest(rows);
     // Historical and live segments are disjoint by the request boundary.
     // Re-read the current live tail after awaiting transport.
+    if(range.to!=null&&range.to<first)return selectBars(rows,range);
     return selectBars([...rows,...current.bars],range);
   },
   async getSymbolInfo(ticker){
@@ -646,7 +647,9 @@ window.qihuiAcceptTail=(identity,bar,id)=>{
       openInterestByTime=new Map(openInterestByTime);
       openInterestByTime.set(bar.time,value);
     }
-    current={...current,bars:[...current.bars.slice(0,-1),bar]};
+    // The input snapshot is a transport baseline only; Vela owns its
+    // canonical series. Do not rebuild the entire source array for a tick.
+    current.bars[current.bars.length-1]=bar;
     if(!equal(prior,bar))for(const callback of subscribers)callback(bar);
     for(const refresh of oiRefresh)refresh();
     post('applied',{id,ok:true});

@@ -341,10 +341,6 @@ private struct InstrumentDetailPage: View {
     @State private var showPeriodOrder = false
     @State private var rawBars: [MarketBar] = []
     @State private var liveKlineReady = false
-    private var chartCacheKey: String? {
-        guard let delivery = chartDelivery, !delivery.isEmpty, chartSymbol != instrument.id else { return nil }
-        return MarketDataService.configuredHost + "/" + chartKey
-    }
     @State private var chartFeed = DirectChartFeed<[MarketBar]>()
     @State private var liveQuote: MarketDataService.MainContract?
     @State private var selectedCandleTime: Int64? = nil
@@ -482,15 +478,13 @@ private struct InstrumentDetailPage: View {
         }
         .task(id: chartKey + (scenePhase == .active ? "/foreground" : "/paused") + (isActive ? "/live" : "/inactive")) {
             guard !Task.isCancelled else { return }
-            // Apple's memory cache may paint completed historical candles
-            // immediately. A fresh SDK full frame is still required before
-            // any data is treated as live; cached bars cannot seed a delta.
+            // Start from the SDK source. No separate iOS historical preview
+            // cache: Vela alone owns the displayed historical series.
             let run = UUID()
             streamRun = run
             displayedKey = chartKey
             liveKlineReady = false
-            let preview = chartCacheKey.flatMap { CompletedKlineCache.shared.preview(key: $0) } ?? []
-            rawBars = isActive && scenePhase == .active ? preview : []
+            rawBars = []
             chartFeed.publish(key: chartKey, snapshot: rawBars)
             selectedCandleTime = nil
             loadError = nil
@@ -602,21 +596,26 @@ private struct InstrumentDetailPage: View {
         guard event.symbol == chartSymbol, displayedKey == chartKey else { return false }
         let applyStarted = ProcessInfo.processInfo.systemUptime
         guard liveKlineReady || event.bars != nil else { return false }
-        let prior = liveKlineReady ? rawBars : []
-        guard let updated=KlineStreamWindow.resolve(full:event.bars,tail:event.bar,previous:prior,timestamp:{$0.time}) else {
-            DevicePerformanceCapture.shared.record("KLINE_REJECT symbol=\(event.symbol) period=\(periodSeconds) full=\(event.bars?.count ?? 0) delta=\(event.bar?.time ?? 0) previous=\(rawBars.last?.time ?? 0)")
-            return false
-        }
-        let changed = rawBars != updated
+        // MarketDataService has already validated source identity, fields and
+        // order. Keep only its transport snapshot, never a chart history.
+        if let rows = event.bars, event.bar == nil {
+            guard !rows.isEmpty,
+                  !liveKlineReady || (rawBars.last.map { rows.last!.time >= $0.time } ?? true) else { return false }
+            if rawBars != rows {
+                rawBars = rows
+                chartFeed.publish(key: chartKey, snapshot: rows)
+            }
+        } else if let bar = event.bar, event.bars == nil,
+                  let prior = rawBars.last, prior.time == bar.time {
+            // Explicit SDK delta: no reconstruction or validation of the
+            // unchanged window. The unchanged prefix is a wire contract.
+            if prior != bar {
+                rawBars[rawBars.count - 1] = bar
+                chartFeed.publish(key: chartKey, snapshot: rawBars, tailOnly: true)
+            }
+        } else { return false }
         liveKlineReady = true
-        if event.bars != nil, let cacheKey = chartCacheKey {
-            CompletedKlineCache.shared.store(key: cacheKey, authoritative: updated)
-        }
-        if changed {
-            rawBars = updated
-            chartFeed.publish(key: chartKey, snapshot: updated, tailOnly: event.bar != nil)
-        }
-        KlineDiagnostics.record(event, period: periodSeconds, newest: updated.last, started: applyStarted)
+        KlineDiagnostics.record(event, period: periodSeconds, newest: rawBars.last, started: applyStarted)
         recordQuoteKlineDifference(source:"candle")
         loadError = nil
         loading = false

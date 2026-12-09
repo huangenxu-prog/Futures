@@ -1,0 +1,11 @@
+# Vela source-direct transport — 2026-12-09
+
+Owner instruction: SDK supplies authoritative market data, Vela alone manages the chart history, cache, merge, update and renderer. No secondary chart data engine. No changes to trading, market gateway, user interface, indicator calculation or source values in this transport batch.
+
+Changes:
+- Remove the live detail's separate completed-candle preview cache from the running path. A fresh source snapshot is required to mount the chart; the old helper remains unused by the live detail.
+- Main SSE full frames are accepted as source snapshots; explicit same-time deltas replace only their source tail, not reconstruct or revalidate the entire window. Keep source identity, field checks, time ordering, initial full-frame guard and stale-tail guard.
+- Mark each accepted full source snapshot with a revision. Only same-revision acknowledged WebKit updates can use the direct tail path; no full prefix comparison on this path. Preview/replay retain the existing comparison. JS forwards the authoritative delta through the official Vela subscription and updates only the transport baseline tail.
+- Historical-only provider requests return the source page directly; requests overlapping the latest source window still adapt inclusive/exclusive boundaries. Vela's official MultiProviderFeed, BarStore and orchestrator remain the canonical chart series and pagination manager.
+
+Limits: the full snapshot wire protocol, source-baseline replay (including bridge recovery and formula previews), conversion from seconds to milliseconds, mapping of OPI, historical request boundaries, and necessary event delivery remain. This is a staged simplification, not a direct TqSdk-to-WebKit socket or a claim that all transport snapshots are removed. Cross-period transport and chart lifecycle are unchanged; current per-chart cache is not persistent across chart destruction, so dropping the separate Swift preview may increase first-screen waiting when a fresh SDK frame is delayed. No measured device performance result. No server deployment or real order tests. Indicator routing policy recorded separately, not implemented by this batch. No build requested by this commit.
