@@ -188,6 +188,41 @@ def test_archive_writer_reports_unsaved_rows_on_shutdown(caplog):
     asyncio.run(scenario())
 
 
+def test_market_timings_bounded_and_multisymbol_replay():
+    import time
+    from market import MarketTimings
+
+    async def run():
+        keys = tuple(("SHFE.ag" + str(i), 60) for i in range(64))
+        store = Snapshots(keys)
+        expected = {}
+        for key in keys:
+            expected[key] = tuple(bar(i) for i in range(1, 201))
+            store.publish(key, expected[key], 0.001, time.monotonic())
+        for tick in range(100):
+            for key in keys:
+                prior = expected[key]
+                changed = dict(prior[-1], close=1.0 + tick / 100)
+                expected[key] = prior[:-1] + (changed,)
+                event = store.events[key]
+                store.publish(key, expected[key], 0.002, time.monotonic())
+                assert event.is_set()
+        assert store.rows == expected
+        timing = store.timings.health()
+        assert timing["sdk_convert"]["count"] == 6464
+        assert timing["sdk_convert"]["sample_count"] == 2048
+        assert timing["sdk_convert"]["p95_ms"] == 2.0
+        assert timing["sdk_to_asgi"]["count"] == 6464
+        assert timing["first_ready"]["count"] == 64
+        assert timing["sse_prepare"]["p95_ms"] is None
+        metrics = MarketTimings()
+        for n in range(1, 101):
+            metrics.observe("sse_prepare", n / 1000)
+        assert metrics.health()["sse_prepare"]["p95_ms"] == 95.0
+
+    asyncio.run(run())
+
+
 def test_snapshot_isolation():
     async def run():
         store = Snapshots((KEY, OTHER))

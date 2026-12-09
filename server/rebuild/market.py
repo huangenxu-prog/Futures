@@ -14,6 +14,7 @@ import re
 import sqlite3
 import threading
 import time
+from collections import deque
 from contextlib import asynccontextmanager, closing
 from dataclasses import dataclass
 from pathlib import Path
@@ -316,6 +317,33 @@ def minute_averages(serial):
     minute = (frame.datetime.astype("int64") // 60_000_000_000) * 60
     return {int(ts): float(value) for ts, value in frame.groupby(minute, sort=False).average.last().items()}
 
+class MarketTimings:
+    """Bounded, process-local stage timings; no per-symbol label growth.
+
+    All observations and summaries run on the ASGI loop. Durations use
+    monotonic clocks shared by the SDK and ASGI threads in this process.
+    """
+    def __init__(self):
+        self.samples = {name: deque(maxlen=2048) for name in
+                        ("sdk_convert", "sdk_to_asgi", "first_ready", "sse_prepare")}
+        self.counts = dict.fromkeys(self.samples, 0)
+
+    def observe(self, name, seconds):
+        self.samples[name].append(max(0.0, seconds) * 1000)
+        self.counts[name] += 1
+
+    def health(self):
+        result = {}
+        for name, samples in self.samples.items():
+            values = sorted(samples)
+            n = len(values)
+            result[name] = dict(count=self.counts[name], sample_count=n,
+                                p50_ms=round(values[(n-1)//2], 3) if n else None,
+                                p95_ms=round(values[math.ceil(n*.95)-1], 3) if n else None,
+                                max_ms=round(values[-1], 3) if n else None)
+        return result
+
+
 class Snapshots:
     """Small API adapter: all access takes place on the ASGI event loop."""
     def __init__(self, keys):
@@ -328,6 +356,7 @@ class Snapshots:
         self.pending_since = {key: time.monotonic() for key in keys}
         self.phases = {key: 'queued' for key in keys}
         self.sessions = 0
+        self.timings = MarketTimings()
 
     def add(self, key):
         if key not in self.keys:
@@ -349,7 +378,11 @@ class Snapshots:
                 for key in sorted(self.keys-self.rows.keys(),
                                   key=lambda k:self.pending_since.get(k,now))[:30]]
 
-    def publish(self, key, bars):
+    def publish(self, key, bars, convert_seconds=None, queued_at=None):
+        if convert_seconds is not None:
+            self.timings.observe("sdk_convert", convert_seconds)
+        if queued_at is not None:
+            self.timings.observe("sdk_to_asgi", time.monotonic() - queued_at)
         previous = self.last_time.get(key)
         if previous is not None and bars and bars[-1]["time"] < previous:
             bars = ()
@@ -361,7 +394,9 @@ class Snapshots:
         self.rows[key] = bars
         self.last_time[key] = bars[-1]["time"]
         self.errors.pop(key, None)
-        self.pending_since.pop(key,None)
+        pending = self.pending_since.pop(key, None)
+        if pending is not None:
+            self.timings.observe("first_ready", time.monotonic() - pending)
         self.phases.pop(key,None)
         self.notify(key)
 
@@ -478,9 +513,11 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                             send(store.mark,key,"serial_not_ready")
                             return
                         previous_rows = window.rows
+                        started = time.monotonic()
                         bars = window.update(serial)
                         if not bars or bars is not previous_rows:
-                            send(store.publish, key, bars)
+                            converted = time.monotonic()
+                            send(store.publish, key, bars, converted - started, converted)
                         if bars:
                             recovery.reset()
                         else:
@@ -823,6 +860,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
                 "pending": store.pending_detail(), "startup_wait_seconds": live_wait,
                 "live_depth": config.live_depth},
                 "archive_writer": archive_writer.health(),
+                "market_timings": store.timings.health(),
                 "quote_feed": {"products": len(board.rows), "expected_products": len(board.products)},
                 "catalog": {"products": len(catalog.products), "contracts": len(catalog.contracts),
                             "exact_quotes": len(catalog.quotes), "error": catalog.error}}
@@ -1159,6 +1197,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
             rows = store.rows.get(key)
             if not rows:
                 return
+            prepare_started = time.monotonic()
             current = rows[-count:]
             data = payload(symbol, period, current)
             if period == 60:
@@ -1174,12 +1213,13 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
                 if (delta and not intraday and last is not None
                         and len(current) == len(last["bars"])
                         and current[-1]["time"] == last["bars"][-1]["time"]
-                        and all(a == b for a, b in zip(current[:-1], last["bars"][:-1]))
+                        and current[:-1] == tuple(last["bars"][:-1])
                         and current[-1] != last["bars"][-1]
                         and {k:v for k,v in data.items() if k!="bars"} ==
                             {k:v for k,v in last.items() if k!="bars"}):
                     wire = {k:v for k,v in data.items() if k!="bars"}
                     wire["bar"] = current[-1]
+                store.timings.observe("sse_prepare", time.monotonic() - prepare_started)
                 yield ServerSentEvent(data=wire)
                 last = data
             await event.wait()
