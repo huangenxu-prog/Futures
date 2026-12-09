@@ -13,6 +13,8 @@ enum MovingAverageType: String, Codable, CaseIterable, Identifiable, Sendable {
     case dma = "DMA"
     case wilder = "WILDER"
 
+    // Keep retired enum values decodable for old preference backups only.
+    static var allCases: [Self] { [.sma,.ema,.wma,.ema2,.hma,.dema,.tema,.wilder] }
     var id: String { rawValue }
     var title: String {
         switch self {

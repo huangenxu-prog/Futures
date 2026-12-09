@@ -5,129 +5,29 @@ const post=(type,extra={})=>window.webkit.messageHandlers.qihuiVela.postMessage(
 let current=null,chart=null,subscribers=new Set(),studies=new Map(),sequence=0,history=new Map();
 let generation=0,lastDrawingCommand=null,drawingEditOwner=null;
 let initialStudyOwner=null;
-let openInterestByTime=new Map();
-const oiRefresh=new Set();
-function updateInterest(rows){
-  // Supplemental exchange field only. Vela owns the OHLCV series.
-  const value=b=>Number.isFinite(b.closeInterest)&&b.closeInterest>=0?b.closeInterest:null;
-  if(rows.every(b=>openInterestByTime.has(b.time)&&openInterestByTime.get(b.time)===value(b)))return;
-  const next=new Map(openInterestByTime);
-  for(const b of rows)next.set(b.time,value(b));
-  if(next.size>5000){
-    for(const time of [...next.keys()].sort((a,b)=>a-b).slice(0,next.size-5000))next.delete(time);
+let pineLoad=null;
+const pineOwners=new WeakSet();
+function loadPineAddon(){
+  if(typeof VelaPinets!=='undefined')return Promise.resolve();
+  if(!pineLoad){
+    pineLoad=new Promise((resolve,reject)=>{
+      const script=document.createElement('script');
+      script.src='vela-pinets.global.min.js';
+      script.onload=()=>resolve();
+      script.onerror=()=>{script.remove();reject(new Error('PineTS 加载失败'))};
+      document.head.appendChild(script);
+    }).catch(error=>{pineLoad=null;throw error});
   }
-  openInterestByTime=next;
+  return pineLoad;
 }
-// OPI is an unmodified market field, not a numerical approximation or a
-// second renderer. Use Vela's documented native indicator registration;
-// the core owns the pane, legend, axis, updates and all painting.
-Vela.registerNativeIndicator({
-  type:'qihui.opi',title:'OPI',shortTitle:'OPI',paneHint:'new',overlay:false,
-  inputsSchema:()=>[],defaultInputs:()=>({}),create:()=>{
-    let ctx=null,lastEmittedInterest=null;
-    const compute=()=>{
-      if(!ctx)return;
-      ctx.emit({series:[{
-        id:Vela.stableSeriesId({instanceId:ctx.id,kind:'line',title:'OPI',ordinal:0}),
-        title:'OPI',paneId:'',kind:'line',
-        points:ctx.bars().map(b=>({time:b.time,value:openInterestByTime.get(b.time)??null})),
-        style:{color:'#F18B31',width:1.5,lineStyle:'solid'}
-      }]});
-      lastEmittedInterest=openInterestByTime;
-    };
-    // Live onBars is synchronous in the pinned Vela. Keep the existing
-    // fallback for interest-only/closed-bar corrections; skip it when the
-    // native callback already emitted this snapshot. No new data cache.
-    const refresh=()=>{if(lastEmittedInterest!==openInterestByTime)compute()};
-    return {start:c=>{ctx=c;oiRefresh.add(refresh);compute()},onBars:compute,
-      onViewport(){},setInputs:compute,suspend:()=>oiRefresh.delete(refresh),
-      resume:()=>{oiRefresh.add(refresh);compute()},stop:()=>{oiRefresh.delete(refresh);ctx=null;lastEmittedInterest=null}};
-  }
-});
+function ensurePine(owner){
+  if(pineOwners.has(owner))return true;
+  if(typeof VelaPinets==='undefined')return false;
+  owner.registerEngine('pine',new VelaPinets.PineWorkerEngine());
+  pineOwners.add(owner);return true;
+}
 const tf=x=>({D:'1D',W:'1W',M:'1M','1d':'1D','1w':'1W','1h':'60','2h':'120'}[x]||(/^\d+m$/.test(x)?String(x).slice(0,-1):String(x)));
 const allowedTimeframes=new Set(['1','3','5','10','15','30','60','120','1D','1W','1M']);
-// Vela's stock calendar pivot is UTC-based. The small adapter below uses
-// only authoritative SDK bar opens and completed prior OHLC. It registers
-// through Vela's documented native indicator/data ports, not a new renderer
-// or market connection. In particular, Friday evening -> Monday is one
-// daily bar if that is what the SDK actually supplies.
-const pivotColors={pivotColor:'#FDD835',resistanceColor:'#FF5B5B',supportColor:'#23C6C8'};
-Vela.registerNativeIndicator({
-  type:'qihui.pivot',title:'Pivot Points',shortTitle:'Pivots',paneHint:'price',overlay:true,
-  inputsSchema:()=>Object.entries(pivotColors).map(([key,defval])=>({key,title:key,type:'color',defval})),
-  defaultInputs:()=>({...pivotColors}),
-  create:()=>{
-    let ctx=null,inputs={},daily=[],active=false,epoch=0,pending=false,requestedFirst=Infinity,off=null,liveRow=null;
-    const intraday=()=>!['1D','1W','1M'].includes(tf(ctx.timeframe));
-    const acceptRows=rows=>{
-      const all=new Map(daily.map(b=>[b.time,b]));
-      for(const b of rows){
-        if(['time','open','high','low','close'].every(k=>Number.isFinite(b[k]))&&b.high>=b.low)all.set(b.time,b);
-      }
-      if(liveRow)all.set(liveRow.time,liveRow);
-      daily=[...all.values()].sort((a,b)=>a.time-b.time).slice(-1200);
-    };
-    const compute=()=>{
-      if(!ctx||!active)return;
-      const bars=ctx.bars(),minute=intraday(),source=minute?daily:bars;
-      const names=['P','R1','R2','R3','S1','S2','S3'];
-      const points=names.map(()=>[]);
-      let j=-1;
-      for(let i=0;i<bars.length;i++){
-        const b=bars[i];
-        if(minute){while(j+1<source.length&&source[j+1].time<=b.time)j++}
-        else j=i;
-        const prior=j>0?source[j-1]:null;
-        let values=Array(7).fill(null);
-        if(prior){
-          const {high:h,low:l,close:c}=prior,p=(h+l+c)/3;
-          values=[p,2*p-l,p+h-l,h+2*(p-l),2*p-h,p-h+l,l-2*(h-p)];
-        }
-        for(let k=0;k<names.length;k++)points[k].push({time:b.time,value:Number.isFinite(values[k])?values[k]:null});
-      }
-      ctx.emit({series:names.map((title,k)=>({
-        id:Vela.stableSeriesId({instanceId:ctx.id,kind:'step',title,ordinal:k}),title,paneId:'',kind:'step',
-        points:points[k],style:{color:inputs[k===0?'pivotColor':k<4?'resistanceColor':'supportColor']||pivotColors[k===0?'pivotColor':k<4?'resistanceColor':'supportColor'],width:k===0?2:1,lineStyle:'solid'}
-      }))});
-    };
-    const fetchDays=async()=>{
-      if(!active||!ctx||!intraday()||pending)return;
-      const bars=ctx.bars(),first=bars[0]?.time,last=bars.at(-1)?.time;
-      if(!Number.isFinite(first)||!Number.isFinite(last)||first>=requestedFirst)return;
-      requestedFirst=first;pending=true;
-      const token=epoch,day=86400000,from=Math.max(1,first-35*day);
-      ctx.setStatus('loading');
-      try{
-        if(!ctx.fetchSeries)throw new Error('日线行情接口不可用');
-        const rows=await ctx.fetchSeries(ctx.symbol,'1D',{from,to:last,limit:Math.min(1200,Math.max(5,Math.ceil((last-from)/day)+2))});
-        if(!active||token!==epoch)return;
-        acceptRows(rows);compute();
-        ctx.setStatus(ctx.live?'live':'idle');
-      }catch(e){
-        if(active&&token===epoch){ctx.setStatus('idle');post('error',{message:'Pivot Points：'+String(e?.message||e)})}
-      }finally{
-        if(active&&token===epoch){pending=false;void fetchDays()}
-      }
-    };
-    const resume=()=>{
-      if(!ctx||active)return;
-      active=true;epoch++;requestedFirst=Infinity;
-      if(intraday()){
-        off=ctx.subscribeSeries?.(ctx.symbol,'1D',b=>{
-          if(!active)return;
-          liveRow=b;acceptRows([b]);compute();
-        })||null;
-      }
-      compute();void fetchDays();
-    };
-    const suspend=()=>{
-      active=false;epoch++;pending=false;off?.();off=null;daily=[];liveRow=null;requestedFirst=Infinity;
-    };
-    return {start:(c,i)=>{ctx=c;inputs=i||{};resume()},onBars:()=>{compute();void fetchDays()},onViewport(){},
-      setInputs:i=>{inputs=i||{};compute()},suspend,resume,stop:()=>{suspend();ctx=null}};
-  }
-});
-
 const secondary=new Map(),secondaryFlights=new Map();
 const liveSecondary=new Map(),liveByID=new Map();
 function startSecondaryStream(entry){
@@ -239,7 +139,6 @@ const provider={
     if(epoch!==generation||!belongs(ticker,timeframe))throw new Error('历史请求已失效：合约或周期已切换');
     if(!Array.isArray(rows)||rows.some((b,i)=>!Number.isFinite(b.time)||b.time>=before||(i>0&&rows[i-1].time>=b.time)))
       throw new Error('历史行情时间序列无效');
-    updateInterest(rows);
     // Historical and live segments are disjoint by the request boundary.
     // Re-read the current live tail after awaiting transport.
     if(range.to!=null&&range.to<first)return selectBars(rows,range);
@@ -359,13 +258,25 @@ function syncStudies(list){
     const n=next.get(id);
     if(!n||studyKey(n)!==old.key){old.handle.remove();studies.delete(id)}
   }
+  const owner=chart;
+  const wantsPine=list.some(s=>!s.nativeType);
+  const readyPine=!wantsPine||ensurePine(owner);
+  if(!readyPine){
+    void loadPineAddon().then(()=>{
+      if(chart===owner&&current?.studies.some(s=>!s.nativeType)){
+        syncStudies(current.studies);restorePaneWeights(owner,current.paneWeights);
+      }
+    }).catch(e=>{if(chart===owner)post('error',{message:String(e?.message||e)})});
+  }
   for(const s of list){
-    if(studies.has(s.id))continue;
+    if(studies.has(s.id)||(!s.nativeType&&!readyPine))continue;
     try{
       const handle=s.nativeType
         ?chart.addNativeIndicator(s.nativeType,s.inputJSON?{inputs:JSON.parse(s.inputJSON)}:undefined)
         :chart.addIndicator(s.source,{id:s.id,title:s.title,overlay:s.placement!=='pane',
           ...(s.placement==='pane'?{pane:'new'}:{}),...(s.inputJSON?{inputs:JSON.parse(s.inputJSON)}:{})});
+      // The official volume layer may already have auto-mounted.
+      if(s.nativeType==='volume'&&s.inputJSON)handle.setInputs(JSON.parse(s.inputJSON));
       studies.set(s.id,{key:studyKey(s),handle});
       handle.on('error',({error})=>post('error',{message:s.title+'：'+String(error?.message||error)}));
     }catch(e){post('error',{message:s.title+'：'+String(e)})}
@@ -505,7 +416,6 @@ async function build(p,restoreRange=null,restoreDrawings=null){
     if(chart!==studyOwner||initialStudyOwner!==studyOwner)return;
     initialStudyOwner=null;
     try{
-      studyOwner.registerEngine('pine',new VelaPinets.PineWorkerEngine());
       syncStudies(current.studies);
       restorePaneWeights(studyOwner,current.paneWeights);
     }catch(e){post('error',{message:'指标初始化：'+String(e?.message||e)})}
@@ -584,14 +494,12 @@ async function apply(p){
     generation++;
     cancelSecondary();
     stopSecondaryStreams(true);
-    if(changed)openInterestByTime=new Map();
     if(chart){chart.destroy();chart=null}
     subscribers.clear();studies.clear();
   }
   if(old?.secondaryHistory&&!p.secondaryHistory){cancelSecondary();stopSecondaryStreams(false)}
   current=p;
   if(p.secondaryHistory&&!old?.secondaryHistory)for(const entry of liveSecondary.values())startSecondaryStream(entry);
-  updateInterest(p.bars);
   if(!p.bars.length)return;
   if(!chart||changed||metadataChanged){await build(p,restoreRange,restoreDrawings);return}
   // Ordinary live updates retain the timestamp prefix. Avoid allocating a
@@ -609,9 +517,6 @@ async function apply(p){
       for(const callback of subscribers)callback(b);
     }
   }
-  // A correction may affect only open interest; OHLCV deduplication in
-  // Vela must not prevent this field from repainting.
-  for(const refresh of oiRefresh)refresh();
   if(old.dark!==p.dark||old.hollow!==p.hollow||old.downHollow!==p.downHollow||old.up!==p.up||old.down!==p.down||old.background!==p.background||old.appearanceMode!==p.appearanceMode||old.compactDetail!==p.compactDetail)settings(p);
   if(initialStudyOwner!==chart&&studyListKey(old.studies)!==studyListKey(p.studies)){
     syncStudies(p.studies);restorePaneWeights(chart,p.paneWeights);
@@ -642,16 +547,10 @@ window.qihuiAcceptTail=(identity,bar,id)=>{
     if(!chart||!current||identity[0]!==current.symbol||identity[1]!==current.timeframe||
        !bar||bar.time!==current.bars.at(-1)?.time)throw new Error('K线增量基准失效');
     const prior=current.bars.at(-1);
-    const value=Number.isFinite(bar.closeInterest)&&bar.closeInterest>=0?bar.closeInterest:null;
-    if(openInterestByTime.get(bar.time)!==value){
-      openInterestByTime=new Map(openInterestByTime);
-      openInterestByTime.set(bar.time,value);
-    }
     // The input snapshot is a transport baseline only; Vela owns its
     // canonical series. Do not rebuild the entire source array for a tick.
     current.bars[current.bars.length-1]=bar;
     if(!equal(prior,bar))for(const callback of subscribers)callback(bar);
-    for(const refresh of oiRefresh)refresh();
     post('applied',{id,ok:true});
   }catch(e){post('applied',{id,ok:false,message:String(e?.message||e)})}
   return true;

@@ -4,6 +4,8 @@ enum ChartIndicatorKind: String, Codable, CaseIterable, Hashable, Identifiable {
     case sma, emaFast, emaSlow, wma, boll, volume, macd, rsi, kdj, atr, sar, opi
     case pivotPoints, vpvr, adx, roc
     var id: String { rawValue }
+    // Legacy enum values decode old preferences only; never enter the live catalog.
+    static var allCases: [Self] { [.sma,.emaFast,.emaSlow,.wma,.boll,.volume,.macd,.rsi,.atr,.sar,.pivotPoints,.vpvr,.adx,.roc] }
     static var available: [Self] { allCases }
 
     var title: String {
@@ -193,6 +195,12 @@ struct ChartDisplaySettings: Codable, Equatable {
 
     func withoutLegacyFormulas() -> Self {
         var copy=self
+        copy.enabled.formIntersection(Set(ChartIndicatorKind.available))
+        copy.toolbarKinds.formIntersection(Set(ChartIndicatorKind.available))
+        let allowedAverages=Set(MovingAverageType.allCases)
+        copy.activeAverages.formIntersection(allowedAverages)
+        copy.toolbarAverages.formIntersection(allowedAverages)
+        copy.additionalAverages.removeAll { !allowedAverages.contains($0.type) }
         copy.formulas.removeAll { $0.pine != true }
         copy.toolbarFormulas.formIntersection(Set(copy.formulas.map(\.id)))
         return copy
@@ -232,8 +240,8 @@ struct ChartDisplaySettings: Codable, Equatable {
             && bollMultiplier.isFinite && bollMultiplier >= 0.1 && bollMultiplier <= 10
     }
 
-    static let mainKinds: [ChartIndicatorKind] = [.boll,.sar,.pivotPoints,.vpvr]
-    static let subKinds: [ChartIndicatorKind] = [.macd,.rsi,.kdj,.atr,.volume,.opi,.adx,.roc]
+    static let mainKinds: [ChartIndicatorKind] = [.boll,.sar,.pivotPoints,.vpvr,.volume]
+    static let subKinds: [ChartIndicatorKind] = [.macd,.rsi,.atr,.adx,.roc]
     mutating func setToolbarKind(_ kind:ChartIndicatorKind,_ visible:Bool) {
         if visible { toolbarKinds.insert(kind) } else { toolbarKinds.remove(kind); enabled.remove(kind) }
     }

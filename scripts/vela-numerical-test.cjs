@@ -11,26 +11,6 @@ const bars=Array.from({length:240},(_,i)=>{
   const open=close+Math.sin(i/3)*.7;
   return {time:1700000000000+i*900000,open,close,high:Math.max(open,close)+1.1,low:Math.min(open,close)-.9,volume:100+i%17};
 });
-const close=bars.map(b=>b.close);
-const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
-const rolling=(a,n,fn)=>a.map((_,i)=>i<n-1||a.slice(i-n+1,i+1).some(x=>x==null)?null:fn(a.slice(i-n+1,i+1)));
-const sma=(a,n)=>rolling(a,n,mean);
-const wma=(a,n)=>rolling(a,n,x=>x.reduce((v,e,i)=>v+e*(i+1),0)/(n*(n+1)/2));
-const ema=(a,n)=>{let last=null;return a.map(x=>x==null?null:(last=last==null?x:last+(x-last)*2/(n+1)))};
-const hma=(a,n)=>{const fast=wma(a,Math.floor(n/2)),slow=wma(a,n);return wma(a.map((_,i)=>fast[i]==null||slow[i]==null?null:2*fast[i]-slow[i]),Math.floor(Math.sqrt(n)))};
-const diff=ema(close,12).map((x,i)=>x-ema(close,26)[i]);
-const dea=ema(diff,9);
-const middle=sma(close,20),dev=rolling(close,20,a=>Math.sqrt(mean(a.map(x=>(x-mean(a))**2))));
-let k=50,d=50;const ks=[],ds=[],js=[];
-for(let i=0;i<bars.length;i++){
-  if(i<8){ks.push(null);ds.push(null);js.push(null);continue}
-  const range=bars.slice(i-8,i+1),h=Math.max(...range.map(b=>b.high)),l=Math.min(...range.map(b=>b.low));
-  const r=h===l?50:100*(bars[i].close-l)/(h-l);k+=(r-k)/3;d+=(k-d)/3;
-  ks.push(k);ds.push(d);js.push(3*k-2*d);
-}
-const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)],HMA20:[hma(close,20)],
-  MACD:[diff,dea,diff.map((x,i)=>2*(x-dea[i]))],
-  BOLL:[middle,middle.map((x,i)=>x==null?null:x+2*dev[i]),middle.map((x,i)=>x==null?null:x-2*dev[i])],KDJ:[ks,ds,js]};
 (async()=>{
   const browser=await browsers[browserName].launch({headless:true});
   console.log('VELA_TEST_BROWSER',browserName);
@@ -53,7 +33,7 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
       const owner=chart,delay=ms=>new Promise(r=>setTimeout(r,ms));
       const original=bars.at(-1), delta={...original,volume:original.volume+1,closeInterest:123};
       window.qihuiAcceptTail([p.symbol,p.timeframe],delta,"tail-probe");
-      if(chart!==owner||current.bars.at(-1).volume!==delta.volume||openInterestByTime.get(delta.time)!==123||!window.nativeEvents.some(e=>e.id==="tail-probe"&&e.ok))throw new Error("tail bridge did not apply");
+      if(chart!==owner||current.bars.at(-1).volume!==delta.volume||!window.nativeEvents.some(e=>e.id==="tail-probe"&&e.ok))throw new Error("tail bridge did not apply");
       window.qihuiAcceptTail(["wrong",p.timeframe],delta,"bad-tail-probe");
       if(!window.nativeEvents.some(e=>e.id==="bad-tail-probe"&&!e.ok))throw new Error("tail identity not fenced");
       await window.qihuiUpdate({...p,bars:[...bars.slice(0,-1),original]});
@@ -372,7 +352,7 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
       const result=[];
       for(const active of [[],[wma],[macd],[wma,macd]]){
         p={...p,studies:active};await send(p);
-        await until(()=>active.every(s=>owner.inspect().indicators.some(m=>m.id===s.id)),'Indicator model not ready');
+        await until(()=>active.every(s=>owner.inspect().indicators.some(m=>m.id===owner.indicators().find(h=>h.nativeType===s.nativeType)?.id)),'Indicator model not ready');
         await delay(250);
         owner.setVisibleRange({from:bars[60].time,to:bars[130].time});await delay(250);
         const before=owner.getVisibleRange();
@@ -390,7 +370,7 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
             await delay(45);
             if(chart!==owner)throw new Error('Chart recreated on tick '+i);
             if(owner.inspect().totals.panes!==expectedPanes||signature()!==expected)throw new Error('Indicator scene/pane changed on tick '+i+' '+active.map(s=>s.title));
-            for(const s of active)if(owner.indicators().find(h=>h.id===s.id)!==handles.get(s.id))throw new Error('Indicator rebuilt on tick '+i+' '+s.title);
+            for(const [id,handle] of handles)if(owner.indicators().find(h=>h.id===id)!==handle)throw new Error('Indicator rebuilt on tick '+i+' '+s.title);
             const v=owner.getVisibleRange();
             if(v.from!==before.from||v.to!==before.to)throw new Error('Viewport jumped on tick '+i+' '+active.map(s=>s.title));
           }
@@ -500,138 +480,23 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
       return {before,after,drawings:doc.drawings.length};
     },bars);
     console.log('REAL_VELA_DRAWING_PINCH_OK',JSON.stringify(drawingPinch));
-    // Exercise the newly exposed indicators and drawing actions against the real pinned Vela bundle.
-    const extensionProbe=await page.evaluate(async({bars,studies})=>{
-      const selected=studies.filter(s=>['pivotPoints','vpvr','adx','roc'].includes(s.id));
-      if(selected.length!==4)throw new Error('Native study fixtures missing');
-      const DAY=86400000,first=bars[0].time;
-      const daily=Array.from({length:10},(_,i)=>({time:first+(i-2)*DAY,open:3200,high:3300+i,low:3100,close:3200+i,volume:1000}));
-      const bridge=window.webkit.messageHandlers.qihuiVela;
-      const original=bridge.postMessage;
-      let reads=0,pivotOutput=null;
-      // Observe the actual registered indicator's emitted series without
-      // altering its inputs, formula or output passed to the renderer.
-      const descriptor=Vela.getNativeIndicator('qihui.pivot');
-      if(!descriptor)throw new Error('Pivot descriptor missing');
-      Vela.registerNativeIndicator({...descriptor,create(){
-        const instance=descriptor.create();
-        const start=instance.start.bind(instance);
-        instance.start=(ctx,inputs)=>start({...ctx,emit(model){pivotOutput=model;ctx.emit(model)}},inputs);
-        return instance;
-      }});
-      bridge.postMessage=m=>{
-        original(m);
-        if(m.type==='secondaryHistory'&&m.timeframe==='1D'){
-          reads++;
-          setTimeout(()=>window.qihuiSecondaryHistory(m.id,daily.filter(b=>b.time<=bars.at(-1).time),false),0);
-        }
-      };
-      const delay=ms=>new Promise(r=>setTimeout(r,ms));
-      const until=async(pred,label)=>{
-        const deadline=Date.now()+10000;
-        while(!pred()){if(Date.now()>deadline)throw new Error(label);await delay(30)}
-      };
-      try{
-        const p={...current,symbol:'SHFE.ag2702',timeframe:'15',bars,secondaryHistory:true,
-          studies:selected,historyLimit:0,drawingPersistence:true,drawingDocument:null,drawingCommand:null};
-        await window.qihuiUpdate(p);
-        await until(()=>selected.every(s=>chart.indicators().some(h=>h.nativeType===s.nativeType)),'Native handles missing');
-        const owner=chart;
-        const handles=owner.indicators();
-        const pivot=handles.find(h=>h.nativeType==='qihui.pivot');
-        try {
-          await until(()=>reads>0&&owner.inspect().indicators.some(m=>m.id===pivot.id&&m.series.step===7)
-            &&pivotOutput?.series?.length===7&&pivotOutput.series.every(s=>s.points.some(point=>Number.isFinite(point.value))),'Real pivot model missing');
-        } catch(e) {
-          throw new Error(String(e)+' '+JSON.stringify({reads,pivotID:pivot.id,models:owner.inspect().indicators,events:window.nativeEvents.filter(m=>/secondary|error/i.test(m.type)).slice(-15)}));
-        }
-        const titles=['P','R1','R2','R3','S1','S2','S3'];
-        let checked=0;
-        for(const [index,title] of titles.entries()){
-          const series=pivotOutput.series.find(s=>s.title===title);
-          if(!series||series.points.length!==bars.length)throw new Error('Wrong pivot series depth: '+title);
-          for(let i=0;i<bars.length;i++){
-            const prior=daily.filter(d=>d.time<=bars[i].time).at(-2);
-            const actual=series.points[i];
-            if(actual.time!==bars[i].time)throw new Error('Pivot time misalignment: '+title);
-            if(!prior){if(actual.value!=null)throw new Error('Pivot invented a prior day');continue}
-            const h=prior.high,l=prior.low,c=prior.close,mid=(h+l+c)/3;
-            const expected=[mid,2*mid-l,mid+h-l,h+2*(mid-l),2*mid-h,mid-h+l,l-2*(h-mid)][index];
-            if(!Number.isFinite(actual.value)||Math.abs(actual.value-expected)>1e-8)
-              throw new Error('Pivot value mismatch '+JSON.stringify({title,i,actual:actual.value,expected}));
-            checked++;
-          }
-        }
-        if(checked!==7*bars.length)throw new Error('Incomplete pivot verification '+checked);
-        if(!handles.some(h=>h.nativeType==='vpvr'))throw new Error('VPVR removed by auto-volume cleanup');
-        for(const action of ['parallelchannel','datepricerange','position','fibretracement','text']){
-          await window.qihuiUpdate({...p,drawingCommand:{id:'extension-'+action,action}});
-          if(owner.drawings.getTool()!==action)throw new Error('Drawing tool unavailable: '+action);
-        }
-        if(owner.drawings.toolDefaults().position.props.showLossSize!==false)throw new Error('Generic quantity label exposed');
-        await window.qihuiUpdate({...p,drawingCommand:{id:'extension-cancel',action:'cancel'}});
-        if(owner.drawings.getTool()!=null)throw new Error('Drawing cancellation failed');
-        await window.qihuiUpdate({...p,studies:[]});
-        if(owner.indicators().some(h=>selected.some(s=>s.nativeType===h.nativeType)))throw new Error('Native study disable failed');
-        if(chart!==owner)throw new Error('Native feature toggle recreated chart');
-        return {reads,checked,count:selected.length,errors:window.nativeEvents.filter(e=>e.type==='error')};
-      }finally{bridge.postMessage=original;Vela.registerNativeIndicator(descriptor)}
+    // Official native integration only; do not reimplement upstream algorithms.
+    const nativeProbe=await page.evaluate(async({bars,studies:fixtures})=>{
+      const p={...current,symbol:'SHFE.ag2702',timeframe:'15',bars,studies:fixtures,historyLimit:0,secondaryHistory:false,drawingPersistence:false,drawingCommand:null};
+      await window.qihuiUpdate(p);
+      const owner=chart,deadline=Date.now()+15000;
+      while(fixtures.some(s=>!studies.has(s.id)||!owner.inspect().indicators.some(m=>m.id===studies.get(s.id).handle.id))){
+        if(Date.now()>deadline)throw Error('Native indicator integration missing');
+        await new Promise(r=>setTimeout(r,30));
+      }
+      if(pineOwners.has(owner))throw Error('Pine initialized for native-only chart');
+      if(fixtures.some(s=>!s.nativeType||s.source))throw Error('Built-in script route remained');
+      const count=studies.size;
+      await window.qihuiUpdate({...p,studies:[]});
+      if(studies.size!==0||chart!==owner)throw Error('Native indicator removal failed');
+      return {count};
     },{bars,studies});
-    assert.equal(extensionProbe.count,4);
-    assert.ok(extensionProbe.reads>0);
-    assert.equal(extensionProbe.checked,7*bars.length);
-    assert.deepEqual(extensionProbe.errors,[],'Native extension bridge errors');
-    console.log('REAL_VELA_NATIVE_EXTENSIONS_OK',extensionProbe);
-    const models=await page.evaluate(async({studies,bars})=>{
-      const output=[];
-      for(const study of studies){
-        if(study.nativeType)continue;
-        const engine=new VelaPinets.PineEngine();
-        const prepared=await engine.prepare(study.source,study.id);
-        let session;
-        try{
-          const model=await new Promise((resolve,reject)=>{
-            const timeout=setTimeout(()=>reject(new Error(study.title+' execution timed out')),15000);
-            const done=(fn,x)=>{clearTimeout(timeout);fn(x)};
-            session=engine.execute({prepared,market:{symbol:'TQ:TEST',timeframe:'15'},bars,getBars:()=>bars,inputs:{},mode:'static'},
-              {onModel:m=>done(resolve,m),onError:e=>done(reject,e)});
-          });
-          output.push({title:study.title,series:model.series.map(s=>({title:s.title,style:s.style,points:s.points}))});
-        }finally{session?.stop()}
-      }
-      return output;
-    },{studies,bars});
-    for(const model of models){
-      assert.ok(model.series.length>0,model.title+' produced no series');
-      for(const series of model.series){
-        assert.ok(series.points?.some(p=>Number.isFinite(p.value)),model.title+' produced no finite values');
-      }
-      const ref=expected[model.title];
-      if(ref){
-        assert.equal(model.series.length,ref.length,model.title+' series count');
-        for(let j=0;j<ref.length;j++){
-          const actual=model.series[j].points;
-          assert.equal(actual.length,bars.length,model.title+' length');
-          // Compare the mature window: seeding variants converge, but wrong
-          // formulas, period or histogram multiplier do not. KDJ must also
-          // preserve its explicit eight-bar warm-up.
-          const start=model.title==='KDJ'?0:180;
-          for(let i=start;i<bars.length;i++){
-            assert.equal(actual[i].time,bars[i].time,model.title+' time '+i);
-            const want=ref[j][i],got=actual[i].value;
-            if(want==null)assert.equal(got,null,model.title+' warmup '+i);
-            else assert.ok(Number.isFinite(got)&&Math.abs(got-want)<1e-3,model.title+' series '+j+' bar '+i+': '+got+' vs '+want);
-          }
-        }
-      }
-      if(model.title==='EMA20'){
-        const style=model.series[0].style;
-        assert.equal(style.lineStyle,'dashed');
-        assert.equal(style.width,2.5);
-        assert.ok(/^#f1c400(?:ff)?$/i.test(style.color)||/^rgba?\(241,\s*196,\s*0(?:,\s*1(?:\.0+)?)?\)$/i.test(style.color),'EMA color '+style.color);
-      }
-      console.log('REAL_VELA_PINE_OK',model.title,model.series.length);
-    }
-    for(const title of Object.keys(expected))assert.ok(models.some(m=>m.title===title),'Missing fixture '+title);
+    assert.equal(nativeProbe.count,studies.length);
+    console.log('REAL_VELA_NATIVE_INTEGRATION_OK',nativeProbe);
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

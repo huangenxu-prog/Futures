@@ -5,7 +5,7 @@ struct VelaStudySelfTest {
     static func main() throws {
         var settings=ChartDisplaySettings()
         settings.activeAverages=[]
-        settings.enabled=[.kdj,.atr,.sar,.opi,.macd]
+        settings.enabled=[.atr,.sar,.macd]
         settings.toolbarKinds=settings.enabled
         var legacy=FormulaDefinition()
         legacy.name="Old Lua";legacy.enabled=true;legacy.source="not a runnable Pine indicator"
@@ -18,9 +18,9 @@ struct VelaStudySelfTest {
         precondition(migrated.enabled==settings.enabled && migrated.toolbarKinds==settings.toolbarKinds)
         precondition(migrated.additionalAverages==settings.additionalAverages)
         // Simulate an upgrade from a version with the retired intraday kind.
-        let oldData=Data(#"{"enabled":["macd","intraday"],"toolbarKinds":["opi","macd","intraday"],"macdFast":10}"#.utf8)
+        let oldData=Data(#"{"enabled":["macd","intraday"],"toolbarKinds":["macd","intraday"],"macdFast":10}"#.utf8)
         let upgraded=try JSONDecoder().decode(ChartDisplaySettings.self,from:oldData)
-        precondition(upgraded.enabled==[.macd] && upgraded.toolbarKinds==[.opi,.macd] && upgraded.macdFast==10)
+        precondition(upgraded.enabled==[.macd] && upgraded.toolbarKinds==[.macd] && upgraded.macdFast==10)
         precondition(upgraded.macdColors.isEmpty && upgraded.macdPineColor(.diff)=="color.white")
         var colors=upgraded
         colors.macdColors=["diff":"12AB34","dea":"ABCDEF","positive":"BBAA11","negative":"1122CC"]
@@ -29,22 +29,25 @@ struct VelaStudySelfTest {
         let suite="qihui.vela.theme.test."+UUID().uuidString
         let defaults=UserDefaults(suiteName:suite)!
         defer {defaults.removePersistentDomain(forName:suite)}
+        func inputs(_ s:VelaStudy)->[String:Any] {
+            (try! JSONSerialization.jsonObject(with:Data(s.inputJSON!.utf8))) as! [String:Any]
+        }
         let themePairs=[("dark","FF5B5B","23C6C8"),("light","EA5458","0F9363"),("wenhua","FF0000","00FCFC")]
         for (mode,up,down) in themePairs {
             var themed=upgraded
             themed.enabled=[.macd,.volume];themed.toolbarKinds=themed.enabled
             let studies=themed.velaStudies(for:mode,defaults:defaults)
-            precondition(studies.first{$0.id=="macd"}!.source.contains("h>=0?#"+up+"FF:#"+down+"FF"))
-            precondition(studies.first{$0.id=="volume"}!.source.contains("close>=open?#"+up+"FF:#"+down+"FF"))
+            let macd=studies.first{$0.id=="macd"}!,vol=studies.first{$0.id=="volume"}!
+            precondition(macd.nativeType=="macd" && macd.source.isEmpty)
+            precondition(inputs(macd)["growAboveColor"] as? String == "#"+up)
+            precondition(inputs(macd)["growBelowColor"] as? String == "#"+down)
+            precondition(vol.nativeType=="volume" && vol.placement=="overlay")
+            precondition(inputs(vol)["upColor"] as? String == "#"+up)
         }
-        ThemeAppearancePreferences.set(0xABCDEF,role:.candleDown,mode:"wenhua",defaults:defaults)
-        precondition(upgraded.velaStudies(for:"wenhua",defaults:defaults).first{$0.id=="macd"}!.source.contains("#ABCDEFFF"))
-        precondition(colorRoundTrip.velaStudies(for:"wenhua",defaults:defaults).first{$0.id=="macd"}!.source.contains("h>=0?#BBAA11FF:#1122CCFF"))
-        precondition(upgraded.themedMACDColor(.diff,mode:"light").pineLiteral=="#303030FF")
-        precondition(upgraded.themedMACDColor(.dea,mode:"light").pineLiteral=="#F97503FF")
-        let macd=colorRoundTrip.velaStudies.first{$0.id=="macd"}!.source
-        precondition(macd.contains("color=#12AB34FF") && macd.contains("color=#ABCDEFFF"))
-        precondition(macd.contains("h>=0?#BBAA11FF:#1122CCFF") && macd.contains("ta.macd(close,10,26,9)"))
+        let macd=inputs(colorRoundTrip.velaStudies.first{$0.id=="macd"}!)
+        precondition(macd["color"] as? String == "#12AB34" && macd["signalColor"] as? String == "#ABCDEF")
+        precondition(macd["fastLength"] as? Int == 10)
+        precondition(macd["growAboveColor"] as? String == "#BBAA11" && macd["growBelowColor"] as? String == "#1122CC")
         colors.macdColors["diff"]="invalid"
         precondition(colors.macdPineColor(.diff)=="color.white")
         precondition(ChartIndicatorKind(rawValue:"intraday")==nil)
@@ -64,7 +67,7 @@ struct VelaStudySelfTest {
         let nativeRoundTrip=try JSONDecoder().decode(ChartDisplaySettings.self,from:JSONEncoder().encode(nativeSettings))
         precondition(nativeRoundTrip.vpvrRows==32 && nativeRoundTrip.rocPeriod==9)
         let additions=nativeRoundTrip.velaStudies
-        let types=["pivotPoints":"qihui.pivot","vpvr":"vpvr","adx":"average-directional-index","roc":"rate-of-change"]
+        let types=["pivotPoints":"pivot-points","vpvr":"vpvr","adx":"average-directional-index","roc":"rate-of-change"]
         for (id,type) in types {
             let study=additions.first{$0.id==id}!
             precondition(study.nativeType==type && study.source.isEmpty)
@@ -112,32 +115,29 @@ struct VelaStudySelfTest {
         precondition(!studies.contains{$0.id==legacy.id.uuidString})
         precondition(studies.contains{$0.id=="macd" && $0.placement=="pane"})
         precondition(studies.contains{$0.id=="sar" && $0.placement=="overlay"})
-        precondition(studies.contains{$0.id=="opi" && $0.placement=="pane" && $0.nativeType=="qihui.opi" && $0.source.isEmpty})
+        precondition(!ChartIndicatorKind.available.contains(.opi) && !ChartIndicatorKind.available.contains(.kdj))
         var averages=migrated
         averages.enabled=[];averages.toolbarKinds=[]
         averages.activeAverages=[.ema];averages.toolbarAverages=[.ema]
         let lines=averages.velaStudies.filter{$0.id.hasPrefix("ma.")}
-        precondition(!lines.isEmpty && lines.allSatisfy{$0.source.contains("ta.ema(") && $0.source.contains("color=#") && !$0.source.contains("rgba(")})
+        precondition(!lines.isEmpty && lines.allSatisfy{$0.nativeType=="moving-average" && $0.source.isEmpty && inputs($0)["maType"] as? String == "EMA"})
         let row=averages.additionalAverages.first{$0.type == .ema}!
-        let key=row.id.uuidString
-        averages.averageColors[key]="F1C400"
-        averages.averageWidths[key]=2.5
-        averages.averageLineTypes[key]="dash"
-        let styled=averages.velaStudies.first{$0.id=="ma."+key}!
-        precondition(styled.source.contains("color=#F1C400FF"))
-        precondition(styled.source.contains("linewidth=2.50"))
-        precondition(styled.source.contains("linestyle=plot.linestyle_dashed"))
-        averages.averageLineTypes[key]="dot"
-        precondition(averages.velaStudies.first{$0.id=="ma."+key}!.source.contains("linestyle=plot.linestyle_dotted"))
-        averages.averageLineTypes[key]="solid"
-        precondition(averages.velaStudies.first{$0.id=="ma."+key}!.source.contains("linestyle=plot.linestyle_solid"))
-        let kdj=studies.first{$0.id=="kdj"}!.source
-        precondition(kdj.contains("bar_index<8?na") && kdj.contains("d:=na(k)?na:"))
+        averages.averageColors[row.id.uuidString]="F1C400"
+        precondition(inputs(averages.velaStudies.first{$0.id=="ma."+row.id.uuidString}!)["color"] as? String == "#F1C400")
+        var retiredBuiltins=settings
+        retiredBuiltins.enabled.formUnion([.kdj,.opi])
+        retiredBuiltins.toolbarKinds.formUnion([.kdj,.opi])
+        retiredBuiltins.additionalAverages.append(.init(type:.dma,period:20))
+        retiredBuiltins.activeAverages.insert(.dma);retiredBuiltins.toolbarAverages.insert(.dma)
+        let clean=retiredBuiltins.withoutLegacyFormulas()
+        precondition(!clean.enabled.contains(.kdj) && !clean.toolbarKinds.contains(.opi))
+        precondition(!clean.additionalAverages.contains{$0.type == .dma})
+        precondition(clean.formulas==[pine])
         precondition(FormulaLineColor(hex:"FF0000")?.pineLiteral=="#FF0000FF")
         // Export the actual app-generated source, never a duplicate fixture.
         if CommandLine.arguments.count==2 {
             var probe=ChartDisplaySettings()
-            probe.enabled=[.macd,.boll,.kdj,.rsi,.atr,.sar,.volume,.pivotPoints,.vpvr,.adx,.roc]
+            probe.enabled=[.macd,.boll,.rsi,.atr,.sar,.volume,.pivotPoints,.vpvr,.adx,.roc]
             probe.toolbarKinds=probe.enabled
             probe.activeAverages=[.sma,.ema,.wma,.hma]
             probe.toolbarAverages=probe.activeAverages
@@ -145,6 +145,7 @@ struct VelaStudySelfTest {
                 .init(type:.wma,period:20),.init(type:.hma,period:20)]
             let ema=probe.additionalAverages[1].id.uuidString
             probe.averageColors[ema]="F1C400";probe.averageWidths[ema]=2.5;probe.averageLineTypes[ema]="dash"
+            precondition(probe.velaStudies.allSatisfy{$0.nativeType != nil && $0.source.isEmpty})
             try JSONEncoder().encode(probe.velaStudies).write(to:URL(fileURLWithPath:CommandLine.arguments[1]))
         }
         print("Vela study source, native placement and Pine-only preference migration passed")

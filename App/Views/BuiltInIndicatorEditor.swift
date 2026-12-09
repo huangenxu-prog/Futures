@@ -22,8 +22,6 @@ struct BuiltInIndicatorEditor:View {
                             Text(type == .dma ? "权重":"周期").frame(maxWidth:.infinity)
                             if type == .smoothSMA { Text("M").frame(width:30) }
                             Text("颜色").frame(width:34)
-                            Text("线宽").frame(width:42)
-                            Text("线型").frame(width:42)
                             Color.clear.frame(width:24,height:1)
                         }.font(.caption).foregroundStyle(MarketPalette.muted).padding(.vertical,10)
                         ForEach($draft.additionalAverages) { $average in
@@ -51,7 +49,7 @@ struct BuiltInIndicatorEditor:View {
             let studies:[VelaStudy]=previewSettings.velaStudies(for:appearanceMode)
             let height:CGFloat=(type != nil || kind.map{ChartDisplaySettings.mainKinds.contains($0)} == true) ? 170 : 250
             Text("效果预览").font(.subheadline.weight(.semibold)).foregroundStyle(MarketPalette.muted)
-            VelaIndicatorPreview(market:market,studies:studies,allowSecondaryHistory:kind == .pivotPoints && market.period < 86400).frame(height:height)
+            VelaIndicatorPreview(market:market,studies:studies,allowSecondaryHistory:false).frame(height:height)
         }
     }
     private func add(_ type:MovingAverageType) {
@@ -88,16 +86,6 @@ struct BuiltInIndicatorEditor:View {
                 let c=draft.themedAverageColor(key:key,type:t,period:t == .dma ? 20 : max(2,min(500,period)),mode:appearanceMode)
                 return Color(red:c.red,green:c.green,blue:c.blue)
             },set:{if let n=CandleAppearance.rgb($0){draft.averageColors[key]=String(format:"%06X",n)}}),supportsOpacity:false).labelsHidden().frame(width:34)
-            Menu {
-                ForEach([0.5,1.0,1.5,1.7,2.0,2.5,3.0,3.5,4.0],id:\.self){w in Button(w.formatted()){draft.averageWidths[key]=w}}
-            } label:{Text((draft.averageWidths[key] ?? 1.7).formatted()).frame(width:42)}.foregroundStyle(MarketPalette.accent)
-            Menu {
-                Button("实线"){draft.averageLineTypes[key]="solid"}
-                Button("虚线"){draft.averageLineTypes[key]="dash"}
-                Button("点线"){draft.averageLineTypes[key]="dot"}
-            } label:{
-                Image(systemName:draft.averageLineTypes[key]=="dot" ? "ellipsis":draft.averageLineTypes[key]=="dash" ? "line.horizontal.3":"minus").frame(width:42)
-            }.foregroundStyle(MarketPalette.accent)
             Button(role:.destructive) {
                 IndicatorKeyboard.dismiss()
                 draft.additionalAverages.removeAll{$0.id==id}
@@ -128,9 +116,9 @@ struct BuiltInIndicatorEditor:View {
             Stepper("K：\(draft.kdjK)",value:$draft.kdjK,in:2...500)
             Stepper("D：\(draft.kdjD)",value:$draft.kdjD,in:2...500)
         case .atr: Stepper("周期：\(draft.atrPeriod)",value:$draft.atrPeriod,in:2...500)
-        case .volume: Stepper("成交量均线：\(draft.volumeMA)",value:$draft.volumeMA,in:2...500)
+        case .volume: Text("Vela 原生成交量，显示于主图，不含成交量均线。").font(.caption).foregroundStyle(.secondary)
         case .pivotPoints:
-            Text("经典枢轴点：分钟图使用上一交易日日线；日线及以上使用上一根已完成K线。").font(.caption).foregroundStyle(.secondary)
+            Text("Vela 原生枢轴点，采用官方自动周期和时间分组，不再按国内交易日定制计算。").font(.caption).foregroundStyle(.secondary)
             ColorPicker("中轴P",selection:nativeColorBinding("pivot.pivotColor"),supportsOpacity:false)
             ColorPicker("压力线",selection:nativeColorBinding("pivot.resistanceColor"),supportsOpacity:false)
             ColorPicker("支撑线",selection:nativeColorBinding("pivot.supportColor"),supportsOpacity:false)

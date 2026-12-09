@@ -4,7 +4,7 @@ let frames=[],manualFrames=true;
 const advanceFrame=()=>{const pending=frames;frames=[];for(const cb of pending)cb()};
 class FakeChart {
   constructor(_,options,deps){this.feed=deps.dataFeed;builds++;this.options=options;this.handles=[];this.data={registerProvider:(_,p)=>{this.provider=p}};this.renderer={onCrosshairMove:fn=>{this.crosshair=fn;return ()=>{}},set:(k,v)=>{if(k==='scalePriceOnly')this.scale=v;if(k==='drawingsInteractive')this.drawingsInteractive=v},applyConfig:c=>{this.config=c;this.configWrites=(this.configWrites||0)+1}};this.events={};this.document={version:1,drawings:[]};this.drawings={getTool:()=>this.tool??null,toolDefaults:()=>this.defaults||{},setToolDefaults:d=>{this.defaults=d},setTool:t=>{this.tool=t;this.toolWrites=(this.toolWrites||0)+1},setMode:m=>{this.mode=m},undo(){},redo(){},clear(){},toJSON:()=>this.document,fromJSON:d=>{this.document=d}};chart=this}
-  registerEngine(){}
+  registerEngine(){this.pineRegistrations=(this.pineRegistrations||0)+1}
   on(event,fn){const previous=this.events[event];this.events[event]=previous?(...args)=>{previous(...args);fn(...args)}:fn}
   emit(event){this.events[event]?.()}
   get market(){return {bars:this.requested??this.options.bars}}
@@ -73,7 +73,7 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(builds,1);assert.equal(applied,false);
  release();await application;readyGate=null;
  assert.equal(applied,true);
- assert.equal(builds,1);assert.equal(chart.rows.length,2);assert.equal(chart.options.drawings.toolbar,true);
+ assert.equal(builds,1);assert.equal(chart.rows.length,2);assert.equal(chart.pineRegistrations,undefined);assert.equal(chart.options.drawings.toolbar,true);
  // Restore the pinned Vela public release momentum and scroll easing;
  // no navigation gesture intercepts the normal chart input.
  assert.equal(chart.options.animations.pan,true);
@@ -87,7 +87,7 @@ const wait=()=>new Promise(r=>setImmediate(r));
  await ctx.window.qihuiUpdate({...p,studies:[probeStudy]});
  assert.equal(chart.handles.length,0);
  advanceFrame();assert.equal(chart.handles.length,0);
- advanceFrame();assert.equal(chart.handles[0].id,probeStudy.id);
+ advanceFrame();assert.equal(chart.handles[0].id,probeStudy.id);assert.equal(chart.pineRegistrations,1);
  await ctx.window.qihuiUpdate(p);assert.equal(chart.handles.length,0);
  manualFrames=false;
   const initialFeed=chart.feed;assert.ok(initialFeed.store);
@@ -191,29 +191,6 @@ const wait=()=>new Promise(r=>setImmediate(r));
  p={...p,studies:p.studies.map(s=>Object.fromEntries(Object.entries(s).reverse()))};
  ctx.window.qihuiUpdate(p);await wait();assert.equal(chart.handles[0],retained);assert.equal(chart.configWrites,appearanceWrites);
  p={...p,studies:[]};ctx.window.qihuiUpdate(p);await wait();assert.equal(chart.handles.length,0);assert.equal(chart.scale,false);
- // OPI uses exact closeInterest; missing and negative values stay null,
- // and an interest-only correction refreshes without a chart rebuild.
- const oi={id:'opi',title:'OPI',source:'',placement:'pane',nativeType:'qihui.opi'};
- p={...p,bars:[{...p.bars[0],closeInterest:120},{...p.bars[1],closeInterest:-1},p.bars[2]],studies:[oi]};
- ctx.window.qihuiUpdate(p);await wait();
- let native=chart.handles[0];
- assert.equal(native.output.series[0].points[0].value,120);
- assert.equal(native.output.series[0].points[1].value,null);
- p={...p,bars:[{...p.bars[0],closeInterest:135},p.bars[1],p.bars[2]]};
- ctx.window.qihuiUpdate(p);await wait();
- assert.equal(native.output.series[0].points[0].value,135);assert.equal(builds,1);
- assert.equal(native.emissions,2); // closed-bar/interest-only fallback remains
- const beforeTick=native.emissions;
- p={...p,bars:[...p.bars.slice(0,-1),{...p.bars.at(-1),close:3212,high:3212,closeInterest:210}]};
- await ctx.window.qihuiUpdate(p);
- assert.equal(native.emissions,beforeTick+1); // onBars, no duplicate fallback
- assert.equal(native.output.series[0].points.at(-1).value,210);
- const beforeAppend=native.emissions;
- p={...p,bars:[...p.bars,{...bar(1700002700000,3213),closeInterest:230}]};
- await ctx.window.qihuiUpdate(p);
- assert.equal(native.emissions,beforeAppend+1);
- assert.equal(native.output.series[0].points.at(-1).value,230);
- p={...p,studies:[]};ctx.window.qihuiUpdate(p);await wait();assert.equal(chart.handles.length,0);
  // VPVR's title and generated id must not cause removal as auto volume.
  for(const type of ['supertrend','average-directional-index','rate-of-change','vpvr'])
    nativeSpecs.set(type,{title:type==='vpvr'?'Visible Range Volume Profile':type,create:()=>({start(){},stop(){},onBars(){}})});
@@ -233,33 +210,6 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(chart.defaults.position.props.showPrices,true);
  p={...p,drawingCommand:{id:'new-cancel',action:'cancel'}};
  await ctx.window.qihuiUpdate(p);assert.equal(chart.tool,null);
- // Verify actual native pivot adapter against real-shaped independent daily
- // and minute fixtures, including a Friday evening trading day spanning Monday.
- const day=(stamp,h,l,c)=>({time:Date.parse(stamp),open:c,high:h,low:l,close:c,volume:100});
- const days=[day('2026-12-02T13:00:00Z',110,90,105),day('2026-12-03T13:00:00Z',120,100,115),day('2026-12-04T13:00:00Z',150,110,145)];
- const minRows=[days[0].time,days[1].time,days[2].time,Date.parse('2026-12-07T01:00:00Z')].map(t=>bar(t,115));
- let output,fetches=0,unsubs=0,onDaily;
- const piv=nativeSpecs.get('qihui.pivot').create();
- piv.start({id:'pivot-test',symbol:'TQ:CZCE.MA701',timeframe:'15',live:true,bars:()=>minRows,
-   setStatus(){},emit:o=>{output=o},fetchSeries:async(s,tf,range)=>{
-     fetches++;assert.equal(s,'TQ:CZCE.MA701');assert.equal(tf,'1D');assert.ok(range.from<days[0].time);return days;
-   },subscribeSeries:(s,tf,cb)=>{onDaily=cb;return ()=>unsubs++}}, {});
- await wait();
- assert.equal(fetches,1);
- const values=()=>output.series[0].points.map(x=>x.value);
- assert.equal(values()[0],null);
- assert.ok(Math.abs(values()[1]-(110+90+105)/3)<1e-8);
- assert.ok(Math.abs(values()[2]-(120+100+115)/3)<1e-8);
- assert.equal(values()[2],values()[3]); // no weekend/calendar reset
- // Correction to the developing day cannot change its own pivot.
- onDaily({...days[2],high:999,close:900});assert.equal(values()[2],values()[3]);
- piv.onBars();await wait();assert.equal(fetches,1);
- piv.stop();assert.equal(unsubs,1);
- const dailyPivot=nativeSpecs.get('qihui.pivot').create();
- dailyPivot.start({id:'pivot-daily',symbol:'TQ:CZCE.MA701',timeframe:'1D',live:true,bars:()=>days,
-   setStatus(){},emit:o=>{output=o},fetchSeries(){throw Error('daily chart must not fetch')},subscribeSeries(){throw Error('daily chart must not subscribe')}}, {});
- assert.ok(Math.abs(values()[2]-(120+100+115)/3)<1e-8);
- dailyPivot.stop();
  // Multiple scripts share a single native subscription per resolution.
  const a=[],b=[];
  const unsubA=chart.provider.subscribe(p.symbol,'60',row=>a.push(row));

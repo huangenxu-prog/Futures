@@ -49,65 +49,55 @@ extension ChartDisplaySettings {
     var velaStudies:[VelaStudy] { velaStudies(for:"dark") }
     func velaStudies(for mode:String,defaults:UserDefaults = .standard)->[VelaStudy] {
         var output=[VelaStudy]()
-        func add(_ id:String,_ title:String,_ body:String,overlay:Bool) {
-            output.append(.init(id:id,title:title,source:"//@version=6\nindicator(\""+title+"\",overlay="+String(overlay)+")\n"+body,placement:overlay ? "overlay":"pane"))
+        func addNative(_ id:String,_ title:String,_ type:String,_ inputs:[String:Any],overlay:Bool) {
+            guard let data=try? JSONSerialization.data(withJSONObject:inputs,options:[.sortedKeys]) else {return}
+            output.append(.init(id:id,title:title,source:"",placement:overlay ? "overlay":"pane",
+                inputJSON:String(decoding:data,as:UTF8.self),nativeType:type))
         }
         func nativeColor(_ key:String)->String {
             String(nativeIndicatorColor(key,mode:mode,defaults:defaults).pineLiteral.prefix(7))
         }
         func native(_ kind:ChartIndicatorKind,_ type:String,_ inputs:[String:Any],overlay:Bool) {
-            guard let data=try? JSONSerialization.data(withJSONObject:inputs,options:[.sortedKeys]) else {return}
-            output.append(.init(id:kind.rawValue,title:kind.title,source:"",placement:overlay ? "overlay":"pane",
-                inputJSON:String(decoding:data,as:UTF8.self),nativeType:type))
+            addNative(kind.rawValue,kind.title,type,inputs,overlay:overlay)
         }
         for a in additionalAverages where a.enabled && activeAverages.contains(a.type) && toolbarAverages.contains(a.type) {
-            let n=a.period
-            // The editor persists appearance by row UUID. Algorithm keys are
-            // only for duplicate detection, not for reading user appearance.
-            let style=averageStyle(key:a.id.uuidString,type:a.type,period:a.type == .dma ? 20:n)
-            let color=themedAverageColor(key:a.id.uuidString,type:a.type,period:a.type == .dma ? 20:n,mode:mode).pineLiteral
-            let lineStyle=style.dash==[5,3] ? "dashed":style.dash==[1,3] ? "dotted":"solid"
-            // The pinned Vela Pine addon consumes plot.linestyle_* and numeric linewidth.
-            let width=String(format:"%.2f",locale:Locale(identifier:"en_US_POSIX"),style.width)
-            let expr:String
-            var prelude=""
+            let kind:String
             switch a.type {
-            case .sma:expr="ta.sma(close,\(n))"
-            case .ema:expr="ta.ema(close,\(n))"
-            case .wma,.ema2:expr="ta.wma(close,\(n))"
-            case .hma:expr="ta.wma(2*ta.wma(close,\(max(1,n/2)))-ta.wma(close,\(n)),\(max(1,Int(Double(n).squareRoot()))))"
-            case .dema,.tema:
-                prelude="e1=ta.ema(close,\(n))\ne2=ta.ema(e1,\(n))\ne3=ta.ema(e2,\(n))\n"
-                expr=a.type == .dema ? "2*e1-e2":"3*e1-3*e2+e3"
-            case .smoothSMA,.dma:
-                let alpha=a.type == .dma ? a.dynamicAlpha:Double(a.smoothingWeight)/Double(n)
-                prelude="var float v=na\nv:=na(v[1]) ? close : v[1]+\(alpha)*(close-v[1])\n"
-                expr="v"
-            case .wilder:expr="ta.rma(close,\(n))"
+            case .sma:kind="SMA"
+            case .ema:kind="EMA"
+            case .wma,.ema2:kind="WMA"
+            case .hma:kind="HMA"
+            case .dema:kind="DEMA"
+            case .tema:kind="TEMA"
+            case .wilder:kind="RMA (SMMA)"
+            case .smoothSMA,.dma:continue // retired legacy preference values
             }
-            add("ma."+a.id.uuidString,a.label,prelude+"plot("+expr+",color="+color+",linewidth="+width+",linestyle=plot.linestyle_"+lineStyle+")",overlay:true)
+            let color=String(themedAverageColor(key:a.id.uuidString,type:a.type,period:a.period,mode:mode).pineLiteral.prefix(7))
+            addNative("ma."+a.id.uuidString,a.label,"moving-average",["maType":kind,"length":a.period,"color":color],overlay:true)
         }
-        func themedMACD(_ role:MACDColorRole)->String {
-            if mode == "dark" && (role == .diff || role == .dea) {return macdPineColor(role)}
-            return themedMACDColor(role,mode:mode,defaults:defaults).pineLiteral
+        func macdColor(_ role:MACDColorRole)->String {
+            String(themedMACDColor(role,mode:mode,defaults:defaults).pineLiteral.prefix(7))
         }
-        let volumeUp=FormulaLineColor(hex:String(format:"%06X",ThemeAppearancePreferences.value(.candleUp,mode,defaults:defaults)))!.pineLiteral
-        let volumeDown=FormulaLineColor(hex:String(format:"%06X",ThemeAppearancePreferences.value(.candleDown,mode,defaults:defaults)))!.pineLiteral
+        let volumeUp=String(format:"#%06X",ThemeAppearancePreferences.value(.candleUp,mode,defaults:defaults))
+        let volumeDown=String(format:"#%06X",ThemeAppearancePreferences.value(.candleDown,mode,defaults:defaults))
         for k in enabled.intersection(toolbarKinds).sorted(by:{$0.rawValue<$1.rawValue}) {
             switch k {
-            case .boll: add(k.rawValue,"BOLL","b=ta.sma(close,\(bollPeriod))\nd=ta.stdev(close,\(bollPeriod))*\(bollMultiplier)\nplot(b,color=color.yellow)\nplot(b+d,color=color.white)\nplot(b-d,color=color.aqua)",overlay:true)
-            case .macd: add(k.rawValue,"MACD","[d,e,h]=ta.macd(close,\(macdFast),\(macdSlow),\(macdSignal))\nplot(d,\"DIFF\",color=\(themedMACD(.diff)))\nplot(e,\"DEA\",color=\(themedMACD(.dea)))\nplot(2*h,\"MACD柱\",color=h>=0?\(themedMACD(.positive)):\(themedMACD(.negative)),style=plot.style_histogram)",overlay:false)
-            case .rsi:add(k.rawValue,"RSI","plot(ta.rsi(close,\(rsi)),color=color.yellow)",overlay:false)
-            case .atr:add(k.rawValue,"ATR","plot(ta.atr(\(atrPeriod)),color=color.yellow)",overlay:false)
-            case .sar:add(k.rawValue,"SAR","plot(ta.sar(\(sarStep),\(sarStep),\(sarMaximum)),style=plot.style_circles,color=color.yellow)",overlay:true)
-            case .kdj:add(k.rawValue,"KDJ","h=ta.highest(high,\(kdjPeriod))\nl=ta.lowest(low,\(kdjPeriod))\nr=bar_index<\(kdjPeriod-1)?na:(h==l?50:100*(close-l)/(h-l))\nvar float k=na\nvar float d=na\nk:=na(r)?na:nz(k[1],50)+(r-nz(k[1],50))/\(kdjK)\nd:=na(k)?na:nz(d[1],50)+(k-nz(d[1],50))/\(kdjD)\nplot(k,\"K\",color=color.white)\nplot(d,\"D\",color=color.yellow)\nplot(3*k-2*d,\"J\",color=color.purple)",overlay:false)
-            case .volume:add(k.rawValue,"VOL","plot(volume,style=plot.style_columns,color=close>=open?\(volumeUp):\(volumeDown))\nplot(ta.sma(volume,\(volumeMA)),color=color.yellow)",overlay:false)
-            case .sma:add(k.rawValue,k.title,"plot(ta.sma(close,\(sma)))",overlay:true)
-            case .emaFast:add(k.rawValue,k.title,"plot(ta.ema(close,\(emaFast)))",overlay:true)
-            case .emaSlow:add(k.rawValue,k.title,"plot(ta.ema(close,\(emaSlow)))",overlay:true)
-            case .wma:add(k.rawValue,k.title,"plot(ta.wma(close,\(wma)))",overlay:true)
-            case .opi:
-                output.append(.init(id:k.rawValue,title:"OPI",source:"",placement:"pane",nativeType:"qihui.opi"))
+            case .boll:
+                native(k,"bollinger-bands",["length":bollPeriod,"mult":bollMultiplier,"basisColor":"#FDD835","color":"#00BCD4"],overlay:true)
+            case .macd:
+                native(k,"macd",["fastLength":macdFast,"slowLength":macdSlow,"signalLength":macdSignal,
+                    "color":macdColor(.diff),"signalColor":macdColor(.dea),
+                    "growAboveColor":macdColor(.positive),"fallAboveColor":macdColor(.positive),
+                    "growBelowColor":macdColor(.negative),"fallBelowColor":macdColor(.negative)],overlay:false)
+            case .rsi:native(k,"rsi",["length":rsi,"color":"#FDD835"],overlay:false)
+            case .atr:native(k,"average-true-range",["length":atrPeriod,"smoothing":"RMA","color":"#FDD835"],overlay:false)
+            case .sar:native(k,"parabolic-sar",["start":sarStep,"increment":sarStep,"maximum":sarMaximum],overlay:true)
+            case .volume:native(k,"volume",["upColor":volumeUp,"downColor":volumeDown],overlay:true)
+            case .sma:native(k,"moving-average",["maType":"SMA","length":sma],overlay:true)
+            case .emaFast:native(k,"moving-average",["maType":"EMA","length":emaFast],overlay:true)
+            case .emaSlow:native(k,"moving-average",["maType":"EMA","length":emaSlow],overlay:true)
+            case .wma:native(k,"moving-average",["maType":"WMA","length":wma],overlay:true)
+            case .kdj,.opi:continue // retired: no corresponding Vela built-in
             case .adx:
                 native(k,"average-directional-index",["diLength":adxDILength,"adxLength":adxSmoothing,"keyLevel":adxThreshold,
                     "plusDiColor":nativeColor("adx.plusDiColor"),"minusDiColor":nativeColor("adx.minusDiColor"),
@@ -119,10 +109,7 @@ extension ChartDisplaySettings {
                 native(k,"vpvr",["rows":vpvrRows,"widthPct":vpvrWidth,"valueAreaPct":vpvrValueArea,
                     "showPoc":vpvrShowPOC,"upColor":nativeColor("vpvr.upColor"),"downColor":nativeColor("vpvr.downColor")],overlay:true)
             case .pivotPoints:
-                // Native Vela's UTC calendar buckets and Pine's fixed-day fallback
-                // are not Chinese futures trading sessions. Use real SDK daily
-                // bars through the existing native indicator data port instead.
-                native(k,"qihui.pivot",["pivotColor":nativeColor("pivot.pivotColor"),
+                native(k,"pivot-points",["pivotColor":nativeColor("pivot.pivotColor"),
                     "resistanceColor":nativeColor("pivot.resistanceColor"),"supportColor":nativeColor("pivot.supportColor")],overlay:true)
             }
         }
