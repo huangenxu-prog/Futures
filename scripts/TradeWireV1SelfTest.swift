@@ -84,6 +84,18 @@ import Foundation
         precondition(TradeWireV1.cancel("fixture-order") == ["id":"fixture-order"])
         let input = TradeWireV1.ticket(symbol:"SHFE.rb2701",priceMode:"opponent",limitPrice:"",quantity:"3",holdingSide:"long",changeBasis:"settlement")
         precondition(Set(input.keys) == Set(["symbol","price_mode","limit_price","quantity","holding_side","change_basis"]))
+        let intent = ConfirmedOpenIntent(symbol:"SHFE.rb2701",buy:true,quantity:3,price:2126,generation:UUID())!
+        precondition(intent.fields["price"] == "2126.0" && intent.fields["direction"] == "BUY")
+        precondition(intent.legacyPrepare["price_mode"] == "limit" && intent.legacyPrepare["quantity"] == "3")
+        precondition(ConfirmedOpenIntent(symbol:"SHFE.rb2701",buy:true,quantity:0,price:2126,generation:UUID()) == nil)
+        var opening = draft
+        opening["price_text"] = "限价(2126)"
+        opening["action_text"] = "买入开仓，3手"
+        let matching = try decode(["draft":opening]).draft!
+        precondition(intent.matches(matching))
+        opening["price_text"] = "限价(2127)"
+        let repriced = try decode(["draft":opening]).draft!
+        precondition(!intent.matches(repriced))
         let p = TradeWireV1.prepare(input,action:"close_long",closeType:"today")
         precondition(p["action"] == "close_long" && p["close_type"] == "today" && p["quantity"] == "3")
         precondition(TradeWireV1.step(input,delta:-1)["delta"] == "-1")

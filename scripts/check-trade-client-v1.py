@@ -34,7 +34,7 @@ recovery = view.split("func recoverAutomatically(address:",1)[1].split("@Publish
 assert "if busy || recovering {" in recovery and "continue" in recovery
 assert "guard !busy, !recovering" not in recovery
 assert "signedIn && snapshotUsable && snapshot?.order_submission_enabled" in view
-for method, next_method in (("func confirm(_ draft:", "func cancel(_ id:"),
+for method, next_method in (("func confirm(_ draft:", "func submitOpen("),
                             ("func cancel(_ id:", "private let http:")):
     body = view.split(method,1)[1].split(next_method,1)[0]
     assert "let current = generation" in body
@@ -46,7 +46,7 @@ expiry = view.split("private func expireSession()",1)[1].split("func followSnaps
 assert "feedbackTracker =" not in expiry and "feedbackScope = nil" not in expiry
 logout = view.split("func logout()",1)[1].split("private func request(",1)[0]
 assert "feedbackScope = nil" in logout and "feedbackTracker = TradeFeedbackTracker()" in logout
-confirm = view.split("func confirm(_ draft:",1)[1].split("func cancel(_ id:",1)[0]
+confirm = view.split("func confirm(_ draft:",1)[1].split("func submitOpen(",1)[0]
 assert "feedbackTracker.trackOrder(draft.order_id)" in confirm
 assert confirm.count("if feedbackTracker.waitingForOrderFeedback(draft.order_id)") == 2
 cancel = view.split("func cancel(_ id:",1)[1].split("private let http:",1)[0]
@@ -68,7 +68,7 @@ assert "NSDecimalRound" in step and "selectedPrice =" in step
 ticket = view.split("private var currentTicket:",1)[1].split("private func effectivePrice(",1)[0]
 assert "loadedTicketKey == ticketKey" in ticket and "tradeTicket?.symbol == selected?.symbol" in ticket
 gate = view.split("private func validOrder(",1)[1].split("private var priceInput:",1)[0]
-assert "session.canTrade" in gate and "currentTicket?.buy.enabled" in gate and "currentTicket?.sell.enabled" in gate
+assert "session.canTrade" in gate and "effectivePrice" in gate and "currentTicket" not in gate
 assert "guard !Task.isCancelled, ticketKey == key, session.signedIn" in view
 # Exact quote streams must enforce the same response identity contract
 # as the corresponding HTTP endpoints, before invoking any subscriber.
@@ -116,4 +116,12 @@ assert "selectedQuantity > 0" in gate
 prepare = view.split("private func prepare(action:",1)[1].split("private func beginClose(",1)[0]
 assert "selectedQuantity > 0" in prepare and "TradeWireV1.prepare(ticketInput" in prepare
 assert "previewTicketInput" not in prepare
+# The opening dialog is local, but exact intent and account generation are frozen.
+opening = view.split("private func tradeButton(",1)[1].split("private var canStepPrice:",1)[0]
+assert "ConfirmedOpenIntent" in opening and "prepare(action:" not in opening
+submission = view.split("func submitOpen(",1)[1].split("func cancel(_ id:",1)[0]
+assert "generation == intent.generation" in submission and "direct_open_supported == true" in submission
+assert "intent.matches(draft)" in submission and "feedbackTracker.trackOrder(oid)" in submission
+assert "route = .submitOpen" in submission and "route = .confirm" in submission
+assert "catch {" in submission and "request(" not in submission.split("catch {",1)[1]
 print("TRADE_CLIENT_EVENT_ONLY_OK")

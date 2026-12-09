@@ -56,6 +56,14 @@ class PriceStep(Ticket):
 class Confirm(Body):
     confirmation_id: str = Field(min_length=1,max_length=128)
 
+class SubmitOpen(Body):
+    id: str = Field(min_length=32,max_length=32)
+    symbol: str = Field(min_length=1,max_length=256)
+    direction: Literal["BUY","SELL"]
+    quantity: str = Field(min_length=1,max_length=128)
+    price: str = Field(min_length=1,max_length=128)
+
+
 class Cancel(Body):
     id: str = Field(min_length=1, max_length=128)
 
@@ -123,7 +131,7 @@ def create_app(access, ledger_path, *, audit_path=None):
         data = s.read()
         if not data or data.get("trade_mode") != "live" or data.get("simulation_orders") is not False:
             raise HTTPException(503)
-        return client_v1.project_snapshot(data)
+        return dict(client_v1.project_snapshot(data), direct_open_supported=True)
 
     @app.post("/v1/trade/login")
     def login(body: Login):
@@ -310,6 +318,34 @@ def create_app(access, ledger_path, *, audit_path=None):
                 # change offset, or create a replacement order on retry.
                 attempt = record["attempt"] = enqueue(s,"order",record["payload"])
                 s.last_access = now
+        wait(attempt)
+        return {"message":"网关已接收委托，等待柜台回报"}
+
+    @app.post("/v1/trade/submit_open")
+    def submit_open(body: SubmitOpen, authorization: str = Header(default="")):
+        # The user confirmed the exact explicit price and quantity on the phone.
+        # Do not request a ticket, reprice, or wait for a quote/guarantee estimate.
+        with sdk.LOCK:
+            if sdk.MAINTENANCE.is_set():
+                raise HTTPException(503)
+            session = authenticated(authorization)
+            data = session.read()
+            if (not data or data.get("trade_mode") != "live"
+                    or data.get("simulation_orders") is not False
+                    or data.get("order_submission_enabled") is not True):
+                raise HTTPException(503)
+            quantity = client_v1.qty(body.quantity)
+            price = client_v1.positive(body.price)
+            if quantity is None or price is None:
+                raise HTTPException(400)
+            try:
+                payload = sdk.validate_order(dict(id=body.id,symbol=body.symbol,
+                    direction=body.direction,offset="OPEN",quantity=quantity,price=price))
+            except (ValueError,TypeError,OverflowError):
+                raise HTTPException(400)
+            # Existing SDK-owner queue and durable per-account intent ledger.
+            attempt = enqueue(session,"order",payload)
+            session.last_access = time.monotonic()
         wait(attempt)
         return {"message":"网关已接收委托，等待柜台回报"}
 

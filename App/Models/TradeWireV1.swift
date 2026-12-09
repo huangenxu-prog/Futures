@@ -83,6 +83,7 @@ struct CloudSnapshot: Decodable {
     let trade_mode: String?
     let order_submission_enabled: Bool?
     let maintenance: Bool?
+    let direct_open_supported: Bool?
     let snapshot_age_ms: Int?
     var supportsV1: Bool {
         protocol_version == TradeWireV1.version && trade_mode == "live" && simulation_orders == false && order_submission_enabled != nil
@@ -219,9 +220,39 @@ struct TradeFeedbackTracker {
     }
 }
 
+// The exact price visible to the user is frozen at confirmation; no repricing.
+struct ConfirmedOpenIntent {
+    let id = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+    let symbol: String
+    let buy: Bool
+    let quantity: Int
+    let price: String
+    let generation: UUID
+    init?(symbol: String, buy: Bool, quantity: Int, price: Double, generation: UUID) {
+        guard !symbol.isEmpty, quantity > 0, price.isFinite, price > 0 else { return nil }
+        self.symbol = symbol; self.buy = buy; self.quantity = quantity
+        self.price = String(price); self.generation = generation
+    }
+    var actionText: String { (buy ? "买入" : "卖出") + "开仓，\(quantity)手" }
+    var fields: [String:String] {
+        ["id": id, "symbol": symbol, "direction": buy ? "BUY" : "SELL",
+         "quantity": String(quantity), "price": price]
+    }
+    var legacyPrepare: [String:String] {
+        TradeWireV1.prepare(TradeWireV1.ticket(symbol: symbol, priceMode: "limit", limitPrice: price,
+            quantity: String(quantity), holdingSide: "", changeBasis: "settlement"),
+            action: buy ? "open_long" : "open_short", closeType: nil)
+    }
+    func matches(_ draft: CloudDraft) -> Bool {
+        guard draft.symbol == symbol, draft.action_text == actionText, draft.can_confirm,
+              draft.price_text.hasPrefix("限价("), draft.price_text.hasSuffix(")") else { return false }
+        return Double(draft.price_text.dropFirst(3).dropLast()) == Double(price)
+    }
+}
 enum TradeRoute: String {
     case login, logout, snapshot, ticket, prepare, confirm, cancel
     case priceStep = "price_step"
+    case submitOpen = "submit_open"
     var isRead: Bool { self == .snapshot }
     var shortRequest: Bool {
         self == .snapshot || self == .ticket || self == .prepare || self == .priceStep

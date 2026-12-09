@@ -290,11 +290,23 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
         secondauth=dict(headers,Authorization="Bearer "+switched.json()["token"])
         assert c.get(base+"snapshot",headers=secondauth).status_code==200
         assert sdk.SESSION.broker_account=="fixture-2"
+        # Direct confirmed opening bypasses ticket/prepare and preserves exact intent.
+        assert c.get(base+"snapshot",headers=secondauth).json()["snapshot"]["direct_open_supported"] is True
+        direct=dict(id="c"*32,symbol="DCE.m2701",direction="BUY",quantity="2",price="2126")
+        assert c.post(base+"submit_open",headers=newauth,json=direct).status_code==401
+        for invalid in (dict(direct,quantity="0"),dict(direct,price="nan"),dict(direct,id="bad")):
+            assert c.post(base+"submit_open",headers=secondauth,json=invalid).status_code==400
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            statuses=list(pool.map(lambda _:c.post(base+"submit_open",headers=secondauth,json=direct).status_code,range(4)))
+        assert statuses==[200]*4
+        assert c.post(base+"submit_open",headers=secondauth,json=dict(direct,price="2127")).status_code==409
+        direct_calls=[x[1] for x in calls if x[0]=="insert" and x[1]["order_id"]==direct["id"]]
+        assert len(direct_calls)==1 and direct_calls[0]["limit_price"]==2126 and direct_calls[0]["volume"]==2
         assert c.post(base+"logout",headers=secondauth,json={}).status_code==200
         assert c.get(base+"snapshot",headers=secondauth).status_code==401
     assert calls[-1]==("close",)
     assert len([x for x in calls if x[0]=="connect"])==2
-    assert len([x for x in calls if x[0]=="insert"])==4
+    assert len([x for x in calls if x[0]=="insert"])==5
 
 def test_live_intent_survives_worker_restart(monkeypatch,tmp_path):
     ledger=sdk.OrderIntentLedger(tmp_path/"live.sqlite3")
