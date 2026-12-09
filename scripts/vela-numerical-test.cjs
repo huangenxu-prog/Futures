@@ -75,9 +75,26 @@ const bars=Array.from({length:240},(_,i)=>{
       pointer('pointerdown',1,x,resizedY);await delay(380);pointer('pointermove',1,x+50,resizedY);
       pointer('pointerup',1,x+50,resizedY);
       if(JSON.stringify(weights())!==JSON.stringify(after))throw new Error('Horizontal hold resized panes');
-      // Destroy through the production market-switch path before other tests.
+      // The host submits an empty window while requesting the new period.
+      // The first nonempty frame must switch the existing chart to that market.
+      const periodBars=bars.map((bar,i)=>({...bar,time:bars[0].time+i*1800000,
+        open:bar.open+500,high:bar.high+500,low:bar.low+500,close:bar.close+500}));
+      const next={...p,timeframe:'30',bars:periodBars};
+      await window.qihuiUpdate({...next,bars:[]});
+      await window.qihuiUpdate(next);
+      if(chart!==owner||owner.market.timeframe!=='30')throw new Error('Period switch recreated Vela');
+      let oldPeriodRejected=false;
+      try{await window.qihuiUpdateTail([p.symbol,p.timeframe],delta)}catch{oldPeriodRejected=true}
+      if(!oldPeriodRejected)throw new Error('Old-period update was accepted');
+      const received=[];
+      const off=owner.on('bar',bar=>received.push(bar));
+      await window.qihuiUpdateTail([next.symbol,next.timeframe],{...periodBars.at(-1),closeInterest:321});
+      off();
+      if(received.at(-1)?.close!==periodBars.at(-1).close||received.at(-1)?.closeInterest!==321)
+        throw new Error('New period did not receive its authoritative tail');
+      // Use a different symbol before the remaining browser exercises.
       await window.qihuiUpdate({...p,symbol:'CZCE.MA702',studies:[],immersiveNavigation:false});
-      return {before,after};
+      return {before,after,periodReused:true};
     },{bars,studies});
     console.log('REAL_VELA_HOLD_PANE_RESIZE_OK',JSON.stringify(resizeProbe));
     const firstFrame=await page.evaluate(async bars=>{

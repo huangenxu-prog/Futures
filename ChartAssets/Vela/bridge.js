@@ -4,7 +4,13 @@
 const post=(type,extra={})=>window.webkit.messageHandlers.qihuiVela.postMessage({type,...extra});
 let current=null,chart=null,subscribers=new Set(),studies=new Map(),sequence=0,history=new Map();
 let generation=0,lastDrawingCommand=null,drawingEditOwner=null;
-let initialStudyOwner=null;
+let initialStudyOwner=null,chartMarket=null,barStore=null;
+let marketListeners=[];
+function onMarket(owner,event,callback){marketListeners.push(owner.on(event,callback))}
+function detachMarket(){
+  for(const unsubscribe of marketListeners)if(typeof unsubscribe==='function')unsubscribe();
+  marketListeners=[];
+}
 let pineLoad=null;
 const pineOwners=new WeakSet();
 function loadPineAddon(){
@@ -237,7 +243,7 @@ function browseDrawings(owner){
 }
 function installImmersiveDrawingPolicy(owner){
   browseDrawings(owner);
-  owner.on('drawing:created',()=>{
+  onMarket(owner,'drawing:created',()=>{
     // Let Vela finish the current pointer-up/placement transaction first.
     Promise.resolve().then(()=>{
       if(owner===chart&&current?.immersiveNavigation)browseDrawings(owner);
@@ -249,15 +255,17 @@ function installHistoryPaging(owner,initial){
   let loaded=initial.bars.length,oldest=initial.bars[0]?.time,
       newest=initial.bars.at(-1)?.time,busy=false,lastFrom=owner.getVisibleRange()?.from,
       retryAfter=0;
-  const budget=()=>chart===owner?Math.max(0,Math.min(5000,current?.historyLimit||0)):0;
+  const epoch=generation;
+  const active=()=>chart===owner&&generation===epoch;
+  const budget=()=>active()?Math.max(0,Math.min(5000,current?.historyLimit||0)):0;
   const update=({barsLoaded,oldestTime,reason})=>{
-    if(chart!==owner)return;
+    if(!active())return;
     if(Number.isFinite(barsLoaded))loaded=barsLoaded;
     if(Number.isFinite(oldestTime)&&oldestTime>0)oldest=oldestTime;
     if(reason!=='depth')retryAfter=performance.now()+2000;
     post('historyStatus',{symbol:initial.symbol,timeframe:initial.timeframe,barsLoaded:loaded,oldestTime:oldest,reason});
   };
-  owner.on('history:complete',update);
+  onMarket(owner,'history:complete',update);
   const trim=async()=>{
     const cap=budget();
     if(!cap||busy||loaded<=cap)return;
@@ -268,14 +276,14 @@ function installHistoryPaging(owner,initial){
       const target=owner.market.bars===cap?cap-1:cap;
       await owner.setMarket({bars:target});
       await owner.historyComplete();
-    }catch(e){if(chart===owner)post('error',{message:'历史容量调整：'+String(e?.message||e)})}
+    }catch(e){if(active())post('error',{message:'历史容量调整：'+String(e?.message||e)})}
     finally{busy=false}
   };
-  owner.on('bar',bar=>{
-    if(chart!==owner||!Number.isFinite(bar?.time))return;
+  onMarket(owner,'bar',bar=>{
+    if(!active()||!Number.isFinite(bar?.time))return;
     if(bar.time>newest){newest=bar.time;loaded++;if(!busy&&budget()>0&&loaded>budget())void Promise.resolve().then(trim)}
   });
-  owner.on('viewport:changed',({from,to})=>{
+  onMarket(owner,'viewport:changed',({from,to})=>{
     const previous=lastFrom;lastFrom=from;
     const cap=budget();
     if(!cap||busy||loaded>=cap||!Number.isFinite(from)||!Number.isFinite(to)||
@@ -294,47 +302,54 @@ function installHistoryPaging(owner,initial){
           await owner.setMarket({bars:loaded});
           await owner.historyComplete();
         }
-        if(chart!==owner||!budget())return;
+        if(!active()||!budget())return;
         await owner.setMarket({bars:target});
         await owner.historyComplete();
       }catch(e){
         retryAfter=performance.now()+2000;
-        if(chart===owner)post('error',{message:'历史行情：'+String(e?.message||e)});
+        if(active())post('error',{message:'历史行情：'+String(e?.message||e)});
       }finally{
         busy=false;
-        if(chart===owner&&budget()>0&&loaded>budget())void trim();
+        if(active()&&budget()>0&&loaded>budget())void trim();
       }
     })();
   });
 }
-async function build(p,restoreRange=null,restoreDrawings=null){
+function resetMarketInput(){
   hideDetailOHLC();detailPointerX=null;
   reservedContact=null;contacts.clear();
   post('drawingInput',{active:false});
-  if(chart){chart.destroy();chart=null}
   drawingEditOwner=null;
+}
+function visibleRange(p){
+  const first=p.bars[Math.max(0,p.bars.length-100)]?.time,last=p.bars.at(-1)?.time;
+  return first<last?{from:first,to:last}:undefined;
+}
+async function build(p,restoreRange=null,restoreDrawings=null){
+  resetMarketInput();
+  detachMarket();
   subscribers.clear();studies.clear();
   // Establish the host geometry before Vela mounts, so hiding the time strip
   // does not cause a second resize or viewport jump after initial paint.
   document.body.className=p.compactDetail?'qihui-detail':'';
-  const initial=p.bars.slice(-100);
+  barStore=new Vela.BarStore();
   chart=new Vela.Vela('#chart',{symbol:'TQ:'+p.symbol,timeframe:p.timeframe,bars:p.bars.length,live:true,
     theme:detailTheme(p),formatters:{price:detailPrice},upColor:p.up,downColor:p.down,animations:{intro:false,liveBar:false,pan:true,scroll:true},
-    ...(restoreRange?{visibleRange:restoreRange}:initial.length?{visibleRange:{from:initial[0].time,to:initial.at(-1).time}}:{}),
+    visibleRange:restoreRange??visibleRange(p),
     drawings:{toolbar:p.drawingToolbar!==false,clearOnSymbolChange:true}},
-    // Native already holds the authoritative complete snapshot. A shared
-    // upstream closed-bar cache survives chart destruction and can omit the
-    // forming tail when its time-based refresh fails. Use the public SDK
-    // feed/store per chart owner, retaining all normal incremental/live and
-    // ranged caching inside that owner without reusing a prior snapshot.
-    {dataFeed:new Vela.MultiProviderFeed(new Vela.BarStore())});
+    {dataFeed:new Vela.MultiProviderFeed(barStore)});
   chart.renderer.onCrosshairMove(e=>{renderDetailOHLC(e);post('crosshair',{time:e.time??null})});
-  if(p.viewportProbe)chart.on('viewport:changed',({from,to})=>{
-    if(Number.isFinite(from)&&Number.isFinite(to)&&from<to)post('viewport',{from,to});
-  });
   chart.on('indicator:error',({error})=>post('error',{message:String(error?.message||error)}));
   chart.data.registerProvider('TQ',provider);
   await chart.ready();
+  activateMarket(p,restoreDrawings);
+}
+function activateMarket(p,restoreDrawings){
+  const {symbol,tick,multiplier,drawingToolbar,compactDetail}=p;
+  chartMarket={symbol,tick,multiplier,drawingToolbar,compactDetail};
+  if(p.viewportProbe)onMarket(chart,'viewport:changed',({from,to})=>{
+    if(Number.isFinite(from)&&Number.isFinite(to)&&from<to)post('viewport',{from,to});
+  });
   // Verify actual chart data was accepted, not merely that ready() resolved.
   if(typeof chart.getVisibleRange==='function'&&!chart.getVisibleRange())throw new Error('Vela 未收到有效K线');
   settings(p);
@@ -353,7 +368,7 @@ async function build(p,restoreRange=null,restoreDrawings=null){
   }));
   // Immersive touch resizing is direction- and hold-gated by the host.
   // Disable immediate separator dragging only here, avoiding double ownership.
-  if(p.immersiveNavigation)chart.renderer.set('paneResize',false);
+  chart.renderer.set('paneResize',!p.immersiveNavigation);
   installHistoryPaging(chart,p);
   // Restore the official document before listening for user edits. Every
   // closure is bound to its chart and symbol, never the mutable global symbol.
@@ -368,7 +383,7 @@ async function build(p,restoreRange=null,restoreDrawings=null){
       try{post('drawings',{symbol,document:JSON.stringify(owner.drawings.toJSON())})}
       catch(e){post('error',{message:'画线保存失败：'+String(e?.message||e)})}
     };
-    for(const event of ['drawing:created','drawing:edited','drawing:removed','drawing:history','drawing:replaced'])owner.on(event,save);
+    for(const event of ['drawing:created','drawing:edited','drawing:removed','drawing:history','drawing:replaced'])onMarket(owner,event,save);
     if(p.immersiveNavigation)installImmersiveDrawingPolicy(owner);
   }
   // XCTest's opt-in probe reports the actual initial renderer range even
@@ -410,25 +425,42 @@ function applyDrawingCommand(p){
 }
 async function apply(p){
   const old=current;
-  const changed=!old||old.symbol!==p.symbol||old.timeframe!==p.timeframe;
+  const changed=!old||old.symbol!==p.symbol||old.timeframe!==p.timeframe||old.sourceKey!==p.sourceKey;
+  const mounted=chartMarket;
+  const sameSymbol=mounted?.symbol===p.symbol;
   const validMeta=v=>Number.isFinite(v)&&v>0;
-  // Retain known exact-symbol metadata through temporary nil updates.
-  if(!changed)p={...p,tick:validMeta(p.tick)?p.tick:old.tick,
-    multiplier:validMeta(p.multiplier)?p.multiplier:old.multiplier};
-  const metadataChanged=!!chart&&!changed&&(
-    (validMeta(p.tick)&&p.tick!==old.tick)||
-    (validMeta(p.multiplier)&&p.multiplier!==old.multiplier));
-  const restoreRange=metadataChanged?chart.getVisibleRange():null;
-  const restoreDrawings=metadataChanged&&p.drawingPersistence?chart.drawings.toJSON():null;
-  if(changed||metadataChanged){
-    hideDetailOHLC();detailPointerX=null;
-    generation++;
-    if(chart){chart.destroy();chart=null}
-    subscribers.clear();studies.clear();
-  }
+  if(sameSymbol)p={...p,tick:validMeta(p.tick)?p.tick:mounted.tick,
+    multiplier:validMeta(p.multiplier)?p.multiplier:mounted.multiplier};
+  const metadataChanged=sameSymbol&&(p.tick!==mounted.tick||p.multiplier!==mounted.multiplier);
+  if(changed||(!p.bars.length&&old?.bars.length))generation++;
   current=p;
   if(!p.bars.length)return;
-  if(!chart||changed||metadataChanged){await build(p,restoreRange,restoreDrawings);return}
+  if(!chart){await build(p);return}
+  if(changed||!old.bars.length||metadataChanged){
+    const sameMountOptions=(mounted.drawingToolbar!==false)===(p.drawingToolbar!==false)&&
+      !!mounted.compactDetail===!!p.compactDetail;
+    if(sameSymbol&&sameMountOptions&&!metadataChanged){
+      resetMarketInput();
+      detachMarket();
+      generation++;
+      initialStudyOwner=null;
+      // Retain the chart, registry and store objects. The locked feed can
+      // serve closed bars from a prior visit without refreshing corrections,
+      // so invalidate cached bars before loading this authoritative window.
+      if(typeof barStore.clear==='function')barStore.clear();
+      const drawings=sameSymbol&&p.drawingPersistence?chart.drawings.toJSON():null;
+      await chart.setMarket({symbol:'TQ:'+p.symbol,timeframe:p.timeframe,
+        bars:p.bars.length,visibleRange:visibleRange(p),force:true});
+      activateMarket(p,drawings);
+      return;
+    }
+    const range=metadataChanged&&!changed?chart.getVisibleRange():null;
+    const drawings=sameSymbol&&p.drawingPersistence?chart.drawings.toJSON():null;
+    detachMarket();
+    chart.destroy();chart=null;chartMarket=null;
+    await build(p,range,drawings);
+    return;
+  }
   // Ordinary live updates retain the timestamp prefix. Avoid allocating a
   // full historical index on every tick; fall back for prepend/trim/reordering.
   const aligned=p.bars.length>=old.bars.length&&old.bars.every((b,i)=>b.time===p.bars[i].time);
@@ -458,11 +490,12 @@ function submit(action){
   return next;
 }
 window.qihuiUpdate=p=>submit(async()=>{
-  try{await apply(p);applyDrawingCommand(p);return true}
+  try{await apply(p);if(p.bars.length)applyDrawingCommand(p);return true}
   catch(e){
     hideDetailOHLC();
+    detachMarket();
     if(chart){chart.destroy();chart=null}
-    current=null;subscribers.clear();studies.clear();
+    chartMarket=null;current=null;subscribers.clear();studies.clear();
     post('error',{message:'Vela：'+String(e?.message||e)});throw e
   }
 });

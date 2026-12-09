@@ -389,17 +389,10 @@ private struct InstrumentDetailPage: View {
                     marketStatistics
                     periodRow
                 }
-                if loading && rawBars.isEmpty {
-                    Spacer()
-                    ProgressView("正在获取行情")
-                    Spacer()
-                } else if let loadError, rawBars.isEmpty {
-                    Spacer()
-                    Text(loadError).font(.caption).foregroundStyle(.orange)
-                    Spacer()
-                } else if !rawBars.isEmpty && displayedKey == chartKey {
+                let chartReady = !rawBars.isEmpty && displayedKey == chartKey
+                ZStack {
                     ProfessionalChartHost(
-                        symbol: chartSymbol, period: periodSeconds, bars: rawBars,
+                        symbol: chartSymbol, period: periodSeconds, bars: chartReady ? rawBars : [],
                         feed: chartFeed, feedKey: chartKey,
                         priceTick: selectedContract?.priceTick ?? currentPriceTick,
                         contractMultiplier: selectedContract?.volumeMultiple ?? currentVolumeMultiple,
@@ -411,19 +404,25 @@ private struct InstrumentDetailPage: View {
                         immersiveControls: immersive ? immersiveControls : nil,
                         externalDrawingCommand: immersive && headerDrawingKey == chartKey ? headerDrawingCommand : nil
                     )
-                    .id(chartKey)
                     .frame(maxHeight: .infinity)
                     .overlay(alignment: .topTrailing) {
-                        if !liveKlineReady {
+                        if chartReady && !liveKlineReady {
                             Text("历史行情 · 等待实时更新").font(.caption2)
                                 .foregroundStyle(.orange).padding(4)
                                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 4))
                                 .allowsHitTesting(false)
                         }
                     }
-                } else {
-                    Spacer()
+                    .opacity(chartReady ? 1 : 0)
+                    .allowsHitTesting(chartReady)
+                    .accessibilityHidden(!chartReady)
+                    if !chartReady && loading && rawBars.isEmpty {
+                        ProgressView("正在获取行情")
+                    } else if !chartReady, let loadError, rawBars.isEmpty {
+                        Text(loadError).font(.caption).foregroundStyle(.orange)
+                    }
                 }
+                .frame(maxHeight: .infinity)
                 if immersive && (rawBars.isEmpty || displayedKey != chartKey) {
                     immersiveControls.toolbar {
                         ImmersiveIndicatorMenu(settings: $idleIndicatorSettings, controls: immersiveControls) {

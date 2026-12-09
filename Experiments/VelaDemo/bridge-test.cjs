@@ -5,12 +5,27 @@ const advanceFrame=()=>{const pending=frames;frames=[];for(const cb of pending)c
 class FakeChart {
   constructor(_,options,deps){this.feed=deps.dataFeed;builds++;this.options=options;this.handles=[];this.data={registerProvider:(_,p)=>{this.provider=p}};this.renderer={onCrosshairMove:fn=>{this.crosshair=fn;return ()=>{}},set:(k,v)=>{if(k==='scalePriceOnly')this.scale=v;if(k==='drawingsInteractive')this.drawingsInteractive=v},applyConfig:c=>{this.config=c;this.configWrites=(this.configWrites||0)+1}};this.events={};this.document={version:1,drawings:[]};this.drawings={getTool:()=>this.tool??null,toolDefaults:()=>this.defaults||{},setToolDefaults:d=>{this.defaults=d},setTool:t=>{this.tool=t;this.toolWrites=(this.toolWrites||0)+1},setMode:m=>{this.mode=m},undo(){},redo(){},clear(){},toJSON:()=>this.document,fromJSON:d=>{this.document=d}};chart=this}
   registerEngine(){this.pineRegistrations=(this.pineRegistrations||0)+1}
-  on(event,fn){const previous=this.events[event];this.events[event]=previous?(...args)=>{previous(...args);fn(...args)}:fn}
+  on(event,fn){
+    let listeners=this.listeners?.[event];
+    if(!listeners){
+      this.listeners??={};
+      this.listeners[event]=listeners=new Set();
+      this.events[event]=(...args)=>{for(const listener of listeners)listener(...args)};
+    }
+    listeners.add(fn);
+    return ()=>listeners.delete(fn);
+  }
   emit(event){this.events[event]?.()}
   get market(){return {bars:this.requested??this.options.bars}}
   getVisibleRange(){return this.range||{from:this.rows[0].time,to:this.rows.at(-1).time}}
-  async setMarket({bars}){
+  async setMarket({bars,symbol,timeframe,force}){
     this.requested=bars;
+    if(force){
+      this.unsubscribe?.();
+      this.options={...this.options,symbol,timeframe,bars};
+      await this.ready();
+      return;
+    }
     if(bars<this.rows.length)this.rows=this.rows.slice(-bars);
     while(this.rows.length<bars){
       const ticker=this.options.symbol.slice(3),first=this.rows[0].time;
@@ -261,9 +276,12 @@ const wait=()=>new Promise(r=>setImmediate(r));
  const saved=messages.filter(x=>x.type==='drawings').at(-1);
  assert.equal(saved.symbol,p.symbol);assert.equal(JSON.parse(saved.document).drawings[0].id,'line2');
  ctx.window.qihuiUpdate({...live,timeframe:'30',drawingDocument:saved.document});await wait();
+ assert.equal(chart,previousChart);
+ assert.equal(chart.market.bars,live.bars.length);
  assert.equal(chart.document.drawings[0].id,'line2');
- const saveCount=messages.filter(x=>x.type==='drawings').length;
- previousChart.emit('drawing:history');assert.equal(messages.filter(x=>x.type==='drawings').length,saveCount);
+ let saveCount=messages.filter(x=>x.type==='drawings').length;
+ previousChart.emit('drawing:history');
+ assert.equal(messages.filter(x=>x.type==='drawings').length,++saveCount);
  ctx.window.qihuiUpdate({...q,bars:[bar(oldest,5000)]});await wait();
  assert.equal(chart.document.drawings.length,0);chart.emit('drawing:created');
  assert.equal(messages.filter(x=>x.type==='drawings').length,saveCount);

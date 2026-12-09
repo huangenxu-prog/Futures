@@ -33,6 +33,8 @@ struct VelaChartHost: View {
     var candleAppearance=CandleAppearanceStyle()
     @State private var owner=UUID()
     @State private var window:[MarketBar]=[]
+    @State private var sourceKey:String?
+    @State private var appliedKey:String?
     // Convert candles only when data changes, not when a quote, crosshair,
     // menu or viewport-related SwiftUI update reevaluates the view body.
     @State private var sourceRevision=UUID()
@@ -55,11 +57,11 @@ struct VelaChartHost: View {
         let mode=ThemeAppearancePreferences.resolve(ThemePalette.storedMode,light:!dark)
         let allowHistory = !isReplay && isInteractive && scene == .active
         let studies=settings.velaStudies(for:mode)
-        return .init(symbol:symbol,timeframe:timeframe,bars:window,studies:studies,
+        return .init(symbol:symbol,timeframe:timeframe,bars:sourceKey==feedKey ? window : [],studies:studies,
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:candleAppearance.hollow,
             up:VelaColor.css(candleAppearance.up,dark:dark),
             down:VelaColor.css(candleAppearance.down,dark:dark),
-            background:VelaColor.css(chartBackground,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),viewportProbe:viewportProbe,historyLimit:allowHistory ? ChartHistoryBudget.interactiveLimit : 0,hostAttribution:true,drawingCommand:externalDrawingCommand ?? drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode,immersiveNavigation:immersiveControls != nil, paneWeights: immersiveControls == nil ? nil : VelaPanePreferences.load(studies), sourceRevision: isReplay ? nil : sourceRevision)
+            background:VelaColor.css(chartBackground,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),viewportProbe:viewportProbe,historyLimit:allowHistory ? ChartHistoryBudget.interactiveLimit : 0,hostAttribution:true,drawingCommand:externalDrawingCommand ?? drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode,immersiveNavigation:immersiveControls != nil, paneWeights: immersiveControls == nil ? nil : VelaPanePreferences.load(studies), sourceRevision: isReplay ? nil : sourceRevision, sourceKey:feedKey)
     }
     var body:some View {
         VStack(spacing:0) {
@@ -68,10 +70,14 @@ struct VelaChartHost: View {
                 onHistory:{before,count in try await older(before:before,count:count)},
                 onSwipe:{direction in if isInteractive && !isReplay {onVerticalSwipe?(direction)}},
                 onApplied:{bar,ms in
+                    if appliedKey != feedKey {appliedKey=feedKey}
                     if let newest=window.last,newest.time==bar {
                         if isReplay {onReplayApplied?(newest,ms)}
                     }
-                },onViewport:{from,to in testViewport="\(from),\(to)"},onBack:immersiveControls?.onBack).frame(maxHeight:.infinity)
+                },onViewport:{from,to in testViewport="\(from),\(to)"},onBack:immersiveControls?.onBack)
+                .frame(maxHeight:.infinity)
+                .opacity(appliedKey==feedKey ? 1 : 0)
+                .allowsHitTesting(appliedKey==feedKey)
             #if DEBUG
             // Expose the real Vela viewport to XCTest, not a second chart model.
             if viewportProbe {Text(testViewport).font(.system(size:8)).accessibilityIdentifier("vela.viewport")}
@@ -88,6 +94,10 @@ struct VelaChartHost: View {
             }
         }.background(chartBackground)
         .onAppear { if isInteractive || isReplay {attach()} else {accept(bars)} }
+        .onChange(of:feedKey){_,_ in
+            if isInteractive || isReplay {attach()}
+            else {accept(bars)}
+        }
         .onChange(of:isInteractive){_,active in
             if active {settings=ChartDisplaySettings.load();attach()}
             else {feed.detach(owner:owner)}
@@ -128,7 +138,13 @@ struct VelaChartHost: View {
         feed.attach(key:feedKey,owner:owner,fallback:bars,receiveTail:{acceptTail($0)}){_,incoming in accept(incoming)}
     }
     @MainActor private func accept(_ incoming:[MarketBar]){
-        guard !incoming.isEmpty,zip(incoming,incoming.dropFirst()).allSatisfy({$0.0.time<$0.1.time}) else{return}
+        guard zip(incoming,incoming.dropFirst()).allSatisfy({$0.0.time<$0.1.time}) else{return}
+        if incoming.isEmpty {
+            appliedKey=nil
+            window=[]
+            sourceKey=nil
+            return
+        }
         // Vela owns history and its live window. Native retains only the SDK
         // transport baseline (replay retains its existing offline behavior).
         let next=isReplay ? KLineWindow.update(window,incoming:incoming,limit:ChartHistoryBudget.interactiveLimit) : incoming
@@ -136,6 +152,7 @@ struct VelaChartHost: View {
         // The revision changes only on an authoritative full source frame.
         // This also protects a coalesced WebKit update from skipping a correction.
         sourceRevision=UUID()
+        sourceKey=feedKey
         window=next
     }
     @MainActor private func acceptTail(_ incoming:[MarketBar]) {
@@ -359,6 +376,7 @@ struct VelaPayload:Encodable,Equatable {
     var paneWeights:[Double]? = nil
     // Transport identity, not an independently maintained historical series.
     var sourceRevision:UUID? = nil
+    var sourceKey:String? = nil
 
     private func sameSettings(as other: VelaPayload) -> Bool {
         var lhs = self, rhs = other
@@ -463,6 +481,7 @@ struct VelaSurface:UIViewRepresentable {
                     retried=false
                     if sent?.matches(snapshot) == true {parent.onError(nil)}
                     if parent.payload.symbol==snapshot.symbol,parent.payload.timeframe==snapshot.timeframe,
+                       parent.payload.sourceKey==snapshot.sourceKey,
                        let last=snapshot.bars.last {
                         parent.onApplied(last.time,(ProcessInfo.processInfo.systemUptime-started)*1000)
                     }
