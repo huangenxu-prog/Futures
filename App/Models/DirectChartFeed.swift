@@ -23,18 +23,20 @@ final class DirectChartFeed<Snapshot> {
     @MainActor
     func attach(key: String, owner: UUID, fallback: Snapshot,
                 receiveTail: ((Snapshot) -> Void)? = nil,
-                receive: @escaping (Snapshot?, Snapshot) -> Void) {
+                receive: @escaping (Snapshot) -> Void) {
         subscription?.cancel()
         self.owner = owner
         if frames.value?.key != key {
             frames.send(Frame(key: key, snapshot: fallback, tailOnly: false))
         }
-        var previous: Snapshot?
+        var hasDeliveredBaseline = false
         subscription = frames.compactMap { $0 }.filter { $0.key == key }.sink { frame in
-            let prior = previous
-            previous = frame.snapshot
-            if frame.tailOnly, prior != nil, let receiveTail { receiveTail(frame.snapshot) }
-            else { receive(prior, frame.snapshot) }
+            if frame.tailOnly, hasDeliveredBaseline, let receiveTail {
+                receiveTail(frame.snapshot)
+            } else {
+                hasDeliveredBaseline = true
+                receive(frame.snapshot)
+            }
         }
     }
 

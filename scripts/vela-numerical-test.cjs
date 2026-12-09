@@ -535,17 +535,40 @@ const bars=Array.from({length:240},(_,i)=>{
     // Official native integration only; do not reimplement upstream algorithms.
     const nativeProbe=await page.evaluate(async({bars,studies:fixtures})=>{
       const p={...current,symbol:'SHFE.ag2702',timeframe:'15',bars,studies:fixtures,historyLimit:0,drawingPersistence:false,drawingCommand:null};
-      await window.qihuiUpdate(p);
-      const owner=chart,deadline=Date.now()+15000;
-      while(fixtures.some(s=>!studies.has(s.id)||!owner.inspect().indicators.some(m=>m.id===studies.get(s.id).handle.id))){
-        if(Date.now()>deadline)throw Error('Native indicator integration missing');
-        await new Promise(r=>setTimeout(r,30));
-      }
-      if(pineOwners.has(owner))throw Error('Pine initialized for native-only chart');
-      if(fixtures.some(s=>!s.nativeType||s.source))throw Error('Built-in script route remained');
-      const count=studies.size;
-      await window.qihuiUpdate({...p,studies:[]});
-      if(studies.size!==0||chart!==owner)throw Error('Native indicator removal failed');
+      const waitForNative=async owner=>{
+        const deadline=Date.now()+15000;
+        while(fixtures.some(s=>!studies.has(s.id)||!owner.inspect().indicators.some(m=>m.id===studies.get(s.id).handle.id))){
+          if(Date.now()>deadline)throw Error('Native indicator integration missing');
+          await new Promise(r=>setTimeout(r,30));
+        }
+      };
+      const execute=VelaPinets.PineWorkerEngine.prototype.execute;
+      let pineExecutions=0;
+      VelaPinets.PineWorkerEngine.prototype.execute=function(...args){
+        pineExecutions++;
+        return execute.apply(this,args);
+      };
+      let count;
+      try{
+        await window.qihuiUpdate(p);
+        const reused=chart;
+        await waitForNative(reused);
+        if(reused.indicators().some(h=>h.language==='pine'))throw Error('Pine indicator survived the native-only switch');
+
+        // A new geometry configuration forces a fresh owner. It must still
+        // lazily omit the Pine engine when all requested indicators are native.
+        const fresh={...p,drawingToolbar:p.drawingToolbar===false};
+        await window.qihuiUpdate({...fresh,bars:[]});
+        await window.qihuiUpdate(fresh);
+        const owner=chart;
+        if(owner===reused)throw Error('Fresh native probe did not mount a new chart');
+        await waitForNative(owner);
+        if(pineOwners.has(owner)||pineExecutions!==0)throw Error('Native indicators invoked Pine initialization or execution');
+        if(fixtures.some(s=>!s.nativeType||s.source))throw Error('Built-in script route remained');
+        count=studies.size;
+        await window.qihuiUpdate({...fresh,studies:[]});
+        if(studies.size!==0||chart!==owner)throw Error('Native indicator removal failed');
+      }finally{VelaPinets.PineWorkerEngine.prototype.execute=execute}
       return {count};
     },{bars,studies});
     assert.equal(nativeProbe.count,studies.length);

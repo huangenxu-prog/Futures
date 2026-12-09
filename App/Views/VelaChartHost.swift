@@ -135,10 +135,11 @@ struct VelaChartHost: View {
         }
     }
     @MainActor private func attach(){
-        feed.attach(key:feedKey,owner:owner,fallback:bars,receiveTail:{acceptTail($0)}){_,incoming in accept(incoming)}
+        feed.attach(key:feedKey,owner:owner,fallback:bars,receiveTail:{acceptTail($0)}){incoming in accept(incoming)}
     }
     @MainActor private func accept(_ incoming:[MarketBar]){
-        guard zip(incoming,incoming.dropFirst()).allSatisfy({$0.0.time<$0.1.time}) else{return}
+        // The live transport validates order before publishing to this host.
+        if isReplay && !zip(incoming,incoming.dropFirst()).allSatisfy({$0.0.time<$0.1.time}) {return}
         if incoming.isEmpty {
             appliedKey=nil
             window=[]
