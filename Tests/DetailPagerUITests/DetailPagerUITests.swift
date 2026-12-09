@@ -168,6 +168,20 @@ final class DetailPagerUITests: XCTestCase {
         periodMenu.tap()
         let five = app.buttons["5分"]
         XCTAssertTrue(five.waitForExistence(timeout: 5))
+        // Exactly the existing ten periods, row-major in a two-column grid.
+        let pairs = [("1分", "3分"), ("5分", "10分"), ("15分", "30分"),
+                     ("1小时", "2小时"), ("日", "周")]
+        var previousY: CGFloat = 0
+        for (left, right) in pairs {
+            let l = app.buttons[left], r = app.buttons[right]
+            XCTAssertTrue(l.exists && l.isHittable && r.exists && r.isHittable)
+            XCTAssertLessThan(l.frame.midX, r.frame.midX)
+            XCTAssertEqual(l.frame.midY, r.frame.midY, accuracy: 3)
+            XCTAssertGreaterThan(l.frame.midY, previousY)
+            XCTAssertGreaterThanOrEqual(l.frame.height, 44)
+            previousY = l.frame.midY
+        }
+        XCTAssertFalse(app.buttons["月"].exists)
         let periodFrame = five.frame
         RunLoop.current.run(until: Date().addingTimeInterval(1))
         XCTAssertTrue(five.isHittable)

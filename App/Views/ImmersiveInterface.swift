@@ -316,17 +316,29 @@ struct ImmersivePeriodMenu: View {
         .accessibilityLabel("选择周期")
         .accessibilityValue(titleFor(period))
         .popover(isPresented: $presented, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(items, id: \.self) { item in
-                        ImmersiveMenuSelectionRow(title: titleFor(item), selected: period == item) {
-                            presented = false
-                            period = item
-                        }
+            LazyVGrid(columns: [
+                GridItem(.flexible(), spacing: 4),
+                GridItem(.flexible(), spacing: 4)
+            ], spacing: 2) {
+                ForEach(items, id: \.self) { item in
+                    Button {
+                        presented = false
+                        period = item
+                    } label: {
+                        Text(titleFor(item))
+                            .font(.system(size: 16, weight: period == item ? .semibold : .regular))
+                            .foregroundStyle(period == item ? Color.blue : ImmersivePalette.ink)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 44)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(period == item ? .isSelected : [])
                 }
             }
-            .frame(width: 245, height: min(CGFloat(items.count) * 48, 480))
+            .padding(8)
+            .frame(width: 200)
+            .fixedSize(horizontal: false, vertical: true)
             .presentationCompactAdaptation(.popover)
             .accessibilityIdentifier("period.menu.scroll")
         }
