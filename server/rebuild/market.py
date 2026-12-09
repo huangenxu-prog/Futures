@@ -220,6 +220,17 @@ class ValidatedSerialWindow:
         return rows
 
 
+def closed_archive_delta(previous, current):
+    """Only persist new or corrected completed SDK candles.
+
+    The caller advances its baseline only after a successful UPSERT.
+    """
+    if current == previous:
+        return ()
+    by_time = {row["time"]: row for row in previous}
+    return tuple(row for row in current if by_time.get(row["time"]) != row)
+
+
 def intraday_session(rows):
     """Use the pinned SDK's own timestamp-to-trading-day convention."""
     from tqsdk.datetime import _get_trading_day_from_timestamp
@@ -395,7 +406,7 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                     send(store.publish_averages, key, {})
 
             async def watch_once(key, recovery):
-                saved_tail = None
+                saved_closed = ()
                 window = ValidatedSerialWindow(
                     (lambda frame: current_live_bars(key[0], frame, convert))
                     if config.serial_history else convert)
@@ -403,26 +414,31 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                 try:
                     serial = await api.get_kline_serial(key[0], duration_seconds=key[1], data_length=depths[key])
                     async def refresh():
-                        nonlocal saved_tail
+                        nonlocal saved_closed
                         if not api.is_serial_ready(serial):
                             window.reset()
                             send(store.invalidate, key)
                             send(store.mark,key,"serial_not_ready")
                             return
+                        previous_rows = window.rows
                         bars = window.update(serial)
-                        send(store.publish, key, bars)
+                        if not bars or bars is not previous_rows:
+                            send(store.publish, key, bars)
                         if bars:
                             recovery.reset()
                         else:
                             send(store.mark,key,"validated_window_empty")
-                        if len(bars)>1 and bars[-1]["time"]!=saved_tail:
+                        if len(bars) > 1:
+                            closed = bars[:-1]
+                            changed = closed_archive_delta(saved_closed, closed)
                             try:
-                                # SQLite may wait on a writer lock; never run
-                                # that operation on the SDK's event-loop thread.
-                                await asyncio.to_thread(archive.save,key,bars[:-1])
-                                saved_tail=bars[-1]["time"]
-                            except (sqlite3.Error,OSError):
-                                # Live delivery must remain independent of disk.
+                                # Preserve corrected historical bars as well as
+                                # new closes; avoid rewriting the full window.
+                                if changed:
+                                    await asyncio.to_thread(archive.save, key, changed)
+                                saved_closed = closed
+                            except (sqlite3.Error, OSError):
+                                # Keep the last successful baseline for retry.
                                 pass
                     async with api.register_update_notify(serial) as updates:
                         await refresh()
