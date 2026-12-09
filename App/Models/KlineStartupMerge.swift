@@ -35,6 +35,36 @@ enum KlineStartupMerge {
 
 }
 
+/// Apple's native memory-pressure-aware cache. Only completed bars from a
+/// validated authoritative full frame are retained. No disk or quote synthesis.
+@MainActor
+final class CompletedKlineCache {
+    static let shared = CompletedKlineCache()
+    private final class Entry {
+        let bars: [MarketBar]
+        let storedAt: TimeInterval
+        init(_ bars: [MarketBar], _ storedAt: TimeInterval) { self.bars = bars; self.storedAt = storedAt }
+    }
+    private let cache = NSCache<NSString, Entry>()
+    init() {
+        cache.countLimit = 48
+        cache.totalCostLimit = 48000
+    }
+    func store(key: String, authoritative bars: [MarketBar], now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        guard !key.isEmpty, bars.count > 1,
+              KlineStartupMerge.validHTTPWindow(bars, count: KlineStartupMerge.initialCount) else { return }
+        let completed = Array(bars.dropLast())
+        cache.setObject(Entry(completed, now), forKey: key as NSString, cost: completed.count)
+    }
+    func preview(key: String, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> [MarketBar]? {
+        guard let entry = cache.object(forKey: key as NSString) else { return nil }
+        guard now >= entry.storedAt, now - entry.storedAt <= 900 else {
+            cache.removeObject(forKey: key as NSString); return nil
+        }
+        return entry.bars
+    }
+}
+
 /// Authoritative SDK frames: full windows, or the gateway's explicit same-timestamp tail replacement.
 enum KlineStreamWindow {
     static func validate<Bar>(_ full: [Bar], previous: [Bar], timestamp: (Bar) -> Int64) -> Bool {

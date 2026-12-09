@@ -378,6 +378,11 @@ private struct InstrumentDetailPage: View {
     @AppStorage("qihui.chart.period-order.v1") private var storedPeriodOrder = ""
     @State private var showPeriodOrder = false
     @State private var rawBars: [MarketBar] = []
+    @State private var liveKlineReady = false
+    private var chartCacheKey: String? {
+        guard let delivery = chartDelivery, !delivery.isEmpty, chartSymbol != instrument.id else { return nil }
+        return MarketDataService.configuredHost + "/" + chartKey
+    }
     @State private var chartFeed = DirectChartFeed<[MarketBar]>()
     @State private var liveQuote: MarketDataService.MainContract?
     @State private var selectedCandleTime: Int64? = nil
@@ -413,7 +418,7 @@ private struct InstrumentDetailPage: View {
     }
     private var currentLast: Double? {
         let latestQuote = displayMainQuote?.last ?? selectedContract?.last
-        return MarketLastDisplay.value(quote:latestQuote,candle:displayedKey==chartKey ? rawBars.last?.close:nil)
+        return MarketLastDisplay.value(quote:latestQuote,candle:liveKlineReady && displayedKey==chartKey ? rawBars.last?.close:nil)
     }
     private var periodSeconds: Int { QihuiPeriods.seconds[period] ?? 900 }
     var body: some View {
@@ -448,6 +453,14 @@ private struct InstrumentDetailPage: View {
                     )
                     .id(chartKey)
                     .frame(maxHeight: .infinity)
+                    .overlay(alignment: .topTrailing) {
+                        if !liveKlineReady {
+                            Text("历史行情 · 等待实时更新").font(.caption2)
+                                .foregroundStyle(.orange).padding(4)
+                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 4))
+                                .allowsHitTesting(false)
+                        }
+                    }
                 } else {
                     Spacer()
                 }
@@ -508,13 +521,16 @@ private struct InstrumentDetailPage: View {
         }
         .task(id: chartKey + (scenePhase == .active ? "/foreground" : "/paused") + (isActive ? "/live" : "/inactive")) {
             guard !Task.isCancelled else { return }
-            // A new activation owns a new stream. Never render an HTTP
-            // preview, disk cache or a previous activation's snapshot.
+            // Apple's memory cache may paint completed historical candles
+            // immediately. A fresh SDK full frame is still required before
+            // any data is treated as live; cached bars cannot seed a delta.
             let run = UUID()
             streamRun = run
             displayedKey = chartKey
-            rawBars = []
-            chartFeed.publish(key: chartKey, snapshot: [])
+            liveKlineReady = false
+            let preview = chartCacheKey.flatMap { CompletedKlineCache.shared.preview(key: $0) } ?? []
+            rawBars = isActive && scenePhase == .active ? preview : []
+            chartFeed.publish(key: chartKey, snapshot: rawBars)
             selectedCandleTime = nil
             loadError = nil
             loading = isActive && scenePhase == .active
@@ -535,6 +551,7 @@ private struct InstrumentDetailPage: View {
                     return
                 } catch {
                     guard !Task.isCancelled, streamRun == run, chartKey == key else { return }
+                    liveKlineReady = false
                     if rawBars.isEmpty {
                         loadError = error.localizedDescription
                         loading = false
@@ -638,14 +655,20 @@ private struct InstrumentDetailPage: View {
     private func applyLiveCandle(_ event: MarketDataService.CandlePush) -> Bool {
         guard event.symbol == chartSymbol, displayedKey == chartKey else { return false }
         let applyStarted = ProcessInfo.processInfo.systemUptime
-        guard let updated=KlineStreamWindow.resolve(full:event.bars,tail:event.bar,previous:rawBars,timestamp:{$0.time}) else {
+        guard liveKlineReady || event.bars != nil else { return false }
+        let prior = liveKlineReady ? rawBars : []
+        guard let updated=KlineStreamWindow.resolve(full:event.bars,tail:event.bar,previous:prior,timestamp:{$0.time}) else {
             DevicePerformanceCapture.shared.record("KLINE_REJECT symbol=\(event.symbol) period=\(periodSeconds) full=\(event.bars?.count ?? 0) delta=\(event.bar?.time ?? 0) previous=\(rawBars.last?.time ?? 0)")
             return false
         }
         let changed = rawBars != updated
+        liveKlineReady = true
+        if event.bars != nil, let cacheKey = chartCacheKey {
+            CompletedKlineCache.shared.store(key: cacheKey, authoritative: updated)
+        }
         if changed {
             rawBars = updated
-            chartFeed.publish(key: chartKey, snapshot: updated)
+            chartFeed.publish(key: chartKey, snapshot: updated, tailOnly: event.bar != nil)
         }
         KlineDiagnostics.record(event, period: periodSeconds, newest: updated.last, started: applyStarted)
         recordQuoteKlineDifference(source:"candle")
@@ -936,7 +959,7 @@ private struct InstrumentDetailPage: View {
 
     private func openTrade() {
         let snapshot = selectedContract == nil ? quote : nil
-        let chartLast = displayedKey == chartKey ? rawBars.last?.close : nil
+        let chartLast = liveKlineReady && displayedKey == chartKey ? rawBars.last?.close : nil
         let contract = PaperContract(
             symbol:chartSymbol,name:instrument.name,
             tick:selectedContract?.priceTick ?? currentPriceTick,
