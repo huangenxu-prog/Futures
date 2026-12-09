@@ -52,9 +52,6 @@ struct InstrumentDetailView: View {
     }
 }
 
-// A native, location-gated pan gives us a wider edge than the system's fixed edge.
-private final class ImmersiveBackPan: UIPanGestureRecognizer {}
-
 private struct DetailPager: UIViewControllerRepresentable {
     // Root controllers depend on structure and contract identities, not every market tick.
     // Quotes continue through the existing native Combine notification publisher.
@@ -99,7 +96,8 @@ private struct DetailPager: UIViewControllerRepresentable {
             pager.view.addGestureRecognizer(drag)
         }
         if backAction != nil {
-            let back = ImmersiveBackPan(target: coordinator, action: #selector(Coordinator.edgeBack(_:)))
+            let back = UIScreenEdgePanGestureRecognizer(target: coordinator, action: #selector(Coordinator.edgeBack(_:)))
+            back.edges = .left
             back.minimumNumberOfTouches = 1
             back.maximumNumberOfTouches = 1
             back.cancelsTouchesInView = true
@@ -136,7 +134,6 @@ private struct DetailPager: UIViewControllerRepresentable {
         private let diagnosticTransition = UUID()
         private var dragOrigin: String?
         private var dragMaxHorizontal: CGFloat = 0
-        private var edgeTouchStarted: TimeInterval = 0
         var activeID: String
         private var hosts: [String: UIHostingController<AnyView>] = [:]
 
@@ -158,7 +155,7 @@ private struct DetailPager: UIViewControllerRepresentable {
         }
         #endif
 
-        @objc func edgeBack(_ gesture: ImmersiveBackPan) {
+        @objc func edgeBack(_ gesture: UIScreenEdgePanGestureRecognizer) {
             let movement = gesture.translation(in: gesture.view)
             #if DEBUG
             if gesture.state == .ended || gesture.state == .cancelled || gesture.state == .failed {
@@ -212,15 +209,15 @@ private struct DetailPager: UIViewControllerRepresentable {
         // All other chart contacts remain in WebKit, including vertical paging.
         func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             #if DEBUG
-            if gesture is ImmersiveBackPan, let window = gesture.view?.window {
+            if gesture is UIScreenEdgePanGestureRecognizer, let window = gesture.view?.window {
                 edgeTrace("touch x=\(touch.location(in: window).x - window.bounds.minX) transitioning=\(transitioning)")
             }
             #endif
             guard !transitioning else { return false }
-            if gesture is ImmersiveBackPan {
-                guard let window = gesture.view?.window else { return false }
-                let x = touch.location(in: window).x - window.bounds.minX
-                guard x >= 0, x <= 25 else { return false }
+            if gesture is UIScreenEdgePanGestureRecognizer {
+                // UIKit determines the screen-edge activation area. Do not
+                // reserve a custom strip of the chart for navigation.
+                guard gesture.view?.window != nil else { return false }
                 var hit = touch.view
                 while let view = hit {
                     if let chart = view as? QihuiVelaWebView, chart.drawingOwnsInput {
@@ -231,7 +228,6 @@ private struct DetailPager: UIViewControllerRepresentable {
                     }
                     hit = view.superview
                 }
-                edgeTouchStarted = touch.timestamp
                 #if DEBUG
                 edgeTrace("accepted")
                 #endif
@@ -250,16 +246,14 @@ private struct DetailPager: UIViewControllerRepresentable {
             let delta = pan.translation(in: pan.view)
             let v = pan.velocity(in: pan.view)
             let direction = max(abs(delta.x),abs(delta.y)) >= 12 ? delta : v
-            if gesture is ImmersiveBackPan {
+            if gesture is UIScreenEdgePanGestureRecognizer {
+                // The system recognizer owns edge detection and timing.
+                // Keep the existing direction and completion safeguards.
+                let accepted = direction.x > abs(direction.y) * 1.5
                 #if DEBUG
-                let elapsed = ProcessInfo.processInfo.systemUptime - edgeTouchStarted
-                let accepted = elapsed <= 0.35 && direction.x > abs(direction.y) * 1.5
-                edgeTrace("begin elapsed=\(elapsed) dx=\(direction.x) dy=\(direction.y) accepted=\(accepted)")
-                return accepted
-                #else
-                return ProcessInfo.processInfo.systemUptime - edgeTouchStarted <= 0.35 &&
-                    direction.x > abs(direction.y) * 1.5
+                edgeTrace("begin dx=\(direction.x) dy=\(direction.y) accepted=\(accepted)")
                 #endif
+                return accepted
             }
             return abs(direction.y) > abs(direction.x) * 2.5
         }
@@ -268,14 +262,14 @@ private struct DetailPager: UIViewControllerRepresentable {
         // failure dependency on pinch, long press, taps or unrelated views.
         func gestureRecognizer(_ gesture: UIGestureRecognizer,
                                shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            guard gesture is ImmersiveBackPan, other is UIPanGestureRecognizer,
+            guard gesture is UIScreenEdgePanGestureRecognizer, other is UIPanGestureRecognizer,
                   let root = gesture.view, let child = other.view else { return false }
             return child === root || child.isDescendant(of: root)
         }
 
         func gestureRecognizer(_ gesture: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-            if gesture is ImmersiveBackPan || other is ImmersiveBackPan { return false }
+            if gesture is UIScreenEdgePanGestureRecognizer || other is UIScreenEdgePanGestureRecognizer { return false }
             return other.view is UIScrollView
         }
 

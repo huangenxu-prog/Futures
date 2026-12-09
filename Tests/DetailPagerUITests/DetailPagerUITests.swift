@@ -186,7 +186,15 @@ final class DetailPagerUITests: XCTestCase {
         requireDetailTitle("CZCE.SR")
         drag(0.20, 0.45, to: 0.60, 0.45)
         XCTAssertTrue(title.exists, "Interior chart pan must not return")
-        drag(0.04, 0.45, to: 0.25, 0.45)
+        drag(0.08, 0.45, to: 0.65, 0.45)
+        XCTAssertTrue(title.exists, "Near-edge chart pan must not return")
+        drag(0.65, 0.45, to: 0.08, 0.45)
+        XCTAssertTrue(title.exists, "Leftward chart pan must not return")
+        // A physical screen-edge gesture, rather than the old widened
+        // custom activation strip, is the native navigation contract.
+        drag(0.01, 0.45, to: 0.06, 0.45)
+        XCTAssertTrue(title.exists, "Short edge movement must not return")
+        drag(0.01, 0.45, to: 0.35, 0.45)
         XCTAssertTrue(row.waitForExistence(timeout: 8), "Native edge pan must return from chart")
         row.tap()
         let badge = app.buttons["immersive.detail.back"]
