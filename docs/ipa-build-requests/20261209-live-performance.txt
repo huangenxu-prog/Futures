@@ -1,0 +1,3 @@
+Operator requested one unsigned IPA on 2026-12-09 for accumulated post-533 changes, trade UI and local price stepping, and deferred initial studies. Default gateway; no deployment or SDK changes.
+Source parent: 77501f3d1810e761dc4a2db5612df67ab409d060
+Known open: live viewport and period switching validation, remaining ticket/network and history performance, server capacity calculation. Do not represent as fully accepted.
