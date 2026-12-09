@@ -69,13 +69,14 @@ struct InstrumentDetailView: View {
     }
 }
 
-// Detail navigation is button-only. Scope system pop suppression to this
-// controller's lifetime; do not modify the rest of the navigation stack.
-private final class DetailPageController: UIPageViewController {
+// Scope the native edge pop policy to detail. Interior chart touches stay in Vela.
+private final class DetailPageController: UIPageViewController, UIGestureRecognizerDelegate {
     private var active = false
     private var suppressSystemPop = true
     private weak var scopedNavigation: UINavigationController?
     private var savedGestures: [(recognizer: UIGestureRecognizer, enabled: Bool)] = []
+    private weak var edgeRecognizer: UIGestureRecognizer?
+    private weak var originalEdgeDelegate: UIGestureRecognizerDelegate?
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
@@ -108,12 +109,20 @@ private final class DetailPageController: UIPageViewController {
             restoreGestures()
             scopedNavigation = nav
         }
-        // Save each original state only once per appearance. No navigation
-        // controller delegate, private API, or app-wide gesture setting.
+        // Disable only full-content return. Keep UIKit's interactive edge pop
+        // even with the hidden SwiftUI navigation bar.
         if #available(iOS 26.0, *) {
             suppress(nav.interactiveContentPopGestureRecognizer)
         }
-        suppress(nav.interactivePopGestureRecognizer)
+        if let edge = nav.interactivePopGestureRecognizer {
+            if edgeRecognizer !== edge {
+                edgeRecognizer = edge
+                originalEdgeDelegate = edge.delegate
+                savedGestures.append((edge, edge.isEnabled))
+            }
+            edge.delegate = self
+            edge.isEnabled = true
+        }
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-nav-pop-diagnostics") {
             func status(_ gesture: UIGestureRecognizer?) -> String {
@@ -139,7 +148,33 @@ private final class DetailPageController: UIPageViewController {
         if gesture.isEnabled { gesture.isEnabled = false }
     }
 
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard gestureRecognizer === edgeRecognizer, let window = view.window else { return false }
+        let x = touch.location(in: window).x - window.bounds.minX
+        return x >= 0 && x <= 24
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === edgeRecognizer, active, suppressSystemPop,
+              let nav = scopedNavigation, nav.viewControllers.count > 1,
+              nav.transitionCoordinator == nil, let top = nav.topViewController,
+              view.isDescendant(of: top.view) else { return false }
+        guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+        let v = pan.velocity(in: view)
+        return v.x > abs(v.y)
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === edgeRecognizer, otherGestureRecognizer is UIPanGestureRecognizer,
+              let child = otherGestureRecognizer.view else { return false }
+        return child === view || child.isDescendant(of: view)
+    }
+
     private func restoreGestures() {
+        if let edge = edgeRecognizer, edge.delegate === self { edge.delegate = originalEdgeDelegate }
+        edgeRecognizer = nil
+        originalEdgeDelegate = nil
         for saved in savedGestures { saved.recognizer.isEnabled = saved.enabled }
         savedGestures.removeAll()
         scopedNavigation = nil

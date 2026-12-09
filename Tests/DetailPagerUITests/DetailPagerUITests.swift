@@ -208,11 +208,9 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:ready,object:nil)],timeout:8),.completed)
         let viewport = element("detail.viewport")
         XCTAssertTrue(viewport.exists)
-        // A full edge swipe after modal dismissal must NOT pop detail.
+        // Native edge return is restored after child navigation.
         drag(0.01, 0.45, to: 0.65, 0.45)
-        XCTAssertTrue(title.exists && title.isHittable)
-        title.tap()
-        XCTAssertTrue(app.buttons["切换行情列表"].waitForExistence(timeout: 8), "Header back still returns after child navigation")
+        XCTAssertTrue(app.buttons["切换行情列表"].waitForExistence(timeout: 8), "Native edge returns after child navigation")
     }
 
     func testImmersiveNativeReturnAndBadge() throws {
@@ -226,17 +224,17 @@ final class DetailPagerUITests: XCTestCase {
         let title = app.buttons["detail.contract.CZCE.SR"]
         requireDetailTitle("CZCE.SR")
         let viewport = element("detail.viewport")
-        func assertSystemPopDisabled() {
+        func assertEdgePopEnabled() {
             let policy = NSPredicate { _, _ in
                 guard let value = viewport.value as? String else { return false }
                 return value.contains("nav=present") &&
                     (value.contains("content=off") || value.contains("content=absent") || value.contains("content=unavailable")) &&
-                    (value.contains("edge=off") || value.contains("edge=absent"))
+                    value.contains("edge=on")
             }
             XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: policy, object: nil)], timeout: 8), .completed,
-                           "Ancestor navigation must not compete with the detail edge recognizer")
+                           "Only native edge return should be enabled")
         }
-        assertSystemPopDisabled()
+        assertEdgePopEnabled()
         // The real rendered range must change as well as the page surviving.
         // Cover ordinary two-finger zoom before selecting any drawing tool.
         for scale: CGFloat in [2.0, 0.5, 2.0, 0.5] {
@@ -266,27 +264,18 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(title.exists, "Near-edge chart pan must not return")
         drag(0.65, 0.45, to: 0.08, 0.45)
         XCTAssertTrue(title.exists, "Leftward chart pan must not return")
-        // No physical edge gesture or vertical chart swipe may navigate.
-        drag(0.01, 0.45, to: 0.06, 0.45)
-        XCTAssertTrue(title.exists, "Short edge movement must not return")
-        drag(0.01, 0.45, to: 0.65, 0.45)
-        XCTAssertTrue(title.exists && title.isHittable, "Full edge swipe must not return")
+        // Vertical navigation uses the same rule in the main and study panes.
         drag(0.50, 0.30, to: 0.50, 0.70)
-        XCTAssertTrue(title.exists && title.isHittable, "Main-origin downward swipe must not change contract")
-        assertSystemPopDisabled()
-        let back = app.buttons["detail.contract.CZCE.SR"]
-        XCTAssertTrue(back.waitForExistence(timeout: 8))
-        back.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
-        XCTAssertTrue(row.waitForExistence(timeout: 8), "Contract icon must return")
+        requireDetailTitle("SHFE.au")
+        drag(0.50, 0.72, to: 0.50, 0.30)
+        requireDetailTitle("CZCE.SR")
+        assertEdgePopEnabled()
+        drag(0.01, 0.45, to: 0.65, 0.45)
+        XCTAssertTrue(row.waitForExistence(timeout: 8) && row.isHittable, "Full edge swipe must return")
         row.tap()
         requireDetailTitle("CZCE.SR")
-        back.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
-        XCTAssertTrue(row.waitForExistence(timeout: 8), "Contract name must return")
-        row.tap()
-        requireDetailTitle("CZCE.SR")
-        XCTAssertFalse(app.buttons["detail.toolbar.back"].exists)
-        drag(0.18,0.84,to:0.75,0.84)
-        XCTAssertTrue(row.waitForExistence(timeout: 8), "Reserved-region right swipe must return")
+        title.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 8), "Header return remains available")
     }
 
     func testImmersiveFavoriteReorder() {
