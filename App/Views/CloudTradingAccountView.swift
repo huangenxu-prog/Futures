@@ -239,8 +239,7 @@ private final class CloudTradeSession: ObservableObject {
             let route: TradeRoute
             let fields: [String:String]
             if direct {
-                route = .submitOpen
-                if intent.isClose { route = .submitClose }
+                route = intent.isClose ? .submitClose : .submitOpen
                 fields = intent.fields; trackedID = intent.id
             } else {
                 let prepared = try await request(base: url, action: .prepare, key: accessKey, token: token, body: intent.legacyPrepare)

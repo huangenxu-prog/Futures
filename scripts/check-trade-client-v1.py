@@ -122,6 +122,7 @@ assert "ConfirmedOpenIntent" in opening and "prepare(action:" not in opening
 submission = view.split("func submitOpen(",1)[1].split("func cancel(_ id:",1)[0]
 assert "generation == intent.generation" in submission and "direct_open_supported == true" in submission
 assert "intent.matches(draft)" in submission and "feedbackTracker.trackOrder(oid)" in submission
-assert "route = .submitOpen" in submission and "route = .confirm" in submission
+assert "route = intent.isClose ? .submitClose : .submitOpen" in submission and "route = .confirm" in submission
+assert "direct_close_supported == true" in submission
 assert "catch {" in submission and "request(" not in submission.split("catch {",1)[1]
 print("TRADE_CLIENT_EVENT_ONLY_OK")
