@@ -19,6 +19,10 @@ struct PaperContract: Codable, Equatable, Sendable, Identifiable {
         self.last = last;self.bid = bid;self.ask = ask;self.option = option
     }
     var isOption:Bool {option != nil}
+    private static let optionSymbolRegex = try! NSRegularExpression(pattern: #"^[A-Za-z]+\.[A-Za-z]+[0-9]{3,4}-?[CPcp]-?[0-9]+(?:\.[0-9]+)?$"#)
+    static func isOptionSymbol(_ symbol: String) -> Bool {
+        optionSymbolRegex.firstMatch(in: symbol, range: NSRange(symbol.startIndex..., in: symbol)) != nil
+    }
     var optionTitle:String? {
         option.map{$0.side == "CALL" ? "看涨期权" : "看跌期权"}
     }

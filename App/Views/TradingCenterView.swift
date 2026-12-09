@@ -6,6 +6,7 @@ struct PaperContractPicker:View {
     let instruments:[FuturesInstrument]
     let favoriteIDs:[String]
     let mainCodes:[String:String]
+    var optionsOnly = false
     let onPick:(PaperContract)->Void
     @State private var search = ""
     private var matching:[FuturesInstrument] {
@@ -21,7 +22,7 @@ struct PaperContractPicker:View {
             List{
                 ForEach(matching){item in
                     NavigationLink {
-                        PaperContractList(instrument:item,mainCode:mainCodes[item.id],onPick:onPick)
+                        PaperContractList(instrument:item,mainCode:mainCodes[item.id],optionsOnly:optionsOnly,onPick:onPick)
                     } label:{
                         HStack {
                             Text(item.name)
@@ -42,6 +43,7 @@ struct PaperContractPicker:View {
 private struct PaperContractList:View {
     let instrument:FuturesInstrument
     let mainCode:String?
+    let optionsOnly:Bool
     let onPick:(PaperContract)->Void
     @State private var quotes:[MarketDataService.ContractQuote] = []
     @State private var loading = true
@@ -56,16 +58,23 @@ private struct PaperContractList:View {
                 return a.code < b.code
             }){q in
                 let contract = PaperContract(symbol:q.code,name:instrument.name,tick:q.priceTick,multiplier:q.volumeMultiple,last:q.last,bid:q.bid,ask:q.ask)
-                Button{onPick(contract)}label:{
-                    HStack{
-                        Text(q.code)
-                        if q.code == mainCode {Text("主力").font(.caption).foregroundStyle(MarketPalette.accent)}
-                        Spacer()
-                        Text(q.last.map{$0.formatted()} ?? "--").foregroundStyle(.secondary)
-                    }
-                }.disabled(!contract.hasMetadata)
+                if optionsOnly {
+                    NavigationLink {
+                        TradeOptionPicker(underlying: q.code, name: instrument.name, onPick: onPick)
+                    } label: { contractRow(q) }
+                } else {
+                    Button { onPick(contract) } label: { contractRow(q) }.disabled(!contract.hasMetadata)
+                }
             }
         }.navigationTitle(instrument.name).task{await load()}
+    }
+    private func contractRow(_ q: MarketDataService.ContractQuote) -> some View {
+        HStack {
+            Text(q.code)
+            if q.code == mainCode { Text("主力").font(.caption).foregroundStyle(MarketPalette.accent) }
+            Spacer()
+            Text(q.last.map { $0.formatted() } ?? "--").foregroundStyle(.secondary)
+        }
     }
     @MainActor private func load()async{
         loading = true;error = nil;defer{loading = false}
@@ -76,3 +85,44 @@ private struct PaperContractList:View {
 
 // Entry and read-only layout only. No bank credentials, API calls, fake
 // transfers, or changes to the paper ledger.
+
+private struct TradeOptionPicker: View {
+    let underlying: String
+    let name: String
+    let onPick: (PaperContract) -> Void
+    @State private var rows: [MarketDataService.OptionQuote] = []
+    @State private var side = "PUT"
+    @State private var loading = true
+    @State private var error: String?
+    var body: some View {
+        List {
+            Picker("方向", selection: $side) {
+                Text("认沽").tag("PUT"); Text("认购").tag("CALL")
+            }.pickerStyle(.segmented)
+            if loading { ProgressView("读取期权合约") }
+            if let error { Text(error).font(.caption); Button("重试") { Task { await load() } } }
+            ForEach(rows.filter { $0.side == side }.sorted { $0.strike < $1.strike }, id: \.code) { q in
+                let contract = q.paperContract(underlying: underlying, name: name)
+                Button { onPick(contract) } label: {
+                    HStack {
+                        Text(q.code)
+                        Spacer()
+                        Text(q.last.map { $0.formatted() } ?? "--").foregroundStyle(.secondary)
+                    }
+                }.disabled(!contract.hasMetadata)
+            }
+        }.navigationTitle(name + " 期权").task { await load() }
+    }
+    @MainActor private func load() async {
+        loading = true; error = nil
+        defer { loading = false }
+        do {
+            let values = try await MarketDataService.options(for: underlying)
+            guard !Task.isCancelled else { return }
+            rows = values
+            if rows.isEmpty { error = "暂无挂牌期权" }
+        } catch {
+            if !Task.isCancelled { self.error = error.localizedDescription }
+        }
+    }
+}

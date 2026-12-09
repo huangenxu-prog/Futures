@@ -59,6 +59,13 @@ import Foundation
         let t = try decode(["ticket":ticket])
         precondition(t.ticket?.buy.price == nil && t.ticket?.buy.enabled == false)
         precondition(t.ticket?.close_sides == ["long","short"] && t.ticket?.preferred_close_side == nil)
+        var fundingTicket = ticket
+        fundingTicket["funding_text"] = "约多4252.00/空4250.00"
+        let preview = try decode(["ticket":fundingTicket]).ticket?.futuresFundingPreview(quantity:2, available:4923.54)
+        precondition(preview?.margin == "2126.00" && preview?.capacity == "2")
+        fundingTicket["funding_text"] = "约多--/空4250.00"
+        let incomplete = try decode(["ticket":fundingTicket]).ticket?.futuresFundingPreview(quantity:2, available:4923.54)
+        precondition(incomplete == nil)
         let draft: [String:Any] = [
             "id":"fixture-confirm","order_id":"fixture-order","symbol":"SHFE.rb2701",
             "price_text":"限价(100)","action_text":"卖出平今，1手","can_confirm":true,"notices":[],
