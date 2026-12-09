@@ -10,15 +10,13 @@ struct QihuiSettingsView: View {
     let instruments: [FuturesInstrument]
     let favoriteIDs: [String]
     let mainCodes: [String:String]
-    private enum SettingsGroup: String { case general, appearance, chart, trade, server }
+    private enum SettingsGroup: String { case general, appearance, trade, server }
     @State private var expandedGroup: SettingsGroup?
     @State private var captureRunning = DevicePerformanceCapture.shared.running
     @State private var reportCopied = false
     @State private var marketConfigured = false
     @State private var marketKey = ""
     @State private var marketKeyError = false
-    private enum SettingsRoute:Hashable { case strategy }
-    @State private var route:SettingsRoute?
     private func groupHeader(_ group: SettingsGroup, _ title: String, icon: String) -> some View {
         Section {
             Button {
@@ -91,14 +89,6 @@ struct QihuiSettingsView: View {
                     }.listRowBackground(backgroundStyle.formRow)
                     UnifiedAppearanceFields()
                 }
-                groupHeader(.chart, "图表与策略", icon: "chart.xyaxis.line")
-                if expandedGroup == .chart {
-                Section {
-                    Button { route = .strategy } label: {
-                        HStack { Text("策略回测"); Spacer(); Image(systemName: "chevron.right") }
-                    }
-                }.listRowBackground(backgroundStyle.formRow)
-                }
                 groupHeader(.trade, "交易连接", icon: "wallet.bifold")
                 if expandedGroup == .trade { TradeConnectionFields().listRowBackground(backgroundStyle.formRow) }
                 groupHeader(.server, "服务器配置", icon: "server.rack")
@@ -135,13 +125,6 @@ struct QihuiSettingsView: View {
             }
             .onAppear { marketConfigured = !MarketAccessKey.load().isEmpty }
             .onDisappear { marketKey = "" }
-            .navigationDestination(item:$route) { destination in
-                switch destination {
-                case .strategy:
-                    StrategyCenterView(instruments:instruments,favoriteIDs:favoriteIDs,mainCodes:mainCodes)
-                        .environment(\.qihuiInPageStack,true)
-                }
-            }
         }.tint(MarketPalette.accent)
     }
 }

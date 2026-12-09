@@ -14,6 +14,9 @@ targets:
     platform: iOS
     sources:
       - path: App
+        excludes:
+          - Views/StrategyCenterView.swift
+          - Views/StrategyBacktestView.swift
       - path: ChartAssets
         type: folder
     settings:
