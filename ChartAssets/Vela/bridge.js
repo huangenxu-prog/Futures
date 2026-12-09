@@ -461,19 +461,16 @@ async function apply(p){
     await build(p,range,drawings);
     return;
   }
-  // Ordinary live updates retain the timestamp prefix. Avoid allocating a
-  // full historical index on every tick; fall back for prepend/trim/reordering.
-  const aligned=p.bars.length>=old.bars.length&&old.bars.every((b,i)=>b.time===p.bars[i].time);
-  const existing=aligned?null:new Map(old.bars.map(b=>[b.time,b]));
+  // Compatibility for complete frames from the source, including reconnect
+  // and rollover. Both windows are strictly time-ordered. Follow their overlap
+  // in one pass and give Vela only corrections and newly opened candles.
   const oldTail=old.bars.at(-1)?.time??-Infinity;
-  // A corrected closed bar, updated forming bar or new bar is passed to the
-  // official live subscription. A history prepend belongs to getBars, not
-  // to the live stream. Never derive candle values from quotes.
-  for(let i=0;i<p.bars.length;i++){
-    const b=p.bars[i];
-    const prior=aligned?old.bars[i]:existing.get(b.time);
-    if((prior&&!equal(prior,b))||(!prior&&b.time>oldTail)){
-      for(const callback of subscribers)callback(b);
+  let previous=0;
+  for(const bar of p.bars){
+    while(previous<old.bars.length&&old.bars[previous].time<bar.time)previous++;
+    const prior=old.bars[previous];
+    if(bar.time>oldTail||(prior?.time===bar.time&&!equal(prior,bar))){
+      for(const callback of subscribers)callback(bar);
     }
   }
   if(old.dark!==p.dark||old.hollow!==p.hollow||old.downHollow!==p.downHollow||old.up!==p.up||old.down!==p.down||old.background!==p.background||old.appearanceMode!==p.appearanceMode||old.compactDetail!==p.compactDetail)settings(p);
