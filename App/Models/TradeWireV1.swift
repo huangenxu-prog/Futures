@@ -107,7 +107,7 @@ struct CloudTicket: Decodable {
     let quote_change_text: String
     // Legacy gateway supplies a quantity-total display string; decode only the
     // exact existing futures grammar. Conservative higher side, never admission.
-    func futuresFundingPreview(quantity: Int, available: Double?) -> (margin: String, capacity: String)? {
+    func futuresFundingPreview(quantity: Int, available: Double?) -> (margin: String, capacity: String, total: String)? {
         guard quantity > 0 else { return nil }
         let values: [Double]
         if funding_text.hasPrefix("约多") {
@@ -126,7 +126,19 @@ struct CloudTicket: Decodable {
             let lots = floor(max(0, available) / perLot)
             if lots.isFinite, lots >= 0, lots < Double(Int.max) { capacity = String(Int(lots)) }
         }
-        return (String(format: "%.2f", perLot), capacity)
+        return (String(format: "%.2f", perLot), capacity, String(format: "%.2f", total))
+    }
+}
+extension CloudTicket {
+    // Display only: existing gateway explicitly labels sell margin as reference.
+    // Unknown/unsupported values stay unknown and never authorize a trade.
+    var optionFundingPreview: (premium: String, sellReference: String) {
+        func amount(_ prefix: String) -> String {
+            guard let part = funding_text.components(separatedBy: " / ").first(where: { $0.hasPrefix(prefix) }),
+                  let value = Double(part.dropFirst(prefix.count)), value.isFinite, value > 0 else { return "--" }
+            return String(format: "%.2f", value)
+        }
+        return (amount("权利金 "), amount("卖参考 "))
     }
 }
 struct CloudDraft: Decodable {

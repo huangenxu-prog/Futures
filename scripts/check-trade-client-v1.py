@@ -22,7 +22,7 @@ assert 'TradeKeychain.save(session' not in view
 assert 'action: "order"' not in view
 assert 'action: "funding"' not in view
 assert 'session.submit(' not in view
-for required in ('session.followSnapshots()', 'session.followTicket(ticketInput)',
+for required in ('session.followSnapshots()', 'session.followTicket(previewTicketInput)',
                  'await followQuote(c, request: request)', 'await followHoldingQuotes(symbols)'):
     assert required in view, required
 for retired in ('shouldPoll(', 'reconcileSoon(', 'mutationRefreshTask', 'lastPollStarted',
@@ -110,4 +110,10 @@ assert "currentTicket" not in display and "selected?.ask" in display and "select
 change = view.split("private var quoteChange: Double?",1)[1].split("private var orderPanel:",1)[0]
 assert "currentTicket" not in change and "last - reference" in change
 assert 'limitPrice: priceMode == .limit ? selectedPrice : ""' in view
+# A one-lot preview for blank quantity must never be order admission.
+assert 'if selectedQuantityText.isEmpty { fields["quantity"] = "1" }' in view
+assert "selectedQuantity > 0" in gate
+prepare = view.split("private func prepare(action:",1)[1].split("private func beginClose(",1)[0]
+assert "selectedQuantity > 0" in prepare and "TradeWireV1.prepare(ticketInput" in prepare
+assert "previewTicketInput" not in prepare
 print("TRADE_CLIENT_EVENT_ONLY_OK")

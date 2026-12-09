@@ -484,8 +484,7 @@ struct TradingCenterView: View {
     @State private var recentTradeQuotes: [String: CachedTradeQuote] = [:]
     @State private var selecting = false
     @State private var selectingOptionChain = false
-    @State private var showOptionFunding = false
-    @State private var ticketRefreshID = UUID()
+        @State private var ticketRefreshID = UUID()
     @State private var expandedHolding: String?
     @State private var detailedQuote: MarketDataService.ContractQuote?
     @State private var optionQuote: MarketDataService.OptionQuote?
@@ -508,7 +507,7 @@ struct TradingCenterView: View {
     @State private var openingDraft: CloudDraft?
     @State private var selectedPrice = ""
     @FocusState private var priceInputFocused: Bool
-    @State private var selectedQuantityText = "1"
+    @State private var selectedQuantityText = ""
     private var selectedQuantity: Int {
         get { Int(selectedQuantityText) ?? 0 }
         nonmutating set { selectedQuantityText = String(newValue) }
@@ -629,7 +628,7 @@ struct TradingCenterView: View {
                 tradeTicket = nil; loadedTicketKey = ""; ticketUnavailable = false
                 guard scenePhase == .active, session.signedIn, selected != nil else { return }
                 let key = ticketKey
-                await session.followTicket(ticketInput) { ticket in
+                await session.followTicket(previewTicketInput) { ticket in
                     guard !Task.isCancelled, ticketKey == key, session.signedIn else { return }
                     tradeTicket = ticket
                     loadedTicketKey = ticket?.symbol == selected?.symbol ? key : ""
@@ -791,7 +790,7 @@ struct TradingCenterView: View {
         } else {
             selected = nil; detailedQuote = nil; optionQuote = nil
             tradeTicket = nil; loadedTicketKey = ""; ticketUnavailable = false
-            selectedPrice = ""; selectedQuantity = 1; priceMode = .opponent
+            selectedPrice = ""; selectedQuantityText = ""; priceMode = .opponent
             quoteStamp = nil; quoteFromSSE = false; selectionRequest = UUID()
         }
     }
@@ -851,6 +850,12 @@ struct TradingCenterView: View {
             holdingSide: expandedHolding?.hasSuffix("/long") == true ? "long" : (expandedHolding?.hasSuffix("/short") == true ? "short" : ""),
             changeBasis: changeBasis)
     }
+    // An empty quantity requests a one-lot DISPLAY preview, never a real order.
+    private var previewTicketInput: [String:String] {
+        var fields = ticketInput
+        if selectedQuantityText.isEmpty { fields["quantity"] = "1" }
+        return fields
+    }
     private var ticketKey: String {
         ticketInput.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value.utf8.count):\($0.value)" }.joined(separator: "|")
     }
@@ -875,12 +880,12 @@ struct TradingCenterView: View {
         return String(format: "%.8f", price).replacingOccurrences(of: #"\.?0+$"#, with: "", options: .regularExpression)
     }
     @ViewBuilder private var openingLimitNotice: some View {
-        ForEach(currentTicket?.limit_notices ?? [], id: \.self) { notice in
+        ForEach(selectedQuantity > 0 ? (currentTicket?.limit_notices ?? []) : [], id: \.self) { notice in
             Text(notice).font(.caption).foregroundStyle(Color.yellow)
         }
     }
     private func validOrder(_ action: String) -> Bool {
-        session.canTrade && !preparing && (action == "开多" ? currentTicket?.buy.enabled : currentTicket?.sell.enabled) == true
+        session.canTrade && !preparing && selectedQuantity > 0 && (action == "开多" ? currentTicket?.buy.enabled : currentTicket?.sell.enabled) == true
     }
     private var priceInput: some View {
         HStack(spacing: 0) {
@@ -1022,23 +1027,19 @@ struct TradingCenterView: View {
                             .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(tradeOutline, lineWidth: 0.6))
                         VStack(alignment: .leading, spacing: 3) {
                             if optionsMode {
-                                Button { showOptionFunding = true } label: {
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        optionCapacityLine("买", color: quickBuy, value: currentTicket?.buy_capacity_text ?? "--")
-                                        optionCapacityLine("卖", color: quickSell, value: currentTicket?.sell_capacity_text ?? "--")
-                                    }
-                                }.buttonStyle(.plain)
-                                    .accessibilityHint("查看权利金与预占保证金")
-                                    .alert("期权资金估算", isPresented: $showOptionFunding) {
-                                        Button("关闭", role: .cancel) {}
-                                    } message: {
-                                        Text(openingFundingText)
-                                    }
+                                if selectedQuantity > 0 {
+                                    optionFundingLine("买", color: quickBuy, label: "权利金约", value: currentTicket?.optionFundingPreview.premium ?? "--", suffix: "元")
+                                    optionFundingLine("卖", color: quickSell, label: "保证金参考", value: currentTicket?.optionFundingPreview.sellReference ?? "--", suffix: "元")
+                                } else {
+                                    optionFundingLine("买", color: quickBuy, label: "可开仓约", value: currentTicket?.buy_capacity_text ?? "--", suffix: "手")
+                                    optionFundingLine("卖", color: quickSell, label: "可开仓约", value: currentTicket?.sell_capacity_text ?? "--", suffix: "手")
+                                }
                             } else {
-                                let preview = currentTicket?.futuresFundingPreview(quantity: selectedQuantity,
+                                let preview = currentTicket?.futuresFundingPreview(quantity: selectedQuantityText.isEmpty ? 1 : selectedQuantity,
                                     available: session.snapshotUsable ? session.snapshot?.account.available : nil)
                                 fundingLine("可开仓约", preview?.capacity ?? "--", suffix: "手")
-                                fundingLine("1手保证金约", preview?.margin ?? "--", suffix: "元")
+                                fundingLine(selectedQuantity > 0 ? "保证金约" : "1手保证金约",
+                                    selectedQuantity > 0 ? (preview?.total ?? "--") : (preview?.margin ?? "--"), suffix: "元")
                             }
                         }.font(.system(size: 14)).frame(maxWidth: .infinity, alignment: .leading)
                     }.frame(width: rightWidth)
@@ -1052,11 +1053,11 @@ struct TradingCenterView: View {
             openingLimitNotice
         }
     }
-    private func optionCapacityLine(_ side: String, color: Color, value: String) -> some View {
+    private func optionFundingLine(_ side: String, color: Color, label: String, value: String, suffix: String) -> some View {
         HStack(spacing: 4) {
             Text(side).font(.system(size: 12)).foregroundStyle(color)
                 .padding(2).overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(color, lineWidth: 0.5))
-            fundingLine("可开仓约", value, suffix: "手")
+            fundingLine(label, value, suffix: suffix)
         }
     }
     private func fundingLine(_ label: String, _ value: String, suffix: String) -> some View {
@@ -1104,7 +1105,7 @@ struct TradingCenterView: View {
     }
     private var unifiedCloseButton: some View {
         let side = preferredCloseSide
-        let enabled = session.canTrade && !preparing && !closeCandidates.isEmpty
+        let enabled = session.canTrade && !preparing && selectedQuantity > 0 && !closeCandidates.isEmpty
         return Button {
             if let side { beginClose(long: side) }
             else { chooseCloseSide = true }
@@ -1176,7 +1177,7 @@ struct TradingCenterView: View {
         detailedQuote = nil; optionQuote = nil; expandedHolding = nil
         tradeTicket = nil; loadedTicketKey = ""; ticketUnavailable = false
         selected = c; selectedPrice = c.last.flatMap { $0.isFinite && $0 > 0 ? String($0) : nil } ?? ""
-        priceMode = .opponent; selectedQuantity = 1; quoteStamp = nil; quoteFromSSE = false; selectionRequest = UUID()
+        priceMode = .opponent; selectedQuantityText = ""; quoteStamp = nil; quoteFromSSE = false; selectionRequest = UUID()
     }
     // A display-only seed must never authorize a new order or reuse another
     // month's prices. The existing network refresh supplies tradable metadata.
@@ -1639,7 +1640,7 @@ struct TradingCenterView: View {
         return formatter.string(from: Date(timeIntervalSince1970: Double(ns) / 1e9))
     }
     private func prepare(action: String, closeType: String? = nil, completion: @escaping (CloudDraft) -> Void) {
-        guard !preparing, session.canTrade, let symbol = selected?.symbol else { return }
+        guard !preparing, session.canTrade, selectedQuantity > 0, let symbol = selected?.symbol else { return }
         let request = UUID()
         let inputKey = ticketKey
         prepareGeneration = request; preparing = true
