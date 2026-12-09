@@ -466,7 +466,7 @@ function installHistoryPaging(owner,initial){
 }
 async function build(p,restoreRange=null,restoreDrawings=null){
   hideDetailOHLC();detailPointerX=null;
-  paneContact=null;panePointers.clear();
+  reservedContact=null;contacts.clear();
   post('drawingInput',{active:false});
   if(chart){chart.destroy();chart=null}
   drawingEditOwner=null;

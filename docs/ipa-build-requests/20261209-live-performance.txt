@@ -35,3 +35,5 @@ Owner explicitly requests button-only chart navigation: remove vertical contract
 Owner reports real-device home More menu taps intermittently ignored. Replace presentation with root-owned fixed overlay and explicit row hit targets, block background touches without stopping quote updates. Regression uses physical leading/trailing row taps and outside dismissal. No change to sort semantics or chart/trading logic. Source parent: 08589968622015bd91951018d0914d3705e40596.
 
 Owner-approved final immersive design: centered liquid-glass capsule, header tools, read-only exact-contract intraday overview, reserved-pane paging and right return, held separators, pane ratios, native child navigation and three horizontal theme previews. No backend changes. Compile, bridge and device acceptance pending. Source parent: 48e1f9d2bb938a78a4c36a063f609afd440b2381.
+
+Fix IPA #551 failure: reset reservedContact and contacts in Vela build() instead of removed paneContact/panePointers. Full bridge fixture passed in compatible JS harness; official Node and Xcode CI pending. No design, server or trading changes. Source parent: 5077af2c959b45672c9421575ab010b7ca67a78f.
