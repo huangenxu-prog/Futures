@@ -484,6 +484,7 @@ struct TradingCenterView: View {
     @State private var recentTradeQuotes: [String: CachedTradeQuote] = [:]
     @State private var selecting = false
     @State private var selectingOptionChain = false
+    @State private var showOptionFunding = false
     @State private var ticketRefreshID = UUID()
     @State private var expandedHolding: String?
     @State private var detailedQuote: MarketDataService.ContractQuote?
@@ -1021,8 +1022,18 @@ struct TradingCenterView: View {
                             .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(tradeOutline, lineWidth: 0.6))
                         VStack(alignment: .leading, spacing: 3) {
                             if optionsMode {
-                                fundingLine("买 可开仓约", currentTicket?.buy_capacity_text ?? "--", suffix: "手")
-                                fundingLine("卖 可开仓约", currentTicket?.sell_capacity_text ?? "--", suffix: "手")
+                                Button { showOptionFunding = true } label: {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        optionCapacityLine("买", color: quickBuy, value: currentTicket?.buy_capacity_text ?? "--")
+                                        optionCapacityLine("卖", color: quickSell, value: currentTicket?.sell_capacity_text ?? "--")
+                                    }
+                                }.buttonStyle(.plain)
+                                    .accessibilityHint("查看权利金与预占保证金")
+                                    .alert("期权资金估算", isPresented: $showOptionFunding) {
+                                        Button("关闭", role: .cancel) {}
+                                    } message: {
+                                        Text(openingFundingText)
+                                    }
                             } else {
                                 let preview = currentTicket?.futuresFundingPreview(quantity: selectedQuantity,
                                     available: session.snapshotUsable ? session.snapshot?.account.available : nil)
@@ -1039,6 +1050,13 @@ struct TradingCenterView: View {
                 unifiedCloseButton
             }
             openingLimitNotice
+        }
+    }
+    private func optionCapacityLine(_ side: String, color: Color, value: String) -> some View {
+        HStack(spacing: 4) {
+            Text(side).font(.system(size: 12)).foregroundStyle(color)
+                .padding(2).overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(color, lineWidth: 0.5))
+            fundingLine("可开仓约", value, suffix: "手")
         }
     }
     private func fundingLine(_ label: String, _ value: String, suffix: String) -> some View {
