@@ -1,14 +1,28 @@
 import SwiftUI
 
 struct TermStructureView: View {
+    enum Destination: String, Identifiable {
+        case combined, term, ranking
+        var id: String { rawValue }
+    }
+
     let symbol: String
     let name: String
     let product: String
+    let destination: Destination
+
+    init(symbol: String, name: String, product: String, destination: Destination = .combined) {
+        self.symbol = symbol
+        self.name = name
+        self.product = product
+        self.destination = destination
+    }
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("qihui.change.basis.v1") private var basis = "settlement"
     @State private var period = 0
     @State private var analysisTab = 0
+    private var selectedTab: Int { destination == .ranking ? 1 : destination == .term ? 0 : analysisTab }
     @State private var contracts: [MarketDataService.ContractQuote] = []
     @State private var history = TermStructureHistory()
     @State private var directoryCutoff: Int64?
@@ -85,16 +99,17 @@ struct TermStructureView: View {
         NavigationStack {
             GeometryReader { geo in
                 VStack(spacing: 8) {
-                    // Explicit buttons are always present in both layouts,
-                    // independent of saved preferences, quotes, or API support.
-                    HStack(spacing: 2) {
-                        analysisButton("期限结构", tab: 0, id: "analysis.term")
-                        analysisButton("龙虎榜", tab: 1, id: "analysis.ranking")
+                    // Keep the legacy combined entry for classic layout only.
+                    if destination == .combined {
+                        HStack(spacing: 2) {
+                            analysisButton("期限结构", tab: 0, id: "analysis.term")
+                            analysisButton("龙虎榜", tab: 1, id: "analysis.ranking")
+                        }
+                        .padding(3)
+                        .background(MarketPalette.raised, in: RoundedRectangle(cornerRadius: 8))
+                        .padding(.horizontal, 8)
                     }
-                    .padding(3)
-                    .background(MarketPalette.raised, in: RoundedRectangle(cornerRadius: 8))
-                    .padding(.horizontal, 8)
-                    if analysisTab == 0 {
+                    if selectedTab == 0 {
                         structureContent(columnWidth: max(55, (geo.size.width - 84) / 5))
                     } else {
                         ContractRankingView(symbol: symbol)
@@ -102,7 +117,7 @@ struct TermStructureView: View {
                 }
             }
             .background(MarketPalette.background)
-            .navigationTitle(pageTitle)
+            .navigationTitle(pageTitle + (destination == .combined ? "" : destination == .ranking ? " · 龙虎榜" : " · 期限结构"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -110,8 +125,8 @@ struct TermStructureView: View {
                         .accessibilityLabel("返回")
                 }
             }
-            .task(id: "\(period)-\(scenePhase)-\(analysisTab)") {
-                guard scenePhase == .active, analysisTab == 0 else { return }
+            .task(id: "\(period)-\(scenePhase)-\(selectedTab)") {
+                guard scenePhase == .active, selectedTab == 0 else { return }
                 await load(period)
             }
         }.tint(MarketPalette.accent)

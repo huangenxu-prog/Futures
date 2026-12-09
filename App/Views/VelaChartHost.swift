@@ -201,17 +201,21 @@ struct VelaChartHost: View {
         VelaDrawingPopover(
             immersive: immersiveControls != nil,
             chooseDrawing: chooseDrawing,
-            confirmClear: { confirmClearDrawings = true }
+            confirmClear: { confirmClearDrawings = true },
+            controls: immersiveControls
         )
     }
 }
 
 // Own presentation independently of incoming chart bars.
-private struct VelaDrawingPopover: View {
+struct VelaDrawingPopover: View {
     let immersive: Bool
     let chooseDrawing: (String) -> Void
     let confirmClear: () -> Void
+    var controls: ImmersiveDetailControls? = nil
+    var drawingEnabled = true
     @State private var presented = false
+    @State private var drawingPage = false
     private let tools: [(String, String, String)] = [
         ("水平线","minus","hline"), ("趋势线","chart.line.uptrend.xyaxis","trendline"),
         ("折线","point.topleft.down.to.point.bottomright.curvepath","polyline"),
@@ -222,18 +226,39 @@ private struct VelaDrawingPopover: View {
     ]
 
     var body: some View {
-        Button { presented = true } label: {
+        Button { drawingPage = false; presented = true } label: {
             if immersive {
-                Image(systemName: "pencil").font(.system(size: 19, weight: .regular))
+                Image(systemName: controls == nil ? "pencil" : "ellipsis").font(.system(size: 19, weight: .regular))
                     .foregroundStyle(ImmersivePalette.ink)
-                    .frame(maxWidth: .infinity).frame(height: 42).contentShape(Rectangle())
+                    .frame(maxWidth: .infinity).frame(height: 48).contentShape(Rectangle())
             } else {
                 Image(systemName:"pencil").font(.system(size:16,weight:.medium))
                     .foregroundStyle(MarketPalette.ink).frame(width:30,height:32).contentShape(Rectangle())
             }
-        }.buttonStyle(.plain).accessibilityLabel("图表画线工具")
+        }.buttonStyle(.plain).accessibilityLabel(controls == nil ? "图表画线工具" : "图表工具")
         .popover(isPresented: $presented, arrowEdge: .bottom) {
+            if let controls, !drawingPage {
+                VStack(spacing: 0) {
+                    toolEntry("期限结构", "chart.xyaxis.line") { presented = false; controls.onTerm() }
+                    toolEntry("龙虎榜", "list.number") { presented = false; controls.onRanking() }
+                    toolEntry("画线", "pencil") { drawingPage = true }
+                        .disabled(!drawingEnabled)
+                    toolEntry("合约切换", "calendar") { presented = false; controls.onContracts() }
+                }
+                .padding(.vertical, 8)
+                .frame(width: 265)
+                .presentationCompactAdaptation(.popover)
+            } else {
             VStack(alignment: .leading, spacing: 0) {
+                if controls != nil {
+                    Button { drawingPage = false } label: {
+                        Label("返回工具", systemImage: "chevron.left")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    Divider()
+                }
                 Text("画线工具").font(.caption).foregroundStyle(MarketPalette.muted).padding(12)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
@@ -261,7 +286,18 @@ private struct VelaDrawingPopover: View {
                     }
                 }.frame(height: 310).accessibilityIdentifier("drawing.menu.scroll")
             }.frame(width: 265).presentationCompactAdaptation(.popover)
+            }
         }
+    }
+
+    private func toolEntry(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .foregroundStyle(ImmersivePalette.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16).frame(minHeight: 48)
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain)
     }
 
     private func row(_ title: String, _ icon: String, _ action: String) -> some View {

@@ -450,7 +450,7 @@ private struct InstrumentDetailPage: View {
     @Environment(\.mainContracts) private var contracts
     @EnvironmentObject private var favorites: Favorites
     @State private var showOptions = false
-    @State private var showTermStructure = false
+    @State private var analysisDestination: TermStructureView.Destination?
     @State private var fullTradeContract: PaperContract?
     @State private var showStatistics = false
     @State private var showNoChartIndicators = false
@@ -574,8 +574,8 @@ private struct InstrumentDetailPage: View {
                         .onAppear { idleIndicatorSettings = ChartDisplaySettings.load() }
                         .onChange(of: idleIndicatorSettings) { _, value in if value.isValid { value.save() } }
                     } drawing: {
-                        Button {} label: { immersiveControls.icon("pencil") }
-                            .disabled(true).accessibilityLabel("图表画线工具（等待行情）")
+                        VelaDrawingPopover(immersive: true, chooseDrawing: { _ in }, confirmClear: {},
+                                           controls: immersiveControls, drawingEnabled: false)
                     }
                 }
         }
@@ -680,8 +680,8 @@ private struct InstrumentDetailPage: View {
             IndicatorSettingsView(settings: ChartDisplaySettings.load(), toolbarVisibilityOnly: true) { idleIndicatorSettings = $0 }
                 .environment(\.qihuiInPageStack, false)
         }
-        .fullScreenCover(isPresented: $showTermStructure) {
-            TermStructureView(symbol: chartSymbol, name: instrument.name, product: instrument.id)
+        .fullScreenCover(item: $analysisDestination) { destination in
+            TermStructureView(symbol: chartSymbol, name: instrument.name, product: instrument.id, destination: destination)
         }
         .fullScreenCover(isPresented: $showOptions) {
             OptionChainView(code: chartSymbol, underlyingLast: currentLast,underlyingName:instrument.name, productID: instrument.id)
@@ -794,6 +794,9 @@ private struct InstrumentDetailPage: View {
             isFavorite: favorites.ids.contains(instrument.id),
             contractReady: selectedContract != nil || quote != nil,
             onFavorite: { favorites.toggle(instrument.id) },
+            period: $period, periodTitle: immersivePeriodLabel,
+            onTerm: { analysisDestination = .term },
+            onRanking: { analysisDestination = .ranking },
             onContracts: { showContracts = true },
             onOptions: { showOptions = true },
             onTrade: { openTrade() },
@@ -816,28 +819,29 @@ private struct InstrumentDetailPage: View {
         HStack(spacing: 4) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 7) {
-                    HStack(spacing: 6) {
-                        Button { goBack() } label: {
+                    Button { goBack() } label: {
+                        HStack(spacing: 6) {
                             ExchangeLetterBadge(instrument: instrument, size: 20)
-                                .frame(height: 22).contentShape(Rectangle())
-                        }
-                        .accessibilityLabel("返回首页")
-                        .accessibilityIdentifier("immersive.detail.back")
-                        Button { showTermStructure = true } label: {
                             Text(instrument.name + (selectedContract?.month ?? quote?.month ?? ""))
                                 .font(.system(size: 15, weight: .regular))
                                 .lineLimit(1).minimumScaleFactor(0.7)
-                                .frame(height: 22).contentShape(Rectangle())
                         }
-                        .accessibilityLabel("期限结构")
-                        .accessibilityIdentifier("detail.contract." + instrument.id)
-                        .contextMenu {
-                            Button("切换合约月份", systemImage: "calendar") { showContracts = true }
-                        }
-                        .accessibilityAction(named: "切换合约月份") { showContracts = true }
+                        .frame(height: 22)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("返回首页，" + instrument.name + (selectedContract?.month ?? quote?.month ?? ""))
+                    .accessibilityIdentifier("detail.contract." + instrument.id)
                     Rectangle().fill(ImmersivePalette.divider).frame(width: 0.5, height: 14)
-                    ImmersivePeriodMenu(period: $period, items: QihuiPeriods.all, titleFor: immersivePeriodLabel)
+                    Button { favorites.toggle(instrument.id) } label: {
+                        Image(systemName: favorites.ids.contains(instrument.id) ? "star.fill" : "star")
+                            .font(.system(size: 17, weight: .regular))
+                            .frame(minWidth: 28).frame(height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(favorites.ids.contains(instrument.id) ? "移出自选" : "加入自选")
+                    .accessibilityIdentifier("detail.favorite")
                     Spacer(minLength: 0)
                 }
                 .foregroundStyle(ImmersivePalette.ink)
@@ -980,7 +984,7 @@ private struct InstrumentDetailPage: View {
             .monospacedDigit()
             .lineLimit(1)
             .minimumScaleFactor(0.7)
-            Button { showTermStructure = true } label: {
+            Button { analysisDestination = .combined } label: {
                 Image(systemName: "chart.xyaxis.line").font(.system(size: 17, weight: .medium))
                     .foregroundStyle(MarketPalette.muted).frame(width: 30, height: 40)
                     .contentShape(Rectangle())

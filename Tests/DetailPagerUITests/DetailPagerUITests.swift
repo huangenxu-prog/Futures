@@ -119,13 +119,21 @@ final class DetailPagerUITests: XCTestCase {
         app.buttons["展开行情明细"].tap()
         XCTAssertTrue(app.buttons["收起行情明细"].exists)
         app.buttons["收起行情明细"].tap()
-        title.tap()
+        let favorite = app.buttons["detail.favorite"]
+        XCTAssertTrue(favorite.isHittable)
+        let originalFavorite = favorite.label
+        favorite.tap()
+        XCTAssertNotEqual(favorite.label, originalFavorite)
+        favorite.tap()
+        XCTAssertEqual(favorite.label, originalFavorite)
+        openDetailTool("期限结构")
         XCTAssertTrue(app.buttons["实时"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["analysis.ranking"].isHittable)
-        app.buttons["analysis.ranking"].tap()
-        XCTAssertTrue(app.buttons["多头"].waitForExistence(timeout: 5))
-        app.buttons["analysis.term"].tap()
-        XCTAssertTrue(app.buttons["实时"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["analysis.ranking"].exists)
+        app.buttons["返回"].tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        openDetailTool("龙虎榜")
+        XCTAssertTrue(app.buttons["多头"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["analysis.term"].exists)
         app.buttons["返回"].tap()
         XCTAssertTrue(title.waitForExistence(timeout: 8))
         let periodMenu = app.buttons["选择周期"]
@@ -145,8 +153,7 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(five.isSelected)
         five.tap()
         XCTAssertTrue(five.waitForNonExistence(timeout: 5))
-        title.press(forDuration: 1)
-        app.buttons["切换合约月份"].tap()
+        openDetailTool("合约切换")
         XCTAssertTrue(app.navigationBars["白糖 · 交割月份"].waitForExistence(timeout: 8))
         app.buttons["完成"].tap()
         app.buttons["期权"].tap()
@@ -249,10 +256,14 @@ final class DetailPagerUITests: XCTestCase {
         row.tap()
         requireDetailTitle("CZCE.SR")
         assertSingleBackOwner()
-        let badge = app.buttons["immersive.detail.back"]
-        XCTAssertTrue(badge.waitForExistence(timeout: 8))
-        badge.tap()
-        XCTAssertTrue(row.waitForExistence(timeout: 8), "Badge must return")
+        let back = app.buttons["detail.contract.CZCE.SR"]
+        XCTAssertTrue(back.waitForExistence(timeout: 8))
+        back.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 8), "Contract icon must return")
+        row.tap()
+        requireDetailTitle("CZCE.SR")
+        back.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 8), "Contract name must return")
     }
 
     func testImmersiveFavoriteReorder() {
@@ -293,7 +304,7 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: restored, object: nil)], timeout: 8), .completed)
         app.buttons[original[0]].tap()
         requireDetailTitle(String(original[0].dropFirst("immersive.home.".count)))
-        app.buttons["immersive.detail.back"].tap()
+        app.buttons["detail.contract." + String(original[0].dropFirst("immersive.home.".count))].tap()
         XCTAssertTrue(app.buttons[original[0]].waitForExistence(timeout: 8))
         // Also exercise a physical tap on the row's text/badge, rather than
         // relying exclusively on the accessibility element's default point.
@@ -312,11 +323,19 @@ final class DetailPagerUITests: XCTestCase {
         requireDetailTitle("CZCE.SR")
     }
 
+    private func openDetailTool(_ name: String) {
+        let tools = app.buttons["图表工具"]
+        XCTAssertTrue(tools.waitForExistence(timeout: 10))
+        tools.tap()
+        let entry = app.buttons[name]
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        XCTAssertTrue(entry.isHittable)
+        entry.tap()
+    }
+
     func testDrawingScrollUnderRefresh() {
         openImmersiveFixture(["-menu-scroll-probe"])
-        let drawing = app.buttons["图表画线工具"]
-        XCTAssertTrue(drawing.waitForExistence(timeout: 10))
-        drawing.tap()
+        openDetailTool("画线")
         let scroll = app.scrollViews["drawing.menu.scroll"]
         XCTAssertTrue(scroll.waitForExistence(timeout: 5))
         for _ in 0..<6 {
@@ -382,14 +401,14 @@ final class DetailPagerUITests: XCTestCase {
 
     func testRankingEntryIndependentOfMarketData() {
         openImmersiveFixture([])
-        app.buttons["detail.contract.CZCE.SR"].tap()
-        let ranking = app.buttons["analysis.ranking"]
-        XCTAssertTrue(ranking.waitForExistence(timeout: 8))
-        XCTAssertTrue(ranking.isHittable)
-        ranking.tap()
-        XCTAssertTrue(app.buttons["多头"].waitForExistence(timeout: 5))
-        app.buttons["analysis.term"].tap()
-        XCTAssertTrue(app.buttons["实时"].waitForExistence(timeout: 5))
+        openDetailTool("龙虎榜")
+        XCTAssertTrue(app.buttons["多头"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["analysis.term"].exists)
+        app.buttons["返回"].tap()
+        requireDetailTitle("CZCE.SR")
+        openDetailTool("期限结构")
+        XCTAssertTrue(app.buttons["实时"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["analysis.ranking"].exists)
     }
 
     func testImmersiveDrawingPinch() throws {
@@ -399,7 +418,7 @@ final class DetailPagerUITests: XCTestCase {
         app.buttons["全部商品"].tap()
         element("immersive.home.CZCE.SR").tap()
         let before = try visibleMinutes()
-        app.buttons["图表画线工具"].tap()
+        openDetailTool("画线")
         app.buttons["水平线"].tap()
         point(0.45, 0.42).tap()
         element("detail.viewport").pinch(withScale: 2.5, velocity: 1)
@@ -579,12 +598,8 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout:8))
         row.tap()
         requireDetailTitle("CZCE.SR")
-        let title = app.buttons["detail.contract.CZCE.SR"]
         func choose(_ month: String) {
-            title.press(forDuration:1)
-            let menu = app.buttons["切换合约月份"]
-            XCTAssertTrue(menu.waitForExistence(timeout:8))
-            menu.tap()
+            openDetailTool("合约切换")
             XCTAssertTrue(app.navigationBars["白糖 · 交割月份"].waitForExistence(timeout:8))
             let target = app.staticTexts["白糖" + month]
             XCTAssertTrue(target.waitForExistence(timeout:8))
