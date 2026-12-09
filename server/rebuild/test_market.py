@@ -78,6 +78,39 @@ def test_numpy_sdk_conversion_matches_scalar():
     assert [row["time"] for row in convert(exact)]==[1800000000,1800000001]
 
 
+def test_validated_serial_window_tail_and_history_corrections():
+    import pandas as pd
+    from market import ValidatedSerialWindow
+    frame = pd.DataFrame(dict(
+        datetime=[1_800_000_000_000_000_000+i*900_000_000_000 for i in range(6)],
+        id=range(6),open=3000.,high=3002.,low=2999.,
+        close=3001.,volume=10,open_oi=100.,close_oi=101.))
+    reads = []
+    def read(value):
+        reads.append(len(value))
+        return convert(value)
+    window = ValidatedSerialWindow(read)
+    first = window.update(frame)
+    assert first == convert(frame) and reads == [6]
+    frame.loc[5,"close"] = 3002.
+    frame.loc[5,"close_oi"] = 108.
+    second = window.update(frame)
+    assert second == convert(frame) and reads == [6,1]
+    assert second[0] is first[0] and first[-1]["close"] == 3001.
+    frame.loc[2,"close"] = 3000.
+    assert window.update(frame) == convert(frame) and reads[-1] == 6
+    frame.loc[5,"volume"] = -1
+    assert window.update(frame) == () and reads[-2:] == [1,6]
+    frame.loc[5,"volume"] = 20
+    assert window.update(frame) == convert(frame) and reads[-1] == 6
+    frame.loc[5,"datetime"] += 900_000_000_000
+    assert window.update(frame) == convert(frame) and reads[-1] == 6
+    window.reset()
+    assert window.update(frame) == convert(frame) and reads[-1] == 6
+    frame.loc[1,"datetime"] = 0
+    assert window.update(frame) == ()
+
+
 def test_snapshot_isolation():
     async def run():
         store = Snapshots((KEY, OTHER))

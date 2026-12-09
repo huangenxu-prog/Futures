@@ -180,6 +180,46 @@ def _convert_scalar(serial):
         result.append(bar)
     return tuple(result)
 
+class ValidatedSerialWindow:
+    """Adapt the official SDK DataFrame without rebuilding every closed bar.
+
+    Use pandas exact equality, not a guessed last-row-only change flag.
+    A changed prefix, identity, schema or invalid tail takes the existing
+    complete validation path. No mutable SDK references escape its thread.
+    """
+    def __init__(self, read):
+        self.read = read
+        self.frame = None
+        self.rows = ()
+
+    def reset(self):
+        self.frame = None
+        self.rows = ()
+
+    def update(self, serial):
+        import pandas as pd
+        if (self.frame is not None and self.rows
+                and isinstance(serial, pd.DataFrame)
+                and len(serial) == len(self.frame)
+                and serial.columns.equals(self.frame.columns)
+                and serial.iloc[:-1].equals(self.frame.iloc[:-1])
+                and serial.iloc[-1:][["datetime", "id"]].equals(
+                    self.frame.iloc[-1:][["datetime", "id"]])):
+            tail = self.read(serial.iloc[-1:])
+            if len(tail) == 1 and tail[0]["time"] == self.rows[-1]["time"]:
+                if tail[0] != self.rows[-1]:
+                    self.rows = self.rows[:-1] + tail
+                return self.rows
+        rows = self.read(serial)
+        self.rows = rows
+        self.frame = (serial.copy(deep=True)
+                      if rows and isinstance(serial, pd.DataFrame)
+                      and serial.columns.is_unique
+                      and {"datetime", "id"}.issubset(serial.columns)
+                      else None)
+        return rows
+
+
 def intraday_session(rows):
     """Use the pinned SDK's own timestamp-to-trading-day convention."""
     from tqsdk.datetime import _get_trading_day_from_timestamp
@@ -356,17 +396,20 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
 
             async def watch_once(key, recovery):
                 saved_tail = None
+                window = ValidatedSerialWindow(
+                    (lambda frame: current_live_bars(key[0], frame, convert))
+                    if config.serial_history else convert)
                 send(store.mark,key,"await_serial")
                 try:
                     serial = await api.get_kline_serial(key[0], duration_seconds=key[1], data_length=depths[key])
                     async def refresh():
                         nonlocal saved_tail
                         if not api.is_serial_ready(serial):
+                            window.reset()
                             send(store.invalidate, key)
                             send(store.mark,key,"serial_not_ready")
                             return
-                        bars = (current_live_bars(key[0], serial, convert)
-                                if config.serial_history else convert(serial))
+                        bars = window.update(serial)
                         send(store.publish, key, bars)
                         if bars:
                             recovery.reset()
