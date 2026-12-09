@@ -7,7 +7,11 @@ let generation=0,olderFlight=null,lastDrawingCommand=null,drawingEditOwner=null;
 let openInterestByTime=new Map();
 const oiRefresh=new Set();
 function updateInterest(rows){
-  openInterestByTime=new Map(rows.map(b=>[b.time,Number.isFinite(b.closeInterest)&&b.closeInterest>=0?b.closeInterest:null]));
+  const value=b=>Number.isFinite(b.closeInterest)&&b.closeInterest>=0?b.closeInterest:null;
+  // Preserve identity for identical interest snapshots, including quote-only updates.
+  // A changed timestamp or historical correction still invalidates the full OPI series.
+  if(openInterestByTime.size===rows.length&&rows.every(b=>openInterestByTime.has(b.time)&&openInterestByTime.get(b.time)===value(b)))return;
+  openInterestByTime=new Map(rows.map(b=>[b.time,value(b)]));
 }
 // OPI is an unmodified market field, not a numerical approximation or a
 // second renderer. Use Vela's documented native indicator registration;
@@ -589,13 +593,17 @@ async function apply(p){
   updateInterest(p.bars);
   if(!p.bars.length)return;
   if(!chart||changed||metadataChanged){await build(p,restoreRange,restoreDrawings);return}
-  const existing=new Map(old.bars.map(b=>[b.time,b]));
+  // Ordinary live updates retain the timestamp prefix. Avoid allocating a
+  // full historical index on every tick; fall back for prepend/trim/reordering.
+  const aligned=p.bars.length>=old.bars.length&&old.bars.every((b,i)=>b.time===p.bars[i].time);
+  const existing=aligned?null:new Map(old.bars.map(b=>[b.time,b]));
   const oldTail=old.bars.at(-1)?.time??-Infinity;
   // A corrected closed bar, updated forming bar or new bar is passed to the
   // official live subscription. A history prepend belongs to getBars, not
   // to the live stream. Never derive candle values from quotes.
-  for(const b of p.bars){
-    const prior=existing.get(b.time);
+  for(let i=0;i<p.bars.length;i++){
+    const b=p.bars[i];
+    const prior=aligned?old.bars[i]:existing.get(b.time);
     if((prior&&!equal(prior,b))||(!prior&&b.time>oldTail)){
       for(const callback of subscribers)callback(b);
     }
