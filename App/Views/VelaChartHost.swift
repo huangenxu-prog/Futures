@@ -159,7 +159,7 @@ struct VelaChartHost: View {
         // Only the authoritative same-timestamp delta path calls this.
         // Historical corrections, initialization and rollover use accept.
         guard let tail=incoming.last,tail.time==window.last?.time else {accept(incoming);return}
-        replaceTail(tail)
+        window=incoming
     }
     @MainActor private func replaceTail(_ tail:MarketBar) {
         guard window.last?.time==tail.time else{return}
