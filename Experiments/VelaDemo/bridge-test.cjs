@@ -31,7 +31,7 @@ class FakeChart {
     if(bars<this.rows.length)this.rows=this.rows.slice(-bars);
     while(this.rows.length<bars){
       const ticker=this.options.symbol.slice(3),first=this.rows[0].time;
-      const page=await this.provider.getBars(ticker,this.options.timeframe,{to:first,limit:Math.min(100,bars-this.rows.length)+1});
+      const page=await this.provider.getBars(ticker,this.options.timeframe,{to:first,limit:Math.min(10000,bars-this.rows.length)+1});
       const older=page.filter(b=>b.time<first);
       if(!older.length)break;
       this.rows=[...older,...this.rows];
@@ -297,33 +297,33 @@ const wait=()=>new Promise(r=>setImmediate(r));
  await assert.rejects(ctx.window.qihuiUpdateTail(['wrong',q.timeframe],bar(oldest,9999)),/基准失效/);
  assert.equal(chart.rows.at(-1).close,5012);
  assert.equal(messages.filter(x=>x.type==='applied').length,0);
- // Native automatic-depth policy: 200 -> 300 -> 400 ... -> 5000.
+ // Host requests geometric depth growth; Vela handles source pages.
  // This mock tests bridge lifecycle and requests; the browser suite tests
  // the actual official Vela setMarket/backfill implementation separately.
  const tape=Array.from({length:5300},(_,i)=>bar(1700000000000+i*300000,3200+i%20));
- const pagePayload={...q,symbol:'CZCE.MA701',timeframe:'5',bars:tape.slice(-200),historyLimit:5000,drawingPersistence:false};
+ const pagePayload={...q,symbol:'CZCE.MA701',timeframe:'5',bars:tape.slice(-200),historyLimit:1,drawingPersistence:false};
  await ctx.window.qihuiUpdate(pagePayload);
  const pager=chart,baseRequests=messages.filter(m=>m.type==='history').length;
  assert.equal(pager.rows.length,200);
  let responded=baseRequests;
- for(let expected=300;expected<=5000;expected+=100){
+ for(const expected of [400,800,1600,3200,5300]){
    const left=pager.rows[0].time;
    // Previous viewport must actually move toward the older edge.
    pager.events['viewport:changed']({from:pager.rows.at(-20).time,to:pager.rows.at(-1).time});
    pager.events['viewport:changed']({from:left,to:pager.rows[50].time});
-   for(let spins=0;spins<20&&pager.rows.length<expected;spins++){
+   for(let spins=0;spins<20;spins++){
      await wait();
      const pending=messages.filter(m=>m.type==='history');
      for(;responded<pending.length;responded++){
        const m=pending[responded];
-       assert.ok(m.before===left||m.before===left+1000);
+       assert.ok(m.before<=left+1000);
        ctx.window.qihuiHistory(m.id,tape.filter(b=>b.time<m.before).slice(-m.count),false);
      }
    }
    await wait();
    assert.equal(pager.rows.length,expected);assert.equal(chart,pager);
  }
- assert.equal(responded-baseRequests,48);
+ assert.ok(responded>baseRequests);
  pager.events['viewport:changed']({from:pager.rows.at(-20).time,to:pager.rows.at(-1).time});
  pager.events['viewport:changed']({from:pager.rows[0].time,to:pager.rows[50].time});
  await wait();assert.equal(messages.filter(m=>m.type==='history').length,responded);
@@ -418,5 +418,5 @@ const wait=()=>new Promise(r=>setImmediate(r));
  const start=received.length;
  await ctx.window.qihuiUpdate({...rolling,bars:[corrected,originalWindow[2],originalWindow[3],opened]});
  assert.deepEqual(received.slice(start),[corrected,opened]);
- console.log('Native snapshot provider: tail, append, studies, history overlap, coalescing, stale contract, 5000 depth and immersive gestures passed');
+ console.log('Native snapshot provider: tail, append, studies, history overlap, coalescing, stale contract, source genesis and immersive gestures passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

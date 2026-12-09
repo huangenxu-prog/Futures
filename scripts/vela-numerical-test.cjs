@@ -435,8 +435,8 @@ const bars=Array.from({length:240},(_,i)=>{
     assert.deepEqual(paneProbe.errors,[],'WMA/MACD bridge errors');
     assert.equal(paneProbe.result.length,4);
     console.log('REAL_VELA_MAIN_SUB_PANE_OK',JSON.stringify(paneProbe.result));
-    // Actual pinned renderer: 200-bar first frame, 16 on-demand pages,
-    // no chart recreation, no head loss, no additional load beyond 5000.
+    // Actual pinned renderer: 200-bar first frame, Vela-owned backfill,
+    // no chart recreation, beyond 5000, stop at source genesis.
     const historyProbe=await page.evaluate(async()=>{
       const tape=Array.from({length:5300},(_,i)=>{
         // Real-shaped session gaps, not a continuous wall-clock timeline.
@@ -462,7 +462,7 @@ const bars=Array.from({length:240},(_,i)=>{
       };
       try{
         const p={...current,symbol:'CZCE.MA709',timeframe:'5',bars:tape.slice(-200),studies:[],
-          historyLimit:5000,drawingPersistence:true,drawingDocument:null,drawingCommand:null};
+          historyLimit:1,drawingPersistence:true,drawingDocument:null,drawingCommand:null};
         await window.qihuiUpdate(p);
         const owner=chart;
         await delay(200);
@@ -470,30 +470,30 @@ const bars=Array.from({length:240},(_,i)=>{
         const initial=owner.getVisibleRange();
         if(initial.to!==tape.at(-1).time)throw new Error('Latest candle not framed '+JSON.stringify(initial));
         const levels=[];
-        for(let target=300;target<=5000;target+=100){
-          const loaded=target-100,start=tape.length-loaded;
+        for(const target of [400,800,1600,3200,5300]){
+          const loaded=levels.at(-1)??200,start=tape.length-loaded;
           owner.setVisibleRange({from:tape.at(-80).time,to:tape.at(-1).time});
           await until(()=>owner.getVisibleRange()?.from>=tape.at(-100).time,'Pan to recent bars failed');
           owner.setVisibleRange({from:tape[start].time,to:tape[start+60].time});
-          await until(()=>completions.some(x=>x.barsLoaded===target&&x.reason==='depth'),'Vela depth '+target+' not reached; '+JSON.stringify(completions.slice(-2)));
+          await until(()=>completions.some(x=>x.barsLoaded===target&&x.reason===(target===tape.length?'genesis':'depth')),'Vela depth '+target+' not reached; '+JSON.stringify(completions.slice(-2)));
           const last=completions.findLast(x=>x.barsLoaded===target);
           if(last.oldestTime!==tape[tape.length-target].time)throw new Error('Wrong oldest candle at '+target);
           if(chart!==owner)throw new Error('Chart rebuilt during history extension');
-          if(![tape[start].time,tape[start].time+1000].includes(requests.at(-1)?.before))throw new Error('Wrong native boundary');
+          if(!requests.some(r=>[tape[start].time,tape[start].time+1000].includes(r.before)))throw new Error('Wrong native boundary');
           levels.push(target);
           await delay(80);
         }
         const total=requests.length;
         owner.setVisibleRange({from:tape.at(-80).time,to:tape.at(-1).time});await delay(120);
-        owner.setVisibleRange({from:tape[tape.length-5000].time,to:tape[tape.length-4940].time});await delay(250);
-        if(requests.length!==total)throw new Error('Exceeded 5000 cap');
+        owner.setVisibleRange({from:tape[0].time,to:tape[60].time});await delay(250);
+        if(requests.length!==total)throw new Error('Requested after source genesis');
         return {levels,pages:total,initial,errors:window.nativeEvents.filter(e=>e.type==='error')};
       }finally{port.postMessage=original}
     });
-    assert.equal(historyProbe.levels.length,48);
-    assert.equal(historyProbe.pages,48);
+    assert.deepEqual(historyProbe.levels,[400,800,1600,3200,5300]);
+    assert.ok(historyProbe.pages>0);
     assert.deepEqual(historyProbe.errors,[],'Real Vela paging errors');
-    console.log('REAL_VELA_5000_PAGING_OK',JSON.stringify(historyProbe));
+    console.log('REAL_VELA_SOURCE_GENESIS_PAGING_OK',JSON.stringify(historyProbe));
     // Use the actual renderer input surface, not a fake chart or programmatic zoom.
     const drawingPinch=await page.evaluate(async bars=>{
       const p={...current,symbol:'SHFE.rb2705',timeframe:'15',bars,studies:[],

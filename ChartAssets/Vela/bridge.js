@@ -64,7 +64,9 @@ const provider={
     const live=current.bars,first=live[0]?.time;
     const selected=selectBars(live,range);
     if(first==null||!current.historyLimit)return selected;
-    const limit=Math.min(5000,Math.max(1,range.limit??100));
+    // Gateway limits a single source request, not chart history depth.
+    const limit=range.limit??selected.length;
+    if(!Number.isSafeInteger(limit)||limit<=0)return selected;
     const needsHead=(range.from!=null&&range.from<first)||
       (range.to!=null&&range.to<=first)||
       (range.to!=null&&selected.length<limit&&(range.from==null||range.from<first));
@@ -72,7 +74,7 @@ const provider={
     // Source API is exclusive in whole seconds; Vela's range.to is inclusive
     // in milliseconds. Request the missing part without inventing bars.
     const before=Math.min(first,range.to==null?first:(Math.floor(range.to/1000)+1)*1000);
-    const rows=await requestOlder(before,limit-selected.length);
+    const rows=await requestOlder(before,Math.min(10000,limit-selected.length));
     if(epoch!==generation||!belongs(ticker,timeframe))throw new Error('历史请求已失效：合约或周期已切换');
     if(!Array.isArray(rows)||rows.some((b,i)=>!Number.isFinite(b.time)||b.time>=before||(i>0&&rows[i-1].time>=b.time)))
       throw new Error('历史行情时间序列无效');
@@ -253,68 +255,40 @@ function installImmersiveDrawingPolicy(owner){
     });
   });
 }
+// Vela owns backfill, range caching, merging and exhaustion. Its pinned
+// ordinary candle viewport does not request more depth on left-edge pans;
+// this host hook supplies only the next desired depth, not a page size.
 function installHistoryPaging(owner,initial){
   if(typeof owner.setMarket!=='function'||typeof owner.historyComplete!=='function')return;
   let loaded=initial.bars.length,oldest=initial.bars[0]?.time,
-      newest=initial.bars.at(-1)?.time,busy=false,lastFrom=owner.getVisibleRange()?.from,
-      retryAfter=0;
+      busy=false,exhausted=false,lastFrom=owner.getVisibleRange()?.from;
   const epoch=generation;
   const active=()=>chart===owner&&generation===epoch;
-  const budget=()=>active()?Math.max(0,Math.min(5000,current?.historyLimit||0)):0;
-  const update=({barsLoaded,oldestTime,reason})=>{
+  onMarket(owner,'history:complete',({barsLoaded,oldestTime,reason})=>{
     if(!active())return;
     if(Number.isFinite(barsLoaded))loaded=barsLoaded;
     if(Number.isFinite(oldestTime)&&oldestTime>0)oldest=oldestTime;
-    if(reason!=='depth')retryAfter=performance.now()+2000;
-    post('historyStatus',{symbol:initial.symbol,timeframe:initial.timeframe,barsLoaded:loaded,oldestTime:oldest,reason});
-  };
-  onMarket(owner,'history:complete',update);
-  const trim=async()=>{
-    const cap=budget();
-    if(!cap||busy||loaded<=cap)return;
-    busy=true;
-    try{
-      // Same requested depth is a no-op in Vela. When already at 5000,
-      // trim one extra oldest bar using the supported depth-only API.
-      const target=owner.market.bars===cap?cap-1:cap;
-      await owner.setMarket({bars:target});
-      await owner.historyComplete();
-    }catch(e){if(active())post('error',{message:'历史容量调整：'+String(e?.message||e)})}
-    finally{busy=false}
-  };
-  onMarket(owner,'bar',bar=>{
-    if(!active()||!Number.isFinite(bar?.time))return;
-    if(bar.time>newest){newest=bar.time;loaded++;if(!busy&&budget()>0&&loaded>budget())void Promise.resolve().then(trim)}
+    exhausted=reason==='genesis';
+    post('historyStatus',{symbol:initial.symbol,timeframe:initial.timeframe,barsLoaded,oldestTime,reason});
   });
   onMarket(owner,'viewport:changed',({from,to})=>{
     const previous=lastFrom;lastFrom=from;
-    const cap=budget();
-    if(!cap||busy||loaded>=cap||!Number.isFinite(from)||!Number.isFinite(to)||
-       from>=to||!Number.isFinite(oldest)||!Number.isFinite(previous)||from>=previous||
-       performance.now()<retryAfter||drawingOwnsGesture(owner))return;
-    // Use actual candle slots, not elapsed wall time (night/weekend gaps).
-    // Vela reports its loaded oldest boundary; no duplicate OHLCV index.
-    if(from>oldest)return;
+    if(!active()||!current?.historyLimit||busy||exhausted||
+       !Number.isFinite(from)||!Number.isFinite(to)||from>=to||
+       !Number.isFinite(oldest)||!Number.isFinite(previous)||from>=previous||
+       from>oldest||drawingOwnsGesture(owner))return;
+    // Geometric target growth avoids one host round trip for each tiny
+    // page. Vela chooses actual request sizes and preserves the viewport.
+    const target=Math.max(loaded,owner.market.bars??0)*2;
+    if(!Number.isSafeInteger(target)||target<=0)return;
     busy=true;
-    const target=Math.min(cap,loaded+100);
     void (async()=>{
       try{
-        // If the prior request was incomplete, reset only the requested
-        // depth to the number actually held, then retry on this user pan.
-        if(owner.market.bars===target&&loaded<target){
-          await owner.setMarket({bars:loaded});
-          await owner.historyComplete();
-        }
-        if(!active()||!budget())return;
         await owner.setMarket({bars:target});
         await owner.historyComplete();
       }catch(e){
-        retryAfter=performance.now()+2000;
         if(active())post('error',{message:'历史行情：'+String(e?.message||e)});
-      }finally{
-        busy=false;
-        if(active()&&budget()>0&&loaded>budget())void trim();
-      }
+      }finally{busy=false}
     })();
   });
 }

@@ -61,7 +61,7 @@ struct VelaChartHost: View {
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:candleAppearance.hollow,
             up:VelaColor.css(candleAppearance.up,dark:dark),
             down:VelaColor.css(candleAppearance.down,dark:dark),
-            background:VelaColor.css(chartBackground,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),viewportProbe:viewportProbe,historyLimit:allowHistory ? ChartHistoryBudget.interactiveLimit : 0,hostAttribution:true,drawingCommand:externalDrawingCommand ?? drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode,immersiveNavigation:immersiveControls != nil, paneWeights: immersiveControls == nil ? nil : VelaPanePreferences.load(studies), sourceRevision: isReplay ? nil : sourceRevision, sourceKey:feedKey)
+            background:VelaColor.css(chartBackground,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),viewportProbe:viewportProbe,historyLimit:allowHistory ? 1 : 0,hostAttribution:true,drawingCommand:externalDrawingCommand ?? drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode,immersiveNavigation:immersiveControls != nil, paneWeights: immersiveControls == nil ? nil : VelaPanePreferences.load(studies), sourceRevision: isReplay ? nil : sourceRevision, sourceKey:feedKey)
     }
     var body:some View {
         VStack(spacing:0) {
@@ -168,13 +168,13 @@ struct VelaChartHost: View {
     }
     @MainActor private func older(before:Int64,count:Int) async throws -> [VelaBar] {
         guard isInteractive,!isReplay,scene == .active,before>0,count>0 else{throw CancellationError()}
-        let requested=min(ChartHistoryBudget.interactiveLimit,count)
+        let requested=min(10_000,count)
         // The upstream provider requests an exact exclusive boundary.
         // Do not merge into SwiftUI state or send a second full snapshot:
         // Vela's CachingDataFeed and orchestrator own the historical series.
         let page:[MarketBar]
         do {
-            page=try await MarketDataService.fetchOlder(symbol:symbol,period:period,before:before,count:requested,depth:ChartHistoryBudget.interactiveLimit)
+            page=try await MarketDataService.fetchOlder(symbol:symbol,period:period,before:before,count:requested,depth:10_000)
         } catch MarketDataError.noData {
             return []
         }
@@ -367,6 +367,7 @@ struct VelaPayload:Encodable,Equatable {
     var drawingPersistence:Bool = false
     var drawingDocument:String? = nil
     var viewportProbe:Bool = false
+    // Legacy bridge field: zero disables live history; nonzero enables it.
     var historyLimit:Int = 0
     var hostAttribution:Bool = false
     var drawingCommand:VelaDrawingCommand? = nil
@@ -544,7 +545,11 @@ struct VelaSurface:UIViewRepresentable {
                     web?.evaluateJavaScript("window.qihuiHistory(\(id),[],true)",completionHandler:nil)
                     return
                 }
-                let count=max(1,min(ChartHistoryBudget.interactiveLimit,event["count"] as? Int ?? KlineStartupMerge.historyPageCount))
+                guard let requested=event["count"] as? Int,requested>0 else{
+                    web?.evaluateJavaScript("window.qihuiHistory(\(id),[],true)",completionHandler:nil)
+                    return
+                }
+                let count=min(10_000,requested)
                 let symbol=parent.payload.symbol,timeframe=parent.payload.timeframe
                 Task { @MainActor [weak self] in
                     guard let self,!closed else{return}
