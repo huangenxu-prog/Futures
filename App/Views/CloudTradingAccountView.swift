@@ -612,7 +612,6 @@ struct TradingCenterView: View {
     var mainCodes: [String:String] = [:]
     var initialContract: PaperContract? = nil
     var nativeDetailNavigation = false
-    var detailPageStrip = false
 
     var body: some View {
         let _ = themeRevision
@@ -642,11 +641,6 @@ struct TradingCenterView: View {
                 }
             }
             .background(MarketPalette.background)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if detailPageStrip {
-                    DetailPageStrip(selected: 2, enabled: pendingAction == nil && cancelID == nil && closingSide == nil && !preparing && !session.busy) { _ in dismiss() }
-                }
-            }
             .toolbar(.visible, for: .navigationBar)
             .navigationBarBackButtonHidden(nativeDetailNavigation && (pendingAction != nil || cancelID != nil || closingSide != nil || preparing))
             .navigationTitle(session.signedIn ? "银河期货" : "交易")

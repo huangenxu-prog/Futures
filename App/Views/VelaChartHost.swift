@@ -232,11 +232,8 @@ struct VelaDrawingPopover: View {
     let confirmClear: () -> Void
     var controls: ImmersiveDetailControls? = nil
     var drawingEnabled = true
-    var indicatorSettings: Binding<ChartDisplaySettings>? = nil
-    var openIndicatorSettings: (() -> Void)? = nil
     @State private var presented = false
     @State private var drawingPage = false
-    @State private var indicatorPage = false
     private let tools: [(String, String, String)] = [
         ("水平线","minus","hline"), ("趋势线","chart.line.uptrend.xyaxis","trendline"),
         ("折线","point.topleft.down.to.point.bottomright.curvepath","polyline"),
@@ -247,7 +244,7 @@ struct VelaDrawingPopover: View {
     ]
 
     var body: some View {
-        Button { drawingPage = false; indicatorPage = false; presented = true } label: {
+        Button { drawingPage = false; presented = true } label: {
             if immersive {
                 Image(systemName: controls == nil ? "pencil" : "ellipsis").font(.system(size: 19, weight: .regular))
                     .foregroundStyle(ImmersivePalette.ink)
@@ -258,20 +255,8 @@ struct VelaDrawingPopover: View {
             }
         }.buttonStyle(.plain).accessibilityLabel(controls == nil ? "图表画线工具" : "图表工具")
         .popover(isPresented: $presented, arrowEdge: controls == nil ? .bottom : .top) {
-            if indicatorPage, let indicatorSettings {
-                ImmersiveIndicatorMenu(settings: indicatorSettings, openSettings: {
-                    presented = false
-                    openIndicatorSettings?()
-                }, goBack: { indicatorPage = false })
-                    .presentationCompactAdaptation(.popover)
-            } else if let controls, !drawingPage {
+            if let controls, !drawingPage {
                 VStack(spacing: 0) {
-                    toolEntry("交易", "arrow.left.arrow.right") { presented = false; controls.onTrade() }
-                        .disabled(!controls.contractReady)
-                    toolEntry("期权", "chart.line.uptrend.xyaxis") { presented = false; controls.onOptions() }
-                        .disabled(!controls.contractReady)
-                    toolEntry("指标", "waveform.path") { indicatorPage = true }
-                        .disabled(indicatorSettings == nil)
                     toolEntry("行情概览", "chart.line.uptrend.xyaxis") { presented = false; controls.onOverview() }
                     toolEntry("期限结构", "chart.xyaxis.line") { presented = false; controls.onTerm() }
                     toolEntry("龙虎榜", "list.number") { presented = false; controls.onRanking() }

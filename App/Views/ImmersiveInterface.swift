@@ -121,48 +121,52 @@ struct ImmersiveDetailControls {
 
 }
 
-// Navigation-backed three-page strip. Only this dedicated bottom region owns
-// horizontal page switches; native pop and chart pan remain independent.
-struct DetailPageStrip: View {
-    let selected: Int
-    var contractReady = true
-    var enabled = true
-    let select: (Int) -> Void
+// One native Liquid Glass capsule with three independent 44pt touch targets.
+// Navigation remains owned by the existing detail actions, not a new pager.
+struct DetailActionCapsule: View {
+    @Binding var settings: ChartDisplaySettings
+    let contractReady: Bool
+    let openIndicatorSettings: () -> Void
+    let openOptions: () -> Void
+    let openTrade: () -> Void
+    @State private var indicatorsPresented = false
 
     var body: some View {
-        HStack(spacing: 8) {
-            ForEach(0..<3, id: \.self) { index in
-                Button { choose(index) } label: {
-                    Capsule()
-                        .fill(ImmersivePalette.ink.opacity(index == selected ? 0.85 : 0.25))
-                        .frame(width: index == selected ? 30 : 13, height: 3)
-                        .frame(width: 38, height: 24)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(["期权页", "K线页", "交易页"][index])
-                .accessibilityIdentifier("detail.page.strip." + String(index))
-                .accessibilityAddTraits(index == selected ? .isSelected : [])
-                .disabled(!enabled || index == selected || (!contractReady && index != 1))
+        HStack(spacing: 0) {
+            action("指标", icon: "chart.bar.fill", id: "indicator") {
+                indicatorsPresented = true
             }
+            .popover(isPresented: $indicatorsPresented, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
+                ImmersiveIndicatorMenu(settings: $settings, openSettings: {
+                    indicatorsPresented = false
+                    openIndicatorSettings()
+                })
+                .presentationCompactAdaptation(.popover)
+            }
+            action("期权", icon: "square.3.layers.3d", id: "option", perform: openOptions)
+                .disabled(!contractReady)
+            action("交易", icon: "bolt.fill", id: "trade", perform: openTrade)
+                .disabled(!contractReady)
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: 24)
-        .contentShape(Rectangle())
-        .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { value in
-            let dx = value.translation.width, dy = value.translation.height
-            guard abs(dx) > abs(dy) * 1.5 else { return }
-            let next = selected + (dx < 0 ? 1 : -1)
-            if (0...2).contains(next) { choose(next) }
-        })
-        .background(ImmersivePalette.chart)
+        .padding(.horizontal, 4)
+        .immersiveGlass()
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("detail.page.strip")
+        .accessibilityIdentifier("detail.action.capsule")
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 2)
     }
 
-    private func choose(_ index: Int) {
-        guard enabled, index != selected, contractReady || index == 1 else { return }
-        select(selected == 1 ? index : 1)
+    private func action(_ title: String, icon: String, id: String, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            Image(systemName: icon)
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(ImmersivePalette.ink)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityIdentifier("detail.action." + id)
     }
 }
 
@@ -172,18 +176,12 @@ struct DetailPageStrip: View {
 struct ImmersiveIndicatorMenu: View {
     @Binding var settings: ChartDisplaySettings
     let openSettings: () -> Void
-    let goBack: () -> Void
 
     var body: some View {
                 VStack(alignment: .leading, spacing: 0) {
-                    Button(action: goBack) {
-                        Label("返回工具", systemImage: "chevron.left")
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                    }.buttonStyle(.plain)
-                    Divider()
                     Text("指标选择").font(.caption).foregroundStyle(MarketPalette.muted).padding(12)
                     ScrollView {
-                        VStack(spacing: 0) {
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)], spacing: 0) {
                             ForEach(MovingAverageType.allCases.filter { settings.toolbarAverages.contains($0) }) { type in
                                 selection(type.title, enabled: settings.activeAverages.contains(type)) {
                                     settings.toggleAverageGroup(type)
@@ -216,12 +214,13 @@ struct ImmersiveIndicatorMenu: View {
 
     private func selection(_ title: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 12) {
+            HStack(spacing: 6) {
                 Image(systemName: "checkmark").foregroundStyle(MarketPalette.accent)
-                    .opacity(enabled ? 1 : 0).frame(width: 18)
-                Text(title).foregroundStyle(MarketPalette.ink)
+                    .opacity(enabled ? 1 : 0).frame(width: 14)
+                Text(title).font(.system(size: 15)).foregroundStyle(MarketPalette.ink)
+                    .lineLimit(1).minimumScaleFactor(0.65)
                 Spacer(minLength: 0)
-            }.padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
+            }.padding(.horizontal, 8).frame(minHeight: 44).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityAddTraits(enabled ? .isSelected : [])
     }
 }
@@ -229,7 +228,7 @@ struct ImmersiveIndicatorMenu: View {
 
 // Explicit presentation state lives in the trigger, not in the live quote
 // payload or a rebuilt UIKit menu. Keep actions stable and full-row tappable.
-private struct ImmersiveMenuSelectionRow: View {
+struct ImmersiveMenuSelectionRow: View {
     let title: String
     let selected: Bool
     let action: () -> Void

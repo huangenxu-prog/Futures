@@ -483,10 +483,13 @@ private struct InstrumentDetailPage: View {
                 }
                 .frame(maxHeight: .infinity)
                 if immersive {
-                    DetailPageStrip(selected: 1, contractReady: immersiveControls.contractReady) { page in
-                        if page == 0 { openOptions() }
-                        if page == 2 { openTrade() }
-                    }
+                    DetailActionCapsule(settings: $idleIndicatorSettings,
+                        contractReady: immersiveControls.contractReady,
+                        openIndicatorSettings: {
+                            if !rawBars.isEmpty && displayedKey == chartKey { showChartIndicatorSettings = true }
+                            else { showNoChartIndicators = true }
+                        },
+                        openOptions: openOptions, openTrade: openTrade)
                 }
         }
         .padding(.horizontal, immersive ? 0 : 3)
@@ -751,12 +754,7 @@ private struct InstrumentDetailPage: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             VelaDrawingPopover(immersive: true, chooseDrawing: chooseHeaderDrawing,
                 confirmClear: { confirmHeaderClear = true }, controls: immersiveControls,
-                drawingEnabled: !rawBars.isEmpty && displayedKey == chartKey,
-                indicatorSettings: $idleIndicatorSettings,
-                openIndicatorSettings: {
-                    if !rawBars.isEmpty && displayedKey == chartKey { showChartIndicatorSettings = true }
-                    else { showNoChartIndicators = true }
-                })
+                drawingEnabled: !rawBars.isEmpty && displayedKey == chartKey)
                 .frame(width: 42, height: 42)
                 .immersiveGlass()
         }
@@ -775,7 +773,7 @@ private struct InstrumentDetailPage: View {
         openPage(AnyView(TermStructureView(symbol: chartSymbol, name: instrument.name, product: instrument.id, destination: destination)))
     }
     private func openOptions() {
-        openPage(AnyView(OptionChainView(code: chartSymbol, underlyingLast: currentLast, underlyingName: instrument.name, productID: instrument.id, detailPageStrip: immersive)))
+        openPage(AnyView(OptionChainView(code: chartSymbol, underlyingLast: currentLast, underlyingName: instrument.name, productID: instrument.id)))
     }
     private func openContracts() {
         openPage(AnyView(ContractListView(instrument: instrument, currentCode: chartSymbol) { contract in
@@ -958,7 +956,7 @@ private struct InstrumentDetailPage: View {
             ask:selectedContract?.ask ?? snapshot?.ask)
         guard contract.isConcreteFuture else { return }
         openPage(AnyView(TradingCenterView(favoriteIDs: favorites.ids, mainCodes: contracts.mapValues(\.code),
-            initialContract: contract, nativeDetailNavigation: true, detailPageStrip: immersive)))
+            initialContract: contract, nativeDetailNavigation: true)))
     }
 
     private var actions: some View {

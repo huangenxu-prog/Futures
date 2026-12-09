@@ -133,18 +133,29 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertEqual(headerPeriod.frame.midY, favorite.frame.midY, accuracy: 4)
         XCTAssertTrue(toolsButton.isHittable)
         XCTAssertEqual(toolsButton.frame.midY, headerPeriod.frame.midY, accuracy: 24)
-        let strip = element("detail.page.strip")
-        XCTAssertTrue(strip.waitForExistence(timeout: 5))
-        XCTAssertLessThanOrEqual(strip.frame.height, 24)
-        XCTAssertGreaterThan(strip.frame.midY, headerPeriod.frame.midY)
-        XCTAssertEqual(app.buttons["detail.page.strip.1"].frame.midX, app.frame.midX, accuracy: 12)
+        let capsule = element("detail.action.capsule")
+        XCTAssertTrue(capsule.waitForExistence(timeout: 5))
+        XCTAssertFalse(element("detail.page.strip").exists)
+        let entries = ["indicator", "option", "trade"].map { app.buttons["detail.action." + $0] }
+        for entry in entries {
+            XCTAssertTrue(entry.waitForExistence(timeout: 5) && entry.isHittable)
+            XCTAssertGreaterThanOrEqual(entry.frame.width, 44)
+            XCTAssertGreaterThanOrEqual(entry.frame.height, 44)
+        }
+        XCTAssertLessThan(entries[0].frame.midX, entries[1].frame.midX)
+        XCTAssertLessThan(entries[1].frame.midX, entries[2].frame.midX)
+        XCTAssertEqual(entries[1].frame.midX, app.frame.midX, accuracy: 12)
+        XCTAssertLessThan(entries[2].frame.maxX - entries[0].frame.minX, 150)
+        XCTAssertGreaterThan(entries[1].frame.midY, headerPeriod.frame.midY)
         toolsButton.tap()
-        let entries = ["交易", "期权", "指标"].map { app.buttons[$0] }
-        for entry in entries { XCTAssertTrue(entry.waitForExistence(timeout: 5) && entry.isHittable) }
-        XCTAssertLessThan(entries[0].frame.midY, entries[1].frame.midY)
-        XCTAssertLessThan(entries[1].frame.midY, entries[2].frame.midY)
+        let overviewEntry = app.buttons["行情概览"]
+        XCTAssertTrue(overviewEntry.waitForExistence(timeout: 5))
+        for name in ["指标", "期权", "交易"] {
+            XCTAssertLessThanOrEqual(app.buttons.matching(NSPredicate(format: "label == %@", name)).count, 1,
+                                     "No duplicate entry in the top tools menu")
+        }
         point(0.1, 0.8).tap()
-        XCTAssertTrue(entries[0].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(overviewEntry.waitForNonExistence(timeout: 5))
         let originalFavorite = favorite.label
         favorite.tap()
         XCTAssertNotEqual(favorite.label, originalFavorite)
@@ -199,9 +210,10 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["白糖 · 交割月份"].waitForExistence(timeout: 8))
         drag(0.01,0.5,to:0.65,0.5)
         XCTAssertTrue(title.waitForExistence(timeout:8))
-        element("detail.page.strip").swipeRight()
+        app.buttons["detail.action.option"].tap()
         XCTAssertTrue(app.buttons["option.month"].waitForExistence(timeout: 8))
-        element("detail.page.strip").swipeLeft()
+        XCTAssertFalse(element("detail.page.strip").exists)
+        drag(0.01,0.5,to:0.65,0.5)
         XCTAssertTrue(app.buttons["option.month"].waitForNonExistence(timeout: 8))
         requireDetailTitle("CZCE.SR")
         openDetailTool("指标")
@@ -209,10 +221,10 @@ final class DetailPagerUITests: XCTestCase {
         app.buttons["设置"].tap()
         XCTAssertTrue(app.navigationBars["指标管理"].waitForExistence(timeout: 8))
         app.buttons["关闭"].tap()
-        element("detail.page.strip").swipeLeft()
+        app.buttons["detail.action.trade"].tap()
         XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 8))
         XCTAssertFalse(app.staticTexts["快捷开仓"].exists)
-        XCTAssertTrue(app.buttons["detail.page.strip.2"].waitForExistence(timeout: 8))
+        XCTAssertFalse(element("detail.page.strip").exists)
         drag(0.01,0.5,to:0.65,0.5)
         XCTAssertTrue(title.waitForExistence(timeout: 8))
         // Wait for modal dismissal to finish, not just for the underlying
@@ -350,6 +362,12 @@ final class DetailPagerUITests: XCTestCase {
     }
 
     private func openDetailTool(_ name: String) {
+        if let id = ["指标": "indicator", "期权": "option", "交易": "trade"][name] {
+            let entry = app.buttons["detail.action." + id]
+            XCTAssertTrue(entry.waitForExistence(timeout: 10) && entry.isHittable)
+            entry.tap()
+            return
+        }
         let tools = app.buttons["图表工具"]
         XCTAssertTrue(tools.waitForExistence(timeout: 10))
         tools.tap()
