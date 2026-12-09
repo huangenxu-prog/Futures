@@ -454,7 +454,7 @@ struct VelaSurface:UIViewRepresentable {
             let epoch=pageEpoch
             let started=ProcessInfo.processInfo.systemUptime
             // Native WebKit async API; no acknowledgement gate.
-            web.callAsyncJavaScript(body,arguments:args,in:nil,contentWorld:.page){[weak self] result in
+            web.callAsyncJavaScript(body,arguments:args,in:nil,in:.page,completionHandler:{[weak self] result in
                 guard let self,!closed,pageEpoch==epoch else{return}
                 switch result{
                 case .failure(let error):
@@ -467,7 +467,7 @@ struct VelaSurface:UIViewRepresentable {
                         parent.onApplied(last.time,(ProcessInfo.processInfo.systemUptime-started)*1000)
                     }
                 }
-            }
+            })
         }
         func recoverApplication(_ message:String){
             pageEpoch=UUID();sent=nil
