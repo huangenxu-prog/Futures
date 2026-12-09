@@ -644,6 +644,27 @@ window.qihuiAccept=(p,id)=>{
   return true;
 };
 
+ // Acknowledged forming-bar update, independent of historical window size.
+ // The full path still owns all metadata changes, historical corrections,
+ // rollover and initialization. Never construct a candle from quotes.
+window.qihuiAcceptTail=(identity,bar,id)=>{
+  try{
+    if(!chart||!current||identity[0]!==current.symbol||identity[1]!==current.timeframe||
+       !bar||bar.time!==current.bars.at(-1)?.time)throw new Error('K线增量基准失效');
+    const prior=current.bars.at(-1);
+    const value=Number.isFinite(bar.closeInterest)&&bar.closeInterest>=0?bar.closeInterest:null;
+    if(openInterestByTime.get(bar.time)!==value){
+      openInterestByTime=new Map(openInterestByTime);
+      openInterestByTime.set(bar.time,value);
+    }
+    current.bars[current.bars.length-1]=bar;
+    if(!equal(prior,bar))for(const callback of subscribers)callback(bar);
+    for(const refresh of oiRefresh)refresh();
+    post('applied',{id,ok:true});
+  }catch(e){post('applied',{id,ok:false,message:String(e?.message||e)})}
+  return true;
+};
+
 let start=null;
 const element=document.getElementById('chart');
 // Capture coordinates before Vela handles the same gesture. No interception.

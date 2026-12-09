@@ -274,7 +274,7 @@ struct VelaBar:Codable,Equatable {
 }
 struct VelaPayload:Codable,Equatable {
     let symbol,timeframe:String
-    let bars:[VelaBar]
+    var bars:[VelaBar]
     let studies:[VelaStudy]
     let tick,multiplier:Double?
     let dark,hollow:Bool
@@ -291,6 +291,17 @@ struct VelaPayload:Codable,Equatable {
     var downHollow:Bool? = nil
     var appearanceMode:String? = nil
     var immersiveNavigation:Bool = false
+
+    // Only the forming candle changed; any settings or historical changes
+    // must still travel through the full, authoritative snapshot path.
+    func tailUpdate(after old: VelaPayload) -> VelaBar? {
+        guard let bar = bars.last, let prior = old.bars.last, bar.time == prior.time,
+              bar != prior, bars.count == old.bars.count,
+              bars.dropLast().elementsEqual(old.bars.dropLast()) else { return nil }
+        var a = self, b = old
+        a.bars = []; b.bars = []
+        return a == b ? bar : nil
+    }
 }
 
 struct VelaSurface:UIViewRepresentable {
@@ -351,7 +362,9 @@ struct VelaSurface:UIViewRepresentable {
             guard ready,!busy,!closed,let web else{return}
             if sent != parent.payload {
                 let snapshot=parent.payload
-                guard let data=try? JSONEncoder().encode(snapshot) else {
+                let tail = sent.flatMap { snapshot.tailUpdate(after: $0) }
+                let data = tail == nil ? (try? JSONEncoder().encode(snapshot)) : (try? JSONEncoder().encode(tail!))
+                guard let data else {
                     parent.onError("行情图表数据编码失败");return
                 }
                 if let sent, sent.symbol != snapshot.symbol || sent.timeframe != snapshot.timeframe || !snapshot.secondaryHistory {cancelSecondary()}
@@ -366,7 +379,15 @@ struct VelaSurface:UIViewRepresentable {
                     guard let self,!closed,busy,applicationID==id else{return}
                     recoverApplication("图表初始化超时")
                 }
-                web.evaluateJavaScript("window.qihuiAccept("+String(decoding:data,as:UTF8.self)+",\""+id.uuidString+"\")"){[weak self] _,failure in
+                let call: String
+                if tail != nil {
+                    let identity = [snapshot.symbol, snapshot.timeframe]
+                    guard let encodedIdentity = try? JSONEncoder().encode(identity) else { recoverApplication("图表标识编码失败"); return }
+                    call = "window.qihuiAcceptTail("+String(decoding:encodedIdentity,as:UTF8.self)+","+String(decoding:data,as:UTF8.self)+",\""+id.uuidString+"\")"
+                } else {
+                    call = "window.qihuiAccept("+String(decoding:data,as:UTF8.self)+",\""+id.uuidString+"\")"
+                }
+                web.evaluateJavaScript(call){[weak self] _,failure in
                     guard let self,!closed,applicationID==id,busy else{return}
                     if let failure{recoverApplication(failure.localizedDescription)}
                 }

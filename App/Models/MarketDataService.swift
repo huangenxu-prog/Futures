@@ -562,7 +562,8 @@ enum MarketDataService {
                 URLQueryItem(name: "symbol", value: symbol),
                 URLQueryItem(name: "period", value: String(period)),
                 URLQueryItem(name: "count", value: String(count)),
-                URLQueryItem(name: "intraday", value: intraday ? "true" : "false")
+                URLQueryItem(name: "intraday", value: intraday ? "true" : "false"),
+                URLQueryItem(name: "delta", value: intraday ? "false" : "true")
             ])
         try await events(from: url, stamp: { (event: CandlePush, epoch, uptime) in
             var timed = event

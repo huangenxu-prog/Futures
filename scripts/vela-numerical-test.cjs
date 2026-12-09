@@ -51,6 +51,12 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
         drawingPersistence:true,immersiveNavigation:true};
       await window.qihuiUpdate(p);
       const owner=chart,delay=ms=>new Promise(r=>setTimeout(r,ms));
+      const original=bars.at(-1), delta={...original,volume:original.volume+1,closeInterest:123};
+      window.qihuiAcceptTail([p.symbol,p.timeframe],delta,"tail-probe");
+      if(chart!==owner||current.bars.at(-1).volume!==delta.volume||openInterestByTime.get(delta.time)!==123||!window.nativeEvents.some(e=>e.id==="tail-probe"&&e.ok))throw new Error("tail bridge did not apply");
+      window.qihuiAcceptTail(["wrong",p.timeframe],delta,"bad-tail-probe");
+      if(!window.nativeEvents.some(e=>e.id==="bad-tail-probe"&&!e.ok))throw new Error("tail identity not fenced");
+      await window.qihuiUpdate({...p,bars:[...bars.slice(0,-1),original]});
       const deadline=Date.now()+10000;
       while(owner.panes.list().length<2){if(Date.now()>deadline)throw new Error('Resize study pane missing');await delay(25)}
       const surface=[...document.querySelectorAll('#chart canvas')].find(c=>c.style.touchAction==='none');

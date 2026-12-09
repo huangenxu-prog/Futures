@@ -979,6 +979,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
     async def stream(symbol: str, period: int,
                      count: int = Query(200, ge=1, le=10000),
                      intraday: bool = False,
+                     delta: bool = False,
                      key=Depends(stream_ready)):
         # Native routing encodes ServerSentEvent, pings and cancels on disconnect.
         last = None
@@ -995,7 +996,20 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
                 averages = store.averages.get(key, {})
                 data["averages"] = [averages.get(row["time"]) for row in current]
             if data != last:
-                yield ServerSentEvent(data=data)
+                # Opt-in, backward-compatible tail frames. Never omit a
+                # historical correction, a new candle, or an intraday average.
+                # Every connection starts with an authoritative full window.
+                wire = data
+                if (delta and not intraday and last is not None
+                        and len(current) == len(last["bars"])
+                        and current[-1]["time"] == last["bars"][-1]["time"]
+                        and all(a == b for a, b in zip(current[:-1], last["bars"][:-1]))
+                        and current[-1] != last["bars"][-1]
+                        and {k:v for k,v in data.items() if k!="bars"} ==
+                            {k:v for k,v in last.items() if k!="bars"}):
+                    wire = {k:v for k,v in data.items() if k!="bars"}
+                    wire["bar"] = current[-1]
+                yield ServerSentEvent(data=wire)
                 last = data
             await event.wait()
 

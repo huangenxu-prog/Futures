@@ -149,6 +149,7 @@ def test_native_sse_wire_format(tmp_path):
         windows = [tuple(bar(n) for n in range(1, 21))]
         windows.append(windows[0][:-1] + (dict(windows[0][-1], close=3.),))
         windows.append(windows[1][1:] + (bar(21),))
+        windows.append(windows[2][:-2] + (dict(windows[2][-2], close=4.), windows[2][-1]))
         sent = 0
         async def wrapped(scope, receive, send):
             async def observe(message):
@@ -170,6 +171,15 @@ def test_native_sse_wire_format(tmp_path):
             assert response.headers["content-type"].startswith("text/event-stream")
             frames = [json.loads(line[5:]) for line in response.text.splitlines() if line.startswith("data:")]
             assert frames == [dict(symbol=KEY[0],period=KEY[1],bars=list(w[-5:])) for w in windows]
+            sent = 0
+            store.publish(KEY, windows[0])
+            response = await asyncio.wait_for(client.get(
+                "/v1/stream/klines?symbol=CZCE.MA701&period=900&count=5&delta=true",
+                headers=HEADERS), timeout=3)
+            frames = [json.loads(line[5:]) for line in response.text.splitlines() if line.startswith("data:")]
+            expected = [dict(symbol=KEY[0],period=KEY[1],bars=list(w[-5:])) for w in windows]
+            expected[1] = dict(symbol=KEY[0],period=KEY[1],bar=windows[1][-1])
+            assert frames == expected
     asyncio.run(run())
 
 def test_quote_board_and_contract_rollover(tmp_path):
