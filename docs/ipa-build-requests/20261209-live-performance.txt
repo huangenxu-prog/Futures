@@ -1,3 +1,5 @@
 Operator requested one unsigned IPA on 2026-12-09 for accumulated post-533 changes, trade UI and local price stepping, and deferred initial studies. Default gateway; no deployment or SDK changes.
 Source parent: 77501f3d1810e761dc4a2db5612df67ab409d060
 Known open: live viewport and period switching validation, remaining ticket/network and history performance, server capacity calculation. Do not represent as fully accepted.
+
+Owner follow-up: initial primary candle subscription increased from 200 to 1000; retain 200 secondary bars and default 100 visible. Superseding device build requested for ad8e118958d0214c9e4793f8589c71111432494f.
