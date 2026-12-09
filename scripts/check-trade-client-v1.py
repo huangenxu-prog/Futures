@@ -104,4 +104,10 @@ assert '.accessibilityIdentifier("trade.feedback.banner")' in anchor
 assert "session.actionMessage" in anchor and ".allowsHitTesting(false)" in anchor
 assert "session.actionMessage" not in records.split("GeometryReader { geometry in",1)[1]
 assert view.count("let message = session.actionMessage")==1
+# Display prices and change do not wait on a ticket round trip.
+display = view.split("private func effectivePrice(",1)[1].split("private func priceText(",1)[0]
+assert "currentTicket" not in display and "selected?.ask" in display and "selected?.bid" in display
+change = view.split("private var quoteChange: Double?",1)[1].split("private var orderPanel:",1)[0]
+assert "currentTicket" not in change and "last - reference" in change
+assert 'limitPrice: priceMode == .limit ? selectedPrice : ""' in view
 print("TRADE_CLIENT_EVENT_ONLY_OK")

@@ -776,7 +776,7 @@ struct TradingCenterView: View {
     }
     private var ticketInput: [String:String] {
         TradeWireV1.ticket(symbol: selected?.symbol ?? "", priceMode: priceModeKey,
-            limitPrice: selectedPrice, quantity: selectedQuantityText,
+            limitPrice: priceMode == .limit ? selectedPrice : "", quantity: selectedQuantityText,
             holdingSide: expandedHolding?.hasSuffix("/long") == true ? "long" : (expandedHolding?.hasSuffix("/short") == true ? "short" : ""),
             changeBasis: changeBasis)
     }
@@ -789,7 +789,6 @@ struct TradingCenterView: View {
     }
     // Display only: the current, matching server ticket still gates order submission.
     private func effectivePrice(buy: Bool) -> Double? {
-        if let ticket = currentTicket { return buy ? ticket.buy.price : ticket.sell.price }
         let value: Double?
         switch priceMode {
         case .limit: value = Double(selectedPrice)
@@ -797,8 +796,8 @@ struct TradingCenterView: View {
         case .opponent: value = buy ? selected?.ask : selected?.bid
         case .queued: value = buy ? selected?.bid : selected?.ask
         }
-        guard let value, value.isFinite, value > 0 else { return nil }
-        return value
+        if let value, value.isFinite, value > 0 { return value }
+        return nil
     }
     private func priceText(_ price: Double?) -> String {
         guard let price, price.isFinite, price > 0 else { return "--" }
@@ -964,8 +963,17 @@ struct TradingCenterView: View {
     private var quoteReference: Double? {
         changeBasis == "open" ? (optionQuote?.opening ?? detailedQuote?.opening) : (optionQuote?.settlement ?? detailedQuote?.settlement)
     }
-    private var quoteChange: Double? { currentTicket?.quote_change }
-    private var quoteChangeText: String { currentTicket?.quote_change_text ?? "--" }
+    // Display-only change; order preparation still uses the exact server draft.
+    private var quoteChange: Double? {
+        guard let last = selected?.last, last.isFinite, last > 0,
+              let reference = quoteReference, reference.isFinite, reference > 0 else { return nil }
+        return last - reference
+    }
+    private var quoteChangeText: String {
+        guard let change = quoteChange, let reference = quoteReference, reference > 0 else { return "--" }
+        let percentage = change / reference * 100
+        return percentage.isFinite ? String(format: "%+.2f%%", percentage) : "--"
+    }
     private var orderPanel: some View { sharedTradeControls.padding(.vertical, 6) }
 
     private func openingButtonTitle(buy: Bool) -> String {
