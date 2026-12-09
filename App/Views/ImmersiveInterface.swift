@@ -267,45 +267,37 @@ private struct ImmersiveMenuSelectionRow: View {
 }
 
 struct ImmersiveHomeMoreMenu: View {
-    @Binding var sortBy: String
+    let sortBy: String
+    let chooseSort: (String) -> Void
     let openTrade: () -> Void
     let openSettings: () -> Void
     let openRanking: () -> Void
-    @State private var presented = false
 
     var body: some View {
-        Button { presented = true } label: {
-            Image(systemName: "ellipsis").font(.system(size: 20, weight: .medium))
-                .frame(width: 42, height: 42)
-                .immersiveGlass()
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("更多")
-        .popover(isPresented: $presented, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
-            VStack(spacing: 0) {
-                actionRow("交易", icon: "arrow.left.arrow.right", action: openTrade)
-                actionRow("设置", icon: "gearshape", action: openSettings)
-                actionRow("行情排行", icon: "chart.bar", action: openRanking)
-                Divider().padding(.horizontal, 16)
-                ForEach(["默认", "涨幅", "成交量", "日增仓"], id: \.self) { option in
-                    ImmersiveMenuSelectionRow(title: option, selected: sortBy == option) {
-                        presented = false
-                        sortBy = option
-                    }
+        VStack(spacing: 0) {
+            actionRow("交易", icon: "arrow.left.arrow.right", action: openTrade)
+            actionRow("设置", icon: "gearshape", action: openSettings)
+            actionRow("行情排行", icon: "chart.bar", action: openRanking)
+            Divider().padding(.horizontal, 16)
+            ForEach(["默认", "涨幅", "成交量", "日增仓"], id: \.self) { option in
+                ImmersiveMenuSelectionRow(title: option, selected: sortBy == option) {
+                    chooseSort(option)
                 }
             }
-            .padding(.vertical, 8)
-            .frame(width: 245)
-            .fixedSize(horizontal: true, vertical: true)
-            .presentationCompactAdaptation(.popover)
         }
+        .padding(.vertical, 8)
+        .frame(width: 245)
+        .fixedSize(horizontal: true, vertical: true)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
+        .background(ImmersivePalette.surface, in: RoundedRectangle(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(ImmersivePalette.divider, lineWidth: 0.5).allowsHitTesting(false))
+        .contentShape(RoundedRectangle(cornerRadius: 22))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("home.more.panel")
     }
 
     private func actionRow(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button {
-            presented = false
-            action()
-        } label: {
+        Button(action: action) {
             HStack(spacing: 12) {
                 Image(systemName: icon)
                     .font(.system(size: 18))

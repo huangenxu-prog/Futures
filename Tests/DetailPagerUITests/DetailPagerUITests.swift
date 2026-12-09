@@ -463,19 +463,28 @@ final class DetailPagerUITests: XCTestCase {
             XCTAssertTrue(target.isHittable, "Menu must survive quote refresh")
             XCTAssertEqual(target.frame.midX, frame.midX, accuracy: 4)
             XCTAssertEqual(target.frame.midY, frame.midY, accuracy: 4)
-            target.tap()
+            // A physical tap in the blank trailing half of the row must
+            // select on the first attempt, not pass through to the live list.
+            target.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).tap()
             XCTAssertTrue(target.waitForNonExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["detail.toolbar.back"].exists)
             more.tap()
             XCTAssertTrue(target.waitForExistence(timeout: 5))
             XCTAssertTrue(target.isSelected, "Selected sort must persist when the menu is reopened")
-            // Tap a known row again rather than assume an outside coordinate.
-            target.tap()
+            // The selected row must also respond immediately at its leading edge.
+            target.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5)).tap()
             XCTAssertTrue(target.waitForNonExistence(timeout: 5))
         }
         more.tap()
+        let panel = element("home.more.panel")
+        XCTAssertTrue(panel.waitForExistence(timeout: 5))
+        point(0.93, 0.75).tap()
+        XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["detail.toolbar.back"].exists, "Outside dismissal must not open a market row")
+        more.tap()
         app.buttons["行情排行"].tap()
         XCTAssertTrue(more.waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["切换行情列表"].label.contains("切换行情列表"))
+        XCTAssertTrue(app.staticTexts["行情排行"].exists || app.buttons["切换行情列表"].label.contains("行情排行"))
     }
 
     func testHomeEntriesAndImmediateSheet() {

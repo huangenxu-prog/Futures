@@ -160,6 +160,7 @@ struct LightMarketView: View {
     @State private var showingTradingCenter = false
     @State private var selectedCategory = "全部"
     @State private var sortBy = "默认"
+    @State private var homeMorePresented = false
     @State private var onDemandQuotes: [String: MarketDataService.MainContract] = [:]
     @State private var lastWarmedCodes = ""
     @State private var lastWarmRequest = Date.distantPast
@@ -488,10 +489,43 @@ struct LightMarketView: View {
                 classicList
             }
         }
+        .allowsHitTesting(!homeMorePresented)
+        .accessibilityHidden(homeMorePresented)
         .background((immersive ? ImmersivePalette.surface : backgroundStyle.raised).ignoresSafeArea())
+        .overlay(alignment: .topLeading) {
+            if immersive && homeMorePresented {
+                // The panel is a sibling of the live list, never a popover
+                // attached to a quote-refreshed header or an interactive glass.
+                ZStack(alignment: .topLeading) {
+                    Color.black.opacity(0.001)
+                        .contentShape(Rectangle())
+                        .onTapGesture { homeMorePresented = false }
+                        .accessibilityHidden(true)
+                    ImmersiveHomeMoreMenu(sortBy: sortBy, chooseSort: { option in
+                        sortBy = option
+                        homeMorePresented = false
+                    }, openTrade: {
+                        homeMorePresented = false
+                        IndicatorKeyboard.dismiss()
+                        showingTradingCenter = true
+                    }, openSettings: {
+                        homeMorePresented = false
+                        showingStrategyCenter = true
+                    }, openRanking: {
+                        homeMorePresented = false
+                        selectImmersiveScope(.rankings)
+                    })
+                    .padding(.leading, 16)
+                    .padding(.top, 52)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .zIndex(1)
+            }
+        }
         .tint(HomeMarketPalette.accent)
         .toolbar(.hidden, for: .navigationBar)
         .onChange(of: interfaceStyle) { _, _ in
+            homeMorePresented = false
             selectedCategory = "全部"
             editing = false
             immersiveSearching = immersive && !search.isEmpty
@@ -559,14 +593,14 @@ struct LightMarketView: View {
 
     private var immersiveHeader: some View {
         HStack {
-            ImmersiveHomeMoreMenu(sortBy: $sortBy, openTrade: {
-                IndicatorKeyboard.dismiss()
-                showingTradingCenter = true
-            }, openSettings: {
-                showingStrategyCenter = true
-            }, openRanking: {
-                selectImmersiveScope(.rankings)
-            })
+            Button { homeMorePresented = true } label: {
+                Image(systemName: "ellipsis").font(.system(size: 20, weight: .medium))
+                    .frame(width: 42, height: 42)
+                    .immersiveGlass()
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("更多")
             Spacer()
             Menu {
                 Button { selectImmersiveScope(.favorites) } label: {
