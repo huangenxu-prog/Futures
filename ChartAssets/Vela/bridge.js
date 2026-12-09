@@ -3,16 +3,20 @@
 // No gateway credentials, arbitrary URLs or trade commands cross this bridge.
 const post=(type,extra={})=>window.webkit.messageHandlers.qihuiVela.postMessage({type,...extra});
 let current=null,chart=null,subscribers=new Set(),studies=new Map(),sequence=0,history=new Map();
-let generation=0,olderFlight=null,lastDrawingCommand=null,drawingEditOwner=null;
+let generation=0,lastDrawingCommand=null,drawingEditOwner=null;
 let initialStudyOwner=null;
 let openInterestByTime=new Map();
 const oiRefresh=new Set();
 function updateInterest(rows){
+  // Supplemental exchange field only. Vela owns the OHLCV series.
   const value=b=>Number.isFinite(b.closeInterest)&&b.closeInterest>=0?b.closeInterest:null;
-  // Preserve identity for identical interest snapshots, including quote-only updates.
-  // A changed timestamp or historical correction still invalidates the full OPI series.
-  if(openInterestByTime.size===rows.length&&rows.every(b=>openInterestByTime.has(b.time)&&openInterestByTime.get(b.time)===value(b)))return;
-  openInterestByTime=new Map(rows.map(b=>[b.time,value(b)]));
+  if(rows.every(b=>openInterestByTime.has(b.time)&&openInterestByTime.get(b.time)===value(b)))return;
+  const next=new Map(openInterestByTime);
+  for(const b of rows)next.set(b.time,value(b));
+  if(next.size>5000){
+    for(const time of [...next.keys()].sort((a,b)=>a-b).slice(0,next.size-5000))next.delete(time);
+  }
+  openInterestByTime=next;
 }
 // OPI is an unmodified market field, not a numerical approximation or a
 // second renderer. Use Vela's documented native indicator registration;
@@ -213,50 +217,32 @@ function selectBars(rows,range){
   const selected=rows.filter(b=>(range.from==null||b.time>=range.from)&&(range.to==null||b.time<=range.to));
   return range.limit==null?selected:selected.slice(-Math.max(1,range.limit));
 }
-// Request from the actual native window boundary, never from an arbitrary
-// range.to that might skip intervening pages. All simultaneous requests for
-// this chart share one native page; native history remains authoritative.
-async function extendOlder(epoch,before,count){
-  if(olderFlight?.epoch===epoch)return olderFlight.promise;
-  const flight={epoch,promise:null};
-  flight.promise=(async()=>{
-    const rows=await requestOlder(before,count);
-    if(epoch!==generation)throw new Error('历史请求已失效：合约或周期已切换');
-    if(!Array.isArray(rows)||rows.some((b,i)=>!Number.isFinite(b.time)||b.time>=before||(i>0&&rows[i-1].time>=b.time)))
-      throw new Error('历史行情时间序列无效');
-    // Native may publish its expanded snapshot before replying to this
-    // request. Deduplicate, keeping the current authoritative live values.
-    if(rows.length){
-      const merged=new Map(rows.map(b=>[b.time,b]));
-      for(const b of current.bars)merged.set(b.time,b);
-      current={...current,bars:[...merged.values()].sort((a,b)=>a.time-b.time)};
-      updateInterest(current.bars);
-    }
-    return rows;
-  })().finally(()=>{if(olderFlight===flight)olderFlight=null});
-  olderFlight=flight;
-  return flight.promise;
-}
+// The official Vela CachingDataFeed and EngineOrchestrator own range
+// caching, backwards pagination and canonical-bar merging. The provider
+// returns one source answer; it never grows a second OHLCV history window.
 const provider={
   async getBars(ticker,timeframe,range={}){
     if(!belongs(ticker,timeframe))return getSecondary(ticker,timeframe,range);
     const epoch=generation;
-    // Explicit ranges can overlap the existing window or lie wholly before
-    // it. Initial limit-only loads must not trigger extra historical fetches.
-    for(let page=0;page<50;page++){
-      if(epoch!==generation||!belongs(ticker,timeframe))throw new Error('历史请求已失效：合约或周期已切换');
-      const selected=selectBars(current.bars,range);
-      const first=current.bars[0]?.time;
-      if(first==null)return selected;
-      const countShort=range.limit!=null&&selected.length<Math.max(1,range.limit);
-      const beforeWindow=(range.from!=null&&range.from<first)||
-        (range.to!=null&&(range.to<first||(countShort&&(range.from==null||range.from<first))));
-      if(!beforeWindow||(range.limit!=null&&selected.length>=Math.max(1,range.limit)))return selected;
-      const rows=await extendOlder(epoch,first,100);
-      if(epoch!==generation)throw new Error('历史请求已失效：合约或周期已切换');
-      if(!rows.length||current.bars[0]?.time>=first)break;
-    }
-    return selectBars(current.bars,range);
+    const live=current.bars,first=live[0]?.time;
+    const selected=selectBars(live,range);
+    if(first==null||!current.historyLimit)return selected;
+    const limit=Math.min(5000,Math.max(1,range.limit??100));
+    const needsHead=(range.from!=null&&range.from<first)||
+      (range.to!=null&&range.to<=first)||
+      (range.to!=null&&selected.length<limit&&(range.from==null||range.from<first));
+    if(!needsHead||selected.length>=limit)return selected;
+    // Source API is exclusive in whole seconds; Vela's range.to is inclusive
+    // in milliseconds. Request the missing part without inventing bars.
+    const before=Math.min(first,range.to==null?first:(Math.floor(range.to/1000)+1)*1000);
+    const rows=await requestOlder(before,limit-selected.length);
+    if(epoch!==generation||!belongs(ticker,timeframe))throw new Error('历史请求已失效：合约或周期已切换');
+    if(!Array.isArray(rows)||rows.some((b,i)=>!Number.isFinite(b.time)||b.time>=before||(i>0&&rows[i-1].time>=b.time)))
+      throw new Error('历史行情时间序列无效');
+    updateInterest(rows);
+    // Historical and live segments are disjoint by the request boundary.
+    // Re-read the current live tail after awaiting transport.
+    return selectBars([...rows,...current.bars],range);
   },
   async getSymbolInfo(ticker){
     if(ticker!==current.symbol)throw new Error('未知合约');
@@ -453,8 +439,8 @@ function installHistoryPaging(owner,initial){
        from>=to||!Number.isFinite(oldest)||!Number.isFinite(previous)||from>=previous||
        performance.now()<retryAfter||drawingOwnsGesture(owner))return;
     // Use actual candle slots, not elapsed wall time (night/weekend gaps).
-    const rows=current.bars,index=rows.findIndex(b=>b.time>=oldest);
-    if(index<0||from>rows[Math.min(index+19,rows.length-1)].time)return;
+    // Vela reports its loaded oldest boundary; no duplicate OHLCV index.
+    if(from>oldest)return;
     busy=true;
     const target=Math.min(cap,loaded+100);
     void (async()=>{
@@ -596,7 +582,7 @@ async function apply(p){
     generation++;
     cancelSecondary();
     stopSecondaryStreams(true);
-    olderFlight=null;
+    if(changed)openInterestByTime=new Map();
     if(chart){chart.destroy();chart=null}
     subscribers.clear();studies.clear();
   }

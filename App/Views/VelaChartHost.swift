@@ -37,7 +37,6 @@ struct VelaChartHost: View {
     @State private var renderWindow:[VelaBar]=[]
     @State private var settings=ChartDisplaySettings.load()
     @State private var error:String?
-    @State private var fetching=false
     @State private var testViewport=""
     @State private var drawingCommand:VelaDrawingCommand?
     @State private var confirmClearDrawings=false
@@ -133,7 +132,9 @@ struct VelaChartHost: View {
     }
     @MainActor private func accept(_ incoming:[MarketBar]){
         guard !incoming.isEmpty,zip(incoming,incoming.dropFirst()).allSatisfy({$0.0.time<$0.1.time}) else{return}
-        let next=KLineWindow.update(window,incoming:incoming,limit:ChartHistoryBudget.interactiveLimit)
+        // Vela owns history and its live window. Native retains only the SDK
+        // transport baseline (replay retains its existing offline behavior).
+        let next=isReplay ? KLineWindow.update(window,incoming:incoming,limit:ChartHistoryBudget.interactiveLimit) : incoming
         guard next != window else {return}
         window=next
         renderWindow=next.map(VelaBar.init)
@@ -152,24 +153,22 @@ struct VelaChartHost: View {
         renderWindow[renderWindow.count-1]=VelaBar(tail)
     }
     @MainActor private func older(before:Int64,count:Int) async throws -> [VelaBar] {
-        guard isInteractive,!isReplay,scene == .active,
-              let first=window.first?.time,before==first else{throw CancellationError()}
-        guard !fetching else{throw CancellationError()}
-        let remaining=ChartHistoryBudget.remainingInteractive(loaded:window.count)
-        guard remaining>0 else{return []}
-        fetching=true;defer{fetching=false}
-        let requested=min(KlineStartupMerge.historyPageCount,min(max(5,count),remaining))
-        let depth=min(8964,window.count+requested)
-        let page=try await MarketDataService.fetchOlder(symbol:symbol,period:period,before:before,count:max(5,requested),depth:depth)
+        guard isInteractive,!isReplay,scene == .active,before>0,count>0 else{throw CancellationError()}
+        let requested=min(ChartHistoryBudget.interactiveLimit,count)
+        // The upstream provider requests an exact exclusive boundary.
+        // Do not merge into SwiftUI state or send a second full snapshot:
+        // Vela's CachingDataFeed and orchestrator own the historical series.
+        let page:[MarketBar]
+        do {
+            page=try await MarketDataService.fetchOlder(symbol:symbol,period:period,before:before,count:requested,depth:ChartHistoryBudget.interactiveLimit)
+        } catch MarketDataError.noData {
+            return []
+        }
         try Task.checkCancellation()
-        guard isInteractive,scene == .active,window.first?.time==first else{throw CancellationError()}
-        let available=ChartHistoryBudget.remainingInteractive(loaded:window.count)
-        let valid=Array(page.filter{$0.time<before}.suffix(min(requested,available)))
-        guard !valid.isEmpty,zip(valid,valid.dropFirst()).allSatisfy({$0.0.time<$0.1.time}) else{throw MarketDataError.invalidResponse}
-        window=valid+window
-        renderWindow=valid.map(VelaBar.init)+renderWindow
-        DevicePerformanceCapture.shared.record("KLINE_HISTORY symbol=\(symbol) period=\(period) before=\(before) added=\(valid.count) total=\(window.count)")
-        return valid.map(VelaBar.init)
+        guard isInteractive,scene == .active,
+              KlineStartupMerge.validHTTPWindow(page,count:requested,before:before) else{throw MarketDataError.invalidResponse}
+        DevicePerformanceCapture.shared.record("KLINE_HISTORY_PROVIDER symbol=\(symbol) period=\(period) before=\(before) returned=\(page.count)")
+        return page.map(VelaBar.init)
     }
     private func label(_ title:String,active:Bool)->some View {
         Text(title).font(.system(size:12,weight:active ? .semibold:.regular))
@@ -540,12 +539,14 @@ struct VelaSurface:UIViewRepresentable {
                     web?.evaluateJavaScript("window.qihuiHistory(\(id),[],true)",completionHandler:nil)
                     return
                 }
-                let count=max(5,min(KlineStartupMerge.historyPageCount,event["count"] as? Int ?? KlineStartupMerge.historyPageCount))
+                let count=max(1,min(ChartHistoryBudget.interactiveLimit,event["count"] as? Int ?? KlineStartupMerge.historyPageCount))
+                let symbol=parent.payload.symbol,timeframe=parent.payload.timeframe
                 Task { @MainActor [weak self] in
                     guard let self,!closed else{return}
                     do {
                         let bars=try await parent.onHistory(before.int64Value/1000,count)
-                        guard !closed,let data=try? JSONEncoder().encode(bars) else{return}
+                        guard !closed,parent.payload.symbol==symbol,parent.payload.timeframe==timeframe,
+                              let data=try? JSONEncoder().encode(bars) else{return}
                         web?.evaluateJavaScript("window.qihuiHistory(\(id),"+String(decoding:data,as:UTF8.self)+",false)",completionHandler:nil)
                     }catch{web?.evaluateJavaScript("window.qihuiHistory(\(id),[],true)",completionHandler:nil)}
                 }

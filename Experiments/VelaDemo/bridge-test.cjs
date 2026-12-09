@@ -14,7 +14,7 @@ class FakeChart {
     if(bars<this.rows.length)this.rows=this.rows.slice(-bars);
     while(this.rows.length<bars){
       const ticker=this.options.symbol.slice(3),first=this.rows[0].time;
-      const page=await this.provider.getBars(ticker,this.options.timeframe,{to:first,limit:Math.min(300,bars-this.rows.length)+1});
+      const page=await this.provider.getBars(ticker,this.options.timeframe,{to:first,limit:Math.min(100,bars-this.rows.length)+1});
       const older=page.filter(b=>b.time<first);
       if(!older.length)break;
       this.rows=[...older,...this.rows];
@@ -289,28 +289,25 @@ const wait=()=>new Promise(r=>setImmediate(r));
  const staleStream=messages.filter(m=>m.type==='secondarySubscribe').at(-1);
  const pendingSecondary=chart.provider.getBars(p.symbol,'5',{limit:2});
  const cancelledSecondary=assert.rejects(pendingSecondary,/已失效/);
- // Partial overlap: the original provider returned only the cached half.
+ // Provider tests exercise the transport contract, not the official
+ // CachingDataFeed's separate cache/request behavior.
  const oldest=p.bars[0].time,earlier=oldest-900000;
  const overlapping=chart.provider.getBars(p.symbol,p.timeframe,{from:earlier,to:oldest,limit:2});
- const concurrent=chart.provider.getBars(p.symbol,p.timeframe,{from:earlier,to:oldest,limit:2});
  await wait();
  let requests=messages.filter(m=>m.type==='history');
- assert.equal(requests.length,1);assert.equal(requests[0].before,oldest);
+ assert.equal(requests.length,1);assert.equal(requests[0].before,oldest);assert.equal(requests[0].count,1);
  ctx.window.qihuiHistory(requests[0].id,[bar(earlier,3199)],false);
- for(const result of await Promise.all([overlapping,concurrent]))assert.equal(result.map(b=>b.time).join(','),[earlier,oldest].join(','));
- // A count-limited request ending EXACTLY on the first candle must
- // ask native for more, rather than returning the overlap candle alone.
- const boundary=currentFirstForTest();
- function currentFirstForTest(){return vm.runInContext('current.bars[0].time',ctx)}
- const atBoundary=chart.provider.getBars(p.symbol,p.timeframe,{to:boundary,limit:2});
+ assert.equal((await overlapping).map(b=>b.time).join(','),[earlier,oldest].join(','));
+ // Native transport baseline must NOT grow after a historical read.
+ assert.equal(vm.runInContext('current.bars[0].time',ctx),oldest);
+ const atBoundary=chart.provider.getBars(p.symbol,p.timeframe,{to:earlier,limit:2});
  await wait();requests=messages.filter(m=>m.type==='history');
- assert.equal(requests.length,2);assert.equal(requests[1].before,boundary);
- ctx.window.qihuiHistory(requests[1].id,[bar(boundary-900000,3198)],false);
+ assert.equal(requests.length,2);assert.equal(requests[1].before,earlier+1000);
+ ctx.window.qihuiHistory(requests[1].id,[bar(earlier-900000,3198),bar(earlier,3199)],false);
  assert.equal((await atBoundary).length,2);
- // Requests wholly before the cached window still start at its boundary.
  const older=chart.provider.getBars(p.symbol,p.timeframe,{to:earlier-1800000,limit:1});
  await wait();requests=messages.filter(m=>m.type==='history');
- assert.equal(requests.length,3);assert.equal(requests[2].before,earlier-900000);
+ assert.equal(requests.length,3);assert.equal(requests[2].before,earlier-1800000+1000);
  ctx.window.qihuiHistory(requests[2].id,[bar(earlier-1800000,3197)],false);
  assert.equal((await older)[0].close,3197);
  // A response from the old contract must not populate a new chart, including
@@ -366,7 +363,7 @@ const wait=()=>new Promise(r=>setImmediate(r));
      const pending=messages.filter(m=>m.type==='history');
      for(;responded<pending.length;responded++){
        const m=pending[responded];
-       assert.equal(m.before,left);
+       assert.ok(m.before===left||m.before===left+1000);
        ctx.window.qihuiHistory(m.id,tape.filter(b=>b.time<m.before).slice(-m.count),false);
      }
    }

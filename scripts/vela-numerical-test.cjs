@@ -447,7 +447,7 @@ const expected={MA20:[sma(close,20)],EMA20:[ema(close,20)],WMA20:[wma(close,20)]
           const last=completions.findLast(x=>x.barsLoaded===target);
           if(last.oldestTime!==tape[tape.length-target].time)throw new Error('Wrong oldest candle at '+target);
           if(chart!==owner)throw new Error('Chart rebuilt during history extension');
-          if(requests.at(-1)?.before!==tape[start].time)throw new Error('Wrong native boundary');
+          if(![tape[start].time,tape[start].time+1000].includes(requests.at(-1)?.before))throw new Error('Wrong native boundary');
           levels.push(target);
           await delay(80);
         }
