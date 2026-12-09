@@ -342,6 +342,7 @@ private struct InstrumentDetailPage: View {
     @State private var rawBars: [MarketBar] = []
     @State private var liveKlineReady = false
     @State private var chartFeed = DirectChartFeed<[MarketBar]>()
+    @State private var hasMountedChart = false
     @State private var liveQuote: MarketDataService.MainContract?
     @State private var selectedCandleTime: Int64? = nil
     @State private var loadError: String? = nil
@@ -391,31 +392,34 @@ private struct InstrumentDetailPage: View {
                 }
                 let chartReady = !rawBars.isEmpty && displayedKey == chartKey
                 ZStack {
-                    ProfessionalChartHost(
-                        symbol: chartSymbol, period: periodSeconds, bars: chartReady ? rawBars : [],
-                        feed: chartFeed, feedKey: chartKey,
-                        priceTick: selectedContract?.priceTick ?? currentPriceTick,
-                        contractMultiplier: selectedContract?.volumeMultiple ?? currentVolumeMultiple,
-                        previousSettlement: selectedContract == nil ? quote?.settlement : selectedContract?.settlement,
-                        showingIndicatorSettings: $showChartIndicatorSettings,
-                        selectedCandleTime: $selectedCandleTime,
-                        onVerticalSwipe: immersive ? turnPage : nil,
-                        isInteractive: isActive,
-                        immersiveControls: immersive ? immersiveControls : nil,
-                        externalDrawingCommand: immersive && headerDrawingKey == chartKey ? headerDrawingCommand : nil
-                    )
-                    .frame(maxHeight: .infinity)
-                    .overlay(alignment: .topTrailing) {
-                        if chartReady && !liveKlineReady {
-                            Text("历史行情 · 等待实时更新").font(.caption2)
-                                .foregroundStyle(.orange).padding(4)
-                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 4))
-                                .allowsHitTesting(false)
+                    if chartReady || hasMountedChart {
+                        ProfessionalChartHost(
+                            symbol: chartSymbol, period: periodSeconds, bars: chartReady ? rawBars : [],
+                            feed: chartFeed, feedKey: chartKey,
+                            priceTick: selectedContract?.priceTick ?? currentPriceTick,
+                            contractMultiplier: selectedContract?.volumeMultiple ?? currentVolumeMultiple,
+                            previousSettlement: selectedContract == nil ? quote?.settlement : selectedContract?.settlement,
+                            showingIndicatorSettings: $showChartIndicatorSettings,
+                            selectedCandleTime: $selectedCandleTime,
+                            onVerticalSwipe: immersive ? turnPage : nil,
+                            isInteractive: isActive,
+                            immersiveControls: immersive ? immersiveControls : nil,
+                            externalDrawingCommand: immersive && headerDrawingKey == chartKey ? headerDrawingCommand : nil
+                        )
+                        .frame(maxHeight: .infinity)
+                        .overlay(alignment: .topTrailing) {
+                            if chartReady && !liveKlineReady {
+                                Text("历史行情 · 等待实时更新").font(.caption2)
+                                    .foregroundStyle(.orange).padding(4)
+                                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 4))
+                                    .allowsHitTesting(false)
+                            }
                         }
+                        .opacity(chartReady ? 1 : 0)
+                        .allowsHitTesting(chartReady)
+                        .accessibilityHidden(!chartReady)
+                        .onAppear { hasMountedChart = true }
                     }
-                    .opacity(chartReady ? 1 : 0)
-                    .allowsHitTesting(chartReady)
-                    .accessibilityHidden(!chartReady)
                     if !chartReady && loading && rawBars.isEmpty {
                         ProgressView("正在获取行情")
                     } else if !chartReady, let loadError, rawBars.isEmpty {
