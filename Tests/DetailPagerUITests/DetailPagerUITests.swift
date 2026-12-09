@@ -120,7 +120,27 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(app.buttons["收起行情明细"].exists)
         app.buttons["收起行情明细"].tap()
         let favorite = app.buttons["detail.favorite"]
+        let headerPeriod = app.buttons["选择周期"]
+        let bottomBack = app.buttons["detail.toolbar.back"]
+        let toolsButton = app.buttons["图表工具"]
+        let indicatorsButton = app.buttons["指标选择"]
+        let optionsButton = app.buttons["期权"]
+        let tradeButton = app.buttons["进入交易"]
         XCTAssertTrue(favorite.isHittable)
+        XCTAssertTrue(headerPeriod.isHittable)
+        XCTAssertLessThan(title.frame.midX, headerPeriod.frame.midX)
+        XCTAssertLessThan(headerPeriod.frame.midX, favorite.frame.midX)
+        XCTAssertEqual(headerPeriod.frame.midY, favorite.frame.midY, accuracy: 4)
+        let footerButtons = [bottomBack, toolsButton, indicatorsButton, optionsButton, tradeButton]
+        for button in footerButtons {
+            XCTAssertTrue(button.isHittable)
+            XCTAssertEqual(button.frame.midY, bottomBack.frame.midY, accuracy: 4)
+            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+        }
+        for pair in zip(footerButtons, footerButtons.dropFirst()) {
+            XCTAssertLessThan(pair.0.frame.midX, pair.1.frame.midX)
+        }
+        XCTAssertGreaterThan(bottomBack.frame.midY, headerPeriod.frame.midY)
         let originalFavorite = favorite.label
         favorite.tap()
         XCTAssertNotEqual(favorite.label, originalFavorite)
@@ -264,6 +284,12 @@ final class DetailPagerUITests: XCTestCase {
         requireDetailTitle("CZCE.SR")
         back.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
         XCTAssertTrue(row.waitForExistence(timeout: 8), "Contract name must return")
+        row.tap()
+        requireDetailTitle("CZCE.SR")
+        let toolbarBack = app.buttons["detail.toolbar.back"]
+        XCTAssertTrue(toolbarBack.isHittable)
+        toolbarBack.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 8), "Bottom toolbar back must return")
     }
 
     func testImmersiveFavoriteReorder() {

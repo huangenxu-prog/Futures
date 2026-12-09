@@ -794,7 +794,6 @@ private struct InstrumentDetailPage: View {
             isFavorite: favorites.ids.contains(instrument.id),
             contractReady: selectedContract != nil || quote != nil,
             onFavorite: { favorites.toggle(instrument.id) },
-            period: $period, periodTitle: immersivePeriodLabel,
             onTerm: { analysisDestination = .term },
             onRanking: { analysisDestination = .ranking },
             onContracts: { showContracts = true },
@@ -833,10 +832,11 @@ private struct InstrumentDetailPage: View {
                     .accessibilityLabel("返回首页，" + instrument.name + (selectedContract?.month ?? quote?.month ?? ""))
                     .accessibilityIdentifier("detail.contract." + instrument.id)
                     Rectangle().fill(ImmersivePalette.divider).frame(width: 0.5, height: 14)
+                    ImmersivePeriodMenu(period: $period, items: QihuiPeriods.all, titleFor: immersivePeriodLabel)
                     Button { favorites.toggle(instrument.id) } label: {
                         Image(systemName: favorites.ids.contains(instrument.id) ? "star.fill" : "star")
-                            .font(.system(size: 17, weight: .regular))
-                            .frame(minWidth: 28).frame(height: 22)
+                            .font(.system(size: 13, weight: .regular))
+                            .frame(minWidth: 32).frame(height: 22)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)

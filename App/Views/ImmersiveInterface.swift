@@ -111,8 +111,6 @@ struct ImmersiveDetailControls {
     let isFavorite: Bool
     let contractReady: Bool
     let onFavorite: () -> Void
-    let period: Binding<String>
-    let periodTitle: (String) -> String
     let onTerm: () -> Void
     let onRanking: () -> Void
     let onContracts: () -> Void
@@ -137,43 +135,37 @@ struct ImmersiveDetailControls {
     func toolbar<Indicator: View, Drawing: View>(@ViewBuilder indicator: @escaping () -> Indicator,
                                                  @ViewBuilder drawing: @escaping () -> Drawing) -> some View {
         GeometryReader { geo in
-            // Reference screenshot: left capsule ~46%, right ~37% of
-            // screen width, outside margins ~7%, gap ~3%.
+            // Owner's final layout swaps the reference capsule widths:
+            // left ~37% (two actions), right ~46% (three actions).
             let inset = geo.size.width * 0.07
             let gap = geo.size.width * 0.03
             HStack(spacing: gap) {
                 HStack(spacing: 0) {
+                    Button(action: onBack) { icon("arrow.uturn.backward") }
+                        .accessibilityLabel("返回首页")
+                        .accessibilityIdentifier("detail.toolbar.back")
+                    separator
                     drawing()
-                    separator
-                    ImmersivePeriodMenu(period: period, items: QihuiPeriods.all, titleFor: periodTitle)
-                    separator
-                    indicator()
                 }
                 .foregroundStyle(ImmersivePalette.ink)
                 .buttonStyle(.plain)
                 .padding(.horizontal, 5)
-                .frame(maxWidth: .infinity)
+                .frame(width: max(0, geo.size.width * 0.37))
                 .immersiveGlass()
                 HStack(spacing: 0) {
-                    Button(action: onOptions) {
-                        Text("期权").font(.system(size: 13))
-                            .foregroundStyle(ImmersivePalette.ink)
-                            .frame(maxWidth: .infinity).frame(height: 48)
-                            .contentShape(Rectangle())
-                    }.disabled(!contractReady).accessibilityLabel("期权")
+                    indicator()
                     separator
-                    Button(action: onTrade) {
-                        Text("交易").font(.system(size: 13))
-                            .foregroundStyle(ImmersivePalette.ink)
-                            .frame(maxWidth: .infinity).frame(height: 48)
-                            .contentShape(Rectangle())
-                    }
+                    Button(action: onOptions) { icon("chart.line.uptrend.xyaxis") }
+                        .disabled(!contractReady)
+                        .accessibilityLabel("期权")
+                    separator
+                    Button(action: onTrade) { icon("arrow.left.arrow.right") }
                         .disabled(!contractReady)
                         .accessibilityLabel("进入交易")
                 }
                 .buttonStyle(.plain)
                 .padding(.horizontal, 5)
-                .frame(width: max(0, geo.size.width * 0.37))
+                .frame(maxWidth: .infinity)
                 .immersiveGlass()
             }
             .padding(.horizontal, inset)
@@ -338,16 +330,17 @@ struct ImmersivePeriodMenu: View {
     var body: some View {
         Button { presented = true } label: {
             HStack(spacing: 4) {
-                Text(titleFor(period)).font(.system(size: 16, weight: .regular))
-                    .lineLimit(1).minimumScaleFactor(0.75)
+                Text(titleFor(period)).font(.system(size: 14, weight: .regular))
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .regular))
             }
-                .frame(maxWidth: .infinity).frame(height: 48)
+                .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                .frame(height: 22)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("选择周期")
         .accessibilityValue(titleFor(period))
-        .popover(isPresented: $presented, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
+        .popover(isPresented: $presented, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(items, id: \.self) { item in
