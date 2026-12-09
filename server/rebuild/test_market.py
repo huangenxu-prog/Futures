@@ -141,7 +141,7 @@ def test_interactive_5000_paged_history(tmp_path):
 def test_native_sse_wire_format(tmp_path):
     import json
     import httpx
-    async def run():
+    async def run(delta):
         app = create_app(Config((KEY,), ACCESS, Path("unused"), tmp_path/"unused"),
                          start_feed=False)
         store = app.state.snapshots
@@ -165,22 +165,19 @@ def test_native_sse_wire_format(tmp_path):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=wrapped),
                                      base_url="http://test") as client:
             response = await asyncio.wait_for(client.get(
-                "/v1/stream/klines?symbol=CZCE.MA701&period=900&count=5",
+                "/v1/stream/klines?symbol=CZCE.MA701&period=900&count=5" + ("&delta=true" if delta else ""),
                 headers=HEADERS), timeout=3)
             assert response.status_code == 200
             assert response.headers["content-type"].startswith("text/event-stream")
             frames = [json.loads(line[5:]) for line in response.text.splitlines() if line.startswith("data:")]
-            assert frames == [dict(symbol=KEY[0],period=KEY[1],bars=list(w[-5:])) for w in windows]
-            sent = 0
-            store.publish(KEY, windows[0])
-            response = await asyncio.wait_for(client.get(
-                "/v1/stream/klines?symbol=CZCE.MA701&period=900&count=5&delta=true",
-                headers=HEADERS), timeout=3)
-            frames = [json.loads(line[5:]) for line in response.text.splitlines() if line.startswith("data:")]
             expected = [dict(symbol=KEY[0],period=KEY[1],bars=list(w[-5:])) for w in windows]
-            expected[1] = dict(symbol=KEY[0],period=KEY[1],bar=windows[1][-1])
+            if delta:
+                expected[1] = dict(symbol=KEY[0],period=KEY[1],bar=windows[1][-1])
             assert frames == expected
-    asyncio.run(run())
+    # Separate subscriptions: an invalidated cache retains last_time by design,
+    # so replaying old bars in the same cache must not be used as a fixture.
+    asyncio.run(run(False))
+    asyncio.run(run(True))
 
 def test_quote_board_and_contract_rollover(tmp_path):
     from quotes import board_row, QuoteBoard
