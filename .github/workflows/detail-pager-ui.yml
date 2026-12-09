@@ -2,7 +2,7 @@ name: Detail pager UI regression
 on:
   push:
     branches: [rebuild/pinets-pilot]
-    paths: ['docs/ipa-build-requests/20261209-live-performance.txt', 'App/Models/MarketDataService.swift', 'App/Views/InstrumentDetailView.swift', 'App/Views/LightMarketView.swift', 'App/Views/VelaChartHost.swift', 'ChartAssets/Vela/**', 'Tests/DetailPagerUITests/**', 'project.yml', '.github/workflows/detail-pager-ui.yml']
+    paths: ['docs/ipa-build-requests/20261209-live-performance.txt', 'App/Models/MarketDataService.swift', 'App/Views/InstrumentDetailView.swift', 'App/Views/LightMarketView.swift', 'App/Views/ImmersiveInterface.swift', 'App/DetailPagerFixture.swift', 'App/Views/VelaChartHost.swift', 'ChartAssets/Vela/**', 'Tests/DetailPagerUITests/**', 'project.yml', '.github/workflows/detail-pager-ui.yml']
   workflow_dispatch:
 
 # Preserve an ongoing simulator acceptance run when a separate chart fix lands.
@@ -36,7 +36,7 @@ jobs:
           args=(-project Futures.xcodeproj -scheme Futures -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO INFOPLIST_KEY_QIHUI_API_BASE_URL=https://127.0.0.1:1)
           xcodebuild build-for-testing "${args[@]}"
           failed=()
-          for method in testPinnedDeliveryRealtimeQuote testImmersiveSharedEntries testImmersiveNativeReturnAndBadge testImmersiveFavoriteReorder testDrawingScrollUnderRefresh testIndicatorScrollUnderRefresh testTradeFeedbackAnchorAndTimeout testRankingEntryIndependentOfMarketData testImmersiveDrawingPinch testDeliberateVerticalPagingOnly testChartInputAndPaging testHomeEntriesAndImmediateSheet; do
+          for method in testPinnedDeliveryRealtimeQuote testImmersiveSharedEntries testImmersiveNativeReturnAndBadge testHomeMoreMenuUnderRefresh testImmersiveFavoriteReorder testDrawingScrollUnderRefresh testIndicatorScrollUnderRefresh testTradeFeedbackAnchorAndTimeout testRankingEntryIndependentOfMarketData testImmersiveDrawingPinch testDeliberateVerticalPagingOnly testChartInputAndPaging testHomeEntriesAndImmediateSheet; do
             if ! xcodebuild test-without-building "${args[@]}" "-only-testing:DetailPagerUITests/DetailPagerUITests/$method" -resultBundlePath "$method.xcresult"; then
               failed+=("$method")
               echo "::error::Detail pager regression failed: $method"

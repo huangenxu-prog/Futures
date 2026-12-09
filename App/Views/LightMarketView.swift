@@ -559,24 +559,14 @@ struct LightMarketView: View {
 
     private var immersiveHeader: some View {
         HStack {
-            Menu {
-                Button("交易", systemImage: "arrow.left.arrow.right") {
-                    IndicatorKeyboard.dismiss()
-                    showingTradingCenter = true
-                }
-                Button("设置", systemImage: "gearshape") { showingStrategyCenter = true }
-                Button("行情排行", systemImage: "chart.bar") { selectImmersiveScope(.rankings) }
-                Picker("排序", selection: $sortBy) {
-                    Text("默认").tag("默认")
-                    Text("涨幅").tag("涨幅")
-                    Text("成交量").tag("成交量")
-                    Text("日增仓").tag("日增仓")
-                }
-            } label: {
-                Image(systemName: "ellipsis").font(.system(size: 20, weight: .medium))
-                    .frame(width: 42, height: 42)
-                    .immersiveGlass()
-            }.accessibilityLabel("更多")
+            ImmersiveHomeMoreMenu(sortBy: $sortBy, openTrade: {
+                IndicatorKeyboard.dismiss()
+                showingTradingCenter = true
+            }, openSettings: {
+                showingStrategyCenter = true
+            }, openRanking: {
+                selectImmersiveScope(.rankings)
+            })
             Spacer()
             Menu {
                 Button { selectImmersiveScope(.favorites) } label: {

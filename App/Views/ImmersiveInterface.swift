@@ -243,3 +243,117 @@ struct ImmersiveIndicatorMenu: View {
         }.buttonStyle(.plain).accessibilityAddTraits(enabled ? .isSelected : [])
     }
 }
+
+
+// Explicit presentation state lives in the trigger, not in the live quote
+// payload or a rebuilt UIKit menu. Keep actions stable and full-row tappable.
+private struct ImmersiveMenuSelectionRow: View {
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 17, weight: selected ? .semibold : .regular))
+                .foregroundStyle(selected ? Color.blue : ImmersivePalette.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+struct ImmersiveHomeMoreMenu: View {
+    @Binding var sortBy: String
+    let openTrade: () -> Void
+    let openSettings: () -> Void
+    let openRanking: () -> Void
+    @State private var presented = false
+
+    var body: some View {
+        Button { presented = true } label: {
+            Image(systemName: "ellipsis").font(.system(size: 20, weight: .medium))
+                .frame(width: 42, height: 42)
+                .immersiveGlass()
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("更多")
+        .popover(isPresented: $presented, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
+            VStack(spacing: 0) {
+                actionRow("交易", icon: "arrow.left.arrow.right", action: openTrade)
+                actionRow("设置", icon: "gearshape", action: openSettings)
+                actionRow("行情排行", icon: "chart.bar", action: openRanking)
+                Divider().padding(.horizontal, 16)
+                ForEach(["默认", "涨幅", "成交量", "日增仓"], id: \.self) { option in
+                    ImmersiveMenuSelectionRow(title: option, selected: sortBy == option) {
+                        presented = false
+                        sortBy = option
+                    }
+                }
+            }
+            .padding(.vertical, 8)
+            .frame(width: 245)
+            .fixedSize(horizontal: true, vertical: true)
+            .presentationCompactAdaptation(.popover)
+        }
+    }
+
+    private func actionRow(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button {
+            presented = false
+            action()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 18))
+                    .foregroundStyle(Color.blue)
+                    .frame(width: 24)
+                Text(title).font(.system(size: 17)).foregroundStyle(ImmersivePalette.ink)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16)
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+}
+
+struct ImmersivePeriodMenu: View {
+    @Binding var period: String
+    let items: [String]
+    let titleFor: (String) -> String
+    @State private var presented = false
+
+    var body: some View {
+        Button { presented = true } label: {
+            HStack(spacing: 4) {
+                Text(titleFor(period)).font(.system(size: 14, weight: .regular))
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .regular))
+            }.lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                .frame(height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("选择周期")
+        .accessibilityValue(titleFor(period))
+        .popover(isPresented: $presented, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(items, id: \.self) { item in
+                        ImmersiveMenuSelectionRow(title: titleFor(item), selected: period == item) {
+                            presented = false
+                            period = item
+                        }
+                    }
+                }
+            }
+            .frame(width: 245, height: min(CGFloat(items.count) * 48, 480))
+            .presentationCompactAdaptation(.popover)
+            .accessibilityIdentifier("period.menu.scroll")
+        }
+    }
+}

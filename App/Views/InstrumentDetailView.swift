@@ -837,20 +837,7 @@ private struct InstrumentDetailPage: View {
                         .accessibilityAction(named: "切换合约月份") { showContracts = true }
                     }
                     Rectangle().fill(ImmersivePalette.divider).frame(width: 0.5, height: 14)
-                    Menu {
-                        ForEach(QihuiPeriods.all, id: \.self) { item in
-                            Button { period = item } label: {
-                                if period == item { Label(immersivePeriodLabel(item), systemImage: "checkmark") }
-                                else { Text(immersivePeriodLabel(item)) }
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text(immersivePeriodLabel(period)).font(.system(size: 14, weight: .regular))
-                            Image(systemName: "chevron.down").font(.system(size: 9, weight: .regular))
-                        }.lineLimit(1).fixedSize(horizontal: true, vertical: false)
-                        .frame(height: 22)
-                    }.accessibilityLabel("选择周期")
+                    ImmersivePeriodMenu(period: $period, items: QihuiPeriods.all, titleFor: immersivePeriodLabel)
                     Spacer(minLength: 0)
                 }
                 .foregroundStyle(ImmersivePalette.ink)

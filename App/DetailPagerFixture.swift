@@ -5,7 +5,7 @@ import SwiftUI
 struct DetailPagerFixture: View {
     @StateObject private var favorites = Favorites()
     private static let catalog = FuturesInstrument.catalog.filter { ["DCE.m", "CZCE.SR", "SHFE.au"].contains($0.id) }
-    private let quotes: [String: MarketDataService.MainContract]
+    @State private var quotes = Self.marketQuotes(tick: 0)
 
     static func candles(period: Int, count: Int) -> [MarketBar] {
         (0..<count).map { i in
@@ -22,11 +22,12 @@ struct DetailPagerFixture: View {
               volumeMultiple: 10, bidVolume: 3, askVolume: 4, time: stamp)
     }
 
-    init() {
-        quotes = Dictionary(uniqueKeysWithValues: Self.catalog.map { item in
+    private static func marketQuotes(tick: Int) -> [String: MarketDataService.MainContract] {
+        Dictionary(uniqueKeysWithValues: Self.catalog.enumerated().map { index, item in
             let code = item.id + "2701"
+            let price = 3000.0 + Double(tick == 0 ? 0 : (tick * (index + 1)) % 31)
             return (item.id, MarketDataService.MainContract(code: code, month: "2701",
-                last: 3000, settlement: 2990, bid: 2999, ask: 3001, volume: 100, interest: nil,
+                last: price, settlement: 2990, bid: price - 1, ask: price + 1, volume: 100 + Double(tick * (index + 1)), interest: nil,
                 previousInterest: nil, bidVolume: nil, askVolume: nil, time: nil))
         })
     }
@@ -37,6 +38,16 @@ struct DetailPagerFixture: View {
             .environment(\.mainContracts, quotes)
             .environmentObject(favorites)
             .preferredColorScheme(ProcessInfo.processInfo.arguments.contains("-test-light") ? .light : .dark)
+            .task {
+                guard ProcessInfo.processInfo.arguments.contains("-home-menu-refresh-probe") else { return }
+                var tick = 0
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                    guard !Task.isCancelled else { return }
+                    tick = tick % 30 + 1
+                    quotes = Self.marketQuotes(tick: tick)
+                }
+            }
     }
 }
 actor PinnedQuoteTestFeed {

@@ -128,8 +128,23 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(app.buttons["实时"].waitForExistence(timeout: 5))
         app.buttons["返回"].tap()
         XCTAssertTrue(title.waitForExistence(timeout: 8))
-        app.buttons["选择周期"].tap()
-        app.buttons["5分"].tap()
+        let periodMenu = app.buttons["选择周期"]
+        periodMenu.tap()
+        let five = app.buttons["5分"]
+        XCTAssertTrue(five.waitForExistence(timeout: 5))
+        let periodFrame = five.frame
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(five.isHittable)
+        XCTAssertEqual(five.frame.midX, periodFrame.midX, accuracy: 4)
+        XCTAssertEqual(five.frame.midY, periodFrame.midY, accuracy: 4)
+        five.tap()
+        XCTAssertTrue(five.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(periodMenu.value as? String, "5分")
+        periodMenu.tap()
+        XCTAssertTrue(five.waitForExistence(timeout: 5))
+        XCTAssertTrue(five.isSelected)
+        five.tap()
+        XCTAssertTrue(five.waitForNonExistence(timeout: 5))
         title.press(forDuration: 1)
         app.buttons["切换合约月份"].tap()
         XCTAssertTrue(app.navigationBars["白糖 · 交割月份"].waitForExistence(timeout: 8))
@@ -392,6 +407,42 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertGreaterThan(after, 0)
         XCTAssertLessThan(after, before, "Completed drawing must not block chart pinch")
         XCTAssertTrue(app.buttons["detail.contract.CZCE.SR"].exists)
+    }
+
+    func testHomeMoreMenuUnderRefresh() {
+        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive", "-home-menu-refresh-probe"]
+        app.launch()
+        let more = app.buttons["更多"]
+        XCTAssertTrue(more.waitForExistence(timeout: 8))
+        let marketRow = app.buttons["immersive.home.DCE.m"]
+        XCTAssertTrue(marketRow.waitForExistence(timeout: 8))
+        let initialQuote = marketRow.label
+        let changedQuote = NSPredicate { _, _ in marketRow.label != initialQuote }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: changedQuote, object: nil)], timeout: 5), .completed,
+                       "Fixture must actually publish changing quotes")
+        for option in ["涨幅", "成交量", "日增仓", "默认"] {
+            more.tap()
+            let target = app.buttons[option]
+            XCTAssertTrue(target.waitForExistence(timeout: 5))
+            XCTAssertTrue(target.isHittable)
+            let frame = target.frame
+            RunLoop.current.run(until: Date().addingTimeInterval(2))
+            XCTAssertTrue(target.isHittable, "Menu must survive quote refresh")
+            XCTAssertEqual(target.frame.midX, frame.midX, accuracy: 4)
+            XCTAssertEqual(target.frame.midY, frame.midY, accuracy: 4)
+            target.tap()
+            XCTAssertTrue(target.waitForNonExistence(timeout: 5))
+            more.tap()
+            XCTAssertTrue(target.waitForExistence(timeout: 5))
+            XCTAssertTrue(target.isSelected, "Selected sort must persist when the menu is reopened")
+            // Tap a known row again rather than assume an outside coordinate.
+            target.tap()
+            XCTAssertTrue(target.waitForNonExistence(timeout: 5))
+        }
+        more.tap()
+        app.buttons["行情排行"].tap()
+        XCTAssertTrue(more.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["切换行情列表"].label.contains("切换行情列表"))
     }
 
     func testHomeEntriesAndImmediateSheet() {
