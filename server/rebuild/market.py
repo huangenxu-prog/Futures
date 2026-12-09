@@ -103,7 +103,58 @@ def sdk_finite(value):
 
 
 def convert(serial):
-    """Reject interior gaps, duplicate times and incomplete SDK windows."""
+    """Use NumPy column operations on normal SDK DataFrames.
+
+    Preserve scalar validation for unusual dtypes, uninitialized prefixes
+    and any invalid/ambiguous row. Never repair or synthesize SDK candles.
+    """
+    import numpy as np
+    import pandas as pd
+    if not isinstance(serial, pd.DataFrame) or serial.empty:
+        return _convert_scalar(serial)
+    names = ("datetime", "id", "open", "high", "low", "close", "volume")
+    if not serial.columns.is_unique or not all(name in serial for name in names):
+        return _convert_scalar(serial)
+    columns = {name: serial[name].to_numpy(copy=False) for name in names}
+    for a in columns.values():
+        if a.dtype.kind not in ("i", "u", "f") or a.dtype.itemsize > 8 or not np.isfinite(a).all():
+            return _convert_scalar(serial)
+    dt, ident, op, hi, lo, cl, volume = (columns[n] for n in names)
+    # Stay within exact integer/float comparison domains. Nanosecond stamps
+    # are converted directly to int64, never via a common float matrix.
+    if (np.any(dt <= 0) or np.any(dt >= 2**63) or
+            (dt.dtype.kind == "f" and np.any(dt != np.floor(dt))) or
+            any(np.any(a < 0) or np.any(a >= 2**53) or
+                (a.dtype.kind == "f" and np.any(a != np.floor(a))) for a in (ident, volume)) or
+            any(np.any(a <= -2**53) or np.any(a >= 2**53) for a in (op, hi, lo, cl))):
+        return _convert_scalar(serial)
+    times = dt.astype(np.int64) // 1_000_000_000
+    ids = ident.astype(np.int64)
+    if (np.any(times <= 0) or np.any(np.diff(times) <= 0) or np.any(np.diff(ids) != 1)
+            or np.any(hi < op) or np.any(hi < cl) or np.any(lo > op) or np.any(lo > cl)):
+        return _convert_scalar(serial)
+    rows = [dict(time=ts, open=o, high=h, low=l, close=c, volume=v)
+            for ts,o,h,l,c,v in zip(times.tolist(), op.astype(np.float64).tolist(),
+                hi.astype(np.float64).tolist(), lo.astype(np.float64).tolist(),
+                cl.astype(np.float64).tolist(), volume.astype(np.int64).tolist())]
+    for name, source in (("openInterest", "open_oi"), ("closeInterest", "close_oi")):
+        if source not in serial:
+            continue
+        a = serial[source].to_numpy(copy=False)
+        if a.dtype.kind not in ("i", "u", "f") or a.dtype.itemsize > 8:
+            return _convert_scalar(serial)
+        if np.any(a >= 2**53):
+            return _convert_scalar(serial)
+        valid = np.isfinite(a) & (a >= 0)
+        if a.dtype.kind == "f":
+            valid &= a == np.floor(a)
+        for i in np.flatnonzero(valid).tolist():
+            rows[i][name] = int(a[i])
+    return tuple(rows)
+
+
+def _convert_scalar(serial):
+    """Reference validation and compatibility path for unusual SDK windows."""
     result = []
     last_id = None
     for row in serial.itertuples(index=False):

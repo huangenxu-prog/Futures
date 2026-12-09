@@ -45,6 +45,39 @@ def test_sdk_validation():
     assert [b["time"] for b in actual] == [100,90000]
     assert actual[1]["volume"] == 10
 
+def test_numpy_sdk_conversion_matches_scalar():
+    import pandas as pd
+    import numpy as np
+    from market import _convert_scalar
+    n = 1200
+    base = pd.DataFrame(dict(
+        datetime=np.arange(n,dtype=np.int64)*900_000_000_000+1_800_000_000_000_000_000,
+        id=np.arange(n,dtype=np.int64),open=3000.,high=3002.,low=2999.,
+        close=3001.,volume=10,open_oi=100.,close_oi=101.))
+    assert convert(base) == _convert_scalar(base)
+    as_float=base.astype({"datetime":"float64","id":"float64","volume":"float64"})
+    assert convert(as_float) == _convert_scalar(as_float)
+    for field,value in (("datetime",0),("id",12),("high",2998.),("low",3002.),
+                        ("volume",10.5),("open",float("nan")),("close_oi",float("nan")),
+                        ("open_oi",1.5),("volume",-1)):
+        frame=base.copy()
+        if field=="volume" and isinstance(value,float):
+            frame[field]=frame[field].astype(float)
+        frame.loc[600,field]=value
+        assert convert(frame) == _convert_scalar(frame), field
+    padded=base.copy()
+    padded.loc[0,"datetime"]=0
+    assert convert(padded) == _convert_scalar(padded) and len(convert(padded))==n-1
+    unusual=base.copy()
+    unusual["volume"]=unusual["volume"].astype(str)
+    assert convert(unusual) == _convert_scalar(unusual)
+    # Preserve integer nanoseconds around a second boundary.
+    exact=base.iloc[:2].copy()
+    exact["datetime"]=[1_800_000_000_999_999_999,1_800_000_001_000_000_001]
+    assert convert(exact)==_convert_scalar(exact)
+    assert [row["time"] for row in convert(exact)]==[1800000000,1800000001]
+
+
 def test_snapshot_isolation():
     async def run():
         store = Snapshots((KEY, OTHER))
