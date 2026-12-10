@@ -81,18 +81,121 @@ enum MarketDataService {
     // dedicated transport so a full-market quote decode cannot delay them.
     private static let quoteTransport = makeStreamTransport("quotes")
     private static let candleTransport = makeStreamTransport("candles")
-    private static func makeStreamTransport(_ channel: String) -> (router: SSEConnectionRouter, session: URLSession) {
+    private static func makeStreamTransport(_ channel: String, diagnostic: Bool = false) -> (router: SSEConnectionRouter, session: URLSession) {
         let router = SSEConnectionRouter(channel: channel)
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.timeoutIntervalForRequest = 45
+        if diagnostic { configuration.timeoutIntervalForResource = 8 }
         let delegateQueue = OperationQueue()
         delegateQueue.name = "qihui.sse.receive." + channel
         delegateQueue.maxConcurrentOperationCount = 1
         delegateQueue.qualityOfService = .userInitiated
         return (router, URLSession(configuration: configuration, delegate: router, delegateQueue: delegateQueue))
     }
+    // Temporary read-only A/B diagnostic. Separate, equally configured pools;
+    // neither probe can publish data to the real chart or trading state.
+    private static let diagnosticA = makeStreamTransport("diag-A", diagnostic: true)
+    private static let diagnosticB: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.timeoutIntervalForRequest = 45
+        configuration.timeoutIntervalForResource = 8
+        let queue = OperationQueue()
+        queue.name = "qihui.sse.receive.diag-B"
+        queue.maxConcurrentOperationCount = 1
+        queue.qualityOfService = .userInitiated
+        return URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: queue)
+    }()
+    @MainActor private static var diagnosticBusy = false
+    @MainActor private static var diagnosticPairs = 0
+
+    @MainActor private static func scheduleDiagnostic(_ request: URLRequest, candle: CandlePush) {
+        guard DevicePerformanceCapture.shared.running, !diagnosticBusy, diagnosticPairs < 12,
+              candle.period == 900, candle.bars?.count == 200,
+              let url = request.url,
+              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+              items.contains(where: { $0.name == "intraday" && $0.value == "false" }),
+              items.contains(where: { $0.name == "count" && $0.value == "200" }) else { return }
+        diagnosticBusy = true
+        diagnosticPairs += 1
+        let pair = diagnosticPairs
+        let symbol = candle.symbol
+        let order = pair.isMultiple(of: 2) ? ["B", "A"] : ["A", "B"]
+        DevicePerformanceCapture.shared.record("SSE_AB_BEGIN pair=\(pair) symbol=\(symbol) order=\(order.joined())")
+        Task {
+            defer { diagnosticBusy = false }
+            for arm in order {
+                guard DevicePerformanceCapture.shared.running else { break }
+                let result = await diagnosticProbe(request, symbol: symbol, arm: arm)
+                DevicePerformanceCapture.shared.record("SSE_AB_RESULT pair=\(pair) symbol=\(symbol) arm=\(arm) \(result)")
+            }
+            DevicePerformanceCapture.shared.record("SSE_AB_END pair=\(pair) symbol=\(symbol)")
+        }
+    }
+
+    private static func diagnosticProbe(_ request: URLRequest, symbol: String, arm: String) async -> String {
+        let timing = SSEABClock()
+        do {
+            let frame: SSEDecodedFrame<CandlePush>
+            if arm == "A" {
+                let (frames, continuation) = AsyncThrowingStream<SSEDecodedFrame<CandlePush>, Error>.makeStream()
+                let receiver = SSEEventReceiver<CandlePush>(continuation: continuation,
+                    label: "diagnostic", streamID: "AB-\(UUID().uuidString.prefix(8))", timing: timing)
+                let task = diagnosticA.session.dataTask(with: request)
+                diagnosticA.router.register(receiver, for: task.taskIdentifier)
+                defer {
+                    task.cancel()
+                    diagnosticA.router.remove(task.taskIdentifier)
+                    continuation.finish()
+                }
+                timing.start()
+                task.resume()
+                var iterator = frames.makeAsyncIterator()
+                guard let first = try await iterator.next() else { throw MarketDataError.noData }
+                frame = first
+            } else {
+                timing.start()
+                let (bytes, response) = try await diagnosticB.bytes(for: request)
+                defer { bytes.task.cancel() }
+                timing.header()
+                guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+                      (http.value(forHTTPHeaderField: "Content-Type") ?? "").hasPrefix("text/event-stream")
+                else { throw MarketDataError.invalidResponse }
+                var parser = SSEFrameDecoder<CandlePush>()
+                var line = Data()
+                var total = 0
+                var first: SSEDecodedFrame<CandlePush>?
+                for try await byte in bytes {
+                    if total == 0 { timing.body() }
+                    total += 1
+                    guard total <= 2_000_000 else { throw MarketDataError.invalidResponse }
+                    line.append(byte)
+                    // Preserve the exact wire bytes and existing SSE parser,
+                    // including CRLF and the terminating empty line.
+                    if byte == 10 {
+                        let uptime = ProcessInfo.processInfo.systemUptime
+                        try parser.append(line, epoch: Date().timeIntervalSince1970, uptime: uptime) {
+                            first = $0
+                        }
+                        line.removeAll(keepingCapacity: true)
+                        if first != nil { break }
+                    }
+                }
+                guard let first else { throw MarketDataError.noData }
+                frame = first
+            }
+            guard frame.value.symbol == symbol, frame.value.period == 900,
+                  frame.value.bars?.count == 200 else { throw MarketDataError.invalidResponse }
+            return "ok=1 bars=200 " + timing.summary(frame: frame.uptime, decoded: frame.decodedUptime)
+        } catch {
+            let e = error as NSError
+            return "ok=0 error_domain=\(e.domain) error_code=\(e.code) " + timing.summary(frame: nil, decoded: nil)
+        }
+    }
+
     // Configure via QIHUI_API_BASE_URL in Info.plist at build time.
     // Must be an authenticated HTTPS gateway reachable from the device.
     static var configuredHost: String { (try? baseURL().host) ?? "--" }
@@ -492,6 +595,7 @@ enum MarketDataService {
                 let ended = ProcessInfo.processInfo.systemUptime
                 if isFirst, let candle = value as? CandlePush {
                     DevicePerformanceCapture.shared.record("SSE_FIRST channel=\(channel) id=\(streamID) task=\(task.taskIdentifier) endpoint=\(label) symbol=\(candle.symbol) bars=\(candle.bars?.count ?? 0) request_to_receive_ms=\(SSEReceiveTrace.ms(frame.uptime-requestStarted)) request_to_apply_ms=\(SSEReceiveTrace.ms(ended-requestStarted)) decode_ms=\(SSEReceiveTrace.ms(frame.decodedUptime-frame.uptime))")
+                    if isCandle { scheduleDiagnostic(request, candle: candle) }
                 }
                 SSEReceiveTrace.record("apply id=\(streamID) seq=\(frame.sequence) queue_ms=\(SSEReceiveTrace.ms(started - frame.decodedUptime)) receive_to_apply_ms=\(SSEReceiveTrace.ms(started - frame.uptime)) apply_ms=\(SSEReceiveTrace.ms(ended - started))")
             }
@@ -773,18 +877,45 @@ private final class SSEConnectionRouter: NSObject, URLSessionDataDelegate, @unch
     }
 }
 
+// Used only by the temporary diagnostic. Delegate and async consumers
+// share monotonic timestamps, not any market data or credentials.
+private final class SSEABClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var started: Double = 0
+    private var headerAt: Double?
+    private var bodyAt: Double?
+    func start() { lock.withLock { started = ProcessInfo.processInfo.systemUptime } }
+    func header() { lock.withLock { headerAt = ProcessInfo.processInfo.systemUptime } }
+    func body() {
+        lock.withLock {
+            if bodyAt == nil { bodyAt = ProcessInfo.processInfo.systemUptime }
+        }
+    }
+    func summary(frame: Double?, decoded: Double?) -> String {
+        lock.withLock {
+            func ms(_ value: Double?) -> String {
+                value.map { SSEReceiveTrace.ms($0 - started) } ?? "na"
+            }
+            let decode = frame.flatMap { f in decoded.map { SSEReceiveTrace.ms($0 - f) } } ?? "na"
+            return "header_ms=\(ms(headerAt)) first_body_ms=\(ms(bodyAt)) full_ms=\(ms(frame)) decode_ms=\(decode)"
+        }
+    }
+}
+
 private final class SSEEventReceiver<T: Decodable & Sendable>: NSObject, SSETaskReceiver, @unchecked Sendable {
     private let continuation: AsyncThrowingStream<SSEDecodedFrame<T>, Error>.Continuation
     private let label: String
     private let streamID: String
     private var parser = SSEFrameDecoder<T>()
     private var chunkSequence = 0
+    private let timing: SSEABClock?
 
     init(continuation: AsyncThrowingStream<SSEDecodedFrame<T>, Error>.Continuation,
-         label: String, streamID: String) {
+         label: String, streamID: String, timing: SSEABClock? = nil) {
         self.continuation = continuation
         self.label = label
         self.streamID = streamID
+        self.timing = timing
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask,
@@ -804,6 +935,7 @@ private final class SSEEventReceiver<T: Decodable & Sendable>: NSObject, SSETask
             completionHandler(.cancel)
             return
         }
+        timing?.header()
         SSEReceiveTrace.record("connected id=\(streamID) endpoint=\(label)")
         completionHandler(.allow)
     }
@@ -811,6 +943,7 @@ private final class SSEEventReceiver<T: Decodable & Sendable>: NSObject, SSETask
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         let epoch = Date().timeIntervalSince1970
         let uptime = ProcessInfo.processInfo.systemUptime
+        if chunkSequence == 0 { timing?.body() }
         chunkSequence += 1
         let chunkID = chunkSequence
         SSEReceiveTrace.record("chunk id=\(streamID) chunk=\(chunkID) epoch=\(String(format: "%.3f", epoch)) bytes=\(data.count)")
