@@ -140,9 +140,9 @@ import Foundation
             let final = try decoder.decode(CloudSnapshot.Order.self, from: JSONSerialization.data(withJSONObject: row))
             return original.replacementIntent(after: final, price: 3000, generation: UUID())
         }
-        let repriced = try replacement()
-        precondition(repriced?.quantity == 1 && repriced?.symbol == original.symbol && repriced?.offset == original.offset && repriced?.buy == true)
-        precondition(repriced?.id != original.id)
+        let replacementOrder = try replacement()
+        precondition(replacementOrder?.quantity == 1 && replacementOrder?.symbol == original.symbol && replacementOrder?.offset == original.offset && replacementOrder?.buy == true)
+        precondition(replacementOrder?.id != original.id)
         let invalidCases: [[String: Any]] = [["remaining":0],["remaining":3],["is_dead":false],["is_error":true],["is_error":null],["status":"ALIVE"],["id":"different"],["symbol":"DCE.m2701"],["direction":"SELL"],["offset":"CLOSE"]]
         for invalid in invalidCases {
             let result = try replacement(invalid)
