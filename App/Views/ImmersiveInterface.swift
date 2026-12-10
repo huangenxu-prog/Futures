@@ -185,18 +185,11 @@ struct DetailActionCapsule: View {
 
     private func action(_ title: String, icon: String, id: String, perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
-            VStack(spacing: 2) {
-                glyph(icon)
-                    .frame(width: 24, height: 24)
-                if id != "toggle" {
-                    Text(title)
-                        .font(.system(size: 10, weight: .medium))
-                        .lineLimit(1)
-                }
-            }
-            .foregroundStyle(ImmersivePalette.ink)
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
+            glyph(icon)
+                .frame(width: 24, height: 24)
+                .foregroundStyle(ImmersivePalette.ink)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
