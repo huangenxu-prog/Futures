@@ -1,6 +1,16 @@
 import SwiftUI
 import WebKit
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
+
+// UIKit still does all swipe recognition. This recognizer is a passive
+// observer of the same touches; it must not cancel WebKit's pinch/pan input.
+private final class VelaContractSwipeRecognizer: UISwipeGestureRecognizer {
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool {
+        preventingGestureRecognizer is UIScreenEdgePanGestureRecognizer
+    }
+}
 
 // Native edge navigation consults only this host-owned drawing interaction flag.
 final class QihuiVelaWebView: WKWebView {
@@ -434,6 +444,7 @@ struct VelaSurface:UIViewRepresentable {
         let view=QihuiVelaWebView(frame:.zero,configuration:c)
         view.navigationDelegate=context.coordinator
         view.scrollView.isScrollEnabled=false
+        view.accessibilityIdentifier = "vela.chart.surface"
         view.isOpaque=false
         view.backgroundColor = .clear
         context.coordinator.web=view
@@ -470,7 +481,7 @@ struct VelaSurface:UIViewRepresentable {
         private var swipeOrigins: [ObjectIdentifier: CGPoint] = [:]
         func installContractSwipes(on view: WKWebView) {
             for direction in [UISwipeGestureRecognizer.Direction.up, .down] {
-                let recognizer = UISwipeGestureRecognizer(target: self, action: #selector(contractSwiped(_:)))
+                let recognizer = VelaContractSwipeRecognizer(target: self, action: #selector(contractSwiped(_:)))
                 recognizer.direction = direction
                 recognizer.numberOfTouchesRequired = 1
                 recognizer.cancelsTouchesInView = false

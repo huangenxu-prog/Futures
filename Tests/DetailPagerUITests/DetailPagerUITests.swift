@@ -239,6 +239,28 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(app.buttons["切换行情列表"].waitForExistence(timeout: 8), "Native edge returns after child navigation")
     }
 
+    // Independent of the repeated pinch test: exercise real native contract
+    // paging even if an earlier chart interaction or child navigation fails.
+    func testImmersiveNativeVerticalPaging() throws {
+        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive"]
+        app.launch()
+        app.buttons["切换行情列表"].tap()
+        app.buttons["全部商品"].tap()
+        let row = element("immersive.home.CZCE.SR")
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        row.tap()
+        requireDetailTitle("CZCE.SR")
+        _ = try visibleRange()
+        drag(0.22, 0.45, to: 0.65, 0.46)
+        requireDetailTitle("CZCE.SR")
+        drag(0.50, 0.72, to: 0.50, 0.30)
+        requireDetailTitle("DCE.m")
+        _ = try visibleRange()
+        drag(0.50, 0.30, to: 0.50, 0.70)
+        requireDetailTitle("CZCE.SR")
+        _ = try visibleRange()
+    }
+
     func testImmersiveNativeReturnAndBadge() throws {
         app.launchArguments = ["-detail-pager-ui-test", "-test-immersive", "-nav-pop-diagnostics"]
         app.launch()
@@ -274,7 +296,12 @@ final class DetailPagerUITests: XCTestCase {
                 let minutes = (parts[1] - parts[0]) / 60000
                 return scale > 1 ? minutes < before : minutes > before
             }
-            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: changed, object: nil)], timeout: 5), .completed,
+            let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: changed, object: nil)], timeout: 5)
+            if result != .completed {
+                let actual = app.staticTexts["vela.viewport"].label
+                print("PINCH_RANGE_FAILURE scale=\(scale) beforeMinutes=\(before) actualRange=\(actual) chart=\(element("vela.chart.surface").frame)")
+            }
+            XCTAssertEqual(result, .completed,
                            "Pinch must change the actual chart range in the requested direction")
         }
         let latest = try visibleRange()
