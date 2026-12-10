@@ -672,7 +672,7 @@ struct TradingCenterView: View {
     @State private var openingIntent: ConfirmedOpenIntent?
     @State private var selectedPrice = ""
     @FocusState private var priceInputFocused: Bool
-    @State private var selectedQuantityText = ""
+    @State private var selectedQuantityText = "1"
     private var selectedQuantity: Int {
         get { Int(selectedQuantityText) ?? 0 }
         nonmutating set { selectedQuantityText = String(newValue) }
@@ -972,7 +972,7 @@ struct TradingCenterView: View {
         } else {
             selected = nil; detailedQuote = nil; optionQuote = nil
             tradeTicket = nil; loadedTicketKey = ""; ticketUnavailable = false
-            selectedPrice = ""; selectedQuantityText = ""; priceMode = .opponent
+            selectedPrice = ""; selectedQuantityText = "1"; priceMode = .opponent
             quoteStamp = nil; quoteFromSSE = false; selectionRequest = UUID()
         }
     }
@@ -1385,7 +1385,7 @@ struct TradingCenterView: View {
         detailedQuote = nil; optionQuote = nil; expandedHolding = nil
         tradeTicket = nil; loadedTicketKey = ""; ticketUnavailable = false
         selected = c; selectedPrice = c.last.flatMap { $0.isFinite && $0 > 0 ? String($0) : nil } ?? ""
-        priceMode = .opponent; selectedQuantityText = ""; quoteStamp = nil; quoteFromSSE = false; selectionRequest = UUID()
+        priceMode = .opponent; selectedQuantityText = "1"; quoteStamp = nil; quoteFromSSE = false; selectionRequest = UUID()
     }
     // A display-only seed must never authorize a new order or reuse another
     // month's prices. The existing network refresh supplies tradable metadata.

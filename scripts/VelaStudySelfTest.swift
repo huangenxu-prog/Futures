@@ -20,6 +20,11 @@ struct VelaStudySelfTest {
         // Simulate an upgrade from a version with the retired intraday kind.
         let oldData=Data(#"{"enabled":["macd","intraday"],"toolbarKinds":["macd","intraday"],"macdFast":10}"#.utf8)
         let upgraded=try JSONDecoder().decode(ChartDisplaySettings.self,from:oldData)
+        precondition(upgraded.paneResizeEnabled)
+        var locked = upgraded
+        locked.paneResizeEnabled = false
+        let lockedRoundTrip = try JSONDecoder().decode(ChartDisplaySettings.self,from:JSONEncoder().encode(locked))
+        precondition(!lockedRoundTrip.paneResizeEnabled)
         precondition(upgraded.enabled==[.macd] && upgraded.toolbarKinds==[.macd] && upgraded.macdFast==10)
         precondition(upgraded.macdColors.isEmpty && upgraded.macdPineColor(.diff)=="color.white")
         var colors=upgraded

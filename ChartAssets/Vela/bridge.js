@@ -345,11 +345,11 @@ function activateMarket(p,restoreDrawings){
     }catch(e){post('error',{message:'指标初始化：'+String(e?.message||e)})}
   }));
   // Native Vela owns separator hit-testing, dragging and height distribution.
-  chart.renderer.set('paneResize',true);
+  chart.renderer.set('paneResize',p.paneResizeEnabled!==false);
   if(p.immersiveNavigation){
     const owner=chart,symbol=p.symbol;
     onMarket(owner,'pane:changed',()=>{
-      if(chart!==owner||current?.symbol!==symbol||restoringPaneWeights)return;
+      if(chart!==owner||current?.symbol!==symbol||restoringPaneWeights||current.paneResizeEnabled===false)return;
       const a=paneContact;
       if(!a||a.owner!==owner||a.symbol!==symbol)return;
       // Official Vela layout actions take precedence over native navigation.
@@ -476,6 +476,10 @@ async function apply(p){
     if(bar.time>oldTail||(prior?.time===bar.time&&!equal(prior,bar))){
       for(const callback of subscribers)callback(bar);
     }
+  }
+  if((old.paneResizeEnabled!==false)!==(p.paneResizeEnabled!==false)){
+    paneContact=null;
+    chart.renderer.set('paneResize',p.paneResizeEnabled!==false);
   }
   if(old.dark!==p.dark||old.hollow!==p.hollow||old.downHollow!==p.downHollow||old.up!==p.up||old.down!==p.down||old.background!==p.background||old.appearanceMode!==p.appearanceMode||old.compactDetail!==p.compactDetail)settings(p);
   if(initialStudyOwner!==chart&&studyListKey(old.studies)!==studyListKey(p.studies)){

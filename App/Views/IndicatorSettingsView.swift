@@ -32,6 +32,11 @@ struct IndicatorSettingsView: View {
         VStack(spacing:12) {
             List {
                 Section {
+                    Toggle("允许调整副图高度", isOn: $draft.paneResizeEnabled)
+                } footer: {
+                    Text("关闭后锁定副图高度，不重置当前比例。")
+                }
+                Section {
                     ForEach(MovingAverageType.allCases) { type in
                         row(type.title,detail:description(type)+" · 主图",visible:Binding(get:{toolbarVisibilityOnly ? draft.toolbarAverages.contains(type) : draft.activeAverages.contains(type)},set:{ active in
                             if toolbarVisibilityOnly { draft.setToolbarAverage(type,active);return }
