@@ -98,6 +98,35 @@ final class DetailPagerUITests: XCTestCase {
         point(x, y).press(forDuration: 0.02, thenDragTo: point(endX, endY), withVelocity: .fast, thenHoldForDuration: 0)
     }
 
+    func testImmersiveFullBottomChart() {
+        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive"]
+        app.launch()
+        app.buttons["切换行情列表"].tap()
+        app.buttons["全部商品"].tap()
+        let row = element("immersive.home.CZCE.SR")
+        XCTAssertTrue(row.waitForExistence(timeout: 8) && row.isHittable)
+        row.tap()
+        requireDetailTitle("CZCE.SR")
+        let chart = element("vela.chart.surface")
+        XCTAssertTrue(chart.waitForExistence(timeout: 12))
+        let viewport = element("detail.viewport")
+        XCTAssertTrue(viewport.exists)
+        XCTAssertEqual(viewport.frame.maxY, app.frame.maxY, accuracy: 4)
+        // DEBUG-only viewport text is the only intentional space below the surface.
+        XCTAssertGreaterThanOrEqual(chart.frame.maxY, app.frame.maxY - 16)
+        let before = chart.frame
+        let toggle = app.buttons["detail.action.toggle"]
+        XCTAssertTrue(toggle.isHittable)
+        toggle.tap()
+        XCTAssertTrue(app.buttons["detail.action.indicator"].waitForExistence(timeout: 5))
+        XCTAssertEqual(chart.frame.maxY, before.maxY, accuracy: 2)
+        XCTAssertEqual(chart.frame.height, before.height, accuracy: 2)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Immersive full-bottom chart"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
     func testImmersiveSharedEntries() {
         app.launchArguments = ["-detail-pager-ui-test", "-test-immersive", "-edge-return-diagnostics"]
         app.launch()

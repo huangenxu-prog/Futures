@@ -445,6 +445,12 @@ struct VelaSurface:UIViewRepresentable {
         let view=QihuiVelaWebView(frame:.zero,configuration:c)
         view.navigationDelegate=context.coordinator
         view.scrollView.isScrollEnabled=false
+        // Immersive SwiftUI already owns the system safe-area policy. Do not
+        // let WKWebView reserve that bottom inset again inside its plot.
+        if payload.immersiveNavigation {
+            view.scrollView.contentInsetAdjustmentBehavior = .never
+            view.scrollView.contentInset = .zero
+        }
         view.accessibilityIdentifier = "vela.chart.surface"
         view.isOpaque=false
         view.backgroundColor = .clear

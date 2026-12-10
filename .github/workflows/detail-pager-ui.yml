@@ -36,7 +36,7 @@ jobs:
           args=(-project Futures.xcodeproj -scheme Futures -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO INFOPLIST_KEY_QIHUI_API_BASE_URL=https://127.0.0.1:1)
           xcodebuild build-for-testing "${args[@]}"
           failed=()
-          for method in testPinnedDeliveryRealtimeQuote testImmersiveSharedEntries testImmersiveNativeVerticalPaging testImmersiveNativeReturnAndBadge testHomeMoreMenuUnderRefresh testImmersiveFavoriteReorder testDrawingScrollUnderRefresh testIndicatorScrollUnderRefresh testTradeFeedbackAnchorAndTimeout testRankingEntryIndependentOfMarketData testImmersiveDrawingPinch testDeliberateVerticalPagingOnly testChartInputAndPaging testHomeEntriesAndImmediateSheet; do
+          for method in testImmersiveFullBottomChart testPinnedDeliveryRealtimeQuote testImmersiveSharedEntries testImmersiveNativeVerticalPaging testImmersiveNativeReturnAndBadge testHomeMoreMenuUnderRefresh testImmersiveFavoriteReorder testDrawingScrollUnderRefresh testIndicatorScrollUnderRefresh testTradeFeedbackAnchorAndTimeout testRankingEntryIndependentOfMarketData testImmersiveDrawingPinch testDeliberateVerticalPagingOnly testChartInputAndPaging testHomeEntriesAndImmediateSheet; do
             if ! xcodebuild test-without-building "${args[@]}" "-only-testing:DetailPagerUITests/DetailPagerUITests/$method" -resultBundlePath "$method.xcresult"; then
               failed+=("$method")
               echo "::error::Detail pager regression failed: $method"
