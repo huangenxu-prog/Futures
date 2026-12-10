@@ -87,6 +87,20 @@ jobs:
           python3 scripts/check-trade-client-v1.py
 
 
+      - name: Verify production quote snapshot and delta decoder
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          source = Path("App/Models/MarketDataService.swift").read_text()
+          main = source[source.index("    struct MainContract:"):source.index("    struct RankingRow:")]
+          push = source[source.index("    struct QuoteBoardPush:"):source.index("    static func streamQuotes(")]
+          target = Path(os.environ["RUNNER_TEMP"]) / "QuoteBoardWireHost.swift"
+          target.write_text("import Foundation\n enum MarketDataService {\n" + main + push + "\n}\n")
+          PY
+          swiftc "$RUNNER_TEMP/QuoteBoardWireHost.swift" scripts/QuoteBoardWireSelfTest.swift -o "$RUNNER_TEMP/quote-board-wire"
+          "$RUNNER_TEMP/quote-board-wire"
+
       - name: Verify immediate SSE line parsing
         run: |
           swiftc App/ThirdParty/LDSSE/*.swift App/Models/SSELineBuffer.swift scripts/SSELineBufferSelfTest.swift -o /tmp/sse-line-test

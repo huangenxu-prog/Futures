@@ -56,6 +56,8 @@ class QuoteBoard:
     def __init__(self, products):
         self.products = frozenset(products)
         self.rows = {}
+        self.revisions = {}
+        self.revision = 0
         self.event = asyncio.Event()
         self.structure_event = asyncio.Event()
 
@@ -64,6 +66,7 @@ class QuoteBoard:
         changed = products != self.products
         self.products = products
         self.rows = {p: row for p, row in self.rows.items() if p in self.products}
+        self.revisions = {p: rev for p, rev in self.revisions.items() if p in self.products}
         self.notify()
         if changed:
             self.notify_structure()
@@ -76,12 +79,15 @@ class QuoteBoard:
             if old is None:
                 return
             self.rows.pop(product)
+            self.revisions.pop(product, None)
         else:
             if product_for(row["code"]) != product or old == row:
                 return
             if old and old["code"] == row["code"] and row["time"] < old["time"]:
                 return
             self.rows[product] = row
+            self.revision += 1
+            self.revisions[product] = self.revision
         self.notify()
         # Price/volume changes still wake every board reader immediately.
         # Only identity changes can affect main-contract prewarming.
@@ -101,6 +107,7 @@ class QuoteBoard:
 
     def reset(self):
         self.rows.clear()
+        self.revisions.clear()
         self.notify()
         self.notify_structure()
 

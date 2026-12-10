@@ -20,7 +20,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from numbers import Real
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.routing import APIRoute
+from starlette.middleware.gzip import GZipMiddleware
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from quotes import QuoteBoard, product_for, watch_main, RecoveryBackoff
 from quotes import finite
@@ -1108,17 +1110,37 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
 
     @app.get("/v1/stream/quotes", response_class=EventSourceResponse,
              dependencies=[Depends(authorize)])
-    async def stream_quotes():
-        last = None
+    async def stream_quotes(delta: bool = False):
+        # Opt-in: same full initial board, then only rows changed by the
+        # existing SDK notification/publish path. Versions are bounded by
+        # current products, independent of subscriber speed and reconnects.
+        seen = None
         while True:
             event = board.event
-            current = dict(board.rows)
-            if current != last:
-                yield ServerSentEvent(data=current)
-                last = current
+            current = dict(board.revisions)
+            if seen is None:
+                rows = dict(board.rows)
+                frame = dict(snapshot=True, rows=rows, removed=[]) if delta else rows
+                yield ServerSentEvent(data=frame)
+            elif current != seen:
+                if delta:
+                    rows = {p: board.rows[p] for p, rev in current.items() if seen.get(p) != rev}
+                    removed = sorted(seen.keys() - current.keys())
+                    yield ServerSentEvent(data=dict(snapshot=False, rows=rows, removed=removed))
+                else:
+                    yield ServerSentEvent(data=dict(board.rows))
+            seen = current
             await event.wait()
 
-    @app.get("/v1/klines", dependencies=[Depends(authorize)])
+    # Use Starlette's standard HTTP compression only on finite candle pages.
+    # SSE, quote and trading streams never pass through a compressor.
+    class CandlePageRoute(APIRoute):
+        async def handle(self, scope, receive, send):
+            await GZipMiddleware(super().handle, minimum_size=1024, compresslevel=3)(scope, receive, send)
+
+    candle_pages = APIRouter(route_class=CandlePageRoute)
+
+    @candle_pages.get("/v1/klines", dependencies=[Depends(authorize)])
     async def klines(symbol: str, period: int, request: Request, count: int = Query(100, ge=1, le=10000),
                      local: bool = False, ready_only: bool = False):
         key = key_for(symbol, period)
@@ -1133,10 +1155,12 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
             raise HTTPException(503, "kline_not_ready")
         return dict(payload(symbol, period, rows[-count:]), source="live")
 
-    @app.get("/v1/history", dependencies=[Depends(authorize)])
+    @candle_pages.get("/v1/history", dependencies=[Depends(authorize)])
     async def history(symbol: str, period: int, request: Request, before: int = Query(gt=0),
                       count: int = Query(300, ge=1, le=10000), depth: int = Query(1100, ge=1, le=10000)):
         return await until_disconnect(request, history_page(symbol,period,before,count,depth))
+
+    app.include_router(candle_pages)
 
     async def history_page(symbol,period,before,count,depth):
         key = key_for(symbol, period)
