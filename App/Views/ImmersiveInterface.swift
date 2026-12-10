@@ -144,12 +144,12 @@ struct DetailActionCapsule: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .trailing)))
             }
             action(expanded ? "收起图表操作" : "展开图表操作",
-                   icon: expanded ? "chevron.right" : "chevron.left", id: "toggle") {
+                   icon: expanded ? "xmark" : "square.3.layers.3d", id: "toggle") {
                 setExpanded(!expanded)
             }
             .accessibilityValue(expanded ? "已展开" : "已收起")
         }
-        .padding(.horizontal, 4)
+        .padding(4)
         .immersiveGlass()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("detail.action.capsule")
@@ -160,7 +160,7 @@ struct DetailActionCapsule: View {
 
     private var actions: some View {
         HStack(spacing: 0) {
-            action("指标", icon: "chart.bar.fill", id: "indicator") {
+            action("指标", icon: "indicatorTrend", id: "indicator") {
                 indicatorsPresented = true
             }
             .popover(isPresented: $indicatorsPresented, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
@@ -170,7 +170,7 @@ struct DetailActionCapsule: View {
                 })
                 .presentationCompactAdaptation(.popover)
             }
-            action("期权", icon: "square.3.layers.3d", id: "option") {
+            action("期权", icon: "optionLayers", id: "option") {
                 setExpanded(false)
                 openOptions()
             }
@@ -185,15 +185,69 @@ struct DetailActionCapsule: View {
 
     private func action(_ title: String, icon: String, id: String, perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
-            Image(systemName: icon)
-                .font(.system(size: 20, weight: .medium))
-                .foregroundStyle(ImmersivePalette.ink)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+            VStack(spacing: 2) {
+                glyph(icon)
+                    .frame(width: 24, height: 24)
+                if id != "toggle" {
+                    Text(title)
+                        .font(.system(size: 10, weight: .medium))
+                        .lineLimit(1)
+                }
+            }
+            .foregroundStyle(ImmersivePalette.ink)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
         .accessibilityIdentifier("detail.action." + id)
+    }
+
+    // Design A silhouettes, rendered in the current theme's monochrome ink.
+    // No icon tint, gradient, custom glass, glow, or colored border.
+    @ViewBuilder private func glyph(_ icon: String) -> some View {
+        if icon == "indicatorTrend" {
+            ZStack {
+                Path { path in
+                    path.addRoundedRect(in: CGRect(x: 1, y: 17, width: 5, height: 6), cornerSize: CGSize(width: 1, height: 1))
+                    path.addRoundedRect(in: CGRect(x: 9, y: 13, width: 5, height: 10), cornerSize: CGSize(width: 1, height: 1))
+                    path.addRoundedRect(in: CGRect(x: 17, y: 8, width: 5, height: 15), cornerSize: CGSize(width: 1, height: 1))
+                }.fill()
+                Path { path in
+                    path.move(to: CGPoint(x: 3.5, y: 12))
+                    path.addLine(to: CGPoint(x: 10.5, y: 6.5))
+                    path.addLine(to: CGPoint(x: 15, y: 9))
+                    path.addLine(to: CGPoint(x: 21, y: 2))
+                }.stroke(style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                Path { path in
+                    for point in [CGPoint(x: 3.5, y: 12), CGPoint(x: 10.5, y: 6.5), CGPoint(x: 21, y: 2)] {
+                        path.addEllipse(in: CGRect(x: point.x - 1.5, y: point.y - 1.5, width: 3, height: 3))
+                    }
+                }.fill()
+            }
+        } else if icon == "optionLayers" {
+            ZStack {
+                Path { path in
+                    path.move(to: CGPoint(x: 1, y: 15))
+                    path.addLine(to: CGPoint(x: 5, y: 12.7))
+                    path.addLine(to: CGPoint(x: 12, y: 16.8))
+                    path.addLine(to: CGPoint(x: 19, y: 12.7))
+                    path.addLine(to: CGPoint(x: 23, y: 15))
+                    path.addLine(to: CGPoint(x: 12, y: 21.5))
+                    path.closeSubpath()
+                }.fill()
+                Path { path in
+                    path.move(to: CGPoint(x: 12, y: 2))
+                    path.addLine(to: CGPoint(x: 23, y: 8.5))
+                    path.addLine(to: CGPoint(x: 12, y: 15))
+                    path.addLine(to: CGPoint(x: 1, y: 8.5))
+                    path.closeSubpath()
+                }.fill()
+            }
+        } else {
+            Image(systemName: icon)
+                .font(.system(size: icon == "xmark" ? 18 : 21, weight: .medium))
+        }
     }
 }
 

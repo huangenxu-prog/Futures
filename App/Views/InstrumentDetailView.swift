@@ -54,6 +54,7 @@ struct InstrumentDetailView: View {
         }
         .id(instrument.id)
         .padding(.top, immersive ? -8 : 0)
+        .ignoresSafeArea(.container, edges: immersive ? .bottom : [])
         .background((immersive ? ImmersivePalette.chart : (ThemePalette.storedMode == "light" ? backgroundStyle.raised : backgroundStyle.surface)).ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(isPresented: $showDetailDestination) {
@@ -535,7 +536,9 @@ private struct InstrumentDetailPage: View {
                             },
                             openOptions: openOptions, openTrade: openTrade)
                         .padding(.trailing, 48)
-                        .padding(.bottom, 6)
+                        // The chart extends below the home indicator; only the
+                        // interactive capsule stays above the system gesture strip.
+                        .padding(.bottom, 36)
                     }
                 }
         }

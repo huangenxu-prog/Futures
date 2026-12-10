@@ -146,6 +146,11 @@ final class DetailPagerUITests: XCTestCase {
         let chart = element("vela.chart.surface")
         XCTAssertTrue(chart.waitForExistence(timeout: 8))
         let chartFrame = chart.frame
+        let viewportFrame = element("detail.viewport").frame
+        XCTAssertEqual(viewportFrame.maxY, app.frame.maxY, accuracy: 4,
+                       "Immersive pager must extend through the bottom safe area")
+        XCTAssertLessThanOrEqual(viewportFrame.maxY - chartFrame.maxY, 24,
+                                 "Only the debug viewport probe may occupy bottom chart space")
         let toggleFrame = toggle.frame
         toggle.tap()
         for entry in entries {
