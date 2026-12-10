@@ -1,5 +1,6 @@
 
 import SwiftUI
+import Combine
 import UIKit
 import Foundation
 import Security
@@ -110,6 +111,7 @@ private final class CloudTradeSession: ObservableObject {
     func allowManualLogin() { manualLogout = false; loginRejected = false }
     private var feedbackScope: TradeFeedbackScope?
     private var feedbackTracker = TradeFeedbackTracker()
+    private let orderChanges = PassthroughSubject<[CloudSnapshot.Order], Never>()
     private var feedbackTask: Task<Void, Never>?
     private func showFeedback(_ message: String) {
         feedbackTask?.cancel()
@@ -129,6 +131,7 @@ private final class CloudTradeSession: ObservableObject {
         reconcileOrders(data.orders ?? [])
     }
     private func reconcileOrders(_ rows: [CloudSnapshot.Order]) {
+        orderChanges.send(rows)
         let updates = feedbackTracker.reconcile(rows)
         // Keep the existing single notice. Prefer a terminal update, then the
         // server's newest-first order. All orders remain in the account list.
@@ -306,6 +309,75 @@ private final class CloudTradeSession: ObservableObject {
         config.timeoutIntervalForResource = 85
         return URLSession(configuration: config, delegate: TradeRedirectGuard(), delegateQueue: nil)
     }()
+    func reportReprice(_ message: String) { showFeedback(message) }
+
+    // Explicit one-shot cancel/reissue, using the existing SDK event stream.
+    // Never retry or replay a mutation automatically.
+    func replaceOrder(_ original: CloudSnapshot.Order, price: Double, generation expected: UUID) async {
+        guard canTrade, generation == expected, price.isFinite, price > 0,
+              let url = endpoint, let token,
+              let current = snapshot?.orders?.first(where: { $0.id == original.id }),
+              current.symbol == original.symbol, current.direction == original.direction,
+              current.offset == original.offset, current.quantity == original.quantity,
+              current.status == "ALIVE", current.potentiallyOpen,
+              current.is_dead != true, current.is_error != true, current.remaining > 0,
+              current.price != price,
+              (current.offset == "OPEN" ? snapshot?.direct_open_supported == true : snapshot?.direct_close_supported == true)
+        else { showFeedback("挂单状态已变化或交易接口不可用，未改价"); return }
+        mutating = true; busy = true
+        defer { mutating = false; busy = false }
+        feedbackTracker.trackCancel(current.id)
+        let (updates, continuation) = AsyncStream<CloudSnapshot.Order>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let observer = orderChanges.sink { rows in
+            if let row = rows.first(where: { $0.id == current.id }) {
+                _ = continuation.yield(row)
+            }
+        }
+        let deadline = ProcessInfo.processInfo.systemUptime + 10
+        let timeout = Task {
+            do { try await Task.sleep(for: .seconds(10)) } catch { return }
+            continuation.finish()
+        }
+        defer { observer.cancel(); timeout.cancel(); continuation.finish() }
+        showFeedback("正在撤销原委托，等待SDK回报")
+        do {
+            _ = try await request(base: url, action: .cancel, key: accessKey, token: token, body: TradeWireV1.cancel(current.id))
+        } catch {
+            if generation == expected, signedIn {
+                showFeedback("撤单结果未确认，未重报，请核对原委托")
+                if let failure = error as? CloudTradeError, case .expired = failure { expireSession() }
+            }
+            return
+        }
+        for await final in updates {
+            guard !Task.isCancelled, generation == expected, signedIn else { return }
+            guard ProcessInfo.processInfo.systemUptime < deadline,
+                  UIApplication.shared.applicationState == .active, snapshotUsable else {
+                showFeedback("交易连接或操作已中断，未重报，请核对原委托")
+                return
+            }
+            guard final.status == "FINISHED" || final.is_dead == true || final.is_error == true else { continue }
+            if final.status == "FINISHED", final.is_dead == true, final.is_error == false, final.remaining == 0 {
+                showFeedback("原委托已全部成交，无需改价")
+                return
+            }
+            guard let intent = current.replacementIntent(after: final, price: price, generation: expected),
+                  snapshot?.order_submission_enabled == true, snapshot?.maintenance != true,
+                  (intent.isClose ? snapshot?.direct_close_supported == true : snapshot?.direct_open_supported == true)
+            else {
+                showFeedback("原委托已结束，未确认可安全重报，请核对")
+                return
+            }
+            // Existing direct submission path owns the new unique order ID.
+            // This actor cannot interleave another mutation before it starts.
+            mutating = false; busy = false
+            await submitOpen(intent)
+            return
+        }
+        if generation == expected, signedIn {
+            showFeedback("未收到明确撤单终态，未重报，请核对原委托")
+        }
+    }
     func saveAndConnect(address: String, record: TradeSavedLogin) async -> Bool {
         guard !busy, !signedIn, record.complete, validEndpoint(address) != nil else {
             error = CloudTradeError.invalidURL.localizedDescription; return false
@@ -556,6 +628,14 @@ struct TradingCenterView: View {
     @State private var showConnectionSettings = false
     @State private var cancelID: String?
     @AppStorage("qihui.trade.quick-order.v2") private var quickOrder = false
+    @State private var expandedOrderID: String?
+    @State private var repriceOrder: CloudSnapshot.Order?
+    @State private var repricePrice = ""
+    @State private var repriceGeneration: UUID?
+    @State private var repriceManual = true
+    @State private var repriceQuoteTime = ""
+    @State private var fetchingReprice = false
+    @State private var showReprice = false
     @Environment(\.futuresCatalog) private var catalog
     @Environment(\.mainContracts) private var liveMainQuotes
     @State private var selected: PaperContract?
@@ -670,6 +750,21 @@ struct TradingCenterView: View {
                 if let chartProduct, let chartQuote {
                     InstrumentDetailView(instrument: chartProduct, selectedContract: chartQuote)
                 }
+            }
+            .alert(repriceManual ? "手动改价" : "对价跟进", isPresented: $showReprice, presenting: repriceOrder) { original in
+                if repriceManual {
+                    TextField("新的委托价格", text: $repricePrice).keyboardType(.decimalPad)
+                }
+                Button("确认改价") {
+                    guard let expected = repriceGeneration, let price = Double(repricePrice) else { return }
+                    Task { await session.replaceOrder(original, price: price, generation: expected) }
+                }.disabled(!session.canTrade || !validRepricePrice(original))
+                Button("取消", role: .cancel) {}
+            } message: { original in
+                Text(tradeContractName(original.symbol) + " · " + original.action_text
+                     + "\n原委托价 " + tradePrice(original.price, option: PaperContract.isOptionSymbol(original.symbol))
+                     + (repriceManual ? "" : "\n新委托价 " + repricePrice + "\n报价时间 " + repriceQuoteTime)
+                     + "\n撤单确认后，只按最终未成交手数重新委托。")
             }
             .sheet(isPresented: $showAccount) {
                 NavigationStack {
@@ -1221,11 +1316,11 @@ struct TradingCenterView: View {
             else { chooseCloseSide = true }
         } label: {
             VStack(spacing: 5) {
-                Text(side == nil ? (closeCandidates.isEmpty ? (selectedSDKPosition == nil ? "无持仓" : "--") : "锁仓状态") : tradePrice(effectivePrice(buy: side == false), option: selected?.isOption == true)).font(.system(size: 19).monospacedDigit())
                 Text("平仓").font(.system(size: 14, weight: .medium))
+                Text(side == nil ? (closeCandidates.isEmpty ? (selectedSDKPosition == nil ? "无持仓" : "--") : "锁仓状态") : tradePrice(effectivePrice(buy: side == false), option: selected?.isOption == true)).font(.system(size: 19).monospacedDigit())
             }.foregroundStyle(enabled ? tradeButtonInk(quickClose) : MarketPalette.muted)
                 .frame(maxWidth: .infinity).frame(height: 47)
-                .background(enabled ? quickClose : tradeDisabledFill, in: RoundedRectangle(cornerRadius: 5))
+                .background(enabled ? quickClose : tradeDisabledFill, in: RoundedRectangle(cornerRadius: 9))
         }.buttonStyle(.plain).disabled(!enabled)
             .confirmationDialog("选择平仓方向", isPresented: $chooseCloseSide) {
                 Button("平多") { beginClose(long: true) }.disabled(!closeCandidates.contains(true))
@@ -1258,12 +1353,12 @@ struct TradingCenterView: View {
             }
         } label: {
             VStack(spacing: 3) {
-                Text(tradePrice(effectivePrice(buy: action == "开多"), option: selected?.isOption == true)).font(.system(size: 16, weight: .semibold).monospacedDigit())
                 Text(title ?? (selected?.option != nil ? (action == "开多" ? "买开" : "卖开") : action))
+                Text(tradePrice(effectivePrice(buy: action == "开多"), option: selected?.isOption == true)).font(.system(size: 16, weight: .semibold).monospacedDigit())
             }.font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(validOrder(action) ? tradeButtonInk(color) : MarketPalette.muted)
                 .frame(maxWidth: .infinity).frame(height: 47)
-                .background(validOrder(action) ? color : tradeDisabledFill, in: RoundedRectangle(cornerRadius: 5))
+                .background(validOrder(action) ? color : tradeDisabledFill, in: RoundedRectangle(cornerRadius: 9))
         }.buttonStyle(.borderless).disabled(!validOrder(action))
     }
     private var canStepPrice: Bool {
@@ -1667,23 +1762,102 @@ struct TradingCenterView: View {
         if !pending {
             return AnyView(originalOrderHistory(orders, width: width))
         }
-        let layout = RecordLayout(width: width, weights: [112, 38, 46, 57, 30, 44])
-        let headings = ["合约", "状态", "开平", "委托价", "手数", "操作"]
-        return AnyView(VStack(spacing: 0) {
+        let layout = RecordLayout(width: max(100, width - 20), weights: [112, 55, 65, 45, 20])
+        let headings = ["合约", "方向", "委托价", "剩余", ""]
+        return AnyView(VStack(spacing: 7) {
             recordBand(height: recordHeaderHeight) { recordGrid(layout, headings, header: true) }
             ForEach(orders) { o in
-                recordBand(height: recordRowHeight) {
-                    compactOrderRow(o, layout: layout, pending: pending)
-                }
-                if let reason = rejectionReason(o) {
-                    recordBand(height: 23) {
-                        Text(reason).font(.system(size: 13)).foregroundStyle(MarketPalette.up)
-                            .lineLimit(1).truncationMode(.tail).frame(width: width, alignment: .leading)
-                    }.accessibilityLabel(reason)
-                }
+                VStack(spacing: 8) {
+                    Button {
+                        expandedOrderID = expandedOrderID == o.id ? nil : o.id
+                    } label: {
+                        recordGrid(layout, [tradeContractName(o.symbol), o.action_text,
+                            tradePrice(o.price, option: PaperContract.isOptionSymbol(o.symbol)), String(o.remaining) + "手",
+                            expandedOrderID == o.id ? "⌃" : "⌄"],
+                            colors: [nil, o.direction == "BUY" ? MarketPalette.up : MarketPalette.down, nil, nil, MarketPalette.muted],
+                            bold: true)
+                        .frame(height: 39).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityLabel("挂单 " + tradeContractName(o.symbol))
+                    if expandedOrderID == o.id {
+                        HStack(spacing: 8) {
+                            pendingActionButton("对价跟进", color: quickSell, enabled: canReprice(o)) { beginReprice(o, manual: false) }
+                            pendingActionButton("手动改价", color: quickClose, enabled: canReprice(o)) { beginReprice(o, manual: true) }
+                            pendingActionButton("撤单", color: MarketPalette.up, enabled: !session.busy && o.potentiallyOpen) { cancelID = o.id }
+                        }.padding(.bottom, 9)
+                    }
+                    if let reason = rejectionReason(o) {
+                        Text(reason).font(.caption).foregroundStyle(MarketPalette.up)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 5)
+                    }
+                }.padding(.horizontal, 10)
+                    .background(MarketPalette.raised, in: RoundedRectangle(cornerRadius: 11))
+                    .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(MarketPalette.divider, lineWidth: 0.5))
             }
             if orders.isEmpty { Text("暂无数据").font(.subheadline).foregroundStyle(.secondary).padding(.top, 50) }
         })
+    }
+    private func pendingActionButton(_ title: String, color: Color, enabled: Bool,
+                                     action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 13, weight: .medium))
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .foregroundStyle(enabled ? color : MarketPalette.muted)
+                .frame(maxWidth: .infinity).frame(height: 32)
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(enabled ? color : MarketPalette.divider, lineWidth: 1))
+        }.buttonStyle(.plain).disabled(!enabled)
+    }
+    private func canReprice(_ order: CloudSnapshot.Order) -> Bool {
+        session.canTrade && !fetchingReprice && order.potentiallyOpen && order.status == "ALIVE"
+            && order.is_dead != true && order.is_error != true && order.remaining > 0
+            && (order.offset == "OPEN" ? session.snapshot?.direct_open_supported == true : session.snapshot?.direct_close_supported == true)
+    }
+    private func validRepricePrice(_ order: CloudSnapshot.Order) -> Bool {
+        guard let price = Double(repricePrice), price.isFinite, price > 0 else { return false }
+        return price != order.price
+    }
+    private func beginReprice(_ order: CloudSnapshot.Order, manual: Bool) {
+        guard canReprice(order) else { return }
+        let expected = session.orderGeneration
+        repriceOrder = order; repriceGeneration = expected; repriceManual = manual
+        repriceQuoteTime = ""
+        if manual {
+            repricePrice = priceText(order.price)
+            showReprice = true
+            return
+        }
+        fetchingReprice = true
+        Task {
+            defer { fetchingReprice = false }
+            do {
+                let price: Double?
+                let time: String?
+                if let option = holdingContract(order.symbol).option {
+                    let q = try await MarketDataService.optionQuote(symbol: order.symbol, underlying: option.underlying)
+                    guard q.code == order.symbol else { return }
+                    price = order.direction == "BUY" ? q.ask : q.bid
+                    time = q.time
+                } else {
+                    let q = try await MarketDataService.contractQuote(symbol: order.symbol)
+                    guard q.code == order.symbol else { return }
+                    price = order.direction == "BUY" ? q.ask : q.bid
+                    time = q.time
+                }
+                guard session.orderGeneration == expected, session.canTrade,
+                      let price, price.isFinite, price > 0,
+                      let time, TradeQuotePolicy.stamp(time) != nil else {
+                    session.reportReprice("未取得有效对手价，未改价")
+                    return
+                }
+                guard price != order.price else {
+                    session.reportReprice("当前委托价已是对手价，无需改价")
+                    return
+                }
+                repricePrice = priceText(price); repriceQuoteTime = time
+                showReprice = true
+            } catch {
+                if session.orderGeneration == expected { session.reportReprice("对手价获取失败，未改价") }
+            }
+        }
     }
     private func originalOrderHistory(_ orders: [CloudSnapshot.Order], width: CGFloat) -> some View {
         let layout = RecordLayout(width: max(width - frozenContractWidth, 250),
@@ -1721,28 +1895,6 @@ struct TradingCenterView: View {
             if orders.isEmpty { Text("暂无委托或未取得数据").font(.caption).foregroundStyle(.secondary) }
         }
     }
-    private func compactOrderRow(_ o: CloudSnapshot.Order, layout: RecordLayout, pending: Bool) -> some View {
-        let common = [tradeContractName(o.symbol), o.stateText, o.action_text,
-                      tradePrice(o.price, option: false), String(o.quantity)]
-        let values = common + (pending ? ["撤单"] : [o.filled_quantity.map { String($0) } ?? "--", String(o.remaining)])
-        return HStack(spacing: layout.gap) {
-            ForEach(values.indices, id: \.self) { i in
-                if pending && i == 5 {
-                    Button("撤单", role: .destructive) { cancelID = o.id }
-                        .font(.system(size: 13)).lineLimit(1).buttonStyle(.plain)
-                        .foregroundStyle(MarketPalette.up)
-                        .frame(width: layout.widths[i], height: recordRowHeight)
-                        .contentShape(Rectangle())
-                        .disabled(session.busy || !o.potentiallyOpen)
-                        .accessibilityLabel("撤单 " + contractName(o.symbol))
-                } else {
-                    recordCell(values[i], width: layout.widths[i], alignment: i == 0 ? .leading : .center)
-                        .foregroundStyle(i == 2 ? (o.direction == "BUY" ? MarketPalette.up : MarketPalette.down) : MarketPalette.ink)
-                }
-            }
-        }
-    }
-
     private func recordCell(_ value: String, width: CGFloat? = nil, alignment: Alignment = .leading) -> some View {
         Text(value).font(.system(size: 13)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.72)
             .frame(width: width, alignment: alignment)

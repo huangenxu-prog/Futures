@@ -130,6 +130,24 @@ import Foundation
         let b = try feedbackRow("b","b1")
         let aDone = try feedbackRow("a","a2",terminal:true)
         let bDone = try feedbackRow("b","b2",terminal:true)
+        // Reprice only the final SDK remainder after a confirmed terminal event.
+        var finished = order
+        finished["status"] = "FINISHED"; finished["is_dead"] = true; finished["is_error"] = false
+        finished["remaining"] = 1; finished["terminal"] = true
+        let original = try decoder.decode(CloudSnapshot.Order.self, from: JSONSerialization.data(withJSONObject: order))
+        func replacement(_ changes: [String:Any] = [:]) throws -> ConfirmedOpenIntent? {
+            let row = finished.merging(changes) { _, new in new }
+            let final = try decoder.decode(CloudSnapshot.Order.self, from: JSONSerialization.data(withJSONObject: row))
+            return original.replacementIntent(after: final, price: 3000, generation: UUID())
+        }
+        let repriced = try replacement()
+        precondition(repriced?.quantity == 1 && repriced?.symbol == original.symbol && repriced?.offset == original.offset && repriced?.buy == true)
+        precondition(repriced?.id != original.id)
+        let invalidCases: [[String: Any]] = [["remaining":0],["remaining":3],["is_dead":false],["is_error":true],["is_error":null],["status":"ALIVE"],["id":"different"],["symbol":"DCE.m2701"],["direction":"SELL"],["offset":"CLOSE"]]
+        for invalid in invalidCases {
+            let result = try replacement(invalid)
+            precondition(result == nil)
+        }
         var tracker = TradeFeedbackTracker()
         tracker.trackOrder("a"); tracker.trackOrder("b")
         precondition(tracker.waitingForOrderFeedback("a") && tracker.waitingForOrderFeedback("b"))

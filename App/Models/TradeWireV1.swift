@@ -268,6 +268,20 @@ struct ConfirmedOpenIntent {
         return (!isClose || draft.close_type == closeType) && Double(draft.price_text.dropFirst(3).dropLast()) == Double(price)
     }
 }
+// Manual repricing: use only the original identity and final SDK remainder.
+extension CloudSnapshot.Order {
+    func replacementIntent(after final: Self, price: Double, generation: UUID) -> ConfirmedOpenIntent? {
+        guard status == "ALIVE", remaining > 0,
+              id == final.id, symbol == final.symbol, direction == final.direction,
+              offset == final.offset, quantity == final.quantity,
+              direction == "BUY" || direction == "SELL",
+              final.status == "FINISHED", final.is_dead == true, final.is_error == false,
+              final.remaining > 0, final.remaining <= remaining, final.remaining <= quantity
+        else { return nil }
+        return ConfirmedOpenIntent(symbol: symbol, buy: direction == "BUY",
+            quantity: final.remaining, price: price, generation: generation, offset: offset)
+    }
+}
 enum TradeRoute: String {
     case login, logout, snapshot, ticket, prepare, confirm, cancel
     case priceStep = "price_step"
