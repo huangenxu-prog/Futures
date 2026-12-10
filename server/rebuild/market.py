@@ -1110,16 +1110,18 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
 
     @app.get("/v1/stream/quotes", response_class=EventSourceResponse,
              dependencies=[Depends(authorize)])
-    async def stream_quotes(delta: bool = False):
+    async def stream_quotes(delta: bool = False, product: list[str] | None = Query(default=None)):
         # Opt-in: same full initial board, then only rows changed by the
         # existing SDK notification/publish path. Versions are bounded by
         # current products, independent of subscriber speed and reconnects.
+        requested = None if product is None else frozenset(product)
         seen = None
         while True:
             event = board.event
-            current = dict(board.revisions)
+            current = (dict(board.revisions) if requested is None else
+                       {p: board.revisions[p] for p in requested if p in board.revisions})
             if seen is None:
-                rows = dict(board.rows)
+                rows = {p: board.rows[p] for p in current}
                 frame = dict(snapshot=True, rows=rows, removed=[]) if delta else rows
                 yield ServerSentEvent(data=frame)
             elif current != seen:
@@ -1128,7 +1130,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
                     removed = sorted(seen.keys() - current.keys())
                     yield ServerSentEvent(data=dict(snapshot=False, rows=rows, removed=removed))
                 else:
-                    yield ServerSentEvent(data=dict(board.rows))
+                    yield ServerSentEvent(data={p: board.rows[p] for p in current})
             seen = current
             await event.wait()
 

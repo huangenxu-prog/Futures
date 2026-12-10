@@ -34,10 +34,12 @@ struct InstrumentDetailView: View {
         DetailPager(pages: immersive ? pages : [instrument], initial: instrument,
                     suppressSystemPop: !showDetailDestination,
                     revision: .init(period: period, identities: contracts.mapValues(\.identity), catalog: catalog,
-                                    phase: phase, immersive: immersive, themeRevision: themeRevision, colorScheme: colorScheme)) { item, active, turnPage in
+                                    phase: phase, immersive: immersive, themeRevision: themeRevision, colorScheme: colorScheme,
+                                    covered: showDetailDestination)) { item, active, turnPage in
             AnyView(InstrumentDetailPage(instrument: item,
                 selectedContract: item.id == instrument.id ? selectedContract : nil,
-                period: $period, isActive: active, goBack: { dismiss() }, immersive: immersive,
+                period: $period, isActive: active, networkActive: active && !showDetailDestination,
+                goBack: { dismiss() }, immersive: immersive,
                 turnPage: turnPage, openPage: { page in
                     detailDestination = page
                     showDetailDestination = true
@@ -233,6 +235,7 @@ private struct DetailPager: UIViewControllerRepresentable {
         let immersive: Bool
         let themeRevision: Int
         let colorScheme: ColorScheme
+        let covered: Bool
     }
     let pages: [FuturesInstrument]
     let initial: FuturesInstrument
@@ -401,6 +404,7 @@ private struct InstrumentDetailPage: View {
     @State private var showChartIndicatorSettings = false
     private let instrument: FuturesInstrument
     private let isActive: Bool
+    private let networkActive: Bool
     let goBack: () -> Void
     let turnPage: (Int) -> Void
     let openPage: (AnyView) -> Void
@@ -408,7 +412,7 @@ private struct InstrumentDetailPage: View {
     @Binding private var period: String
     @State private var selectedContract: MarketDataService.ContractQuote?
 
-    init(instrument: FuturesInstrument, selectedContract: MarketDataService.ContractQuote?, period: Binding<String>, isActive: Bool, goBack: @escaping () -> Void, immersive: Bool, turnPage: @escaping (Int) -> Void, openPage: @escaping (AnyView) -> Void, closePage: @escaping () -> Void) {
+    init(instrument: FuturesInstrument, selectedContract: MarketDataService.ContractQuote?, period: Binding<String>, isActive: Bool, networkActive: Bool, goBack: @escaping () -> Void, immersive: Bool, turnPage: @escaping (Int) -> Void, openPage: @escaping (AnyView) -> Void, closePage: @escaping () -> Void) {
         self.instrument = instrument
         self.goBack = goBack
         self.turnPage = turnPage
@@ -416,6 +420,7 @@ private struct InstrumentDetailPage: View {
         self.closePage = closePage
         self.immersive = immersive
         self.isActive = isActive
+        self.networkActive = networkActive
         _period = period
         _selectedContract = State(initialValue: selectedContract)
     }
@@ -428,6 +433,7 @@ private struct InstrumentDetailPage: View {
     @State private var chartFeed = DirectChartFeed<[MarketBar]>()
     @State private var hasMountedChart = false
     @State private var liveQuote: MarketDataService.MainContract?
+    @State private var receivedMainQuote = false
     @State private var selectedCandleTime: Int64? = nil
     @State private var loadError: String? = nil
     @State private var loading = false
@@ -437,7 +443,7 @@ private struct InstrumentDetailPage: View {
     @AppStorage("qihui.chart.period-hidden.v1") private var hiddenPeriods = "3分,10分,120分"
     private var periods: [String] { QihuiPeriods.visible(storedPeriodOrder, hidden: hiddenPeriods) }
     private func periodLabel(_ item: String) -> String { QihuiPeriods.labels[item] ?? item }
-    private var quote: MarketDataService.MainContract? { liveQuote ?? contracts[instrument.id] }
+    private var quote: MarketDataService.MainContract? { receivedMainQuote ? liveQuote : contracts[instrument.id] }
     private var chartSymbol: String { selectedContract?.code ?? quote?.code ?? instrument.id }
     private var chartDelivery: String? { selectedContract?.month ?? quote?.month }
     private var chartKey: String { chartSymbol + "/" + (chartDelivery ?? "") + "/" + period }
@@ -525,8 +531,8 @@ private struct InstrumentDetailPage: View {
         .padding(.horizontal, immersive ? 0 : 3)
         .background(immersive ? ImmersivePalette.chart : (ThemePalette.storedMode == "light" ? backgroundStyle.raised : backgroundStyle.surface))
         .toolbar(.hidden, for: .navigationBar)
-        .task(id: chartSymbol + "/" + (selectedContract?.month ?? quote?.month ?? "") + (isActive ? "/active" : "/preview") + (scenePhase == .active ? "/foreground" : "/paused")) {
-            guard isActive, scenePhase == .active else { return }
+        .task(id: chartSymbol + "/" + (selectedContract?.month ?? quote?.month ?? "") + (networkActive ? "/active" : "/preview") + (scenePhase == .active ? "/foreground" : "/paused")) {
+            guard networkActive, scenePhase == .active, chartDelivery != nil else { return }
             let symbol = chartSymbol
             let delivery = selectedContract?.month ?? quote?.month
             if statisticsQuote?.code != symbol || statisticsQuote?.month != delivery {
@@ -559,12 +565,22 @@ private struct InstrumentDetailPage: View {
                 do { try await Task.sleep(for: .seconds(15)) } catch { return }
             } while !Task.isCancelled
         }
-        .task(id: "\(selectedContract?.code ?? "")/\(selectedContract?.month ?? "")/\(scenePhase)/\(isActive)") {
-            guard isActive, scenePhase == .active, let pinned = selectedContract else { return }
-            await followPinnedQuote(symbol: pinned.code, delivery: pinned.month)
+        .task(id: "\(instrument.id)/\(selectedContract?.code ?? "")/\(selectedContract?.month ?? "")/\(scenePhase)/\(networkActive)") {
+            guard networkActive, scenePhase == .active else { return }
+            if let pinned = selectedContract {
+                await followPinnedQuote(symbol: pinned.code, delivery: pinned.month)
+            } else {
+                #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("-detail-pager-ui-test") { return }
+                #endif
+                await followMainQuote()
+            }
         }
-        .task(id: chartKey + (scenePhase == .active ? "/foreground" : "/paused") + (isActive ? "/live" : "/inactive")) {
+        .task(id: chartKey + (scenePhase == .active ? "/foreground" : "/paused") + (networkActive ? "/live" : "/inactive") + (isActive ? "/selected" : "/neighbor")) {
             guard !Task.isCancelled else { return }
+            // A pushed child owns its own data. Preserve the hidden chart
+            // while cancelling its networking, rather than rebuilding it now.
+            if isActive && !networkActive { return }
             // Start from the SDK source. No separate iOS historical preview
             // cache: Vela alone owns the displayed historical series.
             let run = UUID()
@@ -575,8 +591,8 @@ private struct InstrumentDetailPage: View {
             chartFeed.publish(key: chartKey, snapshot: rawBars)
             selectedCandleTime = nil
             loadError = nil
-            loading = isActive && scenePhase == .active
-            guard isActive, scenePhase == .active else { return }
+            loading = networkActive && scenePhase == .active
+            guard networkActive, scenePhase == .active, chartDelivery != nil else { return }
             let symbol = chartSymbol
             let seconds = periodSeconds
             let key = chartKey
@@ -603,15 +619,6 @@ private struct InstrumentDetailPage: View {
                 retryDelay = min(30, retryDelay * 2)
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .qihuiLiveQuotes)
-            .compactMap { ($0.object as? [String: MarketDataService.MainContract])?[instrument.id] }
-            .removeDuplicates()) { incoming in
-            guard isActive, scenePhase == .active, incoming != liveQuote else { return }
-            // A navigation destination may have captured an older environment
-            // dictionary. Consume the actual shared live feed directly.
-            liveQuote = incoming
-            recordQuoteKlineDifference(source:"quote")
-        }
         .onChange(of: idleIndicatorSettings) { _, value in if value.isValid { value.save() } }
         .sheet(isPresented: $showNoChartIndicators) {
             IndicatorSettingsView(settings: idleIndicatorSettings, toolbarVisibilityOnly: true) { idleIndicatorSettings = $0 }
@@ -632,7 +639,7 @@ private struct InstrumentDetailPage: View {
             // A newly activated host receives the latest board snapshot in its
             // root. Clear an old page-local quote on deactivation, so its next
             // activation cannot prefer a stale contract over the fresh board.
-            if !active { selectedCandleTime = nil; liveQuote = nil }
+            if !active { selectedCandleTime = nil; liveQuote = nil; receivedMainQuote = false }
             else if immersive { idleIndicatorSettings = ChartDisplaySettings.load() }
         }
     }
@@ -654,6 +661,38 @@ private struct InstrumentDetailPage: View {
         if selectedContract?.code == symbol, selectedContract?.month == delivery,
            contract.time != nil, contract.last?.isFinite == true {
             selectedContract = contract
+        }
+    }
+
+    @MainActor
+    private func followMainQuote() async {
+        let product = instrument.id
+        var retry = TradeReconnectBackoff()
+        func apply(_ board: [String: MarketDataService.MainContract]) {
+            guard !Task.isCancelled, selectedContract == nil else { return }
+            let incoming = board[product]
+            if let old = quote, let new = incoming,
+               old.code == new.code, old.month == new.month,
+               let oldTime = old.time, let newTime = new.time, newTime < oldTime { return }
+            receivedMainQuote = true
+            liveQuote = incoming
+            if incoming != nil { recordQuoteKlineDifference(source: "quote") }
+        }
+        while !Task.isCancelled && selectedContract == nil {
+            retry.begin()
+            do {
+                try await MarketDataService.streamQuotes(products: [product]) { board in
+                    guard !Task.isCancelled, selectedContract == nil else { return }
+                    retry.delivered()
+                    apply(board)
+                }
+            } catch {
+                guard !Task.isCancelled, selectedContract == nil else { return }
+                if let board = try? await MarketDataService.selectedProductQuotes([product]) {
+                    apply(board)
+                }
+                do { try await Task.sleep(for: .seconds(retry.failureDelay())) } catch { return }
+            }
         }
     }
 

@@ -113,6 +113,11 @@ private enum HomeMarketPalette {
     }
 }
 struct LightMarketView: View {
+    @Binding var quoteProducts: [String]
+    init(quoteProducts: Binding<[String]> = .constant([])) {
+        _quoteProducts = quoteProducts
+    }
+    @State private var visibleQuoteIDs: Set<String> = []
     var backgroundStyle = MarketBackgroundStyle()
     private enum Scope: String, CaseIterable {
         case favorites = "自选"
@@ -162,7 +167,6 @@ struct LightMarketView: View {
     @State private var sortBy = "默认"
     @State private var homeMorePresented = false
     @State private var homeScopePresented = false
-    @State private var onDemandQuotes: [String: MarketDataService.MainContract] = [:]
     @State private var lastWarmedCodes = ""
     @State private var lastWarmRequest = Date.distantPast
     private let categories = ["全部", "上期所", "大商所", "郑商所", "广期所", "能源中心", "中金所"]
@@ -180,79 +184,28 @@ struct LightMarketView: View {
     }
 
     private func quote(for id: String) -> MarketDataService.MainContract? {
-        guard let live = contracts[id] else { return onDemandQuotes[id] }
-        guard live.last == nil, let extra = onDemandQuotes[id], extra.code == live.code else { return live }
-        return extra
+        contracts[id]
     }
 
-    private var quoteRequestKey: String {
-        [scope.rawValue, selectedCategory, search,
-         favorites.ids.joined(separator: ","), catalog.map(\.id).joined(separator: ",")].joined(separator: "|")
+    private var homeVisible: Bool {
+        detailSelection == nil && !showingTradingCenter && !showingStrategyCenter
     }
 
     private var favoriteWarmKey: String {
-        favorites.ids.compactMap { id in
-            contracts[id]?.code ?? onDemandQuotes[id]?.code
-        }.joined(separator: "|")
+        favorites.ids.compactMap { contracts[$0]?.code }.joined(separator: "|")
     }
 
-    private var quoteRequestIDs: [String] {
-        let keyword = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        var options = keyword.isEmpty && scope == .favorites
-            ? favorites.ids
-            : catalog.map(\.id)
-        let available = Set(catalog.map(\.id))
-        options = options.filter { available.contains($0) }
-        if scope != .favorites, let exchange = exchangeCode(for: selectedCategory) {
-            let supported = Set(catalog.filter { $0.exchange == exchange }.map(\.id))
-            options = options.filter { supported.contains($0) }
-        }
-        if !keyword.isEmpty {
-            let matching = Set(catalog.filter { item in
-                item.name.localizedCaseInsensitiveContains(keyword) ||
-                    item.id.localizedCaseInsensitiveContains(keyword)
-            }.map(\.id))
-            options = options.filter { matching.contains($0) }
-        }
-        return options
-    }
-
-    @MainActor
-    private func refreshVisibleQuotes() async {
-        // Keep the last valid quote across failed or partial responses.
-        // Missing quotes go first, then refresh already populated rows.
-        let ids = quoteRequestIDs.filter { contracts[$0]?.last == nil }
-        let ordered = ids.filter { onDemandQuotes[$0]?.last == nil }
-                    + ids.filter { onDemandQuotes[$0]?.last != nil }
-        var missing: [String] = []
-        for start in stride(from: 0, to: ordered.count, by: 12) {
-            if Task.isCancelled { return }
-            let chunk = Array(ordered[start..<min(start + 12, ordered.count)])
-            let received = (try? await MarketDataService.selectedProductQuotes(chunk)) ?? [:]
-            if Task.isCancelled { return }
-            let valid = received.filter { chunk.contains($0.key) && $0.value.last?.isFinite == true }
-            onDemandQuotes.merge(valid) { old, new in
-                if let oldTime = old.time, let newTime = new.time, newTime < oldTime { return old }
-                return new
-            }
-            missing.append(contentsOf: chunk.filter { valid[$0] == nil })
-            if start + 12 < ordered.count {
-                do { try await Task.sleep(for: .milliseconds(750)) } catch { return }
-            }
-        }
-        // Retry a bounded subset using smaller requests; leave other missing
-        // rows at the front of the next ordinary refresh cycle.
-        let retry = Array(missing.prefix(12))
-        for start in stride(from: 0, to: retry.count, by: 4) {
-            do { try await Task.sleep(for: .seconds(1)) } catch { return }
-            let chunk = Array(retry[start..<min(start + 4, retry.count)])
-            guard let received = try? await MarketDataService.selectedProductQuotes(chunk),
-                  !Task.isCancelled else { continue }
-            onDemandQuotes.merge(received.filter { chunk.contains($0.key) && $0.value.last?.isFinite == true }) { old, new in
-                if let oldTime = old.time, let newTime = new.time, newTime < oldTime { return old }
-                return new
-            }
-        }
+    private var requestedQuoteProducts: [String] {
+        guard homeVisible, marketScenePhase == .active else { return [] }
+        if !searchKeyword.isEmpty { return searchProducts.map(\.id).sorted() }
+        let ordered = (immersive ? immersiveSequence : instruments).map(\.id)
+        // Ranking/sorting requires every candidate, not only visible rows.
+        if scope == .rankings || sortBy != "默认" { return Array(Set(ordered)).sorted() }
+        // Follow the reference client's 24-row window from the first
+        // mounted row; include any additional mounted rows (large displays).
+        let visible = Set(ordered).intersection(visibleQuoteIDs)
+        let first = ordered.firstIndex(where: { visible.contains($0) }) ?? 0
+        return Array(Set(ordered.dropFirst(first).prefix(24)).union(visible)).sorted()
     }
 
     @MainActor
@@ -423,9 +376,7 @@ struct LightMarketView: View {
         }
     }
     private var mergedQuotes: [String: MarketDataService.MainContract] {
-        contracts.merging(onDemandQuotes) { live, extra in
-            live.last == nil && live.code == extra.code ? extra : live
-        }
+        contracts
     }
 
     private var mergedMainCodes: [String: String] {
@@ -445,6 +396,8 @@ struct LightMarketView: View {
             } else {
             ForEach(instruments) { item in
                 reorderableRow(item)
+                    .onAppear { visibleQuoteIDs.insert(item.id) }
+                    .onDisappear { visibleQuoteIDs.remove(item.id) }
                     .listRowBackground(backgroundStyle.surface)
                     .listRowSeparatorTint(backgroundStyle.divider)
                     .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
@@ -584,25 +537,16 @@ struct LightMarketView: View {
             }
     }
 
-    private var searchTaskID: String { monthSearchKey + "|" + String(describing: marketScenePhase) }
-    private var quoteTaskID: String { quoteRequestKey + "|" + String(describing: marketScenePhase) }
-    private var warmTaskID: String { favoriteWarmKey + "|" + String(describing: marketScenePhase) }
+    private var searchTaskID: String { monthSearchKey + "|" + String(describing: marketScenePhase) + "|" + String(homeVisible) }
+    private var warmTaskID: String { favoriteWarmKey + "|" + String(describing: marketScenePhase) + "|" + String(homeVisible) }
 
     @MainActor private func runSearchTask() async {
-        guard marketScenePhase == .active else { return }
+        guard homeVisible, marketScenePhase == .active else { return }
         await loadMonthSearch()
     }
 
-    @MainActor private func runQuoteTask() async {
-        guard marketScenePhase == .active else { return }
-        while !Task.isCancelled {
-            await refreshVisibleQuotes()
-            do { try await Task.sleep(for: .seconds(30)) } catch { return }
-        }
-    }
-
     @MainActor private func runWarmTask() async {
-        guard marketScenePhase == .active, !favoriteWarmKey.isEmpty else { return }
+        guard homeVisible, marketScenePhase == .active, !favoriteWarmKey.isEmpty else { return }
         while !Task.isCancelled {
             await warmFavoritesIfNeeded()
             do { try await Task.sleep(for: .seconds(900)) } catch { return }
@@ -613,10 +557,12 @@ struct LightMarketView: View {
         NavigationStack {
             marketDestinations
                 .task(id: searchTaskID) { await runSearchTask() }
-                .task(id: quoteTaskID) { await runQuoteTask() }
                 .task(id: warmTaskID) { await runWarmTask() }
         }
         .tint(MarketPalette.accent)
+        .onChange(of: requestedQuoteProducts, initial: true) { _, products in
+            quoteProducts = products
+        }
     }
 
     private func selectImmersiveScope(_ option: Scope) {
@@ -753,6 +699,8 @@ struct LightMarketView: View {
         // Native List reorder owns the entire drag. Do not nest a competing
         // NSItemProvider drop target inside a swipe-enabled List row.
         immersiveMarketRow(item)
+            .onAppear { visibleQuoteIDs.insert(item.id) }
+            .onDisappear { visibleQuoteIDs.remove(item.id) }
             .listRowBackground(ImmersivePalette.surface)
             .listRowSeparatorTint(ImmersivePalette.divider)
             .listRowInsets(EdgeInsets(top: 0, leading: 17, bottom: 0, trailing: 17))

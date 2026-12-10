@@ -24,7 +24,7 @@ def test_quote_delta_wire_and_legacy_reconnect(tmp_path):
         board.publish(ma, a)
         board.publish(lc, b)
 
-        async def collect(delta, actions):
+        async def collect(delta, actions, product=None):
             frames = []
             disconnect = asyncio.Event()
             received = False
@@ -50,9 +50,13 @@ def test_quote_delta_wire_and_legacy_reconnect(tmp_path):
                         else:
                             disconnect.set()
             path = "/v1/stream/quotes"
+            from urllib.parse import urlencode
+            params = [("delta", "true")] if delta else []
+            if product is not None:
+                params.extend(("product", p) for p in product)
             scope = {"type":"http","asgi":{"version":"3.0","spec_version":"2.3"},
                      "http_version":"1.1","method":"GET","scheme":"http",
-                     "path":path,"raw_path":path.encode(),"query_string":b"delta=true" if delta else b"",
+                     "path":path,"raw_path":path.encode(),"query_string":urlencode(params).encode(),
                      "headers":[(b"x-qihui-market-access",ACCESS.encode()),(b"accept-encoding",b"gzip")],
                      "client":("127.0.0.1",1),"server":("test",80),"root_path":""}
             await asyncio.wait_for(app(scope,receive,send), timeout=3)
@@ -84,6 +88,19 @@ def test_quote_delta_wire_and_legacy_reconnect(tmp_path):
         assert await collect(False, [lambda: board.publish(lc,b), lambda: board.configure({lc})]) == [
             {ma:rolled}, {ma:rolled,lc:b}, {lc:b}]
         assert set(board.revisions) == {lc}
+        board.configure({ma,lc})
+        board.publish(ma,a)
+        def unrelated_then_selected():
+            board.publish(lc,b1)
+            # Let the event loop consume the unrelated update first.
+            asyncio.get_running_loop().call_later(.02, board.publish, ma, a1)
+        assert await collect(True, [unrelated_then_selected, lambda: board.publish(ma,None)], [ma]) == [
+            dict(snapshot=True, rows={ma:a}, removed=[]),
+            dict(snapshot=False, rows={ma:a1}, removed=[]),
+            dict(snapshot=False, rows={}, removed=[ma])]
+        assert await collect(True, [], [ma]) == [dict(snapshot=True, rows={}, removed=[])]
+        assert await collect(True, [], [lc]) == [dict(snapshot=True, rows={lc:b1}, removed=[])]
+        assert await collect(True, [], [lc,ma]) == [dict(snapshot=True, rows={lc:b1}, removed=[])]
     asyncio.run(run())
 
 def test_finite_candle_pages_use_negotiated_gzip(tmp_path):

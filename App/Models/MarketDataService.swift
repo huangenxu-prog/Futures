@@ -573,10 +573,15 @@ enum MarketDataService {
     }
 
     static func streamQuotes(
+        products: [String]? = nil,
         onEvent: @MainActor @escaping ([String: MainContract]) -> Void
     ) async throws {
+        let requested = products.map { Set($0) }
+        if requested?.isEmpty == true { return }
+        let items = [URLQueryItem(name: "delta", value: "true")] +
+            (requested?.sorted().map { URLQueryItem(name: "product", value: $0) } ?? [])
         let url = try baseURL().appendingPathComponent("v1/stream/quotes")
-            .appending(queryItems: [URLQueryItem(name: "delta", value: "true")])
+            .appending(queryItems: items)
         var first = true
         var board: [String: MainContract] = [:]
         try await events(from: url, validate: { (frame: QuoteBoardPush) in
@@ -585,6 +590,9 @@ enum MarketDataService {
             return true
         }, onEvent: { (frame: QuoteBoardPush) in
             frame.apply(to: &board)
+            // Legacy servers may ignore the product filter. Never expose
+            // unrelated rows to a scoped consumer, even in that case.
+            if let requested { board = board.filter { requested.contains($0.key) } }
             onEvent(board)
         })
     }
