@@ -584,6 +584,42 @@ def test_quote_board_and_contract_rollover(tmp_path):
         client.portal.call(board.publish,"CZCE.MA",new)
         assert client.get("/v1/main-contracts",headers=HEADERS).json()["CZCE.MA"] == new
 
+def test_preopen_main_identity_survives_quote_reset(tmp_path):
+    from quotes import board_row
+    from catalog import exact_row
+    live = SimpleNamespace(datetime="2026-12-10 15:00:00", delivery_year=2027,
+                           delivery_month=1, last_price=2500., expired=False,
+                           price_tick=1., volume_multiple=10.)
+    cleared = SimpleNamespace(**vars(live))
+    cleared.last_price = float("nan")
+    cleared.datetime = ""
+    identity = dict(code="CZCE.MA701", month="2701", time=None)
+    assert board_row("CZCE.MA701", cleared) is None
+    assert exact_row("CZCE.MA701", cleared) is None
+    assert board_row("CZCE.MA701", cleared, allow_identity_only=True) == identity
+    no_last = SimpleNamespace(**vars(cleared))
+    no_last.datetime = "2026-12-10 19:50:00"
+    assert board_row("CZCE.MA701", no_last, allow_identity_only=True) == dict(identity, time=no_last.datetime)
+    invalid = SimpleNamespace(**vars(cleared))
+    invalid.delivery_month = 0
+    assert board_row("CZCE.MA701", invalid, allow_identity_only=True) is None
+    invalid.delivery_month = 1
+    invalid.expired = True
+    assert board_row("CZCE.MA701", invalid, allow_identity_only=True) is None
+    app = create_app(Config((KEY,), ACCESS, Path("unused"), tmp_path/"archive"), start_feed=False)
+    with TestClient(app) as client:
+        board = app.state.quote_board
+        client.portal.call(board.publish, "CZCE.MA", board_row("CZCE.MA701", live))
+        client.portal.call(board.publish, "CZCE.MA", identity)
+        assert client.get("/v1/product-quotes?product=CZCE.MA", headers=HEADERS).json() == {"CZCE.MA": identity}
+        recovered = SimpleNamespace(**vars(live))
+        recovered.datetime = "2026-12-10 21:00:00"
+        recovered.last_price = 2501.
+        client.portal.call(board.publish, "CZCE.MA", board_row("CZCE.MA701", recovered, allow_identity_only=True))
+        assert client.get("/v1/product-quotes?product=CZCE.MA", headers=HEADERS).json()["CZCE.MA"]["last"] == 2501.
+        client.portal.call(board.publish, "CZCE.MA", None)
+        assert client.get("/v1/product-quotes?product=CZCE.MA", headers=HEADERS).json() == {}
+
 def test_quote_sse_wire_format(tmp_path):
     import json
     import httpx

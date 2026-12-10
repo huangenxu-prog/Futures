@@ -30,15 +30,20 @@ def product_for(symbol):
 def finite(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
-def board_row(code, quote):
+def board_row(code, quote, *, allow_identity_only=False):
     year, month = getattr(quote, "delivery_year", 0), getattr(quote, "delivery_month", 0)
     stamp = getattr(quote, "datetime", "")
-    if not (isinstance(stamp, str) and stamp and finite(year) and finite(month)
+    if not (finite(year) and finite(month)
             and 2000 <= year <= 2099 and 1 <= month <= 12
             and int(year) == year and int(month) == month
             and not getattr(quote, "expired", False)):
         return None
-    result = dict(code=code, month=f"{int(year)%100:02d}{int(month):02d}", time=stamp)
+    has_stamp = isinstance(stamp, str) and bool(stamp)
+    result = dict(code=code, month=f"{int(year)%100:02d}{int(month):02d}", time=stamp if has_stamp else None)
+    # Main identity routes historical charts even during SDK quote reset.
+    # Exact quote callers retain strict validation; do not invent prices.
+    if not has_stamp:
+        return result if allow_identity_only else None
     fields = {"last":"last_price","settlement":"pre_settlement","opening":"open",
               "bid":"bid_price1","ask":"ask_price1","volume":"volume","interest":"open_interest",
               "previousInterest":"pre_open_interest","highest":"highest","lowest":"lowest",
@@ -47,7 +52,7 @@ def board_row(code, quote):
         value = getattr(quote, field, None)
         if finite(value):
             result[key] = float(value)
-    if "last" not in result:
+    if "last" not in result and not allow_identity_only:
         return None
     return result
 
@@ -83,7 +88,8 @@ class QuoteBoard:
         else:
             if product_for(row["code"]) != product or old == row:
                 return
-            if old and old["code"] == row["code"] and row["time"] < old["time"]:
+            if (old and old["code"] == row["code"] and old.get("month") == row.get("month")
+                    and old.get("time") and row.get("time") and row["time"] < old["time"]):
                 return
             self.rows[product] = row
             self.revision += 1
@@ -136,7 +142,7 @@ async def watch_main(api, product, board, send, on_roll=None):
                     quote = await api.get_quote(code)
                     async with api.register_update_notify([main, quote]) as changes:
                         while main.underlying_symbol == code:
-                            send(board.publish, product, board_row(code, quote))
+                            send(board.publish, product, board_row(code, quote, allow_identity_only=True))
                             await changes.recv()
                             recovery.reset()
         except asyncio.CancelledError:
