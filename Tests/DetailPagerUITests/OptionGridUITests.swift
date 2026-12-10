@@ -23,6 +23,9 @@ final class OptionGridUITests: XCTestCase {
         let row = item("immersive.home.CZCE.SR")
         XCTAssertTrue(row.waitForExistence(timeout:8))
         row.tap()
+        let toggle = app.buttons["detail.action.toggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout:8) && toggle.isHittable)
+        toggle.tap()
         let options = app.buttons["detail.action.option"]
         XCTAssertTrue(options.waitForExistence(timeout:8))
         XCTAssertTrue(options.isHittable)
@@ -91,6 +94,9 @@ final class OptionGridUITests: XCTestCase {
         let row = item("immersive.home.CZCE.SR")
         XCTAssertTrue(row.waitForExistence(timeout:8))
         row.tap()
+        let toggle = app.buttons["detail.action.toggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout:8) && toggle.isHittable)
+        toggle.tap()
         let options = app.buttons["detail.action.option"]
         XCTAssertTrue(options.waitForExistence(timeout:8))
         XCTAssertTrue(options.isHittable)

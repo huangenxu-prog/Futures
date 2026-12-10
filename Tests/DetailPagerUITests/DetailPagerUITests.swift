@@ -140,6 +140,14 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(capsule.waitForExistence(timeout: 5))
         XCTAssertFalse(element("detail.page.strip").exists)
         let entries = ["indicator", "option", "trade"].map { app.buttons["detail.action." + $0] }
+        let toggle = app.buttons["detail.action.toggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5) && toggle.isHittable)
+        for entry in entries { XCTAssertFalse(entry.exists, "Actions start collapsed") }
+        let chart = element("vela.chart.surface")
+        XCTAssertTrue(chart.waitForExistence(timeout: 8))
+        let chartFrame = chart.frame
+        let toggleFrame = toggle.frame
+        toggle.tap()
         for entry in entries {
             XCTAssertTrue(entry.waitForExistence(timeout: 5) && entry.isHittable)
             XCTAssertGreaterThanOrEqual(entry.frame.width, 44)
@@ -147,9 +155,16 @@ final class DetailPagerUITests: XCTestCase {
         }
         XCTAssertLessThan(entries[0].frame.midX, entries[1].frame.midX)
         XCTAssertLessThan(entries[1].frame.midX, entries[2].frame.midX)
-        XCTAssertEqual(entries[1].frame.midX, app.frame.midX, accuracy: 12)
+        XCTAssertLessThan(entries[2].frame.midX, toggle.frame.midX)
         XCTAssertLessThan(entries[2].frame.maxX - entries[0].frame.minX, 150)
         XCTAssertGreaterThan(entries[1].frame.midY, headerPeriod.frame.midY)
+        XCTAssertEqual(toggle.frame.midX, toggleFrame.midX, accuracy: 2)
+        XCTAssertEqual(chart.frame.height, chartFrame.height, accuracy: 2)
+        XCTAssertGreaterThan(entries[1].frame.midY, chartFrame.minY)
+        XCTAssertLessThan(entries[1].frame.midY, chartFrame.maxY)
+        toggle.tap()
+        XCTAssertTrue(entries[0].waitForNonExistence(timeout: 5))
+        XCTAssertEqual(chart.frame.height, chartFrame.height, accuracy: 2)
         toolsButton.tap()
         let overviewEntry = app.buttons["行情概览"]
         XCTAssertTrue(overviewEntry.waitForExistence(timeout: 5))
@@ -216,7 +231,7 @@ final class DetailPagerUITests: XCTestCase {
         drag(0.01,0.5,to:0.65,0.5)
         XCTAssertTrue(contractsBar.waitForNonExistence(timeout:8))
         requireDetailTitle("CZCE.SR")
-        app.buttons["detail.action.option"].tap()
+        openDetailTool("期权")
         XCTAssertTrue(app.buttons["option.month"].waitForExistence(timeout: 8))
         XCTAssertFalse(element("detail.page.strip").exists)
         drag(0.01,0.5,to:0.65,0.5)
@@ -227,7 +242,7 @@ final class DetailPagerUITests: XCTestCase {
         app.buttons["设置"].tap()
         XCTAssertTrue(app.navigationBars["指标管理"].waitForExistence(timeout: 8))
         app.buttons["关闭"].tap()
-        app.buttons["detail.action.trade"].tap()
+        openDetailTool("交易")
         XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 8))
         XCTAssertFalse(app.staticTexts["快捷开仓"].exists)
         XCTAssertFalse(element("detail.page.strip").exists)
@@ -397,6 +412,11 @@ final class DetailPagerUITests: XCTestCase {
     private func openDetailTool(_ name: String) {
         if let id = ["指标": "indicator", "期权": "option", "交易": "trade"][name] {
             let entry = app.buttons["detail.action." + id]
+            if !entry.exists {
+                let toggle = app.buttons["detail.action.toggle"]
+                XCTAssertTrue(toggle.waitForExistence(timeout: 10) && toggle.isHittable)
+                toggle.tap()
+            }
             XCTAssertTrue(entry.waitForExistence(timeout: 10) && entry.isHittable)
             entry.tap()
             return

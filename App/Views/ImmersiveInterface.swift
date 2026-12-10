@@ -121,7 +121,7 @@ struct ImmersiveDetailControls {
 
 }
 
-// One native Liquid Glass capsule with three independent 44pt touch targets.
+// A trailing native Liquid Glass capsule expands over the chart without relayout.
 // Navigation remains owned by the existing detail actions, not a new pager.
 struct DetailActionCapsule: View {
     @Binding var settings: ChartDisplaySettings
@@ -130,8 +130,35 @@ struct DetailActionCapsule: View {
     let openOptions: () -> Void
     let openTrade: () -> Void
     @State private var indicatorsPresented = false
+    @State private var expanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private func setExpanded(_ value: Bool) {
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) { expanded = value }
+    }
 
     var body: some View {
+        HStack(spacing: 0) {
+            if expanded {
+                actions
+                    .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .trailing)))
+            }
+            action(expanded ? "收起图表操作" : "展开图表操作",
+                   icon: expanded ? "chevron.right" : "chevron.left", id: "toggle") {
+                setExpanded(!expanded)
+            }
+            .accessibilityValue(expanded ? "已展开" : "已收起")
+        }
+        .padding(.horizontal, 4)
+        .immersiveGlass()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("detail.action.capsule")
+        .onChange(of: indicatorsPresented) { _, presented in
+            if !presented { setExpanded(false) }
+        }
+    }
+
+    private var actions: some View {
         HStack(spacing: 0) {
             action("指标", icon: "chart.bar.fill", id: "indicator") {
                 indicatorsPresented = true
@@ -143,17 +170,17 @@ struct DetailActionCapsule: View {
                 })
                 .presentationCompactAdaptation(.popover)
             }
-            action("期权", icon: "square.3.layers.3d", id: "option", perform: openOptions)
-                .disabled(!contractReady)
-            action("交易", icon: "bolt.fill", id: "trade", perform: openTrade)
-                .disabled(!contractReady)
+            action("期权", icon: "square.3.layers.3d", id: "option") {
+                setExpanded(false)
+                openOptions()
+            }
+            .disabled(!contractReady)
+            action("交易", icon: "bolt.fill", id: "trade") {
+                setExpanded(false)
+                openTrade()
+            }
+            .disabled(!contractReady)
         }
-        .padding(.horizontal, 4)
-        .immersiveGlass()
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("detail.action.capsule")
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 2)
     }
 
     private func action(_ title: String, icon: String, id: String, perform: @escaping () -> Void) -> some View {

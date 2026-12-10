@@ -523,14 +523,20 @@ private struct InstrumentDetailPage: View {
                     }
                 }
                 .frame(maxHeight: .infinity)
-                if immersive {
-                    DetailActionCapsule(settings: $idleIndicatorSettings,
-                        contractReady: immersiveControls.contractReady,
-                        openIndicatorSettings: {
-                            if !rawBars.isEmpty && displayedKey == chartKey { showChartIndicatorSettings = true }
-                            else { showNoChartIndicators = true }
-                        },
-                        openOptions: openOptions, openTrade: openTrade)
+                .overlay(alignment: .bottomTrailing) {
+                    if immersive {
+                        // Overlay only its intrinsic touch targets; keep the
+                        // price scale and remaining chart gesture area free.
+                        DetailActionCapsule(settings: $idleIndicatorSettings,
+                            contractReady: immersiveControls.contractReady,
+                            openIndicatorSettings: {
+                                if !rawBars.isEmpty && displayedKey == chartKey { showChartIndicatorSettings = true }
+                                else { showNoChartIndicators = true }
+                            },
+                            openOptions: openOptions, openTrade: openTrade)
+                        .padding(.trailing, 48)
+                        .padding(.bottom, 6)
+                    }
                 }
         }
         .padding(.horizontal, immersive ? 0 : 3)
