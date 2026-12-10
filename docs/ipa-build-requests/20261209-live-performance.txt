@@ -1,1 +1,1 @@
-Authorized 2026-12-10 IPA: default quantity 1 and user-controlled native Vela pane resize. Source cf87fab790a2201faa9bb65c526d9eb407805700.
+Owner-requested 2026-12-10 IPA: native detail destination left-edge return fix. Source 99e12e4f998f1a2655a8dce7a0b94bc81f26c216. No server changes. Simulator acceptance tracked separately.
