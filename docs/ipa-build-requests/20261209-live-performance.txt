@@ -1,1 +1,1 @@
-Owner-requested 2026-12-10 IPA: native detail destination left-edge return fix. Source 99e12e4f998f1a2655a8dce7a0b94bc81f26c216. No server changes. Simulator acceptance tracked separately.
+Owner-authorized 2026-12-10 IPA: source 022e4fd871b3ede2a23a9cfdccca01727ddf3f9f. Include full-bottom immersive chart and monochrome design A icon-only native Liquid Glass capsule. Preopen market identity fix deployed separately; owner confirmed detail charts work. No further server change. Simulator regression remains independently tracked.
