@@ -179,7 +179,12 @@ private final class DetailPageController: UIPageViewController, UIGestureRecogni
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        guard gestureRecognizer === edgeRecognizer, let window = view.window else { return false }
+        // A pushed destination may detach the chart pager from its window.
+        // The native recognizer stays on the navigation container, so use its
+        // live coordinate space for every page in the scoped detail stack.
+        guard gestureRecognizer === edgeRecognizer, let nav = scopedNavigation,
+              let root = scopedDetailRoot, nav.viewControllers.contains(where: { $0 === root }),
+              let window = gestureRecognizer.view?.window else { return false }
         let x = touch.location(in: window).x - window.bounds.minX
         return x >= 0 && x <= 24
     }
@@ -190,7 +195,7 @@ private final class DetailPageController: UIPageViewController, UIGestureRecogni
               nav.transitionCoordinator == nil, let root = scopedDetailRoot,
               nav.viewControllers.contains(where: { $0 === root }) else { return false }
         guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
-        let v = pan.velocity(in: view)
+        let v = pan.velocity(in: gestureRecognizer.view ?? nav.view)
         return v.x > abs(v.y)
     }
 

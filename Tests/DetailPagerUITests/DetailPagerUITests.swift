@@ -119,6 +119,9 @@ final class DetailPagerUITests: XCTestCase {
         openDetailTool("行情概览")
         let overview = app.staticTexts["行情数据"]
         XCTAssertTrue(overview.waitForExistence(timeout: 8))
+        XCTAssertTrue(overview.isHittable, "Pushed page must be foreground before edge return")
+        // Let the outgoing hosting controller detach before swiping.
+        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
         drag(0.01,0.5,to:0.65,0.5)
         XCTAssertTrue(overview.waitForNonExistence(timeout: 8))
         requireDetailTitle("CZCE.SR")
@@ -207,9 +210,12 @@ final class DetailPagerUITests: XCTestCase {
         five.tap()
         XCTAssertTrue(five.waitForNonExistence(timeout: 5))
         openDetailTool("合约切换")
-        XCTAssertTrue(app.navigationBars["白糖 · 交割月份"].waitForExistence(timeout: 8))
+        let contractsBar = app.navigationBars["白糖 · 交割月份"]
+        XCTAssertTrue(contractsBar.waitForExistence(timeout: 8))
+        XCTAssertTrue(contractsBar.isHittable)
         drag(0.01,0.5,to:0.65,0.5)
-        XCTAssertTrue(title.waitForExistence(timeout:8))
+        XCTAssertTrue(contractsBar.waitForNonExistence(timeout:8))
+        requireDetailTitle("CZCE.SR")
         app.buttons["detail.action.option"].tap()
         XCTAssertTrue(app.buttons["option.month"].waitForExistence(timeout: 8))
         XCTAssertFalse(element("detail.page.strip").exists)
