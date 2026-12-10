@@ -555,6 +555,7 @@ struct TradingCenterView: View {
     @AppStorage("qihui.trade.endpoint.v1") private var address = "https://43.143.5.184"
     @State private var showConnectionSettings = false
     @State private var cancelID: String?
+    @AppStorage("qihui.trade.quick-order.v2") private var quickOrder = false
     @Environment(\.futuresCatalog) private var catalog
     @Environment(\.mainContracts) private var liveMainQuotes
     @State private var selected: PaperContract?
@@ -684,6 +685,9 @@ struct TradingCenterView: View {
                             LabeledContent("平仓盈亏", value: money(session.snapshot?.account.close_profit))
                             LabeledContent("累计手续费", value: money(session.snapshot?.account.commission))
                             LabeledContent("期权市值", value: money(session.snapshot?.account.market_value))
+                            Toggle("快捷下单（免二次确认）", isOn: $quickOrder)
+                            Text("开启后直接提交开仓及无需选择今昨仓的平仓；平今、平昨仍须明确选择。")
+                                .font(.caption).foregroundStyle(.secondary)
                         } footer: {
                             if !session.snapshotUsable {
                                 Text("账户快照待更新，未收到的数据以 -- 显示。")
@@ -798,7 +802,13 @@ struct TradingCenterView: View {
     }
 
     private var tradeOutline: Color { MarketPalette.divider }
-    private var tradeStepFill: Color { ThemePalette.color(.control) }
+    private var tradeStepFill: Color {
+        dialogMode == .dark ? tradeRGB(0x292E38) : ThemePalette.color(.control)
+    }
+    private func tradeRGB(_ rgb: Int) -> Color {
+        Color(red: Double((rgb >> 16) & 255) / 255, green: Double((rgb >> 8) & 255) / 255,
+              blue: Double(rgb & 255) / 255)
+    }
     private var tradeDisabledFill: Color { ThemePalette.color(.control) }
     private var signedInPanel: some View {
         VStack(spacing: 0) {
@@ -808,7 +818,7 @@ struct TradingCenterView: View {
                     .frame(maxWidth: .infinity).frame(height: 25)
                     .background(MarketPalette.background)
             }
-            accountHeader.padding(.horizontal, 15)
+            accountHeader.padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 8)
             VStack(spacing: 0) {
                 tradeProductTabs
                 #if DEBUG
@@ -818,7 +828,9 @@ struct TradingCenterView: View {
                 }
                 #endif
                 orderPanel.padding(.horizontal, 15)
-            }.background(MarketPalette.raised, in: UnevenRoundedRectangle(topLeadingRadius: 12, topTrailingRadius: 12))
+            }.padding(.bottom, 10)
+                .background(MarketPalette.raised, in: RoundedRectangle(cornerRadius: 12))
+                .padding(.horizontal, 10).padding(.bottom, 8)
             Divider()
             recordsPanel
             if !session.snapshotUsable {
@@ -833,12 +845,19 @@ struct TradingCenterView: View {
                 Button { switchTradeProduct(option) } label: {
                     VStack(spacing: 5) {
                         Text(option ? "期权" : "期货").font(.system(size: 17, weight: optionsMode == option ? .semibold : .regular))
-                            .foregroundStyle(optionsMode == option ? MarketPalette.ink : MarketPalette.muted)
+                            .foregroundStyle(optionsMode == option ? MarketPalette.accent : MarketPalette.muted)
                         Capsule().fill(optionsMode == option ? MarketPalette.accent : Color.clear).frame(width: 12, height: 3)
                     }.frame(minWidth: 34, minHeight: 40)
                 }.buttonStyle(.plain).accessibilityIdentifier(option ? "trade.product.option" : "trade.product.future")
             }
             Spacer()
+            Button { showAccount = true } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: quickOrder ? "bolt.fill" : "bolt")
+                    Text("快捷")
+                }.font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(quickOrder ? MarketPalette.accent : MarketPalette.muted)
+            }.buttonStyle(.plain).accessibilityLabel(quickOrder ? "快捷下单已开启，设置" : "快捷下单已关闭，设置")
             Button {
                 guard selected != nil else { return }
                 tradeTicket = nil; loadedTicketKey = ""; ticketUnavailable = false
@@ -889,23 +908,29 @@ struct TradingCenterView: View {
         }
     }
     private var accountHeader: some View {
-        HStack(spacing: 10) {
-            accountMetric("权益:", money(session.snapshot?.account.balance, suffix: false))
-            accountMetric("可用:", money(session.snapshot?.account.available, suffix: false))
-            accountMetric("风险度:", usage)
+        HStack(spacing: 5) {
+            accountMetric("权益", money(session.snapshot?.account.balance, suffix: false))
+            Rectangle().fill(MarketPalette.divider).frame(width: 1, height: 25)
+            accountMetric("可用", money(session.snapshot?.account.available, suffix: false))
+            Rectangle().fill(MarketPalette.divider).frame(width: 1, height: 25)
+            accountMetric("风险度", usage)
+            Rectangle().fill(MarketPalette.divider).frame(width: 1, height: 25)
+            accountMetric("手续费", money(session.snapshot?.account.commission, suffix: false))
         }
-        .padding(.vertical, 7)
+        .padding(.horizontal, 8).padding(.vertical, 12)
+        .background(MarketPalette.raised, in: RoundedRectangle(cornerRadius: 12))
         .contentShape(Rectangle())
         .onTapGesture { showAccount = true }
         .accessibilityHint("查看账户明细")
         .accessibilityIdentifier("trade.account.summary")
     }
     private func accountMetric(_ label: String, _ value: String) -> some View {
-        HStack(spacing: 3) {
-            Text(label).foregroundStyle(MarketPalette.muted).fixedSize()
-            Text(value).foregroundStyle(MarketPalette.ink).monospacedDigit()
-                .lineLimit(1).minimumScaleFactor(0.6)
-        }.font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading)
+        VStack(spacing: 5) {
+            Text(label).font(.system(size: 11)).foregroundStyle(MarketPalette.muted)
+            Text(value).font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(MarketPalette.ink).monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(0.55)
+        }.frame(maxWidth: .infinity)
     }
     private var usage: String { session.snapshot?.account.risk_text ?? "--" }
     private var priceModeKey: String {
@@ -1020,9 +1045,9 @@ struct TradingCenterView: View {
         }
     }
 
-    private var quickBuy: Color { MarketPalette.up }
-    private var quickSell: Color { MarketPalette.down }
-    private var quickClose: Color { MarketPalette.accent }
+    private var quickBuy: Color { tradeRGB(dialogMode == .wenhua ? 0xC92323 : 0xC53E46) }
+    private var quickSell: Color { tradeRGB(dialogMode == .wenhua ? 0x087D38 : 0x187C54) }
+    private var quickClose: Color { tradeRGB(dialogMode == .light ? 0x315AB5 : 0x4568B6) }
     private func tradeButtonInk(_ color: Color) -> Color {
         let resolved = UIColor(color).resolvedColor(with: UITraitCollection(userInterfaceStyle: appearanceScheme == .light ? .light : .dark))
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
@@ -1226,7 +1251,11 @@ struct TradingCenterView: View {
                   let intent = ConfirmedOpenIntent(symbol: contract.symbol, buy: action == "开多",
                       quantity: selectedQuantity, price: price, generation: session.orderGeneration) else { return }
             IndicatorKeyboard.dismiss()
-            openingIntent = intent; pendingAction = action
+            if quickOrder && session.snapshot?.direct_open_supported == true {
+                Task { await session.submitOpen(intent) }
+            } else {
+                openingIntent = intent; pendingAction = action
+            }
         } label: {
             VStack(spacing: 3) {
                 Text(tradePrice(effectivePrice(buy: action == "开多"), option: selected?.isOption == true)).font(.system(size: 16, weight: .semibold).monospacedDigit())
@@ -1475,7 +1504,7 @@ struct TradingCenterView: View {
                         VStack(spacing: 5) {
                             HStack(spacing: 3) {
                                 Text(item == "持仓" && optionsMode ? "期权持仓" : item).font(.subheadline.weight(tab == item ? .semibold : .regular))
-                                    .foregroundStyle(tab == item ? MarketPalette.ink : MarketPalette.muted)
+                                    .foregroundStyle(tab == item ? MarketPalette.accent : MarketPalette.muted)
                                 if item == "挂单" {
                                     let count = session.snapshot?.working_orders.filter { belongsToTradeProduct($0.symbol) }.count ?? 0
                                     if count > 0 {
@@ -1485,7 +1514,7 @@ struct TradingCenterView: View {
                                     }
                                 }
                             }
-                            Capsule().fill(tab == item ? quickClose : Color.clear).frame(width: 18, height: 3)
+                            Capsule().fill(tab == item ? MarketPalette.accent : Color.clear).frame(width: 18, height: 3)
                         }.frame(maxWidth: .infinity).frame(height: 36)
                     }.buttonStyle(.plain)
                         .accessibilityLabel(item)
@@ -1747,17 +1776,15 @@ struct TradingCenterView: View {
         IndicatorKeyboard.dismiss()
         if session.snapshot?.direct_close_supported == true {
             let split = ConfirmedOpenIntent.splitClose(pos.symbol)
-            let his = long ? pos.close_long_his : pos.close_short_his
-            let today = long ? pos.close_long_today : pos.close_short_today
-            // Mirror the existing explicit close-type preference, using SDK
-            // position fields only. Unknown capacity never becomes a fake zero.
-            let useToday = split && his != nil && today != nil && his! < selectedQuantity && selectedQuantity <= today!
-            let type: String? = split ? (useToday ? "today" : "his") : nil
             guard let intent = ConfirmedOpenIntent(symbol: pos.symbol, buy: !long,
                 quantity: selectedQuantity, price: price, generation: session.orderGeneration,
-                offset: useToday ? "CLOSETODAY" : "CLOSE") else { return }
+                offset: "CLOSE") else { return }
+            if quickOrder && !split {
+                Task { await session.submitOpen(intent) }
+                return
+            }
             closingIntent = intent; closingSymbol = pos.symbol
-            pendingCloseType = type; closingSide = long
+            pendingCloseType = nil; closingSide = long
             return
         }
         prepare(action: long ? "close_long" : "close_short") { draft in
@@ -1856,9 +1883,10 @@ struct TradingCenterView: View {
                 confirmationRow("价格") { Text(intent.price) }
                 confirmationRow("手数") { Text(String(intent.quantity)) }
                 if ConfirmedOpenIntent.splitClose(intent.symbol) {
-                    Picker("平仓类型", selection: Binding(get: { pendingCloseType ?? "his" }, set: { pendingCloseType = $0 })) {
-                        Text("平昨").tag("his")
-                        Text("平今").tag("today")
+                    Picker("平仓类型", selection: $pendingCloseType) {
+                        Text("请选择").tag(Optional<String>.none)
+                        Text("平昨").tag(Optional("his"))
+                        Text("平今").tag(Optional("today"))
                     }.pickerStyle(.segmented)
                 }
             }
