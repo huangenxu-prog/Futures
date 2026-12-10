@@ -761,10 +761,7 @@ struct TradingCenterView: View {
                 }.disabled(!session.canTrade || !validRepricePrice(original))
                 Button("取消", role: .cancel) {}
             } message: { original in
-                Text(tradeContractName(original.symbol) + " · " + original.action_text
-                     + "\n原委托价 " + tradePrice(original.price, option: PaperContract.isOptionSymbol(original.symbol))
-                     + (repriceManual ? "" : "\n新委托价 " + repricePrice + "\n报价时间 " + repriceQuoteTime)
-                     + "\n撤单确认后，只按最终未成交手数重新委托。")
+                Text(repriceMessage(original))
             }
             .sheet(isPresented: $showAccount) {
                 NavigationStack {
@@ -1810,6 +1807,17 @@ struct TradingCenterView: View {
         session.canTrade && !fetchingReprice && order.potentiallyOpen && order.status == "ALIVE"
             && order.is_dead != true && order.is_error != true && order.remaining > 0
             && (order.offset == "OPEN" ? session.snapshot?.direct_open_supported == true : session.snapshot?.direct_close_supported == true)
+    }
+    private func repriceMessage(_ order: CloudSnapshot.Order) -> String {
+        let contract = tradeContractName(order.symbol)
+        let oldPrice = tradePrice(order.price, option: PaperContract.isOptionSymbol(order.symbol))
+        var lines = [contract + " · " + order.action_text, "原委托价 " + oldPrice]
+        if !repriceManual {
+            lines.append("新委托价 " + repricePrice)
+            lines.append("报价时间 " + repriceQuoteTime)
+        }
+        lines.append("撤单确认后，只按最终未成交手数重新委托。")
+        return lines.joined(separator: "\n")
     }
     private func validRepricePrice(_ order: CloudSnapshot.Order) -> Bool {
         guard let price = Double(repricePrice), price.isFinite, price > 0 else { return false }
