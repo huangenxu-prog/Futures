@@ -181,6 +181,28 @@ def create_app(access, ledger_path, *, audit_path=None):
                     sdk.IDLE.wait_for(lambda: not s.inflight or s.stop.is_set())
                 return issue_token()
 
+    @app.get("/v1/trade/profit-calendar")
+    def profit_calendar(year: int, authorization: str = Header(default="")):
+        from server.profit.daily_profit import BASIS, Ledger
+        from datetime import datetime
+        with sdk.LOCK:
+            session = authenticated(authorization)
+            scope = session.ledger_namespace()
+        current_year = datetime.now(client_v1.TZ).year
+        if not current_year - 30 <= year <= current_year:
+            raise HTTPException(400)
+        # Never hold the SDK admission lock across database IO. Do not open
+        # another brokerage session or change the authenticated trade state.
+        try:
+            profit_path = Path(ledger_path).resolve().parent / "daily-profit.sqlite3"
+            records = Ledger(profit_path).read(scope, f"{year:04d}-01-01", f"{year:04d}-12-31")
+        except Exception:
+            raise HTTPException(503, "profit_calendar_unavailable")
+        with sdk.LOCK:
+            if authenticated(authorization) is not session:
+                raise HTTPException(401)
+        return {"year": year, "basis": BASIS, "records": records}
+
     @app.get("/v1/trade/snapshot")
     def snapshot(authorization: str = Header(default="")):
         with sdk.LOCK:

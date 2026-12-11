@@ -4,6 +4,8 @@ Amounts use the existing futures marked-to-market less commission basis.
 The caller must provide a verified trade date and authenticated account scope.
 """
 import re
+import os
+import hashlib
 import sqlite3
 from contextlib import closing
 from datetime import date, datetime
@@ -46,10 +48,21 @@ def settlement_record(statement, expected_day, expected_account_id):
     return day, net_cents(account.get("realized_profit"), account.get("mtm_profit"),
                           account.get("commission"))
 
+def galaxy_scope(account_id):
+    if not isinstance(account_id, str) or not account_id or account_id != account_id.strip():
+        raise ValueError("invalid account identity")
+    return hashlib.sha256(("TqAccount:Y银河期货:" + account_id).encode("utf-8")).hexdigest()
+
 class Ledger:
     def __init__(self, path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        # Match the private intent ledger's file permission policy.
+        fd = os.open(self.path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        try:
+            os.fchmod(fd, 0o600)
+        finally:
+            os.close(fd)
         with closing(self.connect()) as db, db:
             db.execute("""CREATE TABLE IF NOT EXISTS daily_profit (
                 account_scope TEXT NOT NULL, trading_day TEXT NOT NULL,
