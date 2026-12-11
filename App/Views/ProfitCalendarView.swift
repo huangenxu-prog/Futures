@@ -125,8 +125,10 @@ struct ProfitCalendarView: View {
         HStack(spacing: 7) {
             Image(systemName: icon).font(.system(size: 21)).foregroundStyle(purple)
             VStack(alignment: .leading, spacing: 5) {
-                Text(title).font(.system(size: 12)).foregroundStyle(MarketPalette.muted)
-                Text(amount(total.net, known: total.settledCount > 0))
+                Text(total.provisional > 0 ? title + " · 暂记" : title)
+                    .font(.system(size: 12)).foregroundStyle(MarketPalette.muted)
+                    .lineLimit(1).minimumScaleFactor(0.75)
+                Text(amount(total.net, known: total.recordedCount > 0))
                     .font(.system(size: 20, weight: .semibold)).monospacedDigit()
                     .foregroundStyle(color(total.net)).lineLimit(1).minimumScaleFactor(0.5)
             }
@@ -140,7 +142,7 @@ struct ProfitCalendarView: View {
                 .background(tint.opacity(0.13), in: Circle())
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.system(size: 11)).foregroundStyle(MarketPalette.muted).lineLimit(1)
-                Text(monthly.settledCount > 0 ? "\(count) 天" : "—")
+                Text(monthly.recordedCount > 0 ? "\(count) 天" : "—")
                     .font(.system(size: 15, weight: .medium)).monospacedDigit()
             }
         }.frame(maxWidth: .infinity)
@@ -201,7 +203,7 @@ struct ProfitCalendarView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Image(systemName: "chart.bar.fill").foregroundStyle(purple)
-                    Text("月度统计").font(.system(size: 16, weight: .semibold))
+                    Text(monthly.provisional > 0 ? "月度统计 · 含暂记" : "月度统计").font(.system(size: 16, weight: .semibold))
                 }
                 Divider()
                 statRow("本月盈利", monthly.profit)
@@ -216,7 +218,7 @@ struct ProfitCalendarView: View {
         HStack {
             Text(title).font(.system(size: 14))
             Spacer()
-            Text(amount(value, known: monthly.settledCount > 0))
+            Text(amount(value, known: monthly.recordedCount > 0))
                 .font(.system(size: 17, weight: .semibold)).monospacedDigit().foregroundStyle(color(value))
         }
     }
@@ -228,10 +230,12 @@ struct ProfitCalendarView: View {
             } else if activeResponse != nil && rows.isEmpty {
                 Text("暂无已记录交易日")
             }
-            if monthly.provisional > 0 {
-                Text("本月 \(monthly.provisional) 天未结算，不计入汇总")
+            if annual.provisional > 0 {
+                Text("含暂记：本月 \(monthly.provisional) 天，本年 \(annual.provisional) 天")
+                    .foregroundStyle(Color.orange)
+                Text("紫点为暂记，尚未与正式结算单核对")
             }
-            Text("仅汇总已记录的结算数据 · 期货盯市扣费口径")
+            Text("仅汇总已记录日期 · 期货盯市扣费口径")
             Text("不含完整期权权益变化 · — 表示未记录")
         }.font(.system(size: 11)).foregroundStyle(MarketPalette.muted).multilineTextAlignment(.center)
     }

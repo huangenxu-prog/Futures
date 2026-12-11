@@ -61,8 +61,8 @@
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "; Owner 2026-12-11 approved exact supplied Futures English artwork, resized to opaque RGB 1024x1024 only.",
     "App/Models/FinancialCalendar.swift": " Owner-approved 2026-12-11 financial calendar only; isolated read-only client, existing home more menu entry, suspend hidden home subscriptions; compilation and device acceptance pending.",
     "App/Views/FinancialCalendarView.swift": " Owner-approved 2026-12-11 financial calendar only; isolated read-only client, existing home more menu entry, suspend hidden home subscriptions; compilation and device acceptance pending. Owner requires left-edge right-swipe return on calendar; native pop first, scoped fallback only; no global gesture changes. UI regression test added, execution pending. Owner-approved profit calendar mockup 2026-12-11: daily profit entry, private read-only calendar, shared scoped edge return, no order logic changes. Build/device and server endpoint pending.",
-    "App/Models/ProfitCalendar.swift": " Owner-approved profit calendar mockup 2026-12-11: daily profit entry, private read-only calendar, shared scoped edge return, no order logic changes. Build/device and server endpoint pending.",
-    "App/Views/ProfitCalendarView.swift": " Owner-approved profit calendar mockup 2026-12-11: daily profit entry, private read-only calendar, shared scoped edge return, no order logic changes. Build/device and server endpoint pending."
+    "App/Models/ProfitCalendar.swift": " Owner-approved profit calendar mockup 2026-12-11: daily profit entry, private read-only calendar, shared scoped edge return, no order logic changes. Build/device and server endpoint pending. Recorded totals include provisional snapshot values, explicitly labeled; official settlement precedence unchanged.",
+    "App/Views/ProfitCalendarView.swift": " Owner-approved profit calendar mockup 2026-12-11: daily profit entry, private read-only calendar, shared scoped edge return, no order logic changes. Build/device and server endpoint pending. Recorded totals include provisional snapshot values, explicitly labeled; official settlement precedence unchanged."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "369bfab835a6f9c04ed99184ba19a15d52792dd4",
@@ -128,7 +128,7 @@
     "App/Models/TermStructureHistory.swift": "c906eeada8dd39a431410c37d12d55cb196783af",
     "App/Models/FinancialCalendar.swift": "764fee8808ec0da649fa9eb85f9688a6efaa162d",
     "App/Views/FinancialCalendarView.swift": "faa2de69a9dfb80ccbbce2b5337c1cb15995b29e",
-    "App/Models/ProfitCalendar.swift": "edf08e71aef9addfc2e6c34e191927399af78bc2",
-    "App/Views/ProfitCalendarView.swift": "90619016f9c303c3809aaedfa30a24f81f0a1a4c"
+    "App/Models/ProfitCalendar.swift": "64590fe5dcd9d2fb656a8d44019f28de4b8ba6d4",
+    "App/Views/ProfitCalendarView.swift": "73f736bf17bcb063189a5e6ad0284f0c7a3b62cf"
   }
 }

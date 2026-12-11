@@ -7,6 +7,11 @@ on:
       - 'App/Models/MarketDataService.swift'
       - 'App/Models/TradeQuotePolicy.swift'
       - 'App/Models/TradeWireV1.swift'
+      - 'App/Models/ProfitCalendar.swift'
+      - 'App/Views/ProfitCalendarView.swift'
+      - 'App/Models/FinancialCalendar.swift'
+      - 'App/Views/FinancialCalendarView.swift'
+      - 'scripts/ProfitCalendarSelfTest.swift'
       - 'scripts/TradeWireV1SelfTest.swift'
       - 'App/Models/PineBacktestSignals.swift'
       - 'App/Views/StrategyBacktestView.swift'
@@ -37,6 +42,8 @@ jobs:
           /tmp/trade-quote-policy-test
           swiftc App/Models/TradeWireV1.swift scripts/TradeWireV1SelfTest.swift -o /tmp/trade-wire-v1-test
           /tmp/trade-wire-v1-test
+          swiftc App/Models/ProfitCalendar.swift scripts/ProfitCalendarSelfTest.swift -o /tmp/profit-calendar-test
+          /tmp/profit-calendar-test
           swiftc App/ThirdParty/LDSSE/*.swift App/Models/SSELineBuffer.swift scripts/SSELineBufferSelfTest.swift -o /tmp/sse-line-test
           /tmp/sse-line-test
           swiftc App/Models/MarketBar.swift App/Models/KlineStartupMerge.swift scripts/KlineStartupMergeSelfTest.swift -o /tmp/kline-startup-merge-test

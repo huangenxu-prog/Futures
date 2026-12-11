@@ -32,16 +32,17 @@ struct ProfitCalendarTotals {
     let flat: Int
     let provisional: Int
     var net: Int64 { profit + loss }
-    var settledCount: Int { wins + losses + flat }
+    var recordedCount: Int { wins + losses + flat }
+    var settledCount: Int { recordedCount - provisional }
 
     init(_ records: [ProfitCalendarResponse.Day]) {
-        let final = records.filter(\.settled)
-        profit = final.reduce(0) { $0 + max(0, $1.net_cents) }
-        loss = final.reduce(0) { $0 + min(0, $1.net_cents) }
-        wins = final.filter { $0.net_cents > 0 }.count
-        losses = final.filter { $0.net_cents < 0 }.count
-        flat = final.filter { $0.net_cents == 0 }.count
-        provisional = records.count - final.count
+        // This is the recorded snapshot total, not a broker settlement statement.
+        profit = records.reduce(0) { $0 + max(0, $1.net_cents) }
+        loss = records.reduce(0) { $0 + min(0, $1.net_cents) }
+        wins = records.filter { $0.net_cents > 0 }.count
+        losses = records.filter { $0.net_cents < 0 }.count
+        flat = records.filter { $0.net_cents == 0 }.count
+        provisional = records.filter { !$0.settled }.count
     }
 
     static func amount(_ cents: Int64) -> String {
