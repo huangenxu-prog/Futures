@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from wscn_calendar import TZ, fetch_day
+from official_calendar import HOLIDAY_URL, fetch_holidays, holiday_status, merge_reports, parse_holidays
 
 LOG = logging.getLogger("qihui.calendar")
 HISTORY = 30
@@ -50,6 +51,10 @@ def initialize(path):
             fetched_at INTEGER,
             attempted_at INTEGER NOT NULL,
             error TEXT
+        )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS holiday_snapshot (
+            id INTEGER PRIMARY KEY CHECK (id=1), dates TEXT, fetched_at INTEGER,
+            attempted_at INTEGER NOT NULL, error TEXT
         )""")
 
 def record_success(path, day, rows, now):
@@ -129,12 +134,55 @@ def read_range(path, start, end, category, reference=None, now=None):
             events.extend(e for e in json.loads(row["events"]) if e["category"] == category)
         coverage.append({"date": key, "status": status,
                          "fetched_at": row["fetched_at"] if row else None})
+    if category == "industry":
+        events = merge_reports(events, start, end)
     # Repeated upstream IDs must not duplicate rows in a range.
     events = list({e["id"]: e for e in events}.values())
     events.sort(key=lambda e: (e["date"], e["time"] is None, e["time"] or "", e["id"]))
     return {"version": 1, "timezone": "Asia/Shanghai", "source": "wscn",
             "category": category, "start": start.isoformat(), "end": end.isoformat(),
             "coverage": coverage, "events": events}
+
+def refresh_holiday(path, fetch=fetch_holidays, now=None):
+    now = int(time.time()) if now is None else now
+    with closing(connect(path)) as db:
+        old = db.execute("SELECT * FROM holiday_snapshot WHERE id=1").fetchone()
+    interval = 300 if old and old["error"] else 21600
+    if old and now-old["attempted_at"] < interval:
+        return "skipped"
+    try:
+        rows = parse_holidays(fetch())
+    except Exception as exc:
+        LOG.warning("holiday refresh failed: %s", type(exc).__name__)
+        with closing(connect(path)) as db, db:
+            db.execute("""INSERT INTO holiday_snapshot(id, attempted_at, error)
+                VALUES (1, ?, 'upstream_unavailable')
+                ON CONFLICT(id) DO UPDATE SET attempted_at=excluded.attempted_at,
+                error=excluded.error""", (now,))
+        return "failed"
+    with closing(connect(path)) as db, db:
+        db.execute("""INSERT INTO holiday_snapshot(id, dates, fetched_at, attempted_at)
+            VALUES (1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET dates=excluded.dates,
+            fetched_at=excluded.fetched_at, attempted_at=excluded.attempted_at,error=NULL""",
+            (json.dumps(rows), now, now))
+    return "updated"
+
+def read_holidays(path, start, end, now=None):
+    if end < start or (end-start).days > 30:
+        raise ValueError("range must contain 1–31 days")
+    now = int(time.time()) if now is None else now
+    with closing(connect(path)) as db:
+        snapshot = db.execute("SELECT * FROM holiday_snapshot WHERE id=1").fetchone()
+    values = json.loads(snapshot["dates"]) if snapshot and snapshot["dates"] else []
+    fetched = snapshot["fetched_at"] if snapshot else None
+    status = "unavailable" if fetched is None else (
+        "stale" if snapshot["error"] or now-fetched >= 21600 else "fresh")
+    return {"version": 1, "timezone": "Asia/Shanghai", "source": "tqsdk",
+            "source_url": HOLIDAY_URL, "coverage": status, "fetched_at": fetched,
+            "start": start.isoformat(), "end": end.isoformat(),
+            "scope": "domestic_daytime_only",
+            "days": [{"date": day.isoformat(), "status": holiday_status(day, values),
+                      "night_session": None} for day in days(start, end)]}
 
 def handler_for(path):
     class Handler(BaseHTTPRequestHandler):
@@ -156,6 +204,20 @@ def handler_for(path):
                     self.reply(200, {"ok": True, "cached_days": count})
                 except sqlite3.Error:
                     self.reply(503, {"ok": False, "error": "cache_unavailable"})
+                return
+            if url.path == "/v1/calendar/holidays":
+                try:
+                    query = parse_qs(url.query, strict_parsing=True, max_num_fields=2)
+                    if set(query) != {"start", "end"} or any(len(v)!=1 for v in query.values()):
+                        raise ValueError("provide start and end once")
+                    start, end = (date.fromisoformat(query[k][0]) for k in ("start", "end"))
+                    result = read_holidays(path, start, end)
+                except ValueError as exc:
+                    self.reply(400, {"error": str(exc)})
+                except (sqlite3.Error, TypeError, KeyError):
+                    self.reply(503, {"error": "cache_unavailable"})
+                else:
+                    self.reply(200, result)
                 return
             if url.path != "/v1/calendar/events":
                 self.reply(404, {"error": "not_found"})
@@ -189,8 +251,9 @@ def main():
     initialize(args.db)
     if args.command == "refresh":
         counts = refresh(args.db)
+        counts["holidays"] = refresh_holiday(args.db)
         print(json.dumps(counts))
-        return 1 if counts["failed"] else 0
+        return 1 if counts["failed"] or counts["holidays"] == "failed" else 0
     with ThreadingHTTPServer(("127.0.0.1", args.port), handler_for(args.db)) as http:
         http.serve_forever()
     return 0
