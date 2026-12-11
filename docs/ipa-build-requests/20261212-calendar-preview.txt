@@ -1,0 +1,2 @@
+Authorized preview IPA requested by user. Source baseline fdbd6b55eb3f27a7485305b0647e440cde4b3d71
+Calendar preview only; no merge to main, no production changes. Official settlement reconciliation and device acceptance remain pending.

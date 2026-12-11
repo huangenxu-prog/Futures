@@ -6,6 +6,7 @@ on:
     branches: [rebuild/pinets-pilot]
     paths:
       - 'docs/ipa-build-requests/20261209-live-performance.txt'
+      - 'docs/ipa-build-requests/20261212-calendar-preview.txt'
   workflow_dispatch:
     inputs:
       acceptance_gateway:
@@ -20,7 +21,7 @@ concurrency:
 
 jobs:
   build-unsigned-ipa:
-    if: github.ref == 'refs/heads/rebuild/pinets-pilot' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Request authorized 2026-12-09 live performance IPA'))
+    if: github.ref == 'refs/heads/rebuild/pinets-pilot' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.event.head_commit.message == 'Request authorized 2026-12-09 live performance IPA' || github.event.head_commit.message == 'Request authorized calendar preview IPA')))
     runs-on: macos-26
     steps:
       - name: Checkout
