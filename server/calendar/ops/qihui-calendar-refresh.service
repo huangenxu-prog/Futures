@@ -1,0 +1,17 @@
+[Unit]
+Description=Refresh Qihui financial calendar cache
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+User=qihui-calendar
+StateDirectory=qihui-calendar
+WorkingDirectory=/opt/qihui-calendar
+ExecStart=/usr/bin/python3 /opt/qihui-calendar/calendar_service.py refresh
+TimeoutStartSec=600
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes

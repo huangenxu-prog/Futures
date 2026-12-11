@@ -1,0 +1,20 @@
+[Unit]
+Description=Qihui independent read-only financial calendar
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+User=qihui-calendar
+StateDirectory=qihui-calendar
+WorkingDirectory=/opt/qihui-calendar
+ExecStart=/usr/bin/python3 /opt/qihui-calendar/calendar_service.py serve --port 8774
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

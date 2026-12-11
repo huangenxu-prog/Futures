@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh Qihui calendar every five minutes
+
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=5min
+Unit=qihui-calendar-refresh.service
+
+[Install]
+WantedBy=timers.target
