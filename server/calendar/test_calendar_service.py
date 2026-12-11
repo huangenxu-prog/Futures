@@ -24,7 +24,8 @@ class ServiceTests(unittest.TestCase):
 
     def event(self, day=None, category="economic", id="wscn:1", time="15:00"):
         return {"id": id, "date": (day or self.day).isoformat(),
-                "category": category, "time": time, "actual": "0"}
+                "category": category, "time": time, "actual": "0",
+                "title": "测试指标", "source_type": "FD"}
 
     def read(self, end=None, category="economic", now=None):
         return read_range(self.db, self.day, end or self.day, category,
@@ -54,7 +55,8 @@ class ServiceTests(unittest.TestCase):
         result = self.read(end=self.day+timedelta(days=1))
         self.assertEqual(len(result["events"]), 1)
         self.assertEqual([x["status"] for x in result["coverage"]], ["fresh", "unavailable"])
-        self.assertEqual(self.read(category="industry")["events"][0]["id"], "wscn:2")
+        self.assertEqual({r["id"] for r in self.read(category="industry")["events"]},
+                         {"wscn:2", "usda:2026-12-10"})
 
     def test_refresh_bounded_and_cached(self):
         calls = []
