@@ -321,7 +321,7 @@ def order_records(orders):
 
 
 def snapshot(account, positions, orders=None, fills=None, *, cached_orders=None):
-    fields = ("balance", "available", "margin", "float_profit", "close_profit", "commission", "market_value", "risk_ratio", "frozen_margin", "frozen_commission", "premium")
+    fields = ("balance", "available", "margin", "float_profit", "position_profit", "close_profit", "commission", "market_value", "risk_ratio", "frozen_margin", "frozen_commission", "premium")
     data = {field: number(getattr(account, field, None)) for field in fields}
     if data["balance"] is None or data["available"] is None:
         return None

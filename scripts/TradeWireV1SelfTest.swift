@@ -37,6 +37,24 @@ import Foundation
         precondition(data.working_orders[0].stateText == "服务端状态")
         precondition(data.working_orders[0].filled_quantity == 1) // never infer from raw quantity and remaining
         precondition(data.working_orders[0].feedback_text == "服务端回报")
+        // Mark-to-market display must never substitute open-cost floating P&L.
+        precondition(data.displayPositionProfit == nil && data.displayDailyProfit == nil)
+        var pnl = snapshot
+        pnl["account"] = ["balance":1000,"risk_text":"--","close_profit":100.0,
+                          "position_profit":-20.0,"float_profit":250.0,"commission":3.3]
+        let pnlData = try decode(["snapshot":pnl]).snapshot!
+        precondition(pnlData.displayPositionProfit == -20)
+        precondition(abs(pnlData.displayDailyProfit! - 76.7) < 0.00001)
+        pnl["account"] = ["balance":1000,"risk_text":"--","close_profit":100.0,"commission":3.3]
+        let missing = try decode(["snapshot":pnl]).snapshot!
+        precondition(missing.displayPositionProfit == nil && missing.displayDailyProfit == nil)
+        pnl["positions"] = []
+        let flat = try decode(["snapshot":pnl]).snapshot!
+        precondition(flat.displayPositionProfit == 0)
+        precondition(abs(flat.displayDailyProfit! - 96.7) < 0.00001)
+        pnl["snapshot_ready"] = false
+        let stale = try decode(["snapshot":pnl]).snapshot!
+        precondition(stale.displayPositionProfit == nil && stale.displayDailyProfit == nil)
         snapshot["protocol_version"] = 2
         let newer = try decode(["snapshot":snapshot])
         precondition(newer.snapshot?.supportsV1 == false)

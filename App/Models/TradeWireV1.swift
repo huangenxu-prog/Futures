@@ -8,6 +8,7 @@ struct CloudSnapshot: Decodable {
         let margin: Double?
         let float_profit: Double?
         let close_profit: Double?
+        let position_profit: Double?
         let commission, market_value, risk_ratio, frozen_margin, frozen_commission, premium: Double?
         let risk_text: String
     }
@@ -77,6 +78,22 @@ struct CloudSnapshot: Decodable {
     let fill_total: Int?
     let held_symbols: [String]
     let positions: [Position]
+
+    // Display only: the SDK's mark-to-market holding P&L is distinct
+    // from open-cost float_profit. Legacy snapshots can establish zero
+    // only when the authoritative position list is empty.
+    var displayPositionProfit: Double? {
+        guard snapshot_ready else { return nil }
+        if let p = account.position_profit, p.isFinite { return p }
+        return positions.isEmpty ? 0 : nil
+    }
+    var displayDailyProfit: Double? {
+        guard let holding = displayPositionProfit,
+              let closed = account.close_profit, closed.isFinite,
+              let fee = account.commission, fee.isFinite else { return nil }
+        let total = closed + holding - fee
+        return total.isFinite ? total : nil
+    }
     let orders: [Order]?
     let fills: [Fill]?
     let simulation_orders: Bool?

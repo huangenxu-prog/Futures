@@ -1000,29 +1000,44 @@ struct TradingCenterView: View {
         }
     }
     private var accountHeader: some View {
-        HStack(spacing: 5) {
-            accountMetric("权益", money(session.snapshot?.account.balance, suffix: false))
-            Rectangle().fill(MarketPalette.divider).frame(width: 1, height: 25)
-            accountMetric("可用", money(session.snapshot?.account.available, suffix: false))
-            Rectangle().fill(MarketPalette.divider).frame(width: 1, height: 25)
-            accountMetric("风险度", usage)
-            Rectangle().fill(MarketPalette.divider).frame(width: 1, height: 25)
-            accountMetric("手续费", money(session.snapshot?.account.commission, suffix: false))
+        VStack(spacing: 9) {
+            HStack(spacing: 5) {
+                accountMetric("权益", money(session.snapshot?.account.balance, suffix: false))
+                Rectangle().fill(MarketPalette.divider).frame(width: 1, height: 25)
+                accountMetric("可用", money(session.snapshot?.account.available, suffix: false))
+                Rectangle().fill(MarketPalette.divider).frame(width: 1, height: 25)
+                accountProfitMetric("当日盈亏", session.snapshot?.displayDailyProfit)
+            }
+            Rectangle().fill(MarketPalette.divider).frame(height: 1)
+                .padding(.horizontal, 8)
+            HStack(spacing: 5) {
+                accountMetric("风险度", usage)
+                Rectangle().fill(MarketPalette.divider).frame(width: 1, height: 25)
+                accountMetric("手续费", money(session.snapshot?.account.commission, suffix: false))
+                Rectangle().fill(MarketPalette.divider).frame(width: 1, height: 25)
+                accountProfitMetric("持仓盈亏", session.snapshot?.displayPositionProfit)
+            }
         }
         .padding(.horizontal, 8).padding(.vertical, 12)
         .background(MarketPalette.raised, in: RoundedRectangle(cornerRadius: 12))
         .contentShape(Rectangle())
         .onTapGesture { showAccount = true }
-        .accessibilityHint("查看账户明细")
+        .accessibilityHint("查看账户明细；当日盈亏为期货逐日盯市扣费口径，不含期权权利金和市值变化")
         .accessibilityIdentifier("trade.account.summary")
     }
-    private func accountMetric(_ label: String, _ value: String) -> some View {
+    private func accountMetric(_ label: String, _ value: String, color: Color = MarketPalette.ink) -> some View {
         VStack(spacing: 5) {
             Text(label).font(.system(size: 11)).foregroundStyle(MarketPalette.muted)
             Text(value).font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(MarketPalette.ink).monospacedDigit()
+                .foregroundStyle(color).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.55)
         }.frame(maxWidth: .infinity)
+    }
+    private func accountProfitMetric(_ label: String, _ value: Double?) -> some View {
+        let amount = value.flatMap { $0.isFinite ? $0 : nil }
+        let text = (amount.map { $0 > 0 ? "+" : "" } ?? "") + money(amount, suffix: false)
+        let color = amount.map { $0 > 0 ? MarketPalette.up : ($0 < 0 ? MarketPalette.down : MarketPalette.ink) } ?? MarketPalette.ink
+        return accountMetric(label, text, color: color)
     }
     private var usage: String { session.snapshot?.account.risk_text ?? "--" }
     private var priceModeKey: String {
