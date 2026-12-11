@@ -60,7 +60,7 @@
     "App/Views/ContractListView.swift": "; Owner-approved final immersive interaction, header tools, read-only intraday overview, reserved navigation, held separators and native child navigation. No market or order execution changes. CI and device pending.",
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "; Owner 2026-12-11 approved exact supplied Futures English artwork, resized to opaque RGB 1024x1024 only.",
     "App/Models/FinancialCalendar.swift": " Owner-approved 2026-12-11 financial calendar only; isolated read-only client, existing home more menu entry, suspend hidden home subscriptions; compilation and device acceptance pending.",
-    "App/Views/FinancialCalendarView.swift": " Owner-approved 2026-12-11 financial calendar only; isolated read-only client, existing home more menu entry, suspend hidden home subscriptions; compilation and device acceptance pending."
+    "App/Views/FinancialCalendarView.swift": " Owner-approved 2026-12-11 financial calendar only; isolated read-only client, existing home more menu entry, suspend hidden home subscriptions; compilation and device acceptance pending. Owner requires left-edge right-swipe return on calendar; native pop first, scoped fallback only; no global gesture changes. UI regression test added, execution pending."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "369bfab835a6f9c04ed99184ba19a15d52792dd4",
@@ -125,6 +125,6 @@
     "App/Models/TradeWireV1.swift": "f0b1ffb4e4b782e0aca4b7ccf79d9445eed95204",
     "App/Models/TermStructureHistory.swift": "c906eeada8dd39a431410c37d12d55cb196783af",
     "App/Models/FinancialCalendar.swift": "764fee8808ec0da649fa9eb85f9688a6efaa162d",
-    "App/Views/FinancialCalendarView.swift": "6eaa8e6a97d76db0fa659a4032baead46d2cbebd"
+    "App/Views/FinancialCalendarView.swift": "eed944210f230ce2226534ade79d0c2f91b4cd02"
   }
 }
