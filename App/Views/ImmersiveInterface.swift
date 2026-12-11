@@ -328,12 +328,14 @@ struct ImmersiveHomeMoreMenu: View {
     let openTrade: () -> Void
     let openSettings: () -> Void
     let openRanking: () -> Void
+    var openCalendar: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 0) {
             actionRow("交易", icon: "arrow.left.arrow.right", action: openTrade)
             actionRow("设置", icon: "gearshape", action: openSettings)
             actionRow("行情排行", icon: "chart.bar", action: openRanking)
+            actionRow("财经日历", icon: "calendar", action: openCalendar)
             Divider().padding(.horizontal, 16)
             ForEach(["默认", "涨幅", "成交量", "日增仓"], id: \.self) { option in
                 ImmersiveMenuSelectionRow(title: option, selected: sortBy == option) {

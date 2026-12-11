@@ -163,6 +163,7 @@ struct LightMarketView: View {
     @AppStorage("qihui.change.basis.v1") private var changeBasis = "settlement"
     @State private var showingStrategyCenter = false
     @State private var showingTradingCenter = false
+    @State private var showingCalendar = false
     @State private var selectedCategory = "全部"
     @State private var sortBy = "默认"
     @State private var homeMorePresented = false
@@ -188,7 +189,7 @@ struct LightMarketView: View {
     }
 
     private var homeVisible: Bool {
-        detailSelection == nil && !showingTradingCenter && !showingStrategyCenter
+        detailSelection == nil && !showingTradingCenter && !showingStrategyCenter && !showingCalendar
     }
 
     private var favoriteWarmKey: String {
@@ -468,6 +469,9 @@ struct LightMarketView: View {
                     }, openRanking: {
                         homeMorePresented = false
                         selectImmersiveScope(.rankings)
+                    }, openCalendar: {
+                        homeMorePresented = false
+                        showingCalendar = true
                     })
                     .padding(.leading, 16)
                     .padding(.top, 52)
@@ -530,6 +534,9 @@ struct LightMarketView: View {
             .navigationDestination(isPresented: $showingTradingCenter) {
                 TradingCenterView(favoriteIDs: favorites.ids, mainCodes: mergedMainCodes)
                     .environment(\.qihuiInPageStack, true)
+            }
+            .navigationDestination(isPresented: $showingCalendar) {
+                FinancialCalendarView()
             }
             .navigationDestination(isPresented: $showingStrategyCenter) {
                 QihuiSettingsView(instruments: catalog, favoriteIDs: favorites.ids, mainCodes: mergedMainCodes)
