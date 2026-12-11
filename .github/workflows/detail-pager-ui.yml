@@ -42,6 +42,10 @@ jobs:
               echo "::error::Detail pager regression failed: $method"
             fi
           done
+          if ! xcodebuild test-without-building "${args[@]}" '-only-testing:DetailPagerUITests/FinancialCalendarUITests/testCalendarEdgeReturnOnAllTabs' -resultBundlePath 'testCalendarEdgeReturnOnAllTabs.xcresult'; then
+            failed+=(testCalendarEdgeReturnOnAllTabs)
+            echo '::error::Financial calendar edge return regression failed'
+          fi
           if (( ${#failed[@]} )); then
             printf 'Failed detail pager tests: %s\n' "${failed[*]}"
             exit 1
