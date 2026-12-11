@@ -586,6 +586,26 @@ private final class CloudTradeSession: ObservableObject {
         }
         if !stored { error = "退出成功，但本机安全存储清理失败，请检查交易设置" }
     }
+    // Read-only, on demand. Does not change login, snapshot or order state.
+    func profitCalendar(year: Int) async throws -> ProfitCalendarResponse {
+        guard signedIn, let endpoint, let token,
+              var parts = URLComponents(url: endpoint.appendingPathComponent("v1/trade/profit-calendar"), resolvingAgainstBaseURL: false) else {
+            throw CloudTradeError.expired
+        }
+        let currentGeneration = generation
+        parts.queryItems = [URLQueryItem(name: "year", value: String(year))]
+        guard let url = parts.url else { throw CloudTradeError.invalidURL }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        request.setValue(accessKey, forHTTPHeaderField: "X-Qihui-Access")
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        let (data, response) = try await http.data(for: request)
+        guard signedIn, generation == currentGeneration, !Task.isCancelled else { throw CancellationError() }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw CloudTradeError.unavailable }
+        let result = try JSONDecoder().decode(ProfitCalendarResponse.self, from: data)
+        guard result.isValid(for: year) else { throw CloudTradeError.incompatible }
+        return result
+    }
+
     private func request(base: URL, action: TradeRoute, key: String, token: String?, body: [String:String]?) async throws -> CloudReply {
         var req = URLRequest(url: base.appendingPathComponent("v1/trade").appendingPathComponent(action.rawValue))
         req.httpMethod = action.isRead ? "GET" : "POST"
@@ -688,6 +708,7 @@ struct TradingCenterView: View {
     @State private var quoteStamp: TradeQuotePolicy.Stamp?
     @State private var quoteFromSSE = false
     @State private var showAccount = false
+    @State private var showProfitCalendar = false
     @State private var openedInitial = false
     var favoriteIDs: [String] = []
     var mainCodes: [String:String] = [:]
@@ -745,6 +766,9 @@ struct TradingCenterView: View {
                         choose(c); selectingOptionChain = false
                     }.environment(\.qihuiInPageStack, true)
                 }
+            }
+            .navigationDestination(isPresented: $showProfitCalendar) {
+                ProfitCalendarView(loadYear: { year in try await session.profitCalendar(year: year) })
             }
             .navigationDestination(isPresented: $showHoldingChart) {
                 if let chartProduct, let chartQuote {
@@ -1003,26 +1027,35 @@ struct TradingCenterView: View {
         VStack(spacing: 9) {
             HStack(spacing: 5) {
                 accountMetric("权益", money(session.snapshot?.account.balance, suffix: false))
+                    .contentShape(Rectangle()).onTapGesture { showAccount = true }
                 Rectangle().fill(MarketPalette.divider).frame(width: 1, height: 25)
                 accountMetric("可用", money(session.snapshot?.account.available, suffix: false))
+                    .contentShape(Rectangle()).onTapGesture { showAccount = true }
                 Rectangle().fill(MarketPalette.divider).frame(width: 1, height: 25)
-                accountProfitMetric("当日盈亏", session.snapshot?.displayDailyProfit)
+                Button { showProfitCalendar = true } label: {
+                    accountProfitMetric("当日盈亏", session.snapshot?.displayDailyProfit)
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .accessibilityLabel("当日盈亏")
+                    .accessibilityHint("打开盈亏日历")
             }
             Rectangle().fill(MarketPalette.divider).frame(height: 1)
                 .padding(.horizontal, 8)
             HStack(spacing: 5) {
                 accountMetric("风险度", usage)
+                    .contentShape(Rectangle()).onTapGesture { showAccount = true }
                 Rectangle().fill(MarketPalette.divider).frame(width: 1, height: 25)
                 accountMetric("手续费", money(session.snapshot?.account.commission, suffix: false))
+                    .contentShape(Rectangle()).onTapGesture { showAccount = true }
                 Rectangle().fill(MarketPalette.divider).frame(width: 1, height: 25)
                 accountProfitMetric("持仓盈亏", session.snapshot?.displayPositionProfit)
+                    .contentShape(Rectangle()).onTapGesture { showAccount = true }
             }
         }
         .padding(.horizontal, 8).padding(.vertical, 12)
         .background(MarketPalette.raised, in: RoundedRectangle(cornerRadius: 12))
         .contentShape(Rectangle())
-        .onTapGesture { showAccount = true }
-        .accessibilityHint("查看账户明细；当日盈亏为期货逐日盯市扣费口径，不含期权权利金和市值变化")
+        .accessibilityHint("当日盈亏为期货逐日盯市扣费口径，不含期权权利金和市值变化")
         .accessibilityIdentifier("trade.account.summary")
     }
     private func accountMetric(_ label: String, _ value: String, color: Color = MarketPalette.ink) -> some View {

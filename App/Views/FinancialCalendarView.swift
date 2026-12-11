@@ -389,7 +389,7 @@ struct FinancialCalendarView: View {
 // Page-local fallback for NavigationStack's hidden navigation bar. Native
 // interactive pop has priority whenever available. Do not change any shared
 // navigation recognizer's delegate or enabled state.
-private struct CalendarEdgeReturn: UIViewControllerRepresentable {
+struct CalendarEdgeReturn: UIViewControllerRepresentable {
     let onReturn: () -> Void
 
     func makeUIViewController(context: Context) -> Controller {
