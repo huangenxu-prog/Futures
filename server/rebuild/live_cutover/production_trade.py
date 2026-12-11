@@ -76,11 +76,23 @@ def equal(a, b):
     return hmac.compare_digest(a.encode(), b.encode())
 
 
-def create_app(access, ledger_path, *, audit_path=None):
+def create_app(access, ledger_path, *, audit_path=None, profit_capture=False):
     if not isinstance(access, str) or len(access) < 32 or not access.isascii():
         raise ValueError("private trade access required")
     if sdk.TRADE_MODE != "live":
         raise ValueError("live only")
+
+    def read_profit_snapshot():
+        with sdk.LOCK:
+            s = sdk.SESSION
+            if s is None or s.closing or s.stop.is_set() or sdk.MAINTENANCE.is_set():
+                return None
+            scope = s.ledger_namespace()
+        data = s.read()
+        with sdk.LOCK:
+            if s is not sdk.SESSION or s.closing or s.stop.is_set():
+                return None
+        return scope, data
 
     @asynccontextmanager
     async def lifespan(app):
@@ -93,10 +105,22 @@ def create_app(access, ledger_path, *, audit_path=None):
         sdk.ORDER_LEDGER = sdk.OrderIntentLedger(ledger_path)
         if audit_path is not None:
             sdk.configure_audit(str(audit_path))
+        capture_stop = threading.Event()
+        capture_thread = None
+        if profit_capture:
+            from server.profit.snapshot_capture import run_capture
+            profit_path = Path(ledger_path).resolve().parent / "daily-profit.sqlite3"
+            capture_thread = threading.Thread(target=run_capture,
+                args=(capture_stop,profit_path,read_profit_snapshot),
+                name="qihui-profit-capture",daemon=True)
+            capture_thread.start()
         try:
             yield
         finally:
+            capture_stop.set()
             sdk.MAINTENANCE.set()
+            if capture_thread is not None:
+                await asyncio.to_thread(capture_thread.join, 5)
             sdk.audit("maintenance_started")
             while not await asyncio.to_thread(sdk.drain_session):
                 sdk.audit("maintenance_drain_pending")
@@ -452,4 +476,4 @@ def app_factory():
     if not path.is_file():
         raise RuntimeError("live intent ledger is missing")
     return create_app(os.environ["QIHUI_TRADE_ACCESS_KEY"], path,
-                      audit_path=path.parent/"live-trade-audit.jsonl")
+                      audit_path=path.parent/"live-trade-audit.jsonl", profit_capture=True)
