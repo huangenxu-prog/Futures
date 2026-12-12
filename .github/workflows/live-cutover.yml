@@ -1,7 +1,7 @@
 name: Galaxy live trade contract
 on:
   push:
-    branches: [rebuild/pinets-pilot]
+    branches: [rebuild/pinets-pilot, rebuild/ipad-adaptive]
     paths:
       - 'server/rebuild/live_cutover/**'
       - 'server/rebuild/test_live_cutover.py'

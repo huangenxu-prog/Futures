@@ -293,10 +293,20 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
         assert new.status_code==200,new.text
         newauth=dict(headers,Authorization="Bearer "+new.json()["token"])
         assert confirm(old_draft).status_code==401
+        old_response=c.get(base+"snapshot",headers=auth)
+        assert old_response.status_code==401
+        assert old_response.headers["X-Qihui-Session-Reason"]=="session_replaced"
+        assert old_response.json()["detail"]=="session_replaced"
+        assert c.get(base+"stream/snapshot",headers=auth).headers["X-Qihui-Session-Reason"]=="session_replaced"
+        assert c.post(base+"logout",headers=auth,json={}).status_code==401
+        assert c.get(base+"snapshot",headers=newauth).status_code==200
+        unknown=c.get(base+"snapshot",headers=dict(headers,Authorization="Bearer unknown"))
+        assert unknown.status_code==401 and "X-Qihui-Session-Reason" not in unknown.headers
         assert confirm(old_draft,newauth).status_code==409
         switched=c.post(base+"login",headers=headers,json=dict(creds,broker_account="fixture-2",broker_password="fixture-pass-2"))
         assert switched.status_code==200,switched.text
-        assert c.get(base+"snapshot",headers=newauth).status_code==401
+        different=c.get(base+"snapshot",headers=newauth)
+        assert different.status_code==401 and "X-Qihui-Session-Reason" not in different.headers
         assert c.get(route,headers=newauth).status_code==401
         secondauth=dict(headers,Authorization="Bearer "+switched.json()["token"])
         assert c.get(base+"snapshot",headers=secondauth).status_code==200
@@ -692,6 +702,46 @@ def test_native_trade_sse_wire_and_update_delivery(monkeypatch,tmp_path):
     for kind in ("snapshot","ticket","orders"):
         for reason in ("rotation","logout"):
             asyncio.run(invalidate_during_read(kind,reason))
+
+    # A genuine login rotation must send the typed terminal event to every
+    # already-open old stream, rather than just closing it like a network loss.
+    s.worker=NS(is_alive=lambda:True)
+    s.matches=lambda *args:True
+    s.ready=threading.Event(); s.ready.set()
+    s.drafts={}
+    monkeypatch.setattr(sdk,"AUTO_RECOVERY_PAUSED",threading.Event())
+    async def replaced_stream(kind):
+        s.token="fixture-token-"+kind
+        old_headers=dict(headers,Authorization="Bearer "+s.token)
+        frames=[]
+        rotated=False
+        async def wrapped(scope,receive,send):
+            async def observe(message):
+                nonlocal rotated
+                await send(message)
+                if message["type"]=="http.response.body":
+                    for line in message.get("body",b"").splitlines():
+                        if line.startswith(b"data:"):
+                            frames.append(json.loads(line[5:]))
+                    if frames and not rotated:
+                        rotated=True
+                        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url="http://test") as login_client:
+                            result=await login_client.post("/v1/trade/login",headers=headers,json={
+                                "username":"fixture","password":"fixture","broker_account":"fixture","broker_password":"fixture","mode":"live"})
+                            assert result.status_code==200,result.text
+                            assert result.json()["token"] != old_headers["Authorization"].split(" ",1)[1]
+            await app(scope,receive,observe)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=wrapped),base_url="http://test") as client:
+            path="/v1/trade/stream/"+kind
+            fields=dict(symbol="DCE.m2701",price_mode="opponent",limit_price="",quantity="1",
+                        holding_side="",change_basis="settlement")
+            call=client.post(path,headers=old_headers,json=fields) if kind=="ticket" else client.get(path,headers=old_headers)
+            response=await asyncio.wait_for(call,timeout=5)
+            assert response.status_code==200
+            assert len(frames)==2 and frames[-1]=={"session_error":"session_replaced"}
+            assert not s.subscribers
+    for kind in ("snapshot","orders","ticket"):
+        asyncio.run(replaced_stream(kind))
 
 
 def test_audit_queue_flushes_on_close(tmp_path):

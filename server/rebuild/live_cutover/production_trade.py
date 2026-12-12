@@ -6,6 +6,8 @@ the old BaseHTTPRequestHandler is never started by this entrypoint.
 """
 import asyncio
 import hmac
+import hashlib
+from collections import OrderedDict
 import os
 import queue
 import secrets
@@ -130,6 +132,30 @@ def create_app(access, ledger_path, *, audit_path=None, profit_capture=False):
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     transition = threading.Lock()  # session lifecycle only; never held by trade commands
+    # Only fingerprints of replaced credentials; no device binding or database.
+    # Access is serialized by sdk.LOCK/IDLE. Retain at most 64 for 24 hours.
+    replaced_tokens = OrderedDict()
+
+    def token_fingerprint(bearer):
+        return hashlib.sha256(bearer.encode()).digest()
+
+    def prune_replaced():
+        now = time.monotonic()
+        while replaced_tokens and (len(replaced_tokens) > 64 or next(iter(replaced_tokens.values())) <= now):
+            replaced_tokens.popitem(last=False)
+
+    def remember_replaced(token):
+        if token:
+            replaced_tokens[token_fingerprint("Bearer " + token)] = time.monotonic() + 86400
+            prune_replaced()
+
+    def was_replaced(bearer):
+        prune_replaced()
+        return token_fingerprint(bearer) in replaced_tokens
+
+    def replacement_event(bearer):
+        # Called under the admission lock; this contains no account data.
+        return {"session_error": "session_replaced"} if was_replaced(bearer) else None
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
@@ -152,6 +178,8 @@ def create_app(access, ledger_path, *, audit_path=None, profit_capture=False):
         # All callers hold the SDK admission lock.
         s = sdk.SESSION
         if s is None or s.stop.is_set() or getattr(s,"closing",False) or not equal(bearer, "Bearer "+s.token):
+            if was_replaced(bearer):
+                raise HTTPException(401, "session_replaced", headers={"X-Qihui-Session-Reason": "session_replaced"})
             raise HTTPException(401)
         return s
 
@@ -184,6 +212,8 @@ def create_app(access, ledger_path, *, audit_path=None, profit_capture=False):
                 if sdk.MAINTENANCE.is_set() or s is not sdk.SESSION or s.stop.is_set() or s.closing:
                     raise HTTPException(503)
                 data = current(s)
+                if reuse:
+                    remember_replaced(s.token)
                 s.token = secrets.token_urlsafe(32)
                 s.drafts.clear()
                 s.notify_updates()
@@ -299,21 +329,33 @@ def create_app(access, ledger_path, *, audit_path=None, profit_capture=False):
             while True:
                 event.clear()
                 with sdk.LOCK:
-                    if (session is not sdk.SESSION or session.stop.is_set() or getattr(session,"closing",False)
-                            or not equal(authorization,"Bearer "+session.token)):
-                        return
+                    invalid = (session is not sdk.SESSION or session.stop.is_set() or getattr(session,"closing",False)
+                               or not equal(authorization,"Bearer "+session.token))
+                    terminal = replacement_event(authorization) if invalid else None
+                if invalid:
+                    if terminal is not None:
+                        yield ServerSentEvent(data=terminal)
+                    return
                 try:
                     payload=await asyncio.to_thread(read)
                 except HTTPException as exc:
                     if exc.status_code in (401,403,503):
+                        with sdk.LOCK:
+                            terminal = replacement_event(authorization)
+                        if terminal is not None:
+                            yield ServerSentEvent(data=terminal)
                         return
                     raise
                 # Reading on the worker can suspend across logout or token
                 # rotation. Revalidate before publishing any resulting frame.
                 with sdk.LOCK:
-                    if (session is not sdk.SESSION or session.stop.is_set() or getattr(session,"closing",False)
-                            or not equal(authorization,"Bearer "+session.token)):
-                        return
+                    invalid = (session is not sdk.SESSION or session.stop.is_set() or getattr(session,"closing",False)
+                               or not equal(authorization,"Bearer "+session.token))
+                    terminal = replacement_event(authorization) if invalid else None
+                if invalid:
+                    if terminal is not None:
+                        yield ServerSentEvent(data=terminal)
+                    return
                 # Timestamp ages are diagnostics, not changes in broker data.
                 comparable=payload
                 if snapshot:
