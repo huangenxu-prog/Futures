@@ -1201,6 +1201,7 @@ struct PeriodOrderView: View {
 }
 
 private struct DetailMarketOverview: View {
+    @Environment(\.dismiss) private var dismiss
     let symbol: String
     let name: String
     let exchange: String
@@ -1324,6 +1325,7 @@ private struct DetailMarketOverview: View {
         }.navigationTitle(name + month + " · 行情概览")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.visible, for: .navigationBar)
+            .background(CalendarEdgeReturn { dismiss() })
             .task(id: scene) {
                 guard scene == .active else { return }
                 while !Task.isCancelled {
