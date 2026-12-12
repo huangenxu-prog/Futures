@@ -2182,6 +2182,13 @@ struct TradeConnectionSettingsView: View {
         QihuiPageStack {
             Form { TradeConnectionFields() }
                 .navigationTitle("交易设置").navigationBarTitleDisplayMode(.inline)
+                .background {
+                    // iPad already receives the scoped fallback from QihuiPageStack.
+                    // Reuse it only for this failing pushed phone destination.
+                    if inPageStack && UIDevice.current.userInterfaceIdiom == .phone {
+                        CalendarEdgeReturn { dismiss() }
+                    }
+                }
                 .toolbar {
                     if !inPageStack { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
                 }
