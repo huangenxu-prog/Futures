@@ -908,8 +908,18 @@ struct TradingCenterView: View {
                 Text(message).font(.caption).foregroundStyle(.red)
                     .multilineTextAlignment(.center)
             }
-            Button("交易设置") { showConnectionSettings = true }
+            if UIDevice.current.userInterfaceIdiom == .phone {
+                // Use SwiftUI’s native link for the pushed phone settings page.
+                NavigationLink {
+                    TradeConnectionSettingsView().environment(\.qihuiInPageStack, true)
+                } label: {
+                    Text("交易设置")
+                }
                 .buttonStyle(.bordered).disabled(session.busy)
+            } else {
+                Button("交易设置") { showConnectionSettings = true }
+                    .buttonStyle(.bordered).disabled(session.busy)
+            }
             Text("首次配置或更换账户，请进入交易设置。")
                 .font(.caption).foregroundStyle(MarketPalette.muted)
         }
@@ -2182,13 +2192,6 @@ struct TradeConnectionSettingsView: View {
         QihuiPageStack {
             Form { TradeConnectionFields() }
                 .navigationTitle("交易设置").navigationBarTitleDisplayMode(.inline)
-                .background {
-                    // iPad already receives the scoped fallback from QihuiPageStack.
-                    // Reuse it only for this failing pushed phone destination.
-                    if inPageStack && UIDevice.current.userInterfaceIdiom == .phone {
-                        CalendarEdgeReturn { dismiss() }
-                    }
-                }
                 .toolbar {
                     if !inPageStack { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
                 }
