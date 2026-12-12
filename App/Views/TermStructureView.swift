@@ -121,6 +121,9 @@ struct TermStructureView: View {
             .background(MarketPalette.background)
             .navigationTitle(pageTitle + (destination == .combined ? "" : destination == .ranking ? " · 龙虎榜" : " · 期限结构"))
             .navigationBarTitleDisplayMode(.inline)
+            .background {
+                if inPageStack { CalendarEdgeReturn { dismiss() } }
+            }
             .toolbar {
                 if !inPageStack {
                     ToolbarItem(placement: .cancellationAction) {

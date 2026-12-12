@@ -340,9 +340,12 @@ final class DetailPagerUITests: XCTestCase {
         assertEdgePopEnabled()
         // The real rendered range must change as well as the page surviving.
         // Cover ordinary two-finger zoom before selecting any drawing tool.
+        let chartSurface = element("vela.chart.surface")
+        XCTAssertTrue(chartSurface.waitForExistence(timeout: 10) && chartSurface.isHittable)
         for scale: CGFloat in [2.0, 0.5, 2.0, 0.5] {
             let before = try visibleMinutes()
-            viewport.pinch(withScale: scale, velocity: scale < 1 ? -1 : 1)
+            // Exercise the plot itself, not the enclosing pager/header.
+            chartSurface.pinch(withScale: scale, velocity: scale < 1 ? -1 : 1)
             XCTAssertTrue(title.exists && title.isHittable, "Chart pinch must not navigate back")
             XCTAssertFalse(row.isHittable, "Market list must not be exposed by chart pinch")
             let changed = NSPredicate { _, _ in

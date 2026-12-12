@@ -386,9 +386,9 @@ struct FinancialCalendarView: View {
 }
 
 
-// Page-local fallback for NavigationStack's hidden navigation bar. Native
-// interactive pop has priority whenever available. Do not change any shared
-// navigation recognizer's delegate or enabled state.
+// Page-local edge fallback for pushed calendar and analysis pages.
+// Native edge pop retains priority. Never change shared navigation delegates
+// or enabled states; only the visible destination owns this recognizer.
 struct CalendarEdgeReturn: UIViewControllerRepresentable {
     let onReturn: () -> Void
 
@@ -418,25 +418,32 @@ struct CalendarEdgeReturn: UIViewControllerRepresentable {
             view.isUserInteractionEnabled = false
         }
 
+        private var visible = false
+
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
+            visible = true
             attach()
+            // SwiftUI can finish mounting the representable after appearance.
+            DispatchQueue.main.async { [weak self] in self?.attach() }
+        }
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            if visible { attach() }
         }
 
         override func viewWillDisappear(_ animated: Bool) {
+            visible = false
             detach()
             super.viewWillDisappear(animated)
         }
 
         private func attach() {
-            guard edge == nil, let nav = navigationController,
+            guard visible, edge == nil, view.window != nil,
+                  let nav = navigationController,
                   let top = nav.topViewController, nav.viewControllers.count > 1,
-                  let host = top.viewIfLoaded else { return }
-            var ancestor = parent
-            while let current = ancestor, current !== top {
-                ancestor = current.parent
-            }
-            guard ancestor === top else { return }
+                  let host = top.viewIfLoaded, view.isDescendant(of: host) else { return }
 
             let gesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handle(_:)))
             gesture.edges = .left
@@ -445,9 +452,8 @@ struct CalendarEdgeReturn: UIViewControllerRepresentable {
             if let native = nav.interactivePopGestureRecognizer {
                 gesture.require(toFail: native)
             }
-            if #available(iOS 26.0, *), let native = nav.interactiveContentPopGestureRecognizer {
-                gesture.require(toFail: native)
-            }
+            // Do not wait for full-content or scroll pans: a valid edge
+            // swipe must win over those, while interior pans remain untouched.
             host.addGestureRecognizer(gesture)
             owner = top
             navigation = nav
@@ -476,6 +482,17 @@ struct CalendarEdgeReturn: UIViewControllerRepresentable {
             guard canReturn, let pan = gestureRecognizer as? UIScreenEdgePanGestureRecognizer else { return false }
             let velocity = pan.velocity(in: pan.view)
             return velocity.x > abs(velocity.y)
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            guard gestureRecognizer === edge, let nav = navigation, let host = owner?.viewIfLoaded,
+                  other !== nav.interactivePopGestureRecognizer,
+                  other is UIPanGestureRecognizer, let otherView = other.view else { return false }
+            if #available(iOS 26.0, *), other === nav.interactiveContentPopGestureRecognizer {
+                return true
+            }
+            return otherView === host || otherView.isDescendant(of: host)
         }
 
         @objc private func handle(_ gesture: UIScreenEdgePanGestureRecognizer) {
