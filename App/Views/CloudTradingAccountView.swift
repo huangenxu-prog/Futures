@@ -152,35 +152,19 @@ private final class CloudTradeSession: ObservableObject {
         snapshot = data; signedIn = true
         error = nil
     }
-    func recover(address: String, manual: Bool = false) async {
-        if manual { allowManualLogin() }
-        guard !manualLogout, !busy, !signedIn, !recovering, !loginRejected else { return }
-        guard var record = manual ? TradeKeychain.settings(address) : TradeKeychain.saved(address),
-              record.complete, manual || !record.manuallyLoggedOut else { return }
+    // Only an explicit login button may establish a new broker session.
+    func recover(address: String) async {
+        allowManualLogin()
+        guard !busy, !signedIn, !recovering else { return }
+        var record = TradeKeychain.settings(address)
+        guard record.complete else { return }
         recovering = true
         defer { recovering = false }
         record.manuallyLoggedOut = false
-        if manual && !TradeKeychain.remember(record, address: address) {
+        guard TradeKeychain.remember(record, address: address) else {
             error = CloudTradeError.storage.localizedDescription; return
         }
         await login(address: address, record: record)
-    }
-    func recoverAutomatically(address: String) async {
-        var retry = TradeReconnectBackoff()
-        while !Task.isCancelled && !signedIn && !manualLogout && !loginRejected {
-            guard let record = TradeKeychain.saved(address),
-                  record.complete, !record.manuallyLoggedOut, validEndpoint(address) != nil else { return }
-            // Expiry may be observed while a previous request is still unwinding.
-            // Keep this recovery task alive until it can acquire the login slot.
-            if busy || recovering {
-                do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
-                continue
-            }
-            retry.begin()
-            await recover(address: address)
-            guard !Task.isCancelled, !signedIn, !manualLogout, !loginRejected else { return }
-            do { try await Task.sleep(for: .seconds(retry.failureDelay())) } catch { return }
-        }
     }
     @Published private(set) var actionMessage: String?
     private var mutating = false
@@ -467,6 +451,7 @@ private final class CloudTradeSession: ObservableObject {
         snapshotStreamRun = nil
         token = nil; endpoint = nil; accessKey = ""
         snapshot = nil; latencyMS = nil; signedIn = false
+        manualLogout = true
         error = "交易会话已失效，请重新登录。网关密钥已保留。"
     }
     func followSnapshots() async {
@@ -511,9 +496,9 @@ private final class CloudTradeSession: ObservableObject {
                     expireSession()
                     return
                 }
-                snapshot = nil; latencyMS = nil
-                self.error = error.localizedDescription
-                do { try await Task.sleep(for: .seconds(retry.failureDelay())) } catch { return }
+                expireSession()
+                self.error = "交易连接已断开，请手动重新登录。"
+                return
             }
         }
     }
@@ -600,6 +585,10 @@ private final class CloudTradeSession: ObservableObject {
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         let (data, response) = try await http.data(for: request)
         guard signedIn, generation == currentGeneration, !Task.isCancelled else { throw CancellationError() }
+        if (response as? HTTPURLResponse)?.statusCode == 401 {
+            expireSession()
+            throw CloudTradeError.expired
+        }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw CloudTradeError.unavailable }
         let result = try JSONDecoder().decode(ProfitCalendarResponse.self, from: data)
         guard result.isValid(for: year) else { throw CloudTradeError.incompatible }
@@ -869,18 +858,16 @@ struct TradingCenterView: View {
             }
             .navigationDestination(isPresented: $showConnectionSettings) { TradeConnectionSettingsView().environment(\.qihuiInPageStack,true) }
             .task(id: "\(address)-\(scenePhase)-\(session.signedIn)-\(!session.signedIn && showConnectionSettings)") {
-                guard scenePhase == .active, !feedbackLayoutProbe else { return }
-                if session.signedIn { await session.followSnapshots() }
-                else if !showConnectionSettings { await connectDefault() }
+                guard scenePhase == .active, !feedbackLayoutProbe, session.signedIn else { return }
+                await session.followSnapshots()
             }
         }.tint(MarketPalette.accent)
     }
-    private func connectDefault(manual: Bool = false) async {
+    private func connectDefault() async {
         if address == "https://8.153.96.190" || address == "https://8.153.96.190/" {
             address = "https://43.143.5.184"
         }
-        if manual { await session.recover(address: address, manual: true) }
-        else { await session.recoverAutomatically(address: address) }
+        await session.recover(address: address)
     }
     private var loginPanel: some View {
         VStack(spacing: 16) {
@@ -891,7 +878,7 @@ struct TradingCenterView: View {
                 ProgressView()
             } else {
                 Button("重新连接") {
-                    Task { await connectDefault(manual: true) }
+                    Task { await connectDefault() }
                 }
                 .buttonStyle(.borderedProminent)
             }

@@ -30,9 +30,11 @@ for retired in ('shouldPoll(', 'reconcileSoon(', 'mutationRefreshTask', 'lastPol
     assert retired not in view and retired not in policy, retired
 # Static regressions: asynchronous result ownership and recovery gates.
 # These complement compilation, not a simulated device network test.
-recovery = view.split("func recoverAutomatically(address:",1)[1].split("@Published",1)[0]
-assert "if busy || recovering {" in recovery and "continue" in recovery
-assert "guard !busy, !recovering" not in recovery
+assert "recoverAutomatically" not in view
+assert view.count("await session.recover(address: address)") == 1
+assert view.count("await connectDefault()") == 1
+assert "guard scenePhase == .active, !feedbackLayoutProbe, session.signedIn else { return }" in view
+assert "交易连接已断开，请手动重新登录。" in view
 assert "signedIn && snapshotUsable && snapshot?.order_submission_enabled" in view
 for method, next_method in (("func confirm(_ draft:", "func submitOpen("),
                             ("func cancel(_ id:", "private let http:")):
