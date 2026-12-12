@@ -1,4 +1,25 @@
 import SwiftUI
+import UIKit
+
+private struct QihuiLayoutKey: EnvironmentKey {
+    static let defaultValue: QihuiLayoutProfile = .phonePortrait
+}
+extension EnvironmentValues {
+    var qihuiLayout: QihuiLayoutProfile {
+        get { self[QihuiLayoutKey.self] }
+        set { self[QihuiLayoutKey.self] = newValue }
+    }
+}
+private struct QihuiLayoutRoot: ViewModifier {
+    @State private var viewport = CGSize.zero
+    func body(content: Content) -> some View {
+        content
+            .environment(\.qihuiLayout, QihuiLayoutProfile.resolve(
+                isPad: UIDevice.current.userInterfaceIdiom == .pad,
+                width: viewport.width, height: viewport.height))
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { viewport = $0 }
+    }
+}
 
 @main
 struct QihuiappApp: App {
@@ -22,12 +43,12 @@ struct QihuiappApp: App {
             if ProcessInfo.processInfo.arguments.contains("-qihui-chart-replay") {
                 ChartReplayView()
             } else if ProcessInfo.processInfo.arguments.contains("-detail-pager-ui-test") {
-                DetailPagerFixture()
+                DetailPagerFixture().modifier(QihuiLayoutRoot())
             } else {
-                ContentView()
+                ContentView().modifier(QihuiLayoutRoot())
             }
             #else
-            ContentView()
+            ContentView().modifier(QihuiLayoutRoot())
             #endif
         }
     }
