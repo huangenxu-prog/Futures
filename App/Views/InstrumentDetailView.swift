@@ -5,6 +5,7 @@ import Combine
 import Charts
 
 struct InstrumentDetailView: View {
+    @Environment(\.qihuiLayout) private var layout
     private var backgroundStyle = MarketBackgroundStyle()
     let instrument: FuturesInstrument
     let selectedContract: MarketDataService.ContractQuote?
@@ -35,7 +36,7 @@ struct InstrumentDetailView: View {
                     suppressSystemPop: !showDetailDestination,
                     revision: .init(period: period, identities: contracts.mapValues(\.identity), catalog: catalog,
                                     phase: phase, immersive: immersive, themeRevision: themeRevision, colorScheme: colorScheme,
-                                    covered: showDetailDestination)) { item, active, turnPage in
+                                    covered: showDetailDestination, layout: layout)) { item, active, turnPage in
             AnyView(InstrumentDetailPage(instrument: item,
                 selectedContract: item.id == instrument.id ? selectedContract : nil,
                 period: $period, isActive: active, networkActive: active && !showDetailDestination,
@@ -50,11 +51,12 @@ struct InstrumentDetailView: View {
                 .environment(\.mainContracts, contracts)
                 .environment(\.futuresCatalog, catalog)
                 .environment(\.scenePhase, phase)
+                .environment(\.qihuiLayout, layout)
                 .environmentObject(favorites))
         }
         .id(instrument.id)
-        .padding(.top, immersive ? -8 : 0)
-        .ignoresSafeArea(.container, edges: immersive ? .bottom : [])
+        .padding(.top, immersive ? layout.detailTop : 0)
+        .ignoresSafeArea(.container, edges: immersive && layout.detailExtendsBottom ? .bottom : [])
         .background((immersive ? ImmersivePalette.chart : (ThemePalette.storedMode == "light" ? backgroundStyle.raised : backgroundStyle.surface)).ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(isPresented: $showDetailDestination) {
@@ -242,6 +244,7 @@ private struct DetailPager: UIViewControllerRepresentable {
         let themeRevision: Int
         let colorScheme: ColorScheme
         let covered: Bool
+        let layout: QihuiLayoutProfile
     }
     let pages: [FuturesInstrument]
     let initial: FuturesInstrument
@@ -398,6 +401,7 @@ private struct DetailPager: UIViewControllerRepresentable {
 }
 
 private struct InstrumentDetailPage: View {
+    @Environment(\.qihuiLayout) private var layout
     private var backgroundStyle = MarketBackgroundStyle()
     @Environment(\.mainContracts) private var contracts
     @EnvironmentObject private var favorites: Favorites
@@ -525,17 +529,9 @@ private struct InstrumentDetailPage: View {
                 }
                 .frame(maxHeight: .infinity)
                 .overlay(alignment: .bottomTrailing) {
-                    if immersive {
-                        // Overlay only its intrinsic touch targets; keep the
-                        // price scale and remaining chart gesture area free.
-                        DetailActionCapsule(settings: $idleIndicatorSettings,
-                            contractReady: immersiveControls.contractReady,
-                            openIndicatorSettings: {
-                                if !rawBars.isEmpty && displayedKey == chartKey { showChartIndicatorSettings = true }
-                                else { showNoChartIndicators = true }
-                            },
-                            openOptions: openOptions, openTrade: openTrade)
-                        .padding(.trailing, 48)
+                    if immersive && !layout.isLandscape {
+                        detailActions
+                            .padding(.trailing, 48)
                         // The chart extends below the home indicator; only the
                         // interactive capsule stays above the system gesture strip.
                         .padding(.bottom, 36)
@@ -792,6 +788,16 @@ private struct InstrumentDetailPage: View {
         }
     }
 
+    private var detailActions: some View {
+        DetailActionCapsule(settings: $idleIndicatorSettings,
+            contractReady: immersiveControls.contractReady,
+            openIndicatorSettings: {
+                if !rawBars.isEmpty && displayedKey == chartKey { showChartIndicatorSettings = true }
+                else { showNoChartIndicators = true }
+            },
+            openOptions: openOptions, openTrade: openTrade)
+    }
+
     private var immersiveHeader: some View {
         // Single header tools entry, independent of quote ticks.
         HStack(spacing: 4) {
@@ -835,6 +841,7 @@ private struct InstrumentDetailPage: View {
                     .lineLimit(1).minimumScaleFactor(0.65)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if layout.isLandscape { detailActions }
             VelaDrawingPopover(immersive: true, chooseDrawing: chooseHeaderDrawing,
                 confirmClear: { confirmHeaderClear = true }, controls: immersiveControls,
                 drawingEnabled: !rawBars.isEmpty && displayedKey == chartKey)
@@ -842,7 +849,7 @@ private struct InstrumentDetailPage: View {
                 .immersiveGlass()
         }
         .buttonStyle(.plain)
-        .frame(height: 46)
+        .frame(height: layout.detailHeaderHeight)
         .padding(.horizontal, 12)
         // Container identifiers propagate to child controls on iOS 26.
         // Preserve the individual button identifiers.

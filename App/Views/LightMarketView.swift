@@ -113,6 +113,7 @@ private enum HomeMarketPalette {
     }
 }
 struct LightMarketView: View {
+    @Environment(\.qihuiLayout) private var layout
     @Binding var quoteProducts: [String]
     init(quoteProducts: Binding<[String]> = .constant([])) {
         _quoteProducts = quoteProducts
@@ -735,26 +736,26 @@ struct LightMarketView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 5) {
                     Text(item.name + (q.map { " " + $0.month } ?? ""))
-                        .font(.system(size: 16, weight: .regular)).foregroundStyle(ImmersivePalette.ink)
+                        .font(.system(size: 16 * layout.scale, weight: .regular)).foregroundStyle(ImmersivePalette.ink)
                         .lineLimit(1).minimumScaleFactor(0.75)
                     if isMain { Text("主力").font(.system(size: 11)).foregroundStyle(MarketPalette.countdown) }
                 }
                 Text(label + " · " + ImmersivePalette.exchangeName(item.exchange))
-                    .font(.system(size: 13, weight: .regular)).foregroundStyle(ImmersivePalette.muted)
+                    .font(.system(size: 13 * layout.scale, weight: .regular)).foregroundStyle(ImmersivePalette.muted)
                     .lineLimit(1).minimumScaleFactor(0.75)
             }
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 4) {
                 Text(dataValue(0, q))
-                    .font(.system(size: 17, weight: .regular)).foregroundStyle(movement)
+                    .font(.system(size: 17 * layout.scale, weight: .regular)).foregroundStyle(movement)
                 HStack(spacing: 7) {
                     Text(changeLabel)
                     Text(q?.changePercent(basis: changeBasis) ?? "--")
-                }.font(.system(size: 13, weight: .regular)).foregroundStyle(movement)
+                }.font(.system(size: 13 * layout.scale, weight: .regular)).foregroundStyle(movement)
             }
             .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
         }
-            .frame(height: 62)
+            .frame(height: 62 * layout.scale)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

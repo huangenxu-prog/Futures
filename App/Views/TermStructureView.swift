@@ -96,6 +96,7 @@ struct TermStructureView: View {
         guard let v, v.isFinite else { return "--" }
         return (signed && v > 0 ? "+" : "") + v.formatted(.number.precision(.fractionLength(0...2)))
     }
+    @Environment(\.qihuiLayout) private var layout
     var body: some View {
         QihuiPageStack {
             GeometryReader { geo in
@@ -111,7 +112,7 @@ struct TermStructureView: View {
                         .padding(.horizontal, 8)
                     }
                     if selectedTab == 0 {
-                        structureContent(columnWidth: max(55, (geo.size.width - 84) / 5))
+                        structureContent(columnWidth: max(55, (geo.size.width - 84) / 5), chartHeight: layout.termChartHeight(available: geo.size.height))
                     } else {
                         ContractRankingView(symbol: symbol)
                     }
@@ -165,7 +166,7 @@ struct TermStructureView: View {
             }
         }.buttonStyle(.plain).padding(.horizontal, 8)
     }
-    private func structureContent(columnWidth: CGFloat) -> some View {
+    private func structureContent(columnWidth: CGFloat, chartHeight: CGFloat) -> some View {
         let data = rows
         let base = data.first(where: { $0.id == symbol })
         return VStack(spacing: 8) {
@@ -181,9 +182,9 @@ struct TermStructureView: View {
             if !data.contains(where: { $0.price != nil }) {
                 Text(loading ? "正在获取行情" : "暂无有效价格，等待行情更新")
                     .font(.caption).foregroundStyle(MarketPalette.muted)
-                    .frame(maxWidth:.infinity).frame(height:190)
+                    .frame(maxWidth:.infinity).frame(height: chartHeight)
             } else {
-                chart(data).frame(height: 190).padding(.horizontal, 8)
+                chart(data).frame(height: chartHeight).padding(.horizontal, 8)
             }
             structureTable(data, base: base, col: columnWidth)
         }
