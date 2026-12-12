@@ -68,12 +68,27 @@ final class AdaptiveLayoutUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-detail-pager-ui-test", "-test-immersive"]
         app.launch()
-        func edgeReturn(_ page: XCUIElement, to parent: XCUIElement) {
-            XCTAssertTrue(page.waitForExistence(timeout: 10) && page.isHittable)
-            let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.55))
-            origin.press(forDuration: 0.08, thenDragTo: origin.withOffset(CGVector(dx: 150, dy: 0)))
-            XCTAssertTrue(page.waitForNonExistence(timeout: 10))
-            XCTAssertTrue(parent.waitForExistence(timeout: 10) && parent.isHittable)
+        continueAfterFailure = false
+        func edgeReturn(_ page: XCUIElement, to parent: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+            XCTAssertTrue(page.waitForExistence(timeout: 10) && page.isHittable, "Destination must be foreground", file: file, line: line)
+            // Match the established calendar/detail physical edge-swipe tests.
+            // Native interactive pop measures travel relative to screen width;
+            // a fixed 150pt drag can cancel on wider screens.
+            RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+            let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.5))
+            origin.press(forDuration: 0.02, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+            let returned = page.waitForNonExistence(timeout: 10)
+            if !returned {
+                capture(app, "Edge return did not dismiss destination")
+                let hierarchy = XCTAttachment(string: app.debugDescription)
+                hierarchy.name = "Edge return hierarchy"
+                hierarchy.lifetime = .keepAlways
+                add(hierarchy)
+                print("EDGE_RETURN_FAILED orientation=\(device.orientation.rawValue) frame=\(app.frame) page=\(page.identifier)")
+            }
+            XCTAssertTrue(returned, "Physical edge swipe did not dismiss destination", file: file, line: line)
+            XCTAssertTrue(parent.waitForExistence(timeout: 10) && parent.isHittable, "Parent must be foreground after swipe", file: file, line: line)
         }
         let more = app.buttons["更多"]
         XCTAssertTrue(more.waitForExistence(timeout: 8))
