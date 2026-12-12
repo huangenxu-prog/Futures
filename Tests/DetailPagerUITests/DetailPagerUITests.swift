@@ -612,8 +612,10 @@ final class DetailPagerUITests: XCTestCase {
         let changedQuote = NSPredicate { _, _ in marketRow.label != initialQuote }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: changedQuote, object: nil)], timeout: 5), .completed,
                        "Fixture must actually publish changing quotes")
-        for option in ["涨幅", "成交量", "日增仓", "默认"] {
-            more.tap()
+        let scope = app.buttons["切换行情列表"]
+        for option in ["涨幅", "成交量", "日增仓", "自选"] {
+            scope.tap()
+            XCTAssertFalse(app.buttons["默认"].exists)
             let target = app.buttons[option]
             XCTAssertTrue(target.waitForExistence(timeout: 5))
             XCTAssertTrue(target.isHittable)
@@ -627,7 +629,7 @@ final class DetailPagerUITests: XCTestCase {
             target.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).tap()
             XCTAssertTrue(target.waitForNonExistence(timeout: 5))
             XCTAssertFalse(app.buttons["detail.toolbar.back"].exists)
-            more.tap()
+            scope.tap()
             XCTAssertTrue(target.waitForExistence(timeout: 5))
             XCTAssertTrue(target.isSelected, "Selected sort must persist when the menu is reopened")
             // The selected row must also respond immediately at its leading edge.
@@ -637,13 +639,29 @@ final class DetailPagerUITests: XCTestCase {
         more.tap()
         let panel = element("home.more.panel")
         XCTAssertTrue(panel.waitForExistence(timeout: 5))
+        for entry in ["交易", "设置", "财经日历"] {
+            XCTAssertTrue(app.buttons[entry].isHittable)
+        }
+        for entry in ["行情排行", "默认", "涨幅", "成交量", "日增仓"] {
+            XCTAssertFalse(app.buttons[entry].exists, "Global menu must not contain list controls")
+        }
         point(0.93, 0.75).tap()
         XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
         XCTAssertFalse(app.buttons["detail.toolbar.back"].exists, "Outside dismissal must not open a market row")
-        more.tap()
+        scope.tap()
         app.buttons["行情排行"].tap()
-        XCTAssertTrue(more.waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["行情排行"].exists || app.buttons["切换行情列表"].label.contains("行情排行"))
+        XCTAssertTrue(scope.waitForExistence(timeout: 8))
+        XCTAssertEqual(scope.value as? String, "行情排行")
+        scope.tap()
+        app.buttons["成交量"].tap()
+        scope.tap()
+        XCTAssertTrue(app.buttons["成交量"].isSelected)
+        app.buttons["自选"].tap()
+        XCTAssertEqual(scope.value as? String, "自选")
+        scope.tap()
+        XCTAssertTrue(app.buttons["自选"].isSelected)
+        XCTAssertFalse(app.buttons["成交量"].isSelected)
+        app.buttons["自选"].tap()
     }
 
     func testHomeEntriesAndImmediateSheet() {

@@ -247,7 +247,7 @@ struct LightMarketView: View {
         if scope != .favorites, selectedCategory != "全部" {
             base = base.filter { $0.exchange == exchangeCode(for: selectedCategory) }
         }
-        let order = scope == .rankings ? "涨幅" : sortBy
+        let order = scope == .rankings && (!immersive || sortBy == "默认") ? "涨幅" : sortBy
         if order != "默认" {
             base.sort { lhs, rhs in
                 let left: Double?
@@ -457,19 +457,13 @@ struct LightMarketView: View {
                         .contentShape(Rectangle())
                         .onTapGesture { homeMorePresented = false }
                         .accessibilityHidden(true)
-                    ImmersiveHomeMoreMenu(sortBy: sortBy, chooseSort: { option in
-                        sortBy = option
-                        homeMorePresented = false
-                    }, openTrade: {
+                    ImmersiveHomeMoreMenu(openTrade: {
                         homeMorePresented = false
                         IndicatorKeyboard.dismiss()
                         showingTradingCenter = true
                     }, openSettings: {
                         homeMorePresented = false
                         showingStrategyCenter = true
-                    }, openRanking: {
-                        homeMorePresented = false
-                        selectImmersiveScope(.rankings)
                     }, openCalendar: {
                         homeMorePresented = false
                         showingCalendar = true
@@ -491,13 +485,25 @@ struct LightMarketView: View {
                         .onTapGesture { homeScopePresented = false }
                         .accessibilityHidden(true)
                     VStack(spacing: 0) {
-                        ImmersiveMenuSelectionRow(title: "自选", selected: scope == .favorites) {
+                        ImmersiveMenuSelectionRow(title: "自选", selected: scope == .favorites && sortBy == "默认", rowHeight: scopeMenuRowHeight) {
                             homeScopePresented = false
                             selectImmersiveScope(.favorites)
                         }
-                        ImmersiveMenuSelectionRow(title: "全部商品", selected: scope == .catalog) {
+                        ImmersiveMenuSelectionRow(title: "全部商品", selected: scope == .catalog && sortBy == "默认", rowHeight: scopeMenuRowHeight) {
                             homeScopePresented = false
                             selectImmersiveScope(.catalog)
+                        }
+                        Divider().padding(.horizontal, 16)
+                        ImmersiveMenuSelectionRow(title: "行情排行", selected: scope == .rankings && sortBy == "默认", rowHeight: scopeMenuRowHeight) {
+                            homeScopePresented = false
+                            selectImmersiveScope(.rankings)
+                        }
+                        ForEach(["涨幅", "成交量", "日增仓"], id: \.self) { option in
+                            ImmersiveMenuSelectionRow(title: option, selected: sortBy == option, rowHeight: scopeMenuRowHeight) {
+                                sortBy = option
+                                editing = false
+                                homeScopePresented = false
+                            }
                         }
                     }
                     .padding(.vertical, 8)
@@ -572,6 +578,8 @@ struct LightMarketView: View {
             quoteProducts = products
         }
     }
+
+    private var scopeMenuRowHeight: CGFloat { layout == .phoneLandscape ? 36 : 48 }
 
     private func selectImmersiveScope(_ option: Scope) {
         scope = option

@@ -305,6 +305,7 @@ struct ImmersiveIndicatorMenu: View {
 struct ImmersiveMenuSelectionRow: View {
     let title: String
     let selected: Bool
+    var rowHeight: CGFloat = 48
     let action: () -> Void
 
     var body: some View {
@@ -314,7 +315,7 @@ struct ImmersiveMenuSelectionRow: View {
                 .foregroundStyle(selected ? Color.blue : ImmersivePalette.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16)
-                .frame(minHeight: 48)
+                .frame(minHeight: rowHeight)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -323,25 +324,15 @@ struct ImmersiveMenuSelectionRow: View {
 }
 
 struct ImmersiveHomeMoreMenu: View {
-    let sortBy: String
-    let chooseSort: (String) -> Void
     let openTrade: () -> Void
     let openSettings: () -> Void
-    let openRanking: () -> Void
     var openCalendar: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 0) {
             actionRow("交易", icon: "arrow.left.arrow.right", action: openTrade)
             actionRow("设置", icon: "gearshape", action: openSettings)
-            actionRow("行情排行", icon: "chart.bar", action: openRanking)
             actionRow("财经日历", icon: "calendar", action: openCalendar)
-            Divider().padding(.horizontal, 16)
-            ForEach(["默认", "涨幅", "成交量", "日增仓"], id: \.self) { option in
-                ImmersiveMenuSelectionRow(title: option, selected: sortBy == option) {
-                    chooseSort(option)
-                }
-            }
         }
         .padding(.vertical, 8)
         .frame(width: 245)
