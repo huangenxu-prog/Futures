@@ -1,0 +1,5 @@
+source=f257e9c07ba62022693e65291a04eaa3559a65c4
+status=device-preview-not-final-acceptance
+User requested native device testing rather than modifying Vela pinch.
+Compile-only 48989767993 passed; iPad layout job passed; iPhone layout job failed viewport accessibility probe; full UI regression 48989767930 not completed at request.
+No App source changes, no deployment or merge. Verify pinch, overview return and four layouts on devices before final acceptance.

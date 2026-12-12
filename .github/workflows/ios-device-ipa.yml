@@ -3,10 +3,11 @@ name: iOS Device IPA
 on:
   # Exact operator-authorized one-shot request, not ordinary source pushes.
   push:
-    branches: [rebuild/pinets-pilot]
+    branches: [rebuild/pinets-pilot, rebuild/ipad-adaptive]
     paths:
       - 'docs/ipa-build-requests/20261209-live-performance.txt'
       - 'docs/ipa-build-requests/20261212-calendar-preview.txt'
+      - 'docs/ipa-build-requests/20261212-universal-device-preview.txt'
   workflow_dispatch:
     inputs:
       acceptance_gateway:
@@ -21,11 +22,20 @@ concurrency:
 
 jobs:
   build-unsigned-ipa:
-    if: github.ref == 'refs/heads/rebuild/pinets-pilot' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.event.head_commit.message == 'Request authorized 2026-12-09 live performance IPA' || github.event.head_commit.message == 'Request authorized calendar preview IPA')))
+    if: github.ref == 'refs/heads/rebuild/pinets-pilot' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.event.head_commit.message == 'Request authorized 2026-12-09 live performance IPA' || github.event.head_commit.message == 'Request authorized calendar preview IPA'))) || (github.ref == 'refs/heads/rebuild/ipad-adaptive' && github.event_name == 'push' && github.event.head_commit.message == 'Request universal device verification preview')
     runs-on: macos-26
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Verify exact preview authorization
+        if: github.ref == 'refs/heads/rebuild/ipad-adaptive'
+        run: |
+          git fetch --no-tags --depth=2 origin "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "f257e9c07ba62022693e65291a04eaa3559a65c4"
+          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' '.github/workflows/ios-device-ipa.yml' 'docs/ipa-build-requests/20261212-universal-device-preview.txt' | sort)"
+          grep -Fx 'source=f257e9c07ba62022693e65291a04eaa3559a65c4' 'docs/ipa-build-requests/20261212-universal-device-preview.txt'
+          grep -Fx 'status=device-preview-not-final-acceptance' 'docs/ipa-build-requests/20261212-universal-device-preview.txt'
 
       - name: Verify frozen client source baseline
         run: |
@@ -177,6 +187,10 @@ jobs:
           assert p.scheme == "https" and p.hostname and not p.username and not p.password and not p.path and not p.query and not p.fragment and not any(c.isspace() for c in origin), "expected an HTTPS origin"
           path = pathlib.Path(sys.argv[1])
           data = plistlib.loads(path.read_bytes())
+          if os.environ["GITHUB_REF"] == "refs/heads/rebuild/ipad-adaptive":
+              assert sorted(data.get("UIDeviceFamily", [])) == [1, 2], data.get("UIDeviceFamily")
+              assert tuple(map(int, data["MinimumOSVersion"].split("."))) <= (18,7,8), data["MinimumOSVersion"]
+              print("UNIVERSAL_DEVICE_PREVIEW", data["UIDeviceFamily"], data["MinimumOSVersion"])
           data["QIHUI_API_BASE_URL"] = origin
           # Distinguish every signed installation, even when filenames were reused.
           data["CFBundleShortVersionString"] = "3.0"
@@ -191,6 +205,7 @@ jobs:
           SHORT_SHA="${GITHUB_SHA:0:8}"
           echo "IPA_SHORT_SHA=$SHORT_SHA" >> "$GITHUB_ENV"
           /usr/bin/zip -r "$RUNNER_TEMP/Futures-${SHORT_SHA}-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}.ipa" Payload
+          shasum -a 256 "$RUNNER_TEMP"/Futures-*.ipa > "$RUNNER_TEMP/ipa-sha256.txt"
 
       - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
@@ -201,5 +216,6 @@ jobs:
             ${{ runner.temp }}/source-commit.txt
             ${{ runner.temp }}/gateway-origin.txt
             ${{ runner.temp }}/vela-sha256.txt
+            ${{ runner.temp }}/ipa-sha256.txt
           if-no-files-found: error
           retention-days: 7
