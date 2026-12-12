@@ -44,7 +44,7 @@ for method, next_method in (("func confirm(_ draft:", "func submitOpen("),
 install = view.split("private func install(",1)[1].split("func recover(",1)[0]
 assert "if feedbackScope != scope {" in install
 assert install.index("if feedbackScope != scope {") < install.index("feedbackTracker = TradeFeedbackTracker()") < install.index("feedbackScope = scope")
-expiry = view.split("private func expireSession()",1)[1].split("func followSnapshots()",1)[0]
+expiry = view.split("private func expireSession(",1)[1].split("func followSnapshots()",1)[0]
 assert "feedbackTracker =" not in expiry and "feedbackScope = nil" not in expiry
 logout = view.split("func logout()",1)[1].split("private func request(",1)[0]
 assert "feedbackScope = nil" in logout and "feedbackTracker = TradeFeedbackTracker()" in logout
@@ -129,3 +129,9 @@ assert "route = intent.isClose ? .submitClose : .submitOpen" in submission and "
 assert "direct_close_supported == true" in submission
 assert "catch {" in submission and "request(" not in submission.split("catch {",1)[1]
 print("TRADE_CLIENT_EVENT_ONLY_OK")
+
+assert 'reply.session_error == "session_replaced"' in view
+assert 'X-Qihui-Session-Reason' in view
+assert 'failure.isSessionExpiry' in view
+assert 'case .expired, .replaced: return true' in view
+assert '交易账户已在其他终端登录' in view

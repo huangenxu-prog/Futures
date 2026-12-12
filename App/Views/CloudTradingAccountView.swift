@@ -73,13 +73,20 @@ private enum TradeKeychain {
 
 
 private enum CloudTradeError: LocalizedError {
-    case invalidURL, rejected, unavailable, expired, conflict, incompatible, storage
+    case invalidURL, rejected, unavailable, expired, replaced, conflict, incompatible, storage
+    var isSessionExpiry: Bool {
+        switch self { case .expired, .replaced: return true; default: return false }
+    }
+    static func authenticationFailure(_ response: HTTPURLResponse) -> Self {
+        response.value(forHTTPHeaderField: "X-Qihui-Session-Reason") == "session_replaced" ? .replaced : .expired
+    }
     var errorDescription: String? {
         switch self {
         case .invalidURL: return "请输入有效的 HTTPS 交易网关地址"
         case .rejected: return "登录或授权失败，请检查快期账户、银河期货账户及网关访问密钥"
         case .unavailable: return "交易网关或快期服务暂不可用"
-        case .expired: return "会话已失效，请退出后重新登录"
+        case .expired: return "交易会话已失效，请重新登录。"
+        case .replaced: return "交易账户已在其他终端登录，请重新登录。"
         case .conflict: return "交易会话正在处理或关闭，请稍后重试"
         case .incompatible: return "交易服务协议不匹配，请更新服务端"
         case .storage: return "登录信息未能安全保存，请检查设备钥匙串"
@@ -178,8 +185,8 @@ private final class CloudTradeSession: ObservableObject {
             return reply
         } catch {
             if generation == current && !Task.isCancelled {
-                if let failure = error as? CloudTradeError, case .expired = failure {
-                    expireSession()
+                if let failure = error as? CloudTradeError, failure.isSessionExpiry {
+                    expireSession(failure)
                 } else if action != .ticket {
                     showFeedback(error.localizedDescription)
                 }
@@ -210,8 +217,8 @@ private final class CloudTradeSession: ObservableObject {
             if feedbackTracker.waitingForOrderFeedback(draft.order_id) {
                 showFeedback("提交结果未确认，请查看委托列表，勿重复下单。编号：" + draft.order_id)
             }
-            if let failure = error as? CloudTradeError, case .expired = failure {
-                expireSession()
+            if let failure = error as? CloudTradeError, failure.isSessionExpiry {
+                expireSession(failure)
             }
         }
     }
@@ -258,7 +265,7 @@ private final class CloudTradeSession: ObservableObject {
                     showFeedback("提交结果未确认，请查看委托列表，勿重复下单。编号：" + oid)
                 }
             } else { showFeedback("委托预校验未完成，未发送委托") }
-            if let failure = error as? CloudTradeError, case .expired = failure { expireSession() }
+            if let failure = error as? CloudTradeError, failure.isSessionExpiry { expireSession(failure) }
         }
     }
     func cancel(_ id: String) async {
@@ -280,8 +287,8 @@ private final class CloudTradeSession: ObservableObject {
             if feedbackTracker.waitingForCancel(id) {
                 showFeedback("撤单结果未确认，请核对委托状态")
             }
-            if let failure = error as? CloudTradeError, case .expired = failure {
-                expireSession()
+            if let failure = error as? CloudTradeError, failure.isSessionExpiry {
+                expireSession(failure)
             }
         }
     }
@@ -329,7 +336,7 @@ private final class CloudTradeSession: ObservableObject {
         } catch {
             if generation == expected, signedIn {
                 showFeedback("撤单结果未确认，未重报，请核对原委托")
-                if let failure = error as? CloudTradeError, case .expired = failure { expireSession() }
+                if let failure = error as? CloudTradeError, failure.isSessionExpiry { expireSession(failure) }
             }
             return
         }
@@ -428,7 +435,7 @@ private final class CloudTradeSession: ObservableObject {
         }
         let (bytes,response) = try await streamHTTP.bytes(for: req)
         guard let http = response as? HTTPURLResponse else { throw CloudTradeError.unavailable }
-        if http.statusCode == 401 { throw CloudTradeError.expired }
+        if http.statusCode == 401 { throw CloudTradeError.authenticationFailure(http) }
         if http.statusCode == 403 { throw CloudTradeError.rejected }
         guard http.statusCode == 200,
               http.value(forHTTPHeaderField: "Content-Type")?.hasPrefix("text/event-stream") == true else {
@@ -441,18 +448,19 @@ private final class CloudTradeSession: ObservableObject {
             guard line.hasPrefix("data:") else { continue }
             let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
             let reply = try JSONDecoder().decode(CloudReply.self, from: Data(payload.utf8))
+            if reply.session_error == "session_replaced" { throw CloudTradeError.replaced }
             try onReply(reply)
         }
         try Task.checkCancellation()
         throw CloudTradeError.unavailable
     }
-    private func expireSession() {
+    private func expireSession(_ reason: CloudTradeError = .expired) {
         generation = UUID()
         snapshotStreamRun = nil
         token = nil; endpoint = nil; accessKey = ""
         snapshot = nil; latencyMS = nil; signedIn = false
         manualLogout = true
-        error = "交易会话已失效，请重新登录。网关密钥已保留。"
+        error = reason.localizedDescription
     }
     func followSnapshots() async {
         let current = generation
@@ -492,8 +500,8 @@ private final class CloudTradeSession: ObservableObject {
                 }
             } catch {
                 guard !Task.isCancelled, generation == current, snapshotStreamRun == run else { return }
-                if let failure = error as? CloudTradeError, case .expired = failure {
-                    expireSession()
+                if let failure = error as? CloudTradeError, failure.isSessionExpiry {
+                    expireSession(failure)
                     return
                 }
                 expireSession()
@@ -518,8 +526,8 @@ private final class CloudTradeSession: ObservableObject {
                 }
             } catch {
                 guard !Task.isCancelled, generation == current, snapshotStreamRun == run else { return }
-                if let failure = error as? CloudTradeError, case .expired = failure {
-                    expireSession()
+                if let failure = error as? CloudTradeError, failure.isSessionExpiry {
+                    expireSession(failure)
                     return
                 }
                 do { try await Task.sleep(for: .seconds(retry.failureDelay())) } catch { return }
@@ -539,8 +547,8 @@ private final class CloudTradeSession: ObservableObject {
                 }
             } catch {
                 guard !Task.isCancelled, generation == current else { return }
-                if let failure = error as? CloudTradeError, case .expired = failure {
-                    expireSession()
+                if let failure = error as? CloudTradeError, failure.isSessionExpiry {
+                    expireSession(failure)
                     return
                 }
                 onTicket(nil)
@@ -585,9 +593,10 @@ private final class CloudTradeSession: ObservableObject {
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         let (data, response) = try await http.data(for: request)
         guard signedIn, generation == currentGeneration, !Task.isCancelled else { throw CancellationError() }
-        if (response as? HTTPURLResponse)?.statusCode == 401 {
-            expireSession()
-            throw CloudTradeError.expired
+        if let response = response as? HTTPURLResponse, response.statusCode == 401 {
+            let failure = CloudTradeError.authenticationFailure(response)
+            expireSession(failure)
+            throw failure
         }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw CloudTradeError.unavailable }
         let result = try JSONDecoder().decode(ProfitCalendarResponse.self, from: data)
@@ -606,12 +615,13 @@ private final class CloudTradeSession: ObservableObject {
             req.httpBody = try JSONEncoder().encode(body)
         }
         let (data, response) = try await http.data(for: req)
-        guard let status = (response as? HTTPURLResponse)?.statusCode else { throw CloudTradeError.unavailable }
+        guard let response = response as? HTTPURLResponse else { throw CloudTradeError.unavailable }
+        let status = response.statusCode
         switch status {
         case 200:
             do { return try JSONDecoder().decode(CloudReply.self, from: data) }
             catch { throw CloudTradeError.incompatible }
-        case 401: throw token == nil ? CloudTradeError.rejected : CloudTradeError.expired
+        case 401: throw token == nil ? CloudTradeError.rejected : CloudTradeError.authenticationFailure(response)
         case 403: throw CloudTradeError.rejected
         case 409: throw CloudTradeError.conflict
         case 429: throw CloudTradeError.conflict
@@ -636,6 +646,7 @@ struct TradingCenterView: View {
     @StateObject private var session = CloudTradeSession.shared
     @AppStorage("qihui.trade.endpoint.v1") private var address = "https://43.143.5.184"
     @State private var showConnectionSettings = false
+    @State private var showSessionReplaced = false
     @State private var cancelID: String?
     @AppStorage("qihui.trade.quick-order.v2") private var quickOrder = false
     @State private var expandedOrderID: String?
@@ -844,6 +855,16 @@ struct TradingCenterView: View {
             }
             .onAppear {
                 openInitialIfReady()
+            }
+            .onChange(of: session.error) { _, message in
+                if message == CloudTradeError.replaced.localizedDescription {
+                    showSessionReplaced = true
+                }
+            }
+            .alert("交易账户已在其他终端登录", isPresented: $showSessionReplaced) {
+                Button("确定", role: .cancel) {}
+            } message: {
+                Text("本机交易已下线，请手动重新登录。")
             }
             .onChange(of: session.signedIn) { _, signedIn in
                 if signedIn {

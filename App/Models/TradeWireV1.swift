@@ -173,6 +173,7 @@ struct CloudDraft: Decodable {
     let close_type: String?
 }
 struct CloudReply: Decodable {
+    let session_error: String?
     let token: String?
     let snapshot: CloudSnapshot?
     let order_feedback: [CloudSnapshot.Order]?
