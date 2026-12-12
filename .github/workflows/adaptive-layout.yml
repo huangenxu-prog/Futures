@@ -1,0 +1,46 @@
+name: Four layout modes acceptance
+on:
+  push:
+    branches: [rebuild/ipad-adaptive]
+    paths: ['App/**', 'Tests/**', 'project.yml', 'scripts/**', 'docs/client-baseline.json', '.github/workflows/adaptive-layout.yml']
+  workflow_dispatch:
+jobs:
+  ui:
+    if: github.ref == 'refs/heads/rebuild/ipad-adaptive'
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad]
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify source and prepare test project
+        run: |
+          python3 scripts/check-client-baseline.py
+          python3 scripts/check-trade-client-v1.py
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          swiftc App/Models/QihuiLayoutProfile.swift scripts/QihuiLayoutProfileSelfTest.swift -o /tmp/layout-profile-test
+          /tmp/layout-profile-test
+          brew install xcodegen
+          swift scripts/generate-app-icon.swift
+          bash scripts/prepare-vela.sh
+          bash scripts/prepare-pinets.sh
+          xcodegen generate
+      - name: Test on available ${{ matrix.device }}
+        env:
+          FAMILY: ${{ matrix.device }}
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c 'import json,os,sys; print(next(d["udid"] for key, devices in sorted(json.load(sys.stdin)["devices"].items(), reverse=True) if "iOS" in key for d in devices if os.environ["FAMILY"] in d["name"]))')
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          xcodebuild -project Futures.xcodeproj -scheme Futures -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO INFOPLIST_KEY_QIHUI_API_BASE_URL=https://127.0.0.1:1 -only-testing:DetailPagerUITests/AdaptiveLayoutUITests -resultBundlePath adaptive.xcresult test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: adaptive-${{ matrix.device }}-xcresult
+          path: adaptive.xcresult
+          retention-days: 7
