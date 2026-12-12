@@ -122,7 +122,7 @@ struct TermStructureView: View {
             .navigationTitle(pageTitle + (destination == .combined ? "" : destination == .ranking ? " · 龙虎榜" : " · 期限结构"))
             .navigationBarTitleDisplayMode(.inline)
             .background {
-                if inPageStack { CalendarEdgeReturn { dismiss() } }
+                if inPageStack && (layout == .phonePortrait || layout == .phoneLandscape) { CalendarEdgeReturn { dismiss() } }
             }
             .toolbar {
                 if !inPageStack {

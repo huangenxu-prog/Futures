@@ -66,7 +66,7 @@ private struct PaperContractList:View {
                     Button { onPick(contract) } label: { contractRow(q) }.disabled(!contract.hasMetadata)
                 }
             }
-        }.navigationTitle(instrument.name).task{await load()}
+        }.navigationTitle(instrument.name).qihuiPadEdgeReturn().task{await load()}
     }
     private func contractRow(_ q: MarketDataService.ContractQuote) -> some View {
         HStack {
@@ -110,7 +110,7 @@ struct TradeOptionPicker: View {
                     optionCell(rows.first { $0.strike == strike && $0.side == "PUT" })
                 }
             }
-        }.navigationTitle(name + " 期权").task { await load() }
+        }.navigationTitle(name + " 期权").qihuiPadEdgeReturn().task { await load() }
     }
     @ViewBuilder private func optionCell(_ quote: MarketDataService.OptionQuote?) -> some View {
         if let quote {

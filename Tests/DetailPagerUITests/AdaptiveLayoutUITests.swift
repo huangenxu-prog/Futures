@@ -60,6 +60,45 @@ final class AdaptiveLayoutUITests: XCTestCase {
         }
     }
 
+    // Exercise the same real edge drag on phone and tablet; no test-only pop.
+    func testPushedPageEdgeReturn() {
+        let device = XCUIDevice.shared
+        device.orientation = .portrait
+        defer { device.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive"]
+        app.launch()
+        func edgeReturn(_ page: XCUIElement, to parent: XCUIElement) {
+            XCTAssertTrue(page.waitForExistence(timeout: 10) && page.isHittable)
+            let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.55))
+            origin.press(forDuration: 0.08, thenDragTo: origin.withOffset(CGVector(dx: 150, dy: 0)))
+            XCTAssertTrue(page.waitForNonExistence(timeout: 10))
+            XCTAssertTrue(parent.waitForExistence(timeout: 10) && parent.isHittable)
+        }
+        let more = app.buttons["更多"]
+        XCTAssertTrue(more.waitForExistence(timeout: 8))
+        for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
+            device.orientation = orientation
+            let landscape = orientation != .portrait
+            let resized = NSPredicate { _, _ in (app.frame.width > app.frame.height) == landscape }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: resized, object: nil)], timeout: 12), .completed)
+            more.tap()
+            app.buttons["交易"].tap()
+            let login = app.buttons["重新连接"]
+            XCTAssertTrue(login.waitForExistence(timeout: 10))
+            app.buttons["交易设置"].tap()
+            edgeReturn(app.navigationBars["交易设置"], to: login)
+            edgeReturn(app.navigationBars["交易"], to: more)
+            more.tap()
+            app.buttons["设置"].tap()
+            let settings = app.navigationBars["设置"]
+            XCTAssertTrue(settings.waitForExistence(timeout: 10))
+            app.staticTexts["常规设置"].tap()
+            edgeReturn(app.navigationBars["常规设置"], to: settings)
+            edgeReturn(settings, to: more)
+        }
+    }
+
     func testTradeLoginRequiresManualAction() {
         let app = XCUIApplication()
         app.launchArguments = ["-detail-pager-ui-test", "-test-immersive"]

@@ -25,7 +25,7 @@ struct IndicatorSettingsView: View {
     }
     var body:some View {
         // Explicitly owned child path. The settings parent controls its own presentation.
-        if inPageStack { workspace }
+        if inPageStack { workspace.qihuiPadEdgeReturn() }
         else { NavigationStack { workspace } }
     }
     private var workspace:some View {
@@ -80,13 +80,13 @@ struct IndicatorSettingsView: View {
         .navigationDestination(item:$route) { current in
                 switch current {
                 case .average(let type):
-                    BuiltInIndicatorEditor(settings:draft,type:type,kind:nil,market:pineMarket,onSave:{ commit($0) })
+                    BuiltInIndicatorEditor(settings:draft,type:type,kind:nil,market:pineMarket,onSave:{ commit($0) }).qihuiPadEdgeReturn()
                 case .builtIn(let kind):
-                    BuiltInIndicatorEditor(settings:draft,type:nil,kind:kind,market:pineMarket,onSave:{ commit($0) })
+                    BuiltInIndicatorEditor(settings:draft,type:nil,kind:kind,market:pineMarket,onSave:{ commit($0) }).qihuiPadEdgeReturn()
                 case .formula(let id):
-                    if let formula=draft.formulas.first(where:{$0.id==id}) { formulaEditor(formula) }
+                    if let formula=draft.formulas.first(where:{$0.id==id}) { formulaEditor(formula).qihuiPadEdgeReturn() }
                 case .newFormula:
-                    formulaEditor(newFormula)
+                    formulaEditor(newFormula).qihuiPadEdgeReturn()
                 }
         }.tint(MarketPalette.accent)
     }

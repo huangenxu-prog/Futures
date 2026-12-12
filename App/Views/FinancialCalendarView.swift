@@ -499,7 +499,8 @@ struct CalendarEdgeReturn: UIViewControllerRepresentable {
             guard gesture.state == .ended, canReturn else { return }
             let offset = gesture.translation(in: gesture.view)
             let width = gesture.view?.bounds.width ?? 0
-            guard offset.x >= max(60, width * 0.22), offset.x > abs(offset.y) else { return }
+            let minimum = UIDevice.current.userInterfaceIdiom == .pad ? min(120, max(60, width * 0.22)) : max(60, width * 0.22)
+            guard offset.x >= minimum, offset.x > abs(offset.y) else { return }
             onReturn?()
         }
     }
