@@ -631,6 +631,7 @@ struct TradingCenterView: View {
     @Environment(\.colorScheme) private var appearanceScheme
     @Environment(\.qihuiInPageStack) private var inPageStack
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.qihuiLayout) private var layout
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var session = CloudTradeSession.shared
     @AppStorage("qihui.trade.endpoint.v1") private var address = "https://43.143.5.184"
@@ -708,10 +709,10 @@ struct TradingCenterView: View {
         let _ = themeRevision
         QihuiPageStack {
             Group {
-                if session.signedIn || feedbackLayoutProbe {
-                    signedInPanel
+                if layout.compactTrade {
+                    ScrollView(.vertical) { tradeContent.fixedSize(horizontal: false, vertical: true) }
                 } else {
-                    loginPanel
+                    tradeContent
                 }
             }
             .scrollContentBackground(.hidden)
@@ -913,6 +914,13 @@ struct TradingCenterView: View {
               blue: Double(rgb & 255) / 255)
     }
     private var tradeDisabledFill: Color { ThemePalette.color(.control) }
+    @ViewBuilder private var tradeContent: some View {
+        if session.signedIn || feedbackLayoutProbe {
+            signedInPanel
+        } else {
+            loginPanel
+        }
+    }
     private var signedInPanel: some View {
         VStack(spacing: 0) {
             if let warning = ticketQuoteWarning {
@@ -935,7 +943,7 @@ struct TradingCenterView: View {
                 .background(MarketPalette.raised, in: RoundedRectangle(cornerRadius: 12))
                 .padding(.horizontal, 10).padding(.bottom, 8)
             Divider()
-            recordsPanel
+            recordsPanel.frame(height: layout.compactTrade ? 240 : nil)
             if !session.snapshotUsable {
                 Text("账户快照待更新，委托结果以SDK回报为准").font(.caption).foregroundStyle(Color.yellow)
             }
