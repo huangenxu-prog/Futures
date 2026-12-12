@@ -11,8 +11,11 @@ fetch_package() {
 }
 # Build the exact reviewed Vela version from its locked upstream source.
 # Reviewed Qihui-only source patches: independent candle fill and adaptive
-# compact price-axis gutter, and read-only native input ownership; no alternate renderer.
-VELA_COMMIT=7ba0aaff958d25386c2f6fb5ebdcd6c247c43f66
+# compact price-axis gutter, read-only native input ownership, and the distinct
+# same-series history pinch anchor correction; no alternate renderer.
+# Upstream 0.11.2 includes lost-pointer recovery; retain the separate history
+# anchor fix because upstream still shifts only zoomAnchorLogical.
+VELA_COMMIT=3f2e31d42d96a87a064eacecf33cca4c881669ad
 mkdir -p "$tmp/vela"
 git -C "$tmp/vela" init -q
 git -C "$tmp/vela" fetch --depth=1 https://github.com/LuxAlgo/Vela.git "$VELA_COMMIT"
@@ -36,7 +39,7 @@ cp "$tmp/vela/dist/vela.global.min.js" "$dest/"
 cp "$tmp/addon/dist/vela-pinets.global.min.js" "$dest/"
 cp "$tmp/vela/LICENSE" "$dest/licenses/Vela.txt"
 cp "$tmp/vela/NOTICE" "$dest/licenses/Vela-NOTICE.txt"
-printf '%s\n' "Vela source commit $VELA_COMMIT (v0.10.20)" 'Modified by Qihui: directional candle body visibility in Canvas2D/WebGL2 and measured compact price-axis gutter with right-aligned ticks and chips; read-only input-region notification for native UIKit gestures; same-series pinch anchor correction on history prepend/trim; unchanged market data.' 'Source and license: https://github.com/LuxAlgo/Vela' 'Patches: scripts/patch-vela-directional-candles.py, scripts/patch-vela-adaptive-axis.py, scripts/patch-vela-input-ownership.py, scripts/patch-vela-pinch-history-anchor.py' > "$dest/licenses/Vela-Qihui-modifications.txt"
+printf '%s\n' "Vela source commit $VELA_COMMIT (v0.11.2)" 'Modified by Qihui: directional candle body visibility in Canvas2D/WebGL2 and measured compact price-axis gutter with right-aligned ticks and chips; read-only input-region notification for native UIKit gestures; same-series pinch anchor correction on history prepend/trim; unchanged market data.' 'Source and license: https://github.com/LuxAlgo/Vela' 'Patches: scripts/patch-vela-directional-candles.py, scripts/patch-vela-adaptive-axis.py, scripts/patch-vela-input-ownership.py, scripts/patch-vela-pinch-history-anchor.py' > "$dest/licenses/Vela-Qihui-modifications.txt"
 cp "$tmp/addon/LICENSE" "$dest/licenses/Vela-PineTS-AGPL.txt"
 cp "$tmp/vela/package.json" "$dest/licenses/Vela-package.json"
 cp "$tmp/addon/package.json" "$dest/licenses/Vela-PineTS-package.json"

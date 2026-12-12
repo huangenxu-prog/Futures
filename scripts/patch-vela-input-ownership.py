@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 root = Path(sys.argv[1])
-if json.loads((root / "package.json").read_text())["version"] != "0.10.20":
+if json.loads((root / "package.json").read_text())["version"] != "0.11.2":
     raise SystemExit("Unexpected Vela package version")
 path = root / "src/renderers/native/core/InputController.ts"
 source = path.read_text()

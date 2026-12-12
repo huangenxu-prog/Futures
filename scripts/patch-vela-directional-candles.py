@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Minimal source patch of Vela v0.10.20 for independent candle body visibility.
+"""Minimal source patch of Vela v0.11.2 for independent candle body visibility.
 Keep official data, indicators, drawing tools, renderer geometry, and price tags.
 Fail closed if the reviewed upstream source anchors change.
 """
@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(sys.argv[1])
-if json.loads((ROOT / "package.json").read_text())["version"] != "0.10.20":
+if json.loads((ROOT / "package.json").read_text())["version"] != "0.11.2":
     raise SystemExit("Unexpected Vela package version")
 EDITS = json.loads(r'''{
   "src/renderers/native/core/chartConfig.ts": [
