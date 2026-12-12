@@ -21,11 +21,12 @@ test "$(git -C "$tmp/vela" rev-parse HEAD)" = "$VELA_COMMIT"
 python3 scripts/patch-vela-directional-candles.py "$tmp/vela"
 python3 scripts/patch-vela-adaptive-axis.py "$tmp/vela"
 python3 scripts/patch-vela-input-ownership.py "$tmp/vela"
+python3 scripts/patch-vela-pinch-history-anchor.py "$tmp/vela"
 git -C "$tmp/vela" diff --check
 (
   cd "$tmp/vela"
   npm ci --ignore-scripts --no-audit --no-fund
-  npm run test -- test/native-barcolor-candles.test.ts
+  npm run test -- test/native-barcolor-candles.test.ts test/input-touch.test.ts test/native-history-load.test.ts
   npm run build
 )
 fetch_package '@luxalgo/vela-pinets@0.3.5' "$tmp/addon"
@@ -35,7 +36,7 @@ cp "$tmp/vela/dist/vela.global.min.js" "$dest/"
 cp "$tmp/addon/dist/vela-pinets.global.min.js" "$dest/"
 cp "$tmp/vela/LICENSE" "$dest/licenses/Vela.txt"
 cp "$tmp/vela/NOTICE" "$dest/licenses/Vela-NOTICE.txt"
-printf '%s\n' "Vela source commit $VELA_COMMIT (v0.10.20)" 'Modified by Qihui: directional candle body visibility in Canvas2D/WebGL2 and measured compact price-axis gutter with right-aligned ticks and chips; read-only input-region notification for native UIKit gestures; unchanged market data.' 'Source and license: https://github.com/LuxAlgo/Vela' 'Patches: scripts/patch-vela-directional-candles.py, scripts/patch-vela-adaptive-axis.py, scripts/patch-vela-input-ownership.py' > "$dest/licenses/Vela-Qihui-modifications.txt"
+printf '%s\n' "Vela source commit $VELA_COMMIT (v0.10.20)" 'Modified by Qihui: directional candle body visibility in Canvas2D/WebGL2 and measured compact price-axis gutter with right-aligned ticks and chips; read-only input-region notification for native UIKit gestures; same-series pinch anchor correction on history prepend/trim; unchanged market data.' 'Source and license: https://github.com/LuxAlgo/Vela' 'Patches: scripts/patch-vela-directional-candles.py, scripts/patch-vela-adaptive-axis.py, scripts/patch-vela-input-ownership.py, scripts/patch-vela-pinch-history-anchor.py' > "$dest/licenses/Vela-Qihui-modifications.txt"
 cp "$tmp/addon/LICENSE" "$dest/licenses/Vela-PineTS-AGPL.txt"
 cp "$tmp/vela/package.json" "$dest/licenses/Vela-package.json"
 cp "$tmp/addon/package.json" "$dest/licenses/Vela-PineTS-package.json"
