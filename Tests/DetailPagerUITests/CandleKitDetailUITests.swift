@@ -3,7 +3,7 @@ import XCTest
 final class CandleKitDetailUITests: XCTestCase {
     func testActualDetailUsesOfficialNativeViewport() {
         let app = XCUIApplication()
-        app.launchArguments = ["-detail-pager-ui-test", "-candlekit-detail-probe", "-candlekit-formula-probe"]
+        app.launchArguments = ["-detail-pager-ui-test", "-qihui.chart.engine.v1", "candlekit", "-candlekit-formula-probe"]
         app.launch()
         app.buttons["全部品种"].tap()
         let cell = app.cells.element(boundBy: 0)
@@ -24,6 +24,25 @@ final class CandleKitDetailUITests: XCTestCase {
         let published = NSPredicate { _, _ in pine.exists && pine.label == "pine=1" }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: published, object: nil)], timeout: 20), .completed, "Real PineTS result must enter the native indicator list")
         XCTAssertFalse(app.staticTexts["vela.viewport"].exists)
+    }
+
+    func testActualDetailDrawsBRT() throws {
+        let app = XCUIApplication()
+        let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "uptrick-brt", withExtension: "pine"))
+        app.launchArguments = ["-detail-pager-ui-test", "-qihui.chart.engine.v1", "candlekit", "-candlekit-formula-probe"]
+        app.launchEnvironment["QIHUI_TEST_PINE_SOURCE"] = try String(contentsOf: fixture, encoding: .utf8)
+        app.launch()
+        app.buttons["全部品种"].tap()
+        let cell = app.cells.element(boundBy: 0)
+        XCTAssertTrue(cell.waitForExistence(timeout: 8))
+        cell.coordinate(withNormalizedOffset: CGVector(dx: 0.19, dy: 0.5)).tap()
+        let visual = app.staticTexts["candlekit.detail.visual"]
+        XCTAssertTrue(visual.waitForExistence(timeout: 24))
+        XCTAssertTrue(visual.label.hasPrefix("tables=1 gradients=4 candles="), visual.label)
+        let evidence = XCTAttachment(screenshot: app.screenshot())
+        evidence.name = "CandleKit Actual App BRT"
+        evidence.lifetime = .keepAlways
+        add(evidence)
     }
 
     func testDefaultDetailStillUsesVela() {

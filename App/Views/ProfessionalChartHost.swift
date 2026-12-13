@@ -5,10 +5,9 @@ enum ChartEnginePreference {
     static let defaultValue = "vela"
     static func usesNative(_ stored: String) -> Bool {
         #if DEBUG
-        return stored == "candlekit" || ProcessInfo.processInfo.arguments.contains("-candlekit-detail-probe")
-        #else
-        return false
+        if ProcessInfo.processInfo.arguments.contains("-candlekit-detail-probe") { return true }
         #endif
+        return stored == "candlekit"
     }
 }
 
@@ -35,7 +34,6 @@ struct ProfessionalChartHost: View {
     var externalSettings: Binding<ChartDisplaySettings>? = nil
     @AppStorage(ChartEnginePreference.key) private var engine = ChartEnginePreference.defaultValue
     var body:some View {
-        #if DEBUG
         if !isReplay && ChartEnginePreference.usesNative(engine) {
             CandleKitDetailHost(backgroundStyle: backgroundStyle, symbol: symbol, period: period,
                 bars: bars, feed: feed, feedKey: feedKey, priceTick: priceTick,
@@ -43,13 +41,12 @@ struct ProfessionalChartHost: View {
                 showingIndicatorSettings: $showingIndicatorSettings,
                 selectedCandleTime: $selectedCandleTime, isInteractive: isInteractive,
                 historyActive: historyActive, immersive: immersiveControls != nil,
-                externalSettings: externalSettings)
+                externalSettings: externalSettings, onVerticalSwipe: onVerticalSwipe,
+                externalDrawingCommand: externalDrawingCommand)
+                .id(symbol)
         } else {
             vela
         }
-        #else
-        vela
-        #endif
     }
     private var vela: some View {
         VelaChartHost(backgroundStyle:backgroundStyle,symbol:symbol,period:period,bars:bars,feed:feed,
@@ -62,5 +59,15 @@ struct ProfessionalChartHost: View {
 enum QihuiToolbarTint {
     static func color(main:Bool,active:Bool)->Color {
         active ? MarketPalette.accent : MarketPalette.muted
+    }
+}
+
+
+enum ContractPageSwipe {
+    static func direction(_ translation: CGPoint) -> Int? {
+        // Existing paging regression specifies a 100pt minimum. Require at
+        // least 2:1 vertical movement so ordinary diagonal chart pans stay put.
+        guard abs(translation.y) >= 100, abs(translation.y) >= 2 * abs(translation.x) else { return nil }
+        return translation.y < 0 ? 1 : -1
     }
 }

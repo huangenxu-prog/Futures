@@ -1,9 +1,10 @@
 import SwiftUI
 import Combine
+import UIKit
 import CandleKit
 import CandleKitCore
 
-// App-target native chart preview. DEBUG selection only until device acceptance.
+// The native chart owns the viewport, studies, drawings and chart gestures.
 @MainActor
 struct CandleKitDetailHost: View {
     var backgroundStyle: MarketBackgroundStyle
@@ -20,6 +21,8 @@ struct CandleKitDetailHost: View {
     let historyActive: Bool
     let immersive: Bool
     var externalSettings: Binding<ChartDisplaySettings>?
+    var onVerticalSwipe: ((Int) -> Void)?
+    var externalDrawingCommand: VelaDrawingCommand?
     @Environment(\.scenePhase) private var scene
     @Environment(\.colorScheme) private var scheme
     @StateObject private var native = SDKNativeFeed()
@@ -28,7 +31,18 @@ struct CandleKitDetailHost: View {
     @State private var historyTask: Task<Void, Never>?
     @State private var exhausted = false
     @State private var historyError: String?
-    @State private var formulaFrames: [UUID: CandleKitPinePlotAdapter] = [:]
+    @State private var formulaFrames: [UUID: FormulaFrame] = [:]
+    @State private var drawings: [Drawing] = []
+    @State private var drawingTool: DrawingTool?
+    @State private var selectedDrawing: UUID?
+    @State private var confirmClear = false
+
+    private struct FormulaFrame {
+        let adapter: CandleKitPinePlotAdapter
+        let visual: NativePineVisualProjection?
+        let firstTime: Date?
+        let count: Int
+    }
     @State private var formulaIssues: [UUID: String] = [:]
     @State private var formulaFrameContext: FormulaContext?
 
@@ -52,8 +66,10 @@ struct CandleKitDetailHost: View {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-candlekit-formula-probe") && ProcessInfo.processInfo.arguments.contains("-detail-pager-ui-test") {
             tick = tick ?? 1 // deterministic offline fixture metadata only
+            let source = ProcessInfo.processInfo.environment["QIHUI_TEST_PINE_SOURCE"]
+                ?? "//@version=6\nindicator(\"LINE1\", overlay=true)\nplot(ta.ema(close, 5), title=\"LINE1\", color=color.yellow)"
             formulas = [FormulaDefinition(id: UUID(uuidString: "30000000-0000-0000-0000-000000000001")!,
-                name: "LINE1", source: "//@version=6\nindicator(\"LINE1\", overlay=true)\nplot(ta.ema(close, 5), title=\"LINE1\", color=color.yellow)",
+                name: "Pine test", source: source,
                 enabled: true, pine: true)]
         }
         #endif
@@ -63,11 +79,22 @@ struct CandleKitDetailHost: View {
     private func formulaIndicators(_ context: FormulaContext) -> [ChartIndicator] {
         guard formulaFrameContext == context else { return [] }
         return context.formulas.compactMap { formula in
-            guard let adapter = formulaFrames[formula.id] else { return nil }
-            let colors = adapter.plotColors.enumerated().map { index, value in
-                value.map(swiftColor) ?? CandleChartStyle.standard.indicatorPalette[index % CandleChartStyle.standard.indicatorPalette.count]
+            guard let frame = formulaFrames[formula.id] else { return nil }
+            let palette = CandleChartStyle.standard.indicatorPalette
+            let colors = frame.adapter.plotColors.enumerated().map { index, value in
+                value.map(swiftColor) ?? palette[index % palette.count]
             }
-            return ChartIndicator(adapter, colors: colors)
+            var indicator = ChartIndicator(frame.adapter, colors: colors)
+            if let visual = frame.visual {
+                // Historical prepends change the chart's indices. Skip the
+                // old visual until Pine publishes the frame for the new window.
+                guard frame.firstTime == native.candles.first?.time, native.candles.count >= frame.count else { return nil }
+                let renderer = NativePineCanvasRenderer(projection: visual, palette: palette)
+                indicator.customDrawing = { context, range, bounds, spacing, x, y in
+                    renderer.draw(context, range: range, bounds: bounds, spacing: spacing, x: x, y: y)
+                }
+            }
+            return indicator
         }
     }
     private func swiftColor(_ hex: String) -> Color {
@@ -89,12 +116,20 @@ struct CandleKitDetailHost: View {
                         showsPointOfControl: $0.showsPointOfControl)
                 })
                 .priceFractionDigits(MarketPricePrecision.tickDigits(priceTick))
+                .drawings($drawings)
+                .drawingTool($drawingTool)
+                .selectedDrawing($selectedDrawing)
                 .onCrosshairChange { candle in
                     guard active else { return }
                     selectedCandleTime = candle.map { Int64($0.time.timeIntervalSince1970.rounded()) }
                 }
                 .onReachOldestCandle { loadHistory() }
                 .frame(maxHeight: .infinity)
+                .simultaneousGesture(NativeContractPagePan { translation in
+                    guard active, drawingTool == nil, selectedCandleTime == nil,
+                          let direction = ContractPageSwipe.direction(translation) else { return }
+                    onVerticalSwipe?(direction)
+                }, isEnabled: onVerticalSwipe != nil && active && drawingTool == nil)
                 .allowsHitTesting(active)
                 .accessibilityIdentifier("candlekit.detail.chart")
             #if DEBUG
@@ -108,6 +143,10 @@ struct CandleKitDetailHost: View {
             if ProcessInfo.processInfo.arguments.contains("-candlekit-formula-probe") {
                 Text(verbatim: "pine=\(formulaIndicators(context).count)")
                     .font(.system(size: 8)).accessibilityIdentifier("candlekit.detail.pine")
+                if let visual = context.formulas.first.flatMap({ formulaFrames[$0.id]?.visual }) {
+                    Text(verbatim: "tables=\(visual.tables.count) gradients=\(visual.gradients.count) candles=\(visual.paintedCandles.count)")
+                        .font(.system(size: 8)).accessibilityIdentifier("candlekit.detail.visual")
+                }
             }
             #endif
             if formulaFrameContext == context {
@@ -120,13 +159,60 @@ struct CandleKitDetailHost: View {
             }
             if let historyError { Text(historyError).font(.caption2).foregroundStyle(MarketPalette.muted) }
             if !immersive {
-                Button { showingIndicatorSettings = true } label: {
-                    Image(systemName: "slider.horizontal.3").frame(width: 34, height: 32)
-                }.buttonStyle(.plain).accessibilityLabel("指标参数设置")
+                HStack(spacing: 2) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 3) {
+                            ForEach(MovingAverageType.allCases.filter {
+                                settings.toolbarAverages.contains($0) && NativeStudySelection.supports($0)
+                            }) { type in
+                                Button { updateSettings { $0.toggleAverageGroup(type) } } label: {
+                                    studyLabel(type.title, enabled: settings.activeAverages.contains(type))
+                                }.buttonStyle(.plain)
+                            }
+                            ForEach((ChartDisplaySettings.mainKinds + ChartDisplaySettings.subKinds).filter {
+                                settings.toolbarKinds.contains($0) && NativeStudySelection.supports($0, settings: settings)
+                            }) { kind in
+                                Button { updateSettings { $0 = $0.toggle(kind) } } label: {
+                                    studyLabel(kind.title, enabled: settings.enabled.contains(kind))
+                                }.buttonStyle(.plain)
+                            }
+                            ForEach(settings.formulas.filter { settings.toolbarFormulas.contains($0.id) }) { formula in
+                                Button {
+                                    updateSettings {
+                                        if let index = $0.formulas.firstIndex(where: { $0.id == formula.id }) {
+                                            $0.formulas[index].enabled.toggle()
+                                        }
+                                    }
+                                } label: {
+                                    studyLabel(formula.name, enabled: formula.enabled)
+                                }.buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    Rectangle().fill(backgroundStyle.divider.opacity(0.55)).frame(width: 0.5, height: 18)
+                    Button { showingIndicatorSettings = true } label: {
+                        Image(systemName: "slider.horizontal.3").font(.system(size: 15))
+                            .foregroundStyle(MarketPalette.ink).frame(width: 34, height: 32)
+                    }.buttonStyle(.plain).accessibilityLabel("指标参数设置")
+                    VelaDrawingPopover(immersive: false, chooseDrawing: applyDrawing,
+                        confirmClear: { confirmClear = true }, nativeDrawing: true)
+                }.padding(.horizontal, 6)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("classic.detail.toolbar")
             }
         }
         .background(chartBackground)
-        .onAppear { refreshFeed() }
+        .onAppear { refreshFeed(); loadDrawingDocument() }
+        .onChange(of: externalDrawingCommand) { _, command in
+            if let command { applyDrawing(command.action) }
+        }
+        .onChange(of: drawings) { _, value in
+            guard let data = try? JSONEncoder().encode(value) else { return }
+            UserDefaults.standard.set(data, forKey: drawingDocumentKey)
+        }
+        .confirmationDialog("清空当前合约画线", isPresented: $confirmClear, titleVisibility: .visible) {
+            Button("清空", role: .destructive) { applyDrawing("clear") }
+        }
         .task(id: context) { await followFormulas(context) }
         .onChange(of: feedKey) { _, _ in
             cancelHistory()
@@ -143,8 +229,7 @@ struct CandleKitDetailHost: View {
             IndicatorSettingsView(settings: settings, pineMarket: PineChartSnapshot(symbol: symbol,
                 period: period, tick: priceTick, multiplier: contractMultiplier, bars: bars),
                 toolbarVisibilityOnly: immersive, nativeOnly: true) { updated in
-                    if let externalSettings { externalSettings.wrappedValue = updated }
-                    else { localSettings = updated; updated.save() }
+                    updateSettings { $0 = updated }
                 }
         }
     }
@@ -189,7 +274,7 @@ struct CandleKitDetailHost: View {
             }
             let market = PineChartSnapshot(symbol: symbol, period: period, tick: context.tick,
                 multiplier: context.multiplier, bars: rows)
-            var frames: [UUID: CandleKitPinePlotAdapter] = [:]
+            var frames: [UUID: FormulaFrame] = [:]
             var issues: [UUID: String] = [:]
             for formula in context.formulas {
                 guard !Task.isCancelled else { return }
@@ -197,9 +282,27 @@ struct CandleKitDetailHost: View {
                     let output = try await PineFormulaRuntime.shared.evaluate(market.request(for: formula))
                     try Task.checkCancellation()
                     let adapter = CandleKitPinePlotAdapter(formula: formula, frame: output)
-                    // Never show a partially rendered strategy as if complete.
-                    if adapter.unsupported.isEmpty { frames[formula.id] = adapter }
-                    else { issues[formula.id] = "当前引擎不支持部分绘图类型" }
+                    let visual: NativePineVisualProjection?
+                    let scaleAdapter: CandleKitPinePlotAdapter
+                    if adapter.unsupported.isEmpty {
+                        visual = nil
+                        scaleAdapter = adapter
+                    } else {
+                        let projected = NativePineVisualProjection(frame: output,
+                            timestampsMS: rows.map { $0.time * 1000 },
+                            candleValues: rows.map { [$0.open, $0.high, $0.low, $0.close] })
+                        // The ordinary attached/independent axes are distinct in the saved
+                        // formula settings. CandleKit cannot represent an attached custom axis.
+                        guard formula.resolvedPlacement != .attached,
+                              projected.unsupported.isEmpty, projected.unmatchedTimestamps.isEmpty else {
+                            issues[formula.id] = "当前引擎不支持部分绘图类型"
+                            continue
+                        }
+                        visual = projected
+                        scaleAdapter = CandleKitPinePlotAdapter(formula: formula, frame: output, customDrawing: true)
+                    }
+                    frames[formula.id] = FormulaFrame(adapter: scaleAdapter, visual: visual,
+                        firstTime: candles.first?.time, count: candles.count)
                 } catch is CancellationError { return }
                 catch { issues[formula.id] = error.localizedDescription }
             }
@@ -209,6 +312,37 @@ struct CandleKitDetailHost: View {
             formulaIssues = issues
         }
     }
+    private func updateSettings(_ update: (inout ChartDisplaySettings) -> Void) {
+        var updated = settings
+        update(&updated)
+        if let externalSettings { externalSettings.wrappedValue = updated }
+        else { localSettings = updated; updated.save() }
+    }
+
+    private func studyLabel(_ title: String, enabled: Bool) -> some View {
+        Text(title).font(.system(size: 12, weight: enabled ? .semibold : .regular))
+            .foregroundStyle(enabled ? MarketPalette.accent : MarketPalette.muted)
+            .padding(.horizontal, 6).frame(height: 30).contentShape(Rectangle())
+    }
+
+    private var drawingDocumentKey: String { "qihui.candlekit.drawings.v1." + symbol }
+    private func loadDrawingDocument() {
+        drawingTool = nil
+        selectedDrawing = nil
+        drawings = UserDefaults.standard.data(forKey: drawingDocumentKey)
+            .flatMap { try? JSONDecoder().decode([Drawing].self, from: $0) } ?? []
+    }
+    private func applyDrawing(_ action: String) {
+        switch action {
+        case "cancel", "edit": drawingTool = nil
+        case "clear": drawings.removeAll(); drawingTool = nil; selectedDrawing = nil
+        case "eraser":
+            if let selectedDrawing { drawings.removeAll { $0.id == selectedDrawing } }
+            selectedDrawing = nil
+        default: drawingTool = VelaDrawingPopover.nativeTools[action]
+        }
+    }
+
     private var probe: String {
         guard let range = chart.visibleDateRange else { return "count=\(native.candles.count)" }
         return "count=\(native.candles.count) \(Int64(range.lowerBound.timeIntervalSince1970)):\(Int64(range.upperBound.timeIntervalSince1970))"
@@ -246,5 +380,29 @@ struct CandleKitDetailHost: View {
                 if !Task.isCancelled && native.key == key { historyError = "历史行情暂不可用" }
             }
         }
+    }
+}
+
+
+private struct NativeContractPagePan: UIGestureRecognizerRepresentable {
+    let onEnd: (CGPoint) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let recognizer = UIPanGestureRecognizer()
+        recognizer.maximumNumberOfTouches = 1
+        recognizer.cancelsTouchesInView = false
+        recognizer.delegate = context.coordinator
+        return recognizer
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        if recognizer.state == .ended { onEnd(recognizer.translation(in: recognizer.view)) }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool { true }
     }
 }

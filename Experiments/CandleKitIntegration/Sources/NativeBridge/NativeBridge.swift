@@ -32,7 +32,7 @@ struct CandleKitPinePlotAdapter: Indicator {
     let levels: [IndicatorLevel]
     let unsupported: [String]
 
-    init(formula: FormulaDefinition, frame: PinePlotFrame, revision: UUID = UUID()) {
+    init(formula: FormulaDefinition, frame: PinePlotFrame, revision: UUID = UUID(), customDrawing: Bool = false) {
         // CandleKit's own IndicatorCache keys results by descriptor identity.
         // A new completed output needs a new revision even on identical bars.
         // Keep the adapter instance stable between actual frame publications.
@@ -64,7 +64,7 @@ struct CandleKitPinePlotAdapter: Indicator {
             if entry.style == "hline" && !hidden {
                 if let v = points.first?.value.number {
                     reference.append(IndicatorLevel(value: v, label: entry.title))
-                    if entry.options["color"]?.text != nil {
+                    if !customDrawing && entry.options["color"]?.text != nil {
                         missing.insert("hline color")
                     }
                 }
@@ -104,7 +104,7 @@ struct CandleKitPinePlotAdapter: Indicator {
             let colors = Set(points.filter { $0.value.number != nil }.compactMap {
                 $0.color ?? entry.options["color"]?.text
             })
-            if !hidden && colors.count > 1 {
+            if !customDrawing && !hidden && colors.count > 1 {
                 missing.insert("dynamic plot color")
                 continue
             }

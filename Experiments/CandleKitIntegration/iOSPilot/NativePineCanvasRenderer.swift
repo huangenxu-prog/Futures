@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// Pilot only. Pure drawing inside CandleKit's supplied coordinate system.
+/// Pure drawing inside CandleKit's supplied coordinate system.
 /// Does not own a viewport, receive touches, calculate formulas or mutate bars.
 /// Unmapped visual types remain explicit diagnostics in the projection.
 struct NativePineCanvasRenderer {
     let projection: NativePineVisualProjection
+    let palette: [Color]
 
     private func color(_ value: String?) -> Color? {
         guard let value, let c = FormulaLineColor(hex: value) else { return nil }
@@ -56,24 +57,44 @@ struct NativePineCanvasRenderer {
                 context.stroke(body,with:.color(border),lineWidth:1)
             }
         }
-        for series in projection.histograms {
+        for level in projection.levels {
+            let py = y(level.value)
+            guard py.isFinite else { continue }
+            var path = Path()
+            path.move(to: CGPoint(x: bounds.minX, y: py))
+            path.addLine(to: CGPoint(x: bounds.maxX, y: py))
+            context.stroke(path, with: .color(color(level.color) ?? .secondary), lineWidth: 1)
+        }
+        for (index, series) in projection.histograms.enumerated() {
             for p in series.points where range.contains(p.index) {
-                guard let paint = color(p.color) else { continue }
+                let paint = color(p.color) ?? palette[index % palette.count]
                 let px = x(p.index), py = y(p.value), base = y(series.baseline)
                 guard [px,py,base].allSatisfy(\.isFinite) else { continue }
                 let width = max(1, min(spacing * 0.8, CGFloat(series.width)))
                 context.fill(Path(CGRect(x:px-width/2,y:min(py,base),width:width,height:abs(py-base))),with:.color(paint))
             }
         }
-        for series in projection.lines {
-            for segment in series.segments where range.contains(segment.first.index) || range.contains(segment.last.index) {
-                guard let paint = color(segment.last.color) else { continue }
+        for (index, series) in projection.circles.enumerated() {
+            for p in series.points where range.contains(p.index) {
+                let px = x(p.index), py = y(p.value)
+                guard px.isFinite, py.isFinite else { continue }
+                let d = CGFloat(max(1, series.width))
+                let path = Path(ellipseIn: CGRect(x: px - d / 2, y: py - d / 2, width: d, height: d))
+                context.fill(path, with: .color(color(p.color) ?? palette[index % palette.count]))
+            }
+        }
+        for (index, series) in projection.lines.enumerated() {
+            for segment in series.segments where segment.first.index < range.upperBound && segment.last.index >= range.lowerBound {
+                let paint = color(segment.last.color) ?? palette[index % palette.count]
                 let a = CGPoint(x:x(segment.first.index), y:y(segment.first.value))
                 let b = CGPoint(x:x(segment.last.index), y:y(segment.last.value))
                 guard [a.x,a.y,b.x,b.y].allSatisfy(\.isFinite) else { continue }
                 var path = Path()
-                path.move(to:a); path.addLine(to:b)
-                context.stroke(path,with:.color(paint),style:StrokeStyle(lineWidth:CGFloat(max(0.5,series.width)),lineCap:.round))
+                path.move(to: a)
+                if series.stepped { path.addLine(to: CGPoint(x: b.x, y: a.y)) }
+                path.addLine(to: b)
+                context.stroke(path, with: .color(paint), style: StrokeStyle(
+                    lineWidth: CGFloat(max(0.5, series.width)), lineCap: .round, dash: series.dash.map { CGFloat($0) }))
             }
         }
         for marker in projection.markers where range.contains(marker.index) {
@@ -113,6 +134,73 @@ struct NativePineCanvasRenderer {
                 context.fill(pointer,with:.color(fill))
             }
             context.draw(text,at:CGPoint(x:rect.midX,y:rect.midY),anchor:.center)
+        }
+        for glyph in projection.glyphs where range.contains(glyph.index) {
+            let top = glyph.location == "top"
+            let text = Text(verbatim: glyph.text).font(.system(size: 12))
+                .foregroundStyle(color(glyph.color) ?? .primary)
+            context.draw(context.resolve(text),
+                at: CGPoint(x: x(glyph.index), y: top ? bounds.minY + 4 : bounds.maxY - 4),
+                anchor: top ? .top : .bottom)
+        }
+        for table in projection.tables { drawTable(table, in: context, bounds: bounds) }
+    }
+
+    private func drawTable(_ table: PinePlotValue, in context: GraphicsContext, bounds: CGRect) {
+        let rows = (table["cells"]?.items ?? []).compactMap(\.items).filter { row in
+            row.contains { $0["text"]?.text?.isEmpty == false || $0["bgcolor"]?.text?.isEmpty == false }
+        }
+        guard let columnCount = rows.map(\.count).max(), columnCount > 0 else { return }
+        let padding: CGFloat = 4
+        var widths = Array(repeating: CGFloat.zero, count: columnCount)
+        var heights = Array(repeating: CGFloat.zero, count: rows.count)
+        let texts = rows.enumerated().map { rowIndex, row in
+            row.enumerated().map { column, cell in
+                let size: CGFloat
+                switch cell["text_size"]?.text {
+                case "tiny": size = 8
+                case "small": size = 10
+                case "large": size = 14
+                case "huge": size = 16
+                default: size = 12
+                }
+                let formatted = Text(verbatim: cell["text"]?.text ?? "").font(.system(size: size))
+                    .foregroundStyle(color(cell["text_color"]?.text) ?? .primary)
+                let resolved = context.resolve(formatted)
+                let measured = resolved.measure(in: bounds.size)
+                widths[column] = max(widths[column], measured.width + 2 * padding)
+                heights[rowIndex] = max(heights[rowIndex], measured.height + padding)
+                return resolved
+            }
+        }
+        let width = widths.reduce(0, +)
+        let height = heights.reduce(0, +)
+        let position = table["position"]?.text ?? "top_right"
+        let left = position.hasSuffix("left") ? bounds.minX + padding :
+            position.hasSuffix("right") ? bounds.maxX - width - padding : bounds.midX - width / 2
+        var rowY = position.hasPrefix("top") ? bounds.minY + padding :
+            position.hasPrefix("bottom") ? bounds.maxY - height - padding : bounds.midY - height / 2
+        let outline = Path(CGRect(x: left, y: rowY, width: width, height: height))
+        if let background = color(table["bgcolor"]?.text) { context.fill(outline, with: .color(background)) }
+        for (rowIndex, row) in rows.enumerated() {
+            var columnX = left
+            for (column, cell) in row.enumerated() {
+                let rect = CGRect(x: columnX, y: rowY, width: widths[column], height: heights[rowIndex])
+                if let background = color(cell["bgcolor"]?.text) { context.fill(Path(rect), with: .color(background)) }
+                switch cell["text_halign"]?.text {
+                case "left":
+                    context.draw(texts[rowIndex][column], at: CGPoint(x: rect.minX + padding, y: rect.midY), anchor: .leading)
+                case "right":
+                    context.draw(texts[rowIndex][column], at: CGPoint(x: rect.maxX - padding, y: rect.midY), anchor: .trailing)
+                default:
+                    context.draw(texts[rowIndex][column], at: CGPoint(x: rect.midX, y: rect.midY))
+                }
+                columnX += widths[column]
+            }
+            rowY += heights[rowIndex]
+        }
+        if let border = color(table["frame_color"]?.text), let width = table["frame_width"]?.number, width > 0 {
+            context.stroke(outline, with: .color(border), lineWidth: CGFloat(width))
         }
     }
 }

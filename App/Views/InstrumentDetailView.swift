@@ -703,7 +703,8 @@ private struct InstrumentDetailPage: View {
             if layout.isLandscape { detailActions }
             VelaDrawingPopover(immersive: true, chooseDrawing: chooseHeaderDrawing,
                 confirmClear: { confirmHeaderClear = true }, controls: immersiveControls,
-                drawingEnabled: !rawBars.isEmpty && displayedKey == chartKey)
+                drawingEnabled: !rawBars.isEmpty && displayedKey == chartKey,
+                nativeDrawing: ChartEnginePreference.usesNative(chartEngine))
                 .frame(width: 42, height: 42)
                 .immersiveGlass()
         }

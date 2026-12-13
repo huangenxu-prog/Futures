@@ -1,4 +1,5 @@
 import SwiftUI
+import CandleKitCore
 import WebKit
 import UIKit
 /// Vela is the single live chart surface. Native code owns market transport,
@@ -254,6 +255,14 @@ struct VelaDrawingPopover: View {
     let confirmClear: () -> Void
     var controls: ImmersiveDetailControls? = nil
     var drawingEnabled = true
+    var nativeDrawing = false
+
+    static let nativeTools: [String: DrawingTool] = [
+        "hline": .horizontalLine, "trendline": .trendLine, "ray": .ray,
+        "vline": .verticalLine, "box": .rectangle, "parallelchannel": .parallelChannel,
+        "fibretracement": .fibonacciRetracement, "text": .textNote
+    ]
+
     @State private var presented = false
     @State private var drawingPage = false
     private let tools: [(String, String, String)] = [
@@ -305,18 +314,22 @@ struct VelaDrawingPopover: View {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(tools.indices, id: \.self) { index in
                             let tool = tools[index]
-                            row(tool.0, tool.1, tool.2)
+                            if !nativeDrawing || Self.nativeTools[tool.2] != nil { row(tool.0, tool.1, tool.2) }
                         }
-                        Divider()
-                        Text("多空测算 · 仅价差及盈亏比，不计算手数")
-                            .font(.caption2).foregroundStyle(MarketPalette.muted).padding(12)
-                        row("多空仓位测算（上多下空）","arrow.up.arrow.down","position")
+                        if !nativeDrawing {
+                            Divider()
+                            Text("多空测算 · 仅价差及盈亏比，不计算手数")
+                                .font(.caption2).foregroundStyle(MarketPalette.muted).padding(12)
+                            row("多空仓位测算（上多下空）","arrow.up.arrow.down","position")
+                        }
                         Divider()
                         if immersive { row("编辑已有画线","cursorarrow.rays","edit") }
                         row(immersive ? "返回浏览" : "取消画线","cursorarrow","cancel")
                         row("橡皮擦","eraser","eraser")
-                        row("撤销","arrow.uturn.backward","undo")
-                        row("重做","arrow.uturn.forward","redo")
+                        if !nativeDrawing {
+                            row("撤销","arrow.uturn.backward","undo")
+                            row("重做","arrow.uturn.forward","redo")
+                        }
                         Button(role: .destructive) {
                             presented = false
                             confirmClear()
@@ -610,38 +623,33 @@ struct VelaSurface:UIViewRepresentable {
             historyTasks.removeAll()
         }
 
-        // Standard UIKit swipe recognizers only. Vela receives unmodified
-        // touch events and owns all chart interaction; Swift changes contracts.
-        private var contractSwipes: [UISwipeGestureRecognizer] = []
+        // Observe the app's contract page turn alongside the chart's native gestures.
+        private var contractPan: UIPanGestureRecognizer?
         func installContractSwipes(on view: WKWebView) {
-            for direction in [UISwipeGestureRecognizer.Direction.up, .down] {
-                let recognizer = UISwipeGestureRecognizer(target: self, action: #selector(contractSwiped(_:)))
-                recognizer.direction = direction
-                recognizer.numberOfTouchesRequired = 1
-                recognizer.cancelsTouchesInView = false
-                recognizer.delegate = self
-                view.addGestureRecognizer(recognizer)
-                contractSwipes.append(recognizer)
-            }
+            let recognizer = UIPanGestureRecognizer(target: self, action: #selector(contractPanned(_:)))
+            recognizer.maximumNumberOfTouches = 1
+            recognizer.cancelsTouchesInView = false
+            recognizer.delegate = self
+            view.addGestureRecognizer(recognizer)
+            contractPan = recognizer
             updateContractSwipes()
         }
         func updateContractSwipes() {
             let enabled = parent.interactive && parent.contractPaging && !closed
-            for recognizer in contractSwipes where recognizer.isEnabled != enabled {
-                recognizer.isEnabled = enabled
-            }
+            if let contractPan, contractPan.isEnabled != enabled { contractPan.isEnabled = enabled }
         }
         func removeContractSwipes() {
-            for recognizer in contractSwipes { web?.removeGestureRecognizer(recognizer) }
-            contractSwipes.removeAll()
+            if let contractPan { web?.removeGestureRecognizer(contractPan) }
+            contractPan = nil
         }
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
             true
         }
-        @objc private func contractSwiped(_ recognizer: UISwipeGestureRecognizer) {
-            guard ready, !closed, parent.interactive, parent.contractPaging else { return }
-            parent.onSwipe(recognizer.direction == .up ? 1 : -1)
+        @objc private func contractPanned(_ recognizer: UIPanGestureRecognizer) {
+            guard recognizer.state == .ended, ready, !closed, parent.interactive, parent.contractPaging,
+                  let direction = ContractPageSwipe.direction(recognizer.translation(in: recognizer.view)) else { return }
+            parent.onSwipe(direction)
         }
         // Official renderer ghost cursor, independent of the candle payload.
         // Native timestamps stay in seconds; Vela's public port uses milliseconds.

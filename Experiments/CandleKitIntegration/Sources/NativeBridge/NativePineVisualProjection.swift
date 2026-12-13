@@ -28,6 +28,8 @@ struct NativePineVisualProjection {
         let title: String
         let segments: [Segment]
         let width: Double
+        let dash: [Double]
+        let stepped: Bool
     }
     struct GradientSeries {
         let id: String
@@ -63,6 +65,20 @@ struct NativePineVisualProjection {
         let width: Double
     }
 
+    struct PositionedGlyph {
+        let index: Int
+        let text: String
+        let color: String?
+        let location: String
+    }
+    struct Level {
+        let value: Double
+        let color: String?
+    }
+    let tables: [PinePlotValue]
+    let glyphs: [PositionedGlyph]
+    let levels: [Level]
+    let circles: [Histogram]
     let paintedCandles: [PaintedCandle]
     let labels: [Label]
     let histograms: [Histogram]
@@ -74,7 +90,7 @@ struct NativePineVisualProjection {
     let unsupported: [String]
     let unmatchedTimestamps: [Int64]
 
-    init(frame: PinePlotFrame, timestampsMS: [Int64]) {
+    init(frame: PinePlotFrame, timestampsMS: [Int64], candleValues: [[Double]] = []) {
         self.frame = frame
         let indices = Dictionary(timestampsMS.enumerated().map { ($0.element, $0.offset) },
                                  uniquingKeysWith: { first, _ in first })
@@ -84,6 +100,10 @@ struct NativePineVisualProjection {
         var paintedCandles: [PaintedCandle] = []
         var labels: [Label] = []
         var histograms: [Histogram] = []
+        var tables: [PinePlotValue] = []
+        var glyphs: [PositionedGlyph] = []
+        var levels: [Level] = []
+        var circles: [Histogram] = []
         var unsupported = Set<String>()
         var unmatched = Set<Int64>()
         if indices.count != timestampsMS.count { unsupported.insert("duplicate candle times") }
@@ -128,6 +148,8 @@ struct NativePineVisualProjection {
                             color: object["color"]?.text, textColor: object["textcolor"]?.text,
                             size: object["size"]?.text))
                     }
+                } else if entry.id == "__tables__" {
+                    tables += objects.filter { $0["_deleted"]?.bool != true && !($0["cells"]?.items ?? []).isEmpty }
                 } else if !objects.isEmpty { unsupported.insert(entry.id) }
                 continue
             }
@@ -138,19 +160,29 @@ struct NativePineVisualProjection {
                 continue
             }
             switch entry.style {
-            case "style_line", "style_linebr":
+            case "style_line", "style_linebr", "style_stepline", "style_steplinebr":
                 var segments: [Segment] = []
                 var previous: Point?
                 for p in points {
-                    guard let value = p.value.number, let i = index(p) else { previous = nil; continue }
+                    guard let value = p.value.number, let i = index(p) else {
+                        if entry.style != "style_line" { previous = nil }
+                        continue
+                    }
                     let current = Point(index: i, value: value, color: p.color ?? entry.options["color"]?.text)
-                    if let old = previous, i == old.index + 1 {
+                    if let old = previous, i > old.index {
                         segments.append(Segment(first: old, last: current))
                     }
                     previous = current
                 }
+                let dash: [Double]
+                switch entry.options["linestyle"]?.text {
+                case "dashed", "linestyle_dashed": dash = [5, 3]
+                case "dotted", "linestyle_dotted": dash = [1, 3]
+                default: dash = []
+                }
                 lines.append(Series(id: entry.id, title: entry.title, segments: segments,
-                                    width: entry.options["linewidth"]?.number ?? 1))
+                    width: entry.options["linewidth"]?.number ?? 1, dash: dash,
+                    stepped: entry.style.hasPrefix("style_stepline")))
             case "fill" where entry.options["gradient"]?.bool == true:
                 var strips: [GradientStrip] = []
                 var previous: GradientSample?
@@ -168,14 +200,39 @@ struct NativePineVisualProjection {
                     previous = current
                 }
                 gradients.append(GradientSeries(id: entry.id, title: entry.title, strips: strips))
-            case "style_histogram", "style_columns":
+            case "style_histogram", "style_columns", "style_circles":
                 let values = points.compactMap { p -> Point? in
                     guard let value = p.value.number, let i = index(p) else { return nil }
                     return Point(index: i, value: value, color: p.color ?? entry.options["color"]?.text)
                 }
-                histograms.append(Histogram(title: entry.title, points: values,
+                let series = Histogram(title: entry.title, points: values,
                     baseline: entry.options["histbase"]?.number ?? 0,
-                    width: entry.options["linewidth"]?.number ?? 1))
+                    width: entry.options["linewidth"]?.number ?? 1)
+                if entry.style == "style_circles" { circles.append(series) }
+                else { histograms.append(series) }
+            case "hline":
+                if let value = points.first?.value.number {
+                    levels.append(Level(value: value, color: entry.options["color"]?.text))
+                }
+            case "char":
+                for p in points where p.isSignal {
+                    guard let i = index(p), let text = p.glyph ?? entry.options["char"]?.text else { continue }
+                    let location = (p.location ?? entry.options["location"]?.text ?? "").lowercased()
+                    guard location == "top" || location == "bottom" else {
+                        unsupported.insert("char location: " + entry.title)
+                        continue
+                    }
+                    glyphs.append(PositionedGlyph(index: i, text: text,
+                        color: p.color ?? entry.options["color"]?.text, location: location))
+                }
+            case "barcolor":
+                for p in points {
+                    guard let paint = p.value.text ?? (p.isSignal ? p.color : nil), let i = index(p),
+                          candleValues.indices.contains(i), candleValues[i].count == 4 else { continue }
+                    let values = candleValues[i]
+                    paintedCandles.append(PaintedCandle(index: i, open: values[0], high: values[1],
+                        low: values[2], close: values[3], bodyColor: paint, wickColor: paint, borderColor: paint))
+                }
             case "candle":
                 for p in points {
                     guard let values = p.value.items, values.count == 4,
@@ -201,7 +258,7 @@ struct NativePineVisualProjection {
                     switch shape {
                     case "shape_xcross", "xcross", "shape_cross", "cross":
                         markers.append(AbsoluteMarker(id:entry.id,index:i,value:value,shape:shape,color:paint))
-                    case "shape_labelup", "labelup", "shape_labeldown", "labeldown":
+                    case "shape_label_up", "shape_label_down", "shape_labelup", "labelup", "shape_labeldown", "labeldown":
                         labels.append(Label(index:i,value:value,
                             text:p.text ?? entry.options["text"]?.text ?? "",
                             style:shape.hasSuffix("up") ? "label_up" : "label_down",
@@ -216,6 +273,10 @@ struct NativePineVisualProjection {
                 unsupported.insert(entry.style)
             }
         }
+        self.tables = tables
+        self.levels = levels
+        self.glyphs = glyphs
+        self.circles = circles
         self.paintedCandles = paintedCandles
         self.labels = labels
         self.histograms = histograms

@@ -7,9 +7,7 @@ struct QihuiSettingsView: View {
     @Environment(\.qihuiInPageStack) private var inPageStack
     @AppStorage("qihui.change.basis.v1") private var changeBasis = "settlement"
     @AppStorage(QihuiInterfaceStyle.key) private var interfaceStyle = QihuiInterfaceStyle.defaultValue
-    #if DEBUG
     @AppStorage(ChartEnginePreference.key) private var chartEngine = ChartEnginePreference.defaultValue
-    #endif
     let instruments: [FuturesInstrument]
     let favoriteIDs: [String]
     let mainCodes: [String:String]
@@ -99,15 +97,12 @@ struct QihuiSettingsView: View {
                             Text("沉浸版").tag(QihuiInterfaceStyle.immersive.rawValue)
                         }.pickerStyle(.segmented)
                     }.listRowBackground(backgroundStyle.formRow)
-                    #if DEBUG
-                    Section("图表引擎（测试）") {
+                    Section("图表引擎") {
                         Picker("图表引擎", selection: $chartEngine) {
                             Text("Vela").tag("vela")
                             Text("CandleKit").tag("candlekit")
                         }.pickerStyle(.segmented)
-                        Text("CandleKit 使用原生图表和支持的指标。").font(.caption).foregroundStyle(.secondary)
                     }.listRowBackground(backgroundStyle.formRow)
-                    #endif
                     UnifiedAppearanceFields()
                 }
                 if group == .trade { TradeConnectionFields().listRowBackground(backgroundStyle.formRow) }

@@ -6,7 +6,7 @@ final class NativePineVisualProjectionTests: XCTestCase {
     func testExactIndexColorAndGapBoundary() throws {
         let source = """
         {"entries":[
-          {"id":"trend","payload":{"title":"Trend","options":{"style":"style_line","linewidth":3},"data":[
+          {"id":"trend","payload":{"title":"Trend","options":{"style":"style_linebr","linewidth":3},"data":[
             {"time":1000,"value":20,"options":{"color":"#FF0000"}},
             {"time":2000,"value":21,"options":{"color":"#00FF00"}},
             {"time":4000,"value":24,"options":{"color":"#FF0000"}}]}},
@@ -104,6 +104,10 @@ final class NativePineVisualProjectionTests: XCTestCase {
             let point = try XCTUnwrap(entry.points.first { $0.timestampMS == bars[marker.index].time*1000 })
             XCTAssertEqual(marker.value, point.value.number)
         }
+        XCTAssertTrue(projection.tables.contains { table in
+            (table["cells"]?.items ?? []).flatMap { $0.items ?? [] }.contains { $0["text"]?.text == "Bull Probability" }
+        })
+        XCTAssertTrue(projection.unsupported.isEmpty, projection.unsupported.joined(separator: ", "))
         XCTAssertFalse(projection.unsupported.contains("candle"))
         XCTAssertFalse(projection.unsupported.contains("__labels__"))
         XCTAssertFalse(projection.unsupported.contains(where: { $0.hasPrefix("shape location: TP") }))

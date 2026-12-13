@@ -93,12 +93,12 @@
     "App/Views/FormulaEditorView.swift": "c13250b4801dd7c644e19d47d190948e27a84259",
     "App/Views/IndicatorKeyboard.swift": "f18e8a72997c91f9cdc4d5dacca5ca7fd2b7d95f",
     "App/Views/IndicatorSettingsView.swift": "eca5b986eff36faae754c8a83dca6467e29633c3",
-    "App/Views/InstrumentDetailView.swift": "230e3480b8a63de0675ea367924cef15b09770b1",
+    "App/Views/InstrumentDetailView.swift": "d5100d8c10ac39c8902783b6f8bf587d0818808d",
     "App/Views/LightMarketView.swift": "d9b147aa8eeb749c51acd12e435940a74a139320",
     "App/Views/OptionChainView.swift": "df221dd8a1ccdadfab0592b02fc9069a4615021d",
-    "App/Views/ProfessionalChartHost.swift": "aa7fc9a23f9e48d31bd1232ba0f7c844fb2d2ecb",
+    "App/Views/ProfessionalChartHost.swift": "ed300e21d75588cb9725f5b245d028c0c18fe16d",
     "App/Views/QihuiPageStack.swift": "2c7e75a00aff2281a00053cb22f6d337b74b0a01",
-    "App/Views/QihuiSettingsView.swift": "5a8ce415ac4488a0f7adc4bd2c2b44ae0c282f25",
+    "App/Views/QihuiSettingsView.swift": "9ce65f7152d24d707c6083bab4021af5bbd64de9",
     "App/Views/TermStructureView.swift": "43ecdce62aa80c6cfe06601ffe3c73936ffec295",
     "App/Views/TradingCenterView.swift": "c79403c31e078dbfae2631ccffeb9f7b723114c4",
     "App/ThirdParty/LDSSE/EventParser.swift": "54ec3bb936f74638d597ec7d8b5b3ad4a1a413f7",
@@ -108,7 +108,7 @@
     "App/Models/PineFormulaRuntime.swift": "497d181f52e0fb50efa2c933331d39027e387fdb",
     "App/Models/PineChartSnapshot.swift": "71bb43360bf4d8eedfd674c2b7035e7a5a94741e",
     "App/Models/VelaStudy.swift": "d1faf60cc2cfc931f1c6b357836a0549513d9df3",
-    "App/Views/VelaChartHost.swift": "00fb8cc0a53e7e7ef5c1c931a2758dc2a056d458",
+    "App/Views/VelaChartHost.swift": "29a22ce08b43ae4f66db29ae9cea9b41dec61ef1",
     "App/Models/IndicatorAppearance.swift": "ed8af684198a56155faff60f91499d0de751d508",
     "App/Models/ThemeAppearancePreferences.swift": "e65b61e8086943c4e2bddac0c9d281da6a57b1b2",
     "App/Views/ImmersiveInterface.swift": "0687752dae3f4dc3785599e044bdb04d94aea29d",
@@ -119,6 +119,6 @@
     "App/Models/ProfitCalendar.swift": "64590fe5dcd9d2fb656a8d44019f28de4b8ba6d4",
     "App/Views/ProfitCalendarView.swift": "7a96fb5c14fae83ce8a2b7cc371017d972ddbc70",
     "App/Models/QihuiLayoutProfile.swift": "0302c8980c195137cc2f9237441634238aa66718",
-    "App/Views/CandleKitDetailHost.swift": "543d1443bc01fca8e3ad12977578f8a2efb660ed"
+    "App/Views/CandleKitDetailHost.swift": "780e8f2a1e622f275d091e1d686fbba9e8e0d139"
   }
 }
