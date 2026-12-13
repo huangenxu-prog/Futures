@@ -694,6 +694,7 @@ def test_exact_stream_notifications_isolate_symbols_and_release_readers():
 
     async def run():
         catalog = Catalog()
+        assert not hasattr(catalog, "event")
         a, b = KEY[0], OTHER[0]
         ma = dict(code=a, month="2701", priceTick=1.)
         mb = dict(code=b, month="2701", priceTick=50.)
@@ -815,6 +816,23 @@ def test_option_adapter():
     assert row["expireEpoch"]==1799999999.
     assert option_underlying("CZCE.MA2701P2500")=="CZCE.MA2701"
     assert option_row("CZCE.MA701P2500","CZCE.MA705",q) is None
+
+def test_shared_reader_does_not_allocate_unused_notification_events():
+    from unittest.mock import patch
+    from catalog import Catalog
+    from options import OptionBook
+    for book, subscribe in ((Catalog(), "exact_stream"), (OptionBook(), "chain_stream")):
+        with getattr(book, subscribe)(KEY[0]):
+            existing = book.stream_events[KEY[0]]
+            # Only the new reader's reference count changes.
+            with patch("asyncio.Event", wraps=asyncio.Event) as factory:
+                with getattr(book, subscribe)(KEY[0]):
+                    assert book.stream_events[KEY[0]] is existing
+                    assert book.stream_readers[KEY[0]] == 2
+                factory.assert_not_called()
+            assert book.stream_readers[KEY[0]] == 1
+        assert not book.stream_events and not book.stream_readers
+
 
 def test_option_chain_stream_notification_isolation():
     from options import OptionBook

@@ -64,7 +64,8 @@ class OptionBook:
     def chain_stream(self, underlying):
         """Share one notification channel across HTTP and SSE readers."""
         self.stream_readers[underlying]=self.stream_readers.get(underlying,0)+1
-        self.stream_events.setdefault(underlying,asyncio.Event())
+        if underlying not in self.stream_events:
+            self.stream_events[underlying]=asyncio.Event()
         try:
             yield
         finally:

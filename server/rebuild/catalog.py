@@ -71,19 +71,14 @@ class Catalog:
         self.quote_seen = set()
         self.stream_events = {}
         self.stream_readers = {}
-        self.event = asyncio.Event()
         self.error = None
-
-    def notify(self):
-        old=self.event
-        self.event=asyncio.Event()
-        old.set()
 
     @contextmanager
     def exact_stream(self, symbol):
         """One notification channel per actively viewed exact contract."""
         self.stream_readers[symbol] = self.stream_readers.get(symbol, 0) + 1
-        self.stream_events.setdefault(symbol, asyncio.Event())
+        if symbol not in self.stream_events:
+            self.stream_events[symbol] = asyncio.Event()
         try:
             yield
         finally:
@@ -129,7 +124,6 @@ class Catalog:
         for symbol, state in previous.items():
             if state != (self.contracts.get(symbol), self.quotes.get(symbol)):
                 self.notify_exact(symbol)
-        self.notify()
         if self.on_replace is not None:
             self.on_replace()
 
@@ -156,7 +150,6 @@ class Catalog:
 
         if self.quotes.get(symbol)!=previous:
             self.notify_exact(symbol)
-            self.notify()
         self.quote_seen.add(symbol)
         event = self.quote_events.pop(symbol, None)
         if event is not None:
@@ -164,7 +157,9 @@ class Catalog:
 
     async def await_quote(self, symbol, timeout=2):
         if symbol not in self.quote_seen:
-            event = self.quote_events.setdefault(symbol, asyncio.Event())
+            event = self.quote_events.get(symbol)
+            if event is None:
+                event = self.quote_events[symbol] = asyncio.Event()
             try:
                 await asyncio.wait_for(event.wait(), timeout)
             except asyncio.TimeoutError:
@@ -179,7 +174,6 @@ class Catalog:
         self.quote_events.clear()
         for symbol in self.stream_events:
             self.notify_exact(symbol)
-        self.notify()
 
 async def discover(api):
     codes = await api.query_quotes(ins_class="FUTURE",
