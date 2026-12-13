@@ -1,0 +1,3 @@
+source=5133ee7bf93e880f7066de186be3e6761d1b1412
+status=device-preview-not-final-acceptance
+Owner explicitly requested build after restoring left-edge return on futures detail and profit calendar. Architecture passed 49108847038; simulator compile and real gestures still pending at request. No other client feature or server/login changes; original formal acceptance gate unchanged. Release archive must compile and pass packaging checks.
