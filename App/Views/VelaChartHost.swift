@@ -167,19 +167,19 @@ struct VelaChartHost: View {
     }
     @MainActor private func older(before:Int64,count:Int) async throws -> [VelaBar] {
         guard isInteractive,!isReplay,scene == .active,before>0,count>0 else{throw CancellationError()}
-        let requested=min(10_000,count)
+        // The network adapter owns the SDK per-request maximum and validates
+        // the returned identity, exclusive boundary, order and candle values.
         // The upstream provider requests an exact exclusive boundary.
         // Do not merge into SwiftUI state or send a second full snapshot:
         // Vela's CachingDataFeed and orchestrator own the historical series.
         let page:[MarketBar]
         do {
-            page=try await MarketDataService.fetchOlder(symbol:symbol,period:period,before:before,count:requested,depth:10_000)
+            page=try await MarketDataService.fetchOlder(symbol:symbol,period:period,before:before,count:count,depth:10_000)
         } catch MarketDataError.noData {
             return []
         }
         try Task.checkCancellation()
-        guard isInteractive,scene == .active,
-              KlineStartupMerge.validHTTPWindow(page,count:requested,before:before) else{throw MarketDataError.invalidResponse}
+        guard isInteractive,scene == .active else{throw MarketDataError.invalidResponse}
         DevicePerformanceCapture.shared.record("KLINE_HISTORY_PROVIDER symbol=\(symbol) period=\(period) before=\(before) returned=\(page.count)")
         return page.map(VelaBar.init)
     }
