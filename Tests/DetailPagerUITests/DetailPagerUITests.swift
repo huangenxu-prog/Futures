@@ -162,7 +162,7 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(overview.isHittable, "Pushed page must be foreground before edge return")
         // Let the outgoing hosting controller detach before swiping.
         RunLoop.current.run(until: Date().addingTimeInterval(0.8))
-        drag(0.01,0.5,to:0.65,0.5)
+        app.swipeFromLeftEdge(y: 0.5)
         let returned = overview.waitForNonExistence(timeout: 8)
         if !returned {
             let hierarchy = app.debugDescription
@@ -237,14 +237,14 @@ final class DetailPagerUITests: XCTestCase {
         let termTab = app.buttons["实时"]
         XCTAssertTrue(termTab.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["analysis.ranking"].exists)
-        drag(0.01,0.5,to:0.65,0.5)
+        app.swipeFromLeftEdge(y: 0.5)
         XCTAssertTrue(termTab.waitForNonExistence(timeout: 8))
         requireDetailTitle("CZCE.SR")
         openDetailTool("龙虎榜")
         let rankingTab = app.buttons["多头"]
         XCTAssertTrue(rankingTab.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["analysis.term"].exists)
-        drag(0.01,0.5,to:0.65,0.5)
+        app.swipeFromLeftEdge(y: 0.5)
         XCTAssertTrue(rankingTab.waitForNonExistence(timeout: 8))
         requireDetailTitle("CZCE.SR")
         let periodMenu = app.buttons["选择周期"]
@@ -282,13 +282,13 @@ final class DetailPagerUITests: XCTestCase {
         let contractsBar = app.navigationBars["白糖 · 交割月份"]
         XCTAssertTrue(contractsBar.waitForExistence(timeout: 8))
         XCTAssertTrue(contractsBar.isHittable)
-        drag(0.01,0.5,to:0.65,0.5)
+        app.swipeFromLeftEdge(y: 0.5)
         XCTAssertTrue(contractsBar.waitForNonExistence(timeout:8))
         requireDetailTitle("CZCE.SR")
         openDetailTool("期权")
         XCTAssertTrue(app.buttons["option.month"].waitForExistence(timeout: 8))
         XCTAssertFalse(element("detail.page.strip").exists)
-        drag(0.01,0.5,to:0.65,0.5)
+        app.swipeFromLeftEdge(y: 0.5)
         XCTAssertTrue(app.buttons["option.month"].waitForNonExistence(timeout: 8))
         requireDetailTitle("CZCE.SR")
         openDetailTool("指标")
@@ -300,7 +300,7 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 8))
         XCTAssertFalse(app.staticTexts["快捷开仓"].exists)
         XCTAssertFalse(element("detail.page.strip").exists)
-        drag(0.01,0.5,to:0.65,0.5)
+        app.swipeFromLeftEdge(y: 0.5)
         XCTAssertTrue(title.waitForExistence(timeout: 8))
         // Wait for modal dismissal to finish, not just for the underlying
         // title to appear in the accessibility hierarchy.
@@ -310,7 +310,7 @@ final class DetailPagerUITests: XCTestCase {
         let viewport = element("detail.viewport")
         XCTAssertTrue(viewport.exists)
         // Native edge return is restored after child navigation.
-        drag(0.01, 0.45, to: 0.65, 0.45)
+        app.swipeFromLeftEdge(y: 0.45)
         XCTAssertTrue(app.buttons["切换行情列表"].waitForExistence(timeout: 8), "Native edge returns after child navigation")
     }
 
@@ -350,11 +350,14 @@ final class DetailPagerUITests: XCTestCase {
         // Cover ordinary two-finger zoom before selecting any drawing tool.
         let chartSurface = element("vela.chart.surface")
         XCTAssertTrue(chartSurface.waitForExistence(timeout: 10) && chartSurface.isHittable)
+        let plot = element("vela.pinch.interior")
+        XCTAssertTrue(plot.waitForExistence(timeout: 5))
+        XCTAssertTrue(chartSurface.frame.contains(plot.frame) && !plot.frame.isEmpty)
         for scale: CGFloat in [2.0, 0.5, 2.0, 0.5] {
             let before = try visibleMinutes()
             let inputBefore = app.staticTexts["vela.viewport"].value as? String ?? ""
             // Exercise the plot itself, not the enclosing pager/header.
-            chartSurface.pinch(withScale: scale, velocity: scale < 1 ? -1 : 1)
+            plot.pinch(withScale: scale, velocity: scale < 1 ? -1 : 1)
             XCTAssertTrue(title.exists && title.isHittable, "Chart pinch must not navigate back")
             XCTAssertFalse(row.isHittable, "Market list must not be exposed by chart pinch")
             let changed = NSPredicate { _, _ in
@@ -367,6 +370,10 @@ final class DetailPagerUITests: XCTestCase {
             let inputAfter = app.staticTexts["vela.viewport"].value as? String ?? ""
             print("PINCH_ATTEMPT scale=\(scale) beforeMinutes=\(before) result=\(result.rawValue) inputChanged=\(inputBefore != inputAfter) chart=\(chartSurface.frame)")
             print("PINCH_INPUT_TRACE \(inputAfter.isEmpty ? "unavailable" : inputAfter)")
+            let trace = try JSONSerialization.jsonObject(with: Data(inputAfter.utf8)) as? [String: Any]
+            let history = trace?["pointerHistory"] as? [[String: Any]]
+            XCTAssertNotEqual(inputAfter, inputBefore)
+            XCTAssertEqual(history?.last?["maxContacts"] as? Int, 2, "Pinch must deliver two simultaneous contacts")
             if result != .completed {
                 let actual = app.staticTexts["vela.viewport"].label
                 print("PINCH_RANGE_FAILURE scale=\(scale) beforeMinutes=\(before) actualRange=\(actual) chart=\(element("vela.chart.surface").frame)")
@@ -392,7 +399,7 @@ final class DetailPagerUITests: XCTestCase {
         requireDetailTitle("DCE.m")
         drag(0.50, 0.30, to: 0.50, 0.70)
         requireDetailTitle("CZCE.SR")
-        drag(0.01, 0.45, to: 0.65, 0.45)
+        app.swipeFromLeftEdge(y: 0.45)
         XCTAssertTrue(row.waitForExistence(timeout: 8) && row.isHittable, "Full edge swipe must return")
         row.tap()
         requireDetailTitle("CZCE.SR")
@@ -411,13 +418,19 @@ final class DetailPagerUITests: XCTestCase {
         let original = order()
         guard original.count >= 3 else { XCTFail("Expected three visible favorite rows"); return }
         XCTAssertEqual(Set(original).count, original.count)
-        // Use the original #531 native List cell gesture, not a nested
-        // button drag. Keep the stricter exact-ID and persistence checks.
-        let first = app.cells.element(boundBy: 0), last = app.cells.element(boundBy: 2)
-        XCTAssertTrue(first.exists && last.exists)
-        first.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
-            .press(forDuration: 0.7, thenDragTo: last.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.9)),
-                   withVelocity: .slow, thenHoldForDuration: 0.4)
+        // The row Button occupies the content area. Long-press the
+        // List cell inside its 17pt leading inset, clear of that Button.
+        func moveCell(_ from: Int, _ to: Int, landing: CGFloat) {
+            let cells = app.collectionViews["immersive.home.list"].cells
+            let source = cells.element(boundBy: from), target = cells.element(boundBy: to)
+            XCTAssertTrue(source.exists && target.exists)
+            let start = source.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+                .withOffset(CGVector(dx: 10, dy: 0))
+            let end = target.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: landing))
+            print("FAVORITE_DRAG start=\(start.screenPoint) end=\(end.screenPoint)")
+            start.press(forDuration: 1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.4)
+        }
+        moveCell(0, 2, landing: 0.9)
         let expected = Array(original.dropFirst(1).prefix(2)) + [original[0]] + Array(original.dropFirst(3))
         let changed = NSPredicate { _, _ in order() == expected }
         let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: changed, object: nil)], timeout: 8)
@@ -431,9 +444,7 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertEqual(order(), reordered, "Favorite order was not persisted")
         // Reverse the move, then prove ordinary tap still enters the selected
         // contract rather than being swallowed by the reorder recognizer.
-        app.cells.element(boundBy: 2).coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
-            .press(forDuration: 0.7, thenDragTo: app.cells.element(boundBy: 0).coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.1)),
-                   withVelocity: .slow, thenHoldForDuration: 0.4)
+        moveCell(2, 0, landing: 0.1)
         let restored = NSPredicate { _, _ in order() == original }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: restored, object: nil)], timeout: 8), .completed)
         app.buttons[original[0]].tap()
@@ -549,7 +560,7 @@ final class DetailPagerUITests: XCTestCase {
         order.tap()
         XCTAssertTrue(banner.waitForNonExistence(timeout: 6))
         XCTAssertEqual(tab.frame.minY, baseline.minY, accuracy: 2)
-        drag(0.01,0.5,to:0.65,0.5)
+        app.swipeFromLeftEdge(y: 0.5)
         XCTAssertTrue(probe.waitForNonExistence(timeout: 8), "Trade must support native edge-swipe return")
         requireDetailTitle("CZCE.SR")
     }
@@ -560,7 +571,7 @@ final class DetailPagerUITests: XCTestCase {
         let rankingTab = app.buttons["多头"]
         XCTAssertTrue(rankingTab.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["analysis.term"].exists)
-        drag(0.01,0.5,to:0.65,0.5)
+        app.swipeFromLeftEdge(y: 0.5)
         XCTAssertTrue(rankingTab.waitForNonExistence(timeout: 8))
         requireDetailTitle("CZCE.SR")
         openDetailTool("期限结构")
@@ -740,7 +751,7 @@ final class DetailPagerUITests: XCTestCase {
         onPage(0)
         drag(0.50,0.30,to:0.50,0.70)
         onPage(0)
-        drag(0.01,0.45,to:0.65,0.45)
+        app.swipeFromLeftEdge(y: 0.45)
         XCTAssertTrue(app.cells.element(boundBy: 0).waitForExistence(timeout: 8), "Native edge return must return to the market")
     }
 

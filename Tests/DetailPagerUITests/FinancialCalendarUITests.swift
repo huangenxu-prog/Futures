@@ -22,10 +22,16 @@ final class FinancialCalendarUITests: XCTestCase {
             }
             drag(0.5, 0.75, 0.5, 0.45)
             XCTAssertTrue(title.exists, "Vertical scrolling must not return")
-            drag(0.01, 0.5, 0.65, 0.5)
+            app.swipeFromLeftEdge()
+            let dismissed = title.waitForNonExistence(timeout: 8)
+            print("CALENDAR_EDGE tab=\(tab) dismissed=\(dismissed) parent=\(more.isHittable)")
+            XCTAssertTrue(dismissed, "Calendar edge return failed on \(tab)")
             XCTAssertTrue(more.waitForExistence(timeout: 8))
             XCTAssertTrue(more.isHittable)
             XCTAssertFalse(title.exists)
+            // Keep the failure above. Start the next tab from home even
+            // when the previous swipe left the calendar in front.
+            if !dismissed || !more.isHittable { app.launch() }
         }
     }
 }

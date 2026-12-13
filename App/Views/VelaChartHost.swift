@@ -84,6 +84,21 @@ struct VelaChartHost: View {
                 .opacity(appliedKey==feedKey ? 1 : 0)
                 .allowsHitTesting(appliedKey==feedKey)
             #if DEBUG
+                // XCTest starts inward pinches near the target corners. Give
+                // it a central square clear of labels and system edges. Only
+                // the underlying WebView receives touches. No layout change.
+                .overlay {
+                    if viewportProbe && ProcessInfo.processInfo.arguments.contains("-vela-input-diagnostics") {
+                        Color.clear
+                            .aspectRatio(1, contentMode: .fit)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityIdentifier("vela.pinch.interior")
+                            .padding(40)
+                            .allowsHitTesting(false)
+                    }
+                }
+            #endif
+            #if DEBUG
             // Expose the real Vela viewport to XCTest, not a second chart model.
             if viewportProbe {
                 // Keep the diagnostic label from changing the plot's proposed

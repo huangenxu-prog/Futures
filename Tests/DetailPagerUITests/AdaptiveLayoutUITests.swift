@@ -79,9 +79,7 @@ final class AdaptiveLayoutUITests: XCTestCase {
             let destination = app.navigationBars["Native settings"]
             XCTAssertTrue(destination.waitForExistence(timeout: 8) && destination.isHittable)
             RunLoop.current.run(until: Date().addingTimeInterval(0.8))
-            let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
-            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.5))
-            origin.press(forDuration: 0.02, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+            app.swipeFromLeftEdge()
             let returned = destination.waitForNonExistence(timeout: 10)
             print("NATIVE_CONTROL hiddenRoot=\(hiddenRoot) returned=\(returned) parent=\(settings.exists && settings.isHittable)")
             if !returned {
@@ -111,9 +109,7 @@ final class AdaptiveLayoutUITests: XCTestCase {
         let destination = app.navigationBars["UIKit settings"]
         XCTAssertTrue(destination.waitForExistence(timeout: 8) && destination.isHittable)
         RunLoop.current.run(until: Date().addingTimeInterval(0.8))
-        let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
-        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.5))
-        origin.press(forDuration: 0.02, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+        app.swipeFromLeftEdge()
         let returned = destination.waitForNonExistence(timeout: 10)
         let parent = settings.exists && settings.isHittable
         print("UIKIT_EDGE_CONTROL returned=\(returned) parent=\(parent) frame=\(app.frame)")
@@ -144,9 +140,7 @@ final class AdaptiveLayoutUITests: XCTestCase {
             // Native interactive pop measures travel relative to screen width;
             // a fixed 150pt drag can cancel on wider screens.
             RunLoop.current.run(until: Date().addingTimeInterval(0.8))
-            let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
-            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.5))
-            origin.press(forDuration: 0.02, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+            app.swipeFromLeftEdge()
             let returned = page.waitForNonExistence(timeout: 10)
             if !returned {
                 capture(app, "Edge return did not dismiss destination")
@@ -211,5 +205,19 @@ final class AdaptiveLayoutUITests: XCTestCase {
         XCTAssertTrue(login.isHittable)
         XCTAssertTrue(app.staticTexts["交易账户未连接"].exists)
         capture(app, "Manual login")
+    }
+}
+
+
+// Use the same physical drag for controls and the app. Start one point
+// inside the window on either device. Sample the path at a slower speed
+// and release beyond halfway without relying on a final flick.
+extension XCUIApplication {
+    func swipeFromLeftEdge(y: CGFloat = 0.5) {
+        let start = coordinate(withNormalizedOffset: CGVector(dx: 0, dy: y))
+            .withOffset(CGVector(dx: 1, dy: 0))
+        let end = coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: y))
+        print("EDGE_DRAG start=\(start.screenPoint) end=\(end.screenPoint)")
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.15)
     }
 }
