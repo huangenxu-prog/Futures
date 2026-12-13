@@ -395,7 +395,9 @@ struct VelaPayload:Encodable,Equatable {
         guard sourceRevision != nil else { return self == other }
         // A matching live source frame identifies the unchanged historical
         // prefix. Subsequent source events can only replace its last candle.
-        return sameSettings(as: other) && bars.last == other.bars.last
+        // A changed tail cannot match. Avoid comparing all chart settings
+        // here only to compare them again in tailUpdate for the same tick.
+        return bars.last == other.bars.last && sameSettings(as: other)
     }
 
     // Only the forming candle changed; any settings or historical changes
