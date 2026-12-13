@@ -539,7 +539,7 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                     if config.serial_history else convert)
                 send(store.mark,key,"await_serial")
                 serial = await api.get_kline_serial(key[0], duration_seconds=key[1], data_length=depths[key])
-                async def refresh():
+                def refresh():
                     nonlocal queued_closed
                     if not api.is_serial_ready(serial):
                         window.reset()
@@ -565,10 +565,10 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                             send(archive_writer.submit, key, changed)
                         queued_closed = closed
                 async with api.register_update_notify(serial) as updates:
-                    await refresh()
+                    refresh()
                     async for _ in updates:
                         if not window.rows or not api.is_serial_ready(serial) or api.is_changing(serial):
-                            await refresh()
+                            refresh()
             async def watch(key):
                 # One supervised task per key; exceptions cannot leave a
                 # permanently tracked but abandoned subscription.
