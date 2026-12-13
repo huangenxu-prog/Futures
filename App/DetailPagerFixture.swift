@@ -71,6 +71,7 @@ struct NativeNavigationControlFixture: View {
                             Text("Native control: destination")
                         }
                         .navigationTitle("Native settings")
+                        .toolbar(ProcessInfo.processInfo.arguments.contains("-native-control-hidden-destination") ? .hidden : .visible, for: .navigationBar)
                         .navigationBarTitleDisplayMode(.inline)
                     }
                 }

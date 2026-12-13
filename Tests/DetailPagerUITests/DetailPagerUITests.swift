@@ -121,7 +121,10 @@ final class DetailPagerUITests: XCTestCase {
             let parts = range.label.split(separator: ",").compactMap { Double($0) }
             return parts.count == 2 && parts[1] > parts[0]
         }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 15), .completed)
+        let loaded = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 15)
+        print("BOTTOM_RANGE label=\(range.exists ? range.label : "missing") initial=\(initial) current=\(chart.frame)")
+        if loaded != .completed { print(app.debugDescription) }
+        XCTAssertEqual(loaded, .completed)
         let before = chart.frame
         // The first real range must not move the diagnostic-only footer or plot.
         XCTAssertEqual(before.maxY, initial.maxY, accuracy: 2)
@@ -132,6 +135,7 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(app.buttons["detail.action.indicator"].waitForExistence(timeout: 5))
         XCTAssertEqual(chart.frame.maxY, before.maxY, accuracy: 2)
         XCTAssertEqual(chart.frame.height, before.height, accuracy: 2)
+        print("BOTTOM_MENU before=\(before) after=\(chart.frame)")
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Immersive full-bottom chart"
         screenshot.lifetime = .keepAlways
@@ -418,21 +422,31 @@ final class DetailPagerUITests: XCTestCase {
         let original = order()
         guard original.count >= 3 else { XCTFail("Expected three visible favorite rows"); return }
         XCTAssertEqual(Set(original).count, original.count)
-        // The row Button occupies the content area. Long-press the
-        // List cell inside its 17pt leading inset, clear of that Button.
+        // Read a single accessibility snapshot while List animates; do
+        // not resolve moving rows repeatedly by index during that interval.
+        // Once settled, check the live hittable order as before.
+        func snapshotOrder() -> [String] {
+            guard let list = try? app.collectionViews["immersive.home.list"].snapshot() else { return [] }
+            func buttons(_ node: XCUIElementSnapshot) -> [XCUIElementSnapshot] {
+                if node.elementType == .button && node.identifier.hasPrefix("immersive.home.") { return [node] }
+                return node.children.flatMap { buttons($0) }
+            }
+            let sorted = buttons(list).sorted { $0.frame.minY < $1.frame.minY }
+            print("REORDER_SNAPSHOT", sorted.map { ($0.identifier, $0.frame) })
+            return sorted.map(\.identifier)
+        }
         func moveCell(_ from: Int, _ to: Int, landing: CGFloat) {
             let cells = app.collectionViews["immersive.home.list"].cells
             let source = cells.element(boundBy: from), target = cells.element(boundBy: to)
             XCTAssertTrue(source.exists && target.exists)
-            let start = source.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
-                .withOffset(CGVector(dx: 10, dy: 0))
-            let end = target.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: landing))
+            let start = source.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let end = target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: landing))
             print("FAVORITE_DRAG start=\(start.screenPoint) end=\(end.screenPoint)")
             start.press(forDuration: 1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.4)
         }
         moveCell(0, 2, landing: 0.9)
         let expected = Array(original.dropFirst(1).prefix(2)) + [original[0]] + Array(original.dropFirst(3))
-        let changed = NSPredicate { _, _ in order() == expected }
+        let changed = NSPredicate { _, _ in snapshotOrder() == expected }
         let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: changed, object: nil)], timeout: 8)
         if result != .completed { print("FAVORITE_REORDER_FAILED original=\(original) expected=\(expected) actual=\(order())\n\(app.debugDescription)") }
         XCTAssertEqual(result, .completed)
@@ -445,8 +459,9 @@ final class DetailPagerUITests: XCTestCase {
         // Reverse the move, then prove ordinary tap still enters the selected
         // contract rather than being swallowed by the reorder recognizer.
         moveCell(2, 0, landing: 0.1)
-        let restored = NSPredicate { _, _ in order() == original }
+        let restored = NSPredicate { _, _ in snapshotOrder() == original }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: restored, object: nil)], timeout: 8), .completed)
+        XCTAssertEqual(order(), original)
         app.buttons[original[0]].tap()
         requireDetailTitle(String(original[0].dropFirst("immersive.home.".count)))
         app.buttons["detail.contract." + String(original[0].dropFirst("immersive.home.".count))].tap()
@@ -681,6 +696,7 @@ final class DetailPagerUITests: XCTestCase {
         app.buttons["自选"].tap()
         XCTAssertEqual(scope.value as? String, "自选")
         scope.tap()
+        XCTAssertTrue(element("home.scope.panel").waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["自选"].isSelected)
         XCTAssertFalse(app.buttons["成交量"].isSelected)
         app.buttons["自选"].tap()

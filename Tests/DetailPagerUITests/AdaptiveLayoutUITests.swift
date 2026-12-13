@@ -91,6 +91,31 @@ final class AdaptiveLayoutUITests: XCTestCase {
         }
     }
 
+    // Match the destination visibility used by the calendar and detail,
+    // independently of WebKit, the pager, or a calendar scroll view.
+    func testHiddenDestinationEdgeReturn() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments = ["-native-navigation-control", "-native-control-hidden-root",
+                               "-native-control-hidden-destination"]
+        app.launch()
+        let entry = app.buttons["Native control: trade"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 8) && entry.isHittable)
+        entry.tap()
+        let parent = app.buttons["Native control: settings"]
+        XCTAssertTrue(parent.waitForExistence(timeout: 8) && parent.isHittable)
+        parent.tap()
+        let child = app.staticTexts["Native control: destination"]
+        XCTAssertTrue(child.waitForExistence(timeout: 8) && child.isHittable)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+        XCTAssertFalse(app.navigationBars["Native settings"].exists)
+        app.swipeFromLeftEdge()
+        let returned = child.waitForNonExistence(timeout: 10)
+        print("HIDDEN_DESTINATION returned=\(returned) parent=\(parent.exists && parent.isHittable)")
+        XCTAssertTrue(returned, "Physical edge swipe on hidden destination must return")
+        XCTAssertTrue(parent.waitForExistence(timeout: 5) && parent.isHittable)
+    }
+
     // Independent UIKit control uses the exact same physical edge drag as
     // the failing SwiftUI control. No application gesture or test-only pop.
     func testUIKitNativeNavigationControl() {
