@@ -5,7 +5,13 @@ import CandleKitCore
 @main
 struct CandleKitPilotApp: App {
     var body: some Scene {
-        WindowGroup { NativeFeedFixture() }
+        WindowGroup {
+            if ProcessInfo.processInfo.arguments.contains("-price-axis-fixture") {
+                PriceAxisFixture()
+            } else {
+                NativeFeedFixture()
+            }
+        }
     }
 }
 
