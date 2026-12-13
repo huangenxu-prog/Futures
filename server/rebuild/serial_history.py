@@ -21,7 +21,8 @@ EXACT_FUTURE = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+[0-9]{3,4
 CZCE_SHORT = re.compile(r"CZCE\.[A-Z]+([0-9])([0-9]{2})")
 CHINA = timezone(timedelta(hours=8))
 # [项目设计·待审计] 5000源于 docs/HISTORY_PAGING_AUDIT_2026-12-06.md
-# 的历史加载目标，不是小Q值或SDK限制；现为最低请求深度，需核查过度加载。
+# 的历史加载目标，不是小Q值或SDK限制；保留原完整回溯深度合同。
+# 第93/98节：有可靠实时边界时，首次请求不受此最低值强制扩大。
 CHART_DEPTH = 5000
 # [SDK原生] TqSdk 3.10.6 get_kline_serial 单序列最大长度；非图表总量上限。
 # https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/api.py

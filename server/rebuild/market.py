@@ -33,7 +33,7 @@ from history import Archive
 from ranking import RankingService, FIELDS, parse_day, CHINA
 from option_greeks import OptionGreeksService
 from datetime import date, datetime
-from serial_history import SerialHistory, current_live_bars, exact_future, MAX_DEPTH
+from serial_history import SerialHistory, current_live_bars, exact_future, CHART_DEPTH, MAX_DEPTH
 
 PERIODS = frozenset((60, 180, 300, 600, 900, 1800, 3600, 7200, 86400, 604800))
 SYMBOL = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+[0-9]{3,4}")
@@ -1197,12 +1197,13 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
                 raise HTTPException(503, "history_identity_unverified")
             delivery = meta["month"]
             try:
-                # [项目设计] For Vela's existing SDK-maximum request, an exact
-                # live boundary tells us how many official rows precede the
-                # current tail. Include the boundary/forming row; no guessed
-                # trading hours or fixed minimum for this initial load.
-                # An incomplete result may still expand to the original limit.
-                if depth == MAX_DEPTH and end < len(rows) and rows[end]["time"] == before:
+                # [项目设计] Vela's maximum-depth request and legacy requests
+                # below the 5000 compatibility floor can start at the actual
+                # live boundary plus page demand (including the forming row).
+                # Preserve explicit intermediate depths and the original full
+                # history contract if that first load cannot supply the page.
+                # See DEVELOPMENT_LOG §§93,98; 5000 is not an SDK minimum.
+                if (depth < CHART_DEPTH or depth == MAX_DEPTH) and end < len(rows) and rows[end]["time"] == before:
                     initial_depth = len(rows) - end + count
                     bars, status = await serial_history.page(key[0],period,delivery,before,count,depth,initial_depth)
                 else:
