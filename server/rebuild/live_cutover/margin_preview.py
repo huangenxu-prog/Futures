@@ -128,9 +128,7 @@ class MarginPreview:
                     # A previous positive value is not a new response. Require
                     # a changed pre_margin if that matching value existed before send.
                     if not stale or api.is_changing(row, "pre_margin"):
-                        raw = row.get("pre_margin")
-                        if not isinstance(raw,bool):
-                            amount = positive(raw)
+                        amount = positive(row.get("pre_margin"))
             # Drain the previous native request before reusing its stable ID,
             # even when its settlement context has been invalidated.
             if stopping or amount is not None or now >= deadline:

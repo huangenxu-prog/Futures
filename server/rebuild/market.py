@@ -660,10 +660,6 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                 sdk_loop.close()
         stop.wait(reconnect.next_delay())
 
-def read_archive(path,key,count,before=None):
-    # Compatibility helper for existing offline tests.
-    return Archive(path).read(key,count,before)
-
 def main_warm_batch(board, catalog, tracked, admitted, register, capacity, limit):
     """Admit only official current main contracts; prioritize 30m across products."""
     codes = sorted({row["code"] for row in board.rows.values() if row["code"] in catalog.contracts})
