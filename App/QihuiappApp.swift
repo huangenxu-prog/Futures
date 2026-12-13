@@ -42,6 +42,8 @@ struct QihuiappApp: App {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-qihui-chart-replay") {
                 ChartReplayView()
+            } else if ProcessInfo.processInfo.arguments.contains("-native-navigation-control") {
+                NativeNavigationControlFixture()
             } else if ProcessInfo.processInfo.arguments.contains("-detail-pager-ui-test") {
                 DetailPagerFixture().modifier(QihuiLayoutRoot())
             } else {

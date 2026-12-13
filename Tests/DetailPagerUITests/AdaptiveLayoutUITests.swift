@@ -60,6 +60,39 @@ final class AdaptiveLayoutUITests: XCTestCase {
         }
     }
 
+    // A separate native-only control distinguishes app navigation defects
+    // from the simulator's physical edge injection. Neither failure is waived.
+    func testNativeNavigationControl() {
+        let device = XCUIDevice.shared
+        device.orientation = .portrait
+        defer { device.orientation = .portrait }
+        let app = XCUIApplication()
+        for hiddenRoot in [false, true] {
+            app.launchArguments = ["-native-navigation-control"] + (hiddenRoot ? ["-native-control-hidden-root"] : [])
+            app.launch()
+            let entry = app.buttons["Native control: trade"]
+            XCTAssertTrue(entry.waitForExistence(timeout: 8) && entry.isHittable)
+            entry.tap()
+            let settings = app.buttons["Native control: settings"]
+            XCTAssertTrue(settings.waitForExistence(timeout: 8) && settings.isHittable)
+            settings.tap()
+            let destination = app.navigationBars["Native settings"]
+            XCTAssertTrue(destination.waitForExistence(timeout: 8) && destination.isHittable)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+            let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.5))
+            origin.press(forDuration: 0.02, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+            let returned = destination.waitForNonExistence(timeout: 10)
+            print("NATIVE_CONTROL hiddenRoot=\(hiddenRoot) returned=\(returned) parent=\(settings.exists && settings.isHittable)")
+            if !returned {
+                capture(app, "Native navigation control failure")
+            }
+            XCTAssertTrue(returned, "Native control physical edge swipe must return")
+            XCTAssertTrue(settings.waitForExistence(timeout: 5) && settings.isHittable)
+            app.terminate()
+        }
+    }
+
     // Exercise the same real edge drag on phone and tablet; no test-only pop.
     func testPushedPageEdgeReturn() {
         let device = XCUIDevice.shared

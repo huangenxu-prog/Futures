@@ -50,6 +50,31 @@ struct DetailPagerFixture: View {
             }
     }
 }
+// Independent system-navigation control. No QihuiPageStack, Vela,
+// navigation delegate overrides, gesture modifiers or trading session.
+struct NativeNavigationControlFixture: View {
+    var body: some View {
+        NavigationStack {
+            NavigationLink("Native control: trade") {
+                Form {
+                    NavigationLink("Native control: settings") {
+                        Form {
+                            Text("Native control: destination")
+                        }
+                        .navigationTitle("Native settings")
+                        .navigationBarTitleDisplayMode(.inline)
+                    }
+                }
+                .navigationTitle("Native trade")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar(.visible, for: .navigationBar)
+            }
+            .navigationTitle("Native home")
+            .toolbar(ProcessInfo.processInfo.arguments.contains("-native-control-hidden-root") ? .hidden : .visible, for: .navigationBar)
+        }
+    }
+}
+
 actor PinnedQuoteTestFeed {
     static let shared = PinnedQuoteTestFeed()
     private var attempts: [String: Int] = [:]
