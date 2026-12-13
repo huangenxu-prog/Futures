@@ -390,10 +390,14 @@ struct FinancialCalendarView: View {
 // Native edge pop retains priority. Never change shared navigation delegates
 // or enabled states; only the visible destination owns this recognizer.
 struct CalendarEdgeReturn: UIViewControllerRepresentable {
+    // Only the failing phone form opts in; existing calendar and iPad paths
+    // retain native interactive pop priority and their original attachment.
+    var prioritizesPageEdge = false
     let onReturn: () -> Void
 
     func makeUIViewController(context: Context) -> Controller {
         let controller = Controller()
+        controller.prioritizesPageEdge = prioritizesPageEdge
         controller.onReturn = onReturn
         return controller
     }
@@ -408,6 +412,7 @@ struct CalendarEdgeReturn: UIViewControllerRepresentable {
 
     final class Controller: UIViewController, UIGestureRecognizerDelegate {
         var onReturn: (() -> Void)?
+        var prioritizesPageEdge = false
         private weak var owner: UIViewController?
         private weak var navigation: UINavigationController?
         private var edge: UIScreenEdgePanGestureRecognizer?
@@ -419,6 +424,14 @@ struct CalendarEdgeReturn: UIViewControllerRepresentable {
         }
 
         private var visible = false
+
+        private func trace(_ message: String) {
+            #if DEBUG
+            if prioritizesPageEdge && ProcessInfo.processInfo.arguments.contains("-edge-return-diagnostics") {
+                print("PHONE_PAGE_EDGE " + message)
+            }
+            #endif
+        }
 
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
@@ -449,15 +462,18 @@ struct CalendarEdgeReturn: UIViewControllerRepresentable {
             gesture.edges = .left
             gesture.maximumNumberOfTouches = 1
             gesture.delegate = self
-            if let native = nav.interactivePopGestureRecognizer {
+            if !prioritizesPageEdge, let native = nav.interactivePopGestureRecognizer {
                 gesture.require(toFail: native)
             }
             // Do not wait for full-content or scroll pans: a valid edge
             // swipe must win over those, while interior pans remain untouched.
-            host.addGestureRecognizer(gesture)
+            // On the phone form, attach at the navigation container, outside
+            // the collection view. Only the foreground destination can return.
+            (prioritizesPageEdge ? nav.view! : host).addGestureRecognizer(gesture)
             owner = top
             navigation = nav
             edge = gesture
+            trace("attached native=\(nav.interactivePopGestureRecognizer?.isEnabled == true)")
         }
 
         func detach() {
@@ -479,16 +495,21 @@ struct CalendarEdgeReturn: UIViewControllerRepresentable {
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard canReturn, let pan = gestureRecognizer as? UIScreenEdgePanGestureRecognizer else { return false }
+            guard canReturn, let pan = gestureRecognizer as? UIScreenEdgePanGestureRecognizer else {
+                trace("begin rejected: inactive destination or transition")
+                return false
+            }
             let velocity = pan.velocity(in: pan.view)
-            return velocity.x > abs(velocity.y)
+            let accepted = velocity.x > abs(velocity.y)
+            trace("begin accepted=\(accepted)")
+            return accepted
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            guard gestureRecognizer === edge, let nav = navigation, let host = owner?.viewIfLoaded,
-                  other !== nav.interactivePopGestureRecognizer,
-                  other is UIPanGestureRecognizer, let otherView = other.view else { return false }
+            guard gestureRecognizer === edge, let nav = navigation, let host = owner?.viewIfLoaded else { return false }
+            if other === nav.interactivePopGestureRecognizer { return prioritizesPageEdge }
+            guard other is UIPanGestureRecognizer, let otherView = other.view else { return false }
             if #available(iOS 26.0, *), other === nav.interactiveContentPopGestureRecognizer {
                 return true
             }
@@ -496,11 +517,14 @@ struct CalendarEdgeReturn: UIViewControllerRepresentable {
         }
 
         @objc private func handle(_ gesture: UIScreenEdgePanGestureRecognizer) {
-            guard gesture.state == .ended, canReturn else { return }
+            if gesture.state == .began { trace("began") }
+            guard gesture.state == .ended else { return }
+            guard canReturn else { trace("end rejected: inactive destination or transition"); return }
             let offset = gesture.translation(in: gesture.view)
             let width = gesture.view?.bounds.width ?? 0
             let minimum = UIDevice.current.userInterfaceIdiom == .pad ? min(120, max(60, width * 0.22)) : max(60, width * 0.22)
-            guard offset.x >= minimum, offset.x > abs(offset.y) else { return }
+            guard offset.x >= minimum, offset.x > abs(offset.y) else { trace("end rejected: insufficient rightward travel"); return }
+            trace("dismiss")
             onReturn?()
         }
     }

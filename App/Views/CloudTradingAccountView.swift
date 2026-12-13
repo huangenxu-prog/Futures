@@ -2192,6 +2192,11 @@ struct TradeConnectionSettingsView: View {
         QihuiPageStack {
             Form { TradeConnectionFields() }
                 .navigationTitle("交易设置").navigationBarTitleDisplayMode(.inline)
+                .background {
+                    if inPageStack && UIDevice.current.userInterfaceIdiom == .phone {
+                        CalendarEdgeReturn(prioritizesPageEdge: true) { dismiss() }
+                    }
+                }
                 .toolbar {
                     if !inPageStack { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
                 }

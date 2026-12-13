@@ -66,7 +66,7 @@ final class AdaptiveLayoutUITests: XCTestCase {
         device.orientation = .portrait
         defer { device.orientation = .portrait }
         let app = XCUIApplication()
-        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive"]
+        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive", "-edge-return-diagnostics"]
         app.launch()
         continueAfterFailure = false
         func edgeReturn(_ page: XCUIElement, to parent: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
