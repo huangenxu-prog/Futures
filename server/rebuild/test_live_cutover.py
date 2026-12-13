@@ -446,6 +446,28 @@ def test_snapshot_rejects_malformed_trade_records_without_fabricating_totals():
     assert client_v1.project_snapshot(read())["fill_total"]==1
 
 
+def test_snapshot_reuses_invalid_and_valid_sdk_order_projection(monkeypatch):
+    account = NS(balance=10000., available=5000.)
+    orders = {"o": NS(instrument_id="m2701", volume_orign=1.5)}
+    calls = []
+    original = sdk.order_records
+    def project(records):
+        calls.append(records)
+        return original(records)
+    monkeypatch.setattr(sdk, "order_records", project)
+    # Default callers still project orders and reject malformed data.
+    assert sdk.snapshot(account, {}, orders) is None
+    assert len(calls) == 1
+    # The owner thread already attempted the projection in this SDK update.
+    assert sdk.snapshot(account, {}, orders, cached_orders=None) is None
+    assert len(calls) == 1
+    # A valid empty list is authoritative, not a missing projection.
+    assert sdk.snapshot(account, {}, {}, cached_orders=[])["orders"] == []
+    assert len(calls) == 1
+    assert sdk.snapshot(account, {}, {})["orders"] == []
+    assert len(calls) == 2
+
+
 def test_close_capacity_inconsistent_counts_are_unknown():
     symbol = "SHFE.rb2701"
     p = NS(pos_long=4,pos_short=0,volume_long_frozen=1,volume_short_frozen=0,

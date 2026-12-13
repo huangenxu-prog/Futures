@@ -285,7 +285,10 @@ def order_records(orders):
     return sorted(rows, key=lambda x: (x["time_ns"], x["id"]), reverse=True)
 
 
-def snapshot(account, positions, orders=None, fills=None, *, cached_orders=None):
+_ORDERS_NOT_PROJECTED = object()
+
+
+def snapshot(account, positions, orders=None, fills=None, *, cached_orders=_ORDERS_NOT_PROJECTED):
     fields = ("balance", "available", "margin", "float_profit", "position_profit", "close_profit", "commission", "market_value", "risk_ratio", "frozen_margin", "frozen_commission", "premium")
     data = {field: number(getattr(account, field, None)) for field in fields}
     if data["balance"] is None or data["available"] is None:
@@ -320,7 +323,9 @@ def snapshot(account, positions, orders=None, fills=None, *, cached_orders=None)
     # Named SDK records can be transiently incomplete. Never silently truncate
     # quantities, omit malformed nonempty records, or terminate the session.
     # An unavailable snapshot can recover on the next SDK update.
-    order_rows = cached_orders if cached_orders is not None else order_records(orders)
+    # The owner has already projected SDK orders in this update. An explicit
+    # None is an invalid projection, not a request to parse the same objects again.
+    order_rows = order_records(orders) if cached_orders is _ORDERS_NOT_PROJECTED else cached_orders
     if order_rows is None:
         return None
     fill_rows = []
