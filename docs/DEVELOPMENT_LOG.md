@@ -902,3 +902,20 @@ App 版本号 / 内部构建号：
 - Detail pager UI regression [49070346486](https://github.com/huangenxu-prog/Futures/actions/runs/49070346486) pending
 
 未完成的编译和回归不记为通过。
+
+## 80. 2026-12-13 交易快照与高频票据重复处理精简
+
+- 用户继续授权实际研发优化。唯一分支 `rebuild/ipad-adaptive`；回滚点 `471a43e42937775d656c9a9ebbf558f850cc6226`；源码提交 `a4d93164b047ce6e7a0f60c86c3470fa3710cd33`、`9aa69d01b6cd020ccf44f8a4e4b931a55d526e2f`，后者提交北京时间 2026-12-13 13:20:03.000 UTC+8。免费 SDK、有效小Q优化、十字线浮窗、已认可界面及既有禁止事项保持不变。
+- 逐段读取 live_cutover/trade_gateway.py 的 SDK owner 更新、order_records、snapshot、process_command，client_v1.py 的 project_snapshot、ticket、step、prepare，以及 production_trade.py 和实际测试。官方锁定 TqSdk 3.10.6 [is_changing 实现](https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/api.py#L2254) 使用本次 wait_update 的 diff，不消费 diff；同次循环对 orders 的判断可复用。
+- trade_gateway.py 每个有效 SDK 更新周期仅调用一次 is_changing(orders)，委托反馈和完整账户快照共享布尔结果。保留未初始化时的读取、独立委托反馈、账户/持仓/成交更新及实际 SDK 委托集合；不新增业务状态或交易限制。离线 fake SDK 回归增加每轮至多一次委托检测的断言，并避免账户/持仓短路掩盖旧重复路径。
+- process_command 对 ticket/price_step 原来每次调用 project_snapshot，重复格式化整份账户、所有持仓、委托、成交、排序和统计；核查 ticket 实际只消费原始账户可用资金、持仓方向/数量、提交可用标志及报价；step 只消费报价和输入。改用既有第二次 self.read() 取得的原始快照，不再执行全量展示投影。prepare 仍调用 project_snapshot，以保留现有 closable 等字段；原先等待报价后第二次读取及其现有行为保留，未新增门槛。完整账户快照及交易反馈接口的格式未变。
+- 增加集成回归：将 project_snapshot 替换为会抛错的测试函数，ticket 和 price_step 仍应成功并保持原票据/价格，证明不走全量投影；保留既有准备、确认、撤单、成交、会话及金额断言。注意此处离线模拟并非真实经纪商操作，实际收益需真机/真实服务端性能测量。
+- 前轮798ac32d Trade client compile-only 49070346598 与 Architecture boundaries 49070346484 已核实 success；详情及四布局仍待执行。2811cfa5 编译49069865520 success，相关详情及四布局最近仍 in_progress；旧iPhone导航回归阻塞尚未解决。
+- 本轮未改客户端、图表、手势、工作流、验收门槛；未构建 IPA、未部署、未真实交易。继续核查其余快照转换、Vela历史分页、剩余参数依据和全仓授权，尚不具备完整交付条件。
+
+### 实际 CI
+
+- `a4d93164b047ce6e7a0f60c86c3470fa3710cd33`：Architecture boundaries [49071017493](https://github.com/huangenxu-prog/Futures/actions/runs/49071017493) completed / success；Gateway Streaming Tests [49071017601](https://github.com/huangenxu-prog/Futures/actions/runs/49071017601) in_progress；Galaxy live trade contract [49071017555](https://github.com/huangenxu-prog/Futures/actions/runs/49071017555) completed / success
+- `9aa69d01b6cd020ccf44f8a4e4b931a55d526e2f`：Gateway Streaming Tests [49071089046](https://github.com/huangenxu-prog/Futures/actions/runs/49071089046) in_progress；Architecture boundaries [49071088995](https://github.com/huangenxu-prog/Futures/actions/runs/49071088995) completed / success；Galaxy live trade contract [49071089035](https://github.com/huangenxu-prog/Futures/actions/runs/49071089035) completed / success
+
+未完成检查不冒称通过；未作实际性能百分比结论。
