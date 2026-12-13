@@ -81,11 +81,24 @@ final class AdaptiveLayoutUITests: XCTestCase {
             let returned = page.waitForNonExistence(timeout: 10)
             if !returned {
                 capture(app, "Edge return did not dismiss destination")
-                let hierarchy = XCTAttachment(string: app.debugDescription)
+                let snapshot = app.debugDescription
+                let hierarchy = XCTAttachment(string: snapshot)
                 hierarchy.name = "Edge return hierarchy"
                 hierarchy.lifetime = .keepAlways
                 add(hierarchy)
                 print("EDGE_RETURN_FAILED orientation=\(device.orientation.rawValue) frame=\(app.frame) page=\(page.identifier)")
+                print("EDGE_RETURN_PARENT exists=\(parent.exists) hittable=\(parent.isHittable)")
+                print("EDGE_RETURN_NAV_BARS " + app.navigationBars.allElementsBoundByIndex.map { "\($0.identifier):\($0.isHittable)" }.joined(separator: ","))
+                let buttons = page.buttons.allElementsBoundByIndex.filter { $0.isHittable }
+                print("EDGE_RETURN_NAV_BUTTONS " + buttons.map { "\($0.identifier):\($0.label)" }.joined(separator: ","))
+                print("EDGE_RETURN_AX_BEGIN\n" + snapshot + "\nEDGE_RETURN_AX_END")
+                // The fixture never logs into an account. Probe a single visible native navigation button
+                // only after collecting the failure evidence; this cannot turn a failed swipe into a pass.
+                if buttons.count == 1, let back = buttons.first {
+                    back.tap()
+                    let buttonReturned = page.waitForNonExistence(timeout: 5)
+                    print("EDGE_RETURN_BUTTON_PROBE returned=\(buttonReturned) parent=\(parent.exists && parent.isHittable)")
+                }
             }
             XCTAssertTrue(returned, "Physical edge swipe did not dismiss destination", file: file, line: line)
             XCTAssertTrue(parent.waitForExistence(timeout: 10) && parent.isHittable, "Parent must be foreground after swipe", file: file, line: line)
