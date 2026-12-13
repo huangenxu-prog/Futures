@@ -135,3 +135,78 @@ def test_historical_query_uses_authoritative_ranking_without_calendar(
     assert result["date"] == expected
     assert len(result["rows"]) == (1 if expected else 0)
     assert calls == ["open", "ranking", "close"]
+
+
+def auxiliary_fixture(kind, loader):
+    from option_greeks import OptionGreeksService
+    if kind == "ranking":
+        service = RankingService(None, loader)
+        return service, lambda i: service.get(f"DCE.m{i}", "LONG")
+    service = OptionGreeksService(None, asyncio.Lock(), loader)
+    return service, lambda i: service.get(f"DCE.m{i}", "PUT", [f"DCE.m{i}P2000"])
+
+
+@pytest.mark.parametrize("kind", ["ranking", "greeks"])
+def test_auxiliary_queue_admits_live_readers_and_abandons_cancelled_work(kind):
+    calls = []
+    def loader(symbol, category, extra):
+        calls.append(symbol)
+        return {"symbol": symbol, "kind": category, "date": None, "rows": []} if kind == "ranking" else {}
+    async def check():
+        service, query = auxiliary_fixture(kind, loader)
+        async with service.lock:
+            readers = [asyncio.create_task(query(i)) for i in range(6)]
+            shared = asyncio.create_task(query(0))
+            await asyncio.sleep(0)
+            assert len(service.pending) == 6
+            readers[0].cancel()
+            readers[1].cancel()
+            await asyncio.gather(readers[0], readers[1], return_exceptions=True)
+            assert len(service.pending) == 5
+            assert not calls
+            # A new reader may immediately request the previously abandoned key.
+            replacement = asyncio.create_task(query(1))
+            await asyncio.sleep(0)
+            assert len(service.pending) == 6
+            # Abandon another unique queued request permanently.
+            readers[2].cancel()
+            await asyncio.gather(readers[2], return_exceptions=True)
+            assert len(service.pending) == 5
+        await asyncio.gather(shared, replacement, *readers[3:])
+        assert sorted(calls) == sorted(f"DCE.m{i}" for i in (0, 1, 3, 4, 5))
+        assert not service.pending and not service.waiters and not service.running
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("kind", ["ranking", "greeks"])
+def test_auxiliary_running_call_keeps_lock_after_last_reader_cancels(kind):
+    from threading import Event
+    release = Event()
+    calls = []
+    async def check():
+        loop = asyncio.get_running_loop()
+        started = asyncio.Event()
+        def loader(symbol, category, extra):
+            calls.append(symbol)
+            if symbol == "DCE.m0":
+                loop.call_soon_threadsafe(started.set)
+                assert release.wait(5)
+            return {"symbol": symbol, "kind": category, "date": None, "rows": []} if kind == "ranking" else {}
+        service, query = auxiliary_fixture(kind, loader)
+        first = asyncio.create_task(query(0))
+        try:
+            await asyncio.wait_for(started.wait(), 2)
+            first.cancel()
+            await asyncio.gather(first, return_exceptions=True)
+            assert service.lock.locked() and len(service.running) == 1
+            next_reader = asyncio.create_task(query(1))
+            same_reader = asyncio.create_task(query(0))
+            await asyncio.sleep(0)
+            assert calls == ["DCE.m0"]
+        finally:
+            release.set()
+        await asyncio.gather(next_reader, same_reader)
+        assert calls == ["DCE.m0", "DCE.m1"]
+        assert not service.pending and not service.waiters and not service.running
+        assert not service.lock.locked()
+    asyncio.run(check())

@@ -85,6 +85,8 @@ class OptionGreeksService:
         self.loader = loader or self._load
         self.cache = OrderedDict()
         self.pending = {}
+        self.waiters = {}
+        self.running = set()
 
     def _load(self, underlying, side, codes):
         request = json.dumps(dict(underlying=underlying, side=side, codes=codes))
@@ -110,10 +112,7 @@ class OptionGreeksService:
             self.cache.move_to_end(key)
             return hit[1]
         if key not in self.pending:
-            # [待取消无依据限制] 2个待处理上限数值未获证实。
-            # 先核查共享锁+shield取消后的排队生命周期，不换数字恢复。
-            if len(self.pending) >= 2:
-                raise RuntimeError("greeks_busy")
+            # [用户取消] 无依据的固定排队数量限制已删除；仍由现有共享锁串行执行。
             task = asyncio.create_task(self._fetch(key))
             self.pending[key] = task
             def finish(done):
@@ -122,11 +121,29 @@ class OptionGreeksService:
                 if not done.cancelled():
                     done.exception()
             task.add_done_callback(finish)
-        return await asyncio.shield(self.pending[key])
+        task = self.pending[key]
+        self.waiters[task] = self.waiters.get(task, 0) + 1
+        try:
+            return await asyncio.shield(task)
+        finally:
+            self.waiters[task] -= 1
+            if not self.waiters[task]:
+                self.waiters.pop(task)
+                # Only abandon queued work. Cancelling a running to_thread
+                # would release the SDK session lock before its thread exits.
+                if not task.done() and task not in self.running:
+                    if self.pending.get(key) is task:
+                        self.pending.pop(key)
+                    task.cancel()
 
     async def _fetch(self, key):
         async with self.lock:
-            rows = await asyncio.to_thread(self.loader, *key)
+            task = asyncio.current_task()
+            self.running.add(task)
+            try:
+                rows = await asyncio.to_thread(self.loader, *key)
+            finally:
+                self.running.discard(task)
         payload = {"symbol": key[0], "side": key[1], "rows": rows}
         if rows:
             self.cache[key] = (time.monotonic(), payload)
