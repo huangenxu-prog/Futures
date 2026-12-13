@@ -13,7 +13,14 @@ struct NativeStudySelection {
     }
     var studies: [Study] = []
     var formulas: [FormulaDefinition] = []
+    struct Profile {
+        let bucketCount: Int
+        let maximumWidthShare: Double
+        let valueAreaShare: Double
+        let showsPointOfControl: Bool
+    }
     var volumeVisible = false
+    var profile: Profile?
     var unsupported: [String] = []
 
     init(settings: ChartDisplaySettings, mode: String, defaults: UserDefaults = .standard) {
@@ -78,7 +85,15 @@ struct NativeStudySelection {
                 // days include the previous evening. Do not assume equivalence.
                 unsupported.append("Pivot Points trading-day semantics")
             case .vpvr:
-                unsupported.append("VPVR settings")
+                // Official VolumeProfileStyle has a 60% maximum width and
+                // volume/value-area colors, not Vela's directional split.
+                // Preserve preferences and report visual/parameter differences.
+                profile = Profile(bucketCount: settings.vpvrRows,
+                    maximumWidthShare: Double(settings.vpvrWidth) / 100,
+                    valueAreaShare: Double(settings.vpvrValueArea) / 100,
+                    showsPointOfControl: settings.vpvrShowPOC)
+                if settings.vpvrWidth > 60 { unsupported.append("VPVR width") }
+                unsupported.append("VPVR directional colors")
             case .kdj, .opi:
                 unsupported.append(kind.title)
             }
