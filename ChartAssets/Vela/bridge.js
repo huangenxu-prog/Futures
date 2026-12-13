@@ -219,16 +219,9 @@ function syncStudies(list){
         ?chart.addNativeIndicator(s.nativeType,s.inputJSON?{inputs:JSON.parse(s.inputJSON)}:undefined)
         :chart.addIndicator(s.source,{id:s.id,title:s.title,overlay:s.placement!=='pane',
           ...(s.placement==='pane'?{pane:'new'}:{}),...(s.inputJSON?{inputs:JSON.parse(s.inputJSON)}:{})});
-      // The official volume layer may already have auto-mounted.
-      if(s.nativeType==='volume'&&s.inputJSON)handle.setInputs(JSON.parse(s.inputJSON));
       studies.set(s.id,{key:studyKey(s),handle});
       handle.on('error',({error})=>post('error',{message:s.title+'：'+String(error?.message||error)}));
     }catch(e){post('error',{message:s.title+'：'+String(e)})}
-  }
-  // Volume is explicitly managed by the existing bottom toolbar. Do not
-  // allow an auto-added volume pane to duplicate the selected VOL study.
-  for(const h of chart.indicators()){
-    if(h.nativeType==='volume'&&![...studies.values()].some(s=>s.handle.id===h.id))h.remove();
   }
 }
 // Host policy only: ask the official Vela depth-only API for one more page
@@ -314,6 +307,10 @@ async function build(p,restoreRange=null,restoreDrawings=null){
   chart=new Vela.Vela('#chart',{symbol:'TQ:'+p.symbol,timeframe:p.timeframe,bars:p.bars.length,live:true,
     theme:detailTheme(p),formatters:{price:detailPrice},upColor:p.up,downColor:p.down,animations:{intro:false,liveBar:false,pan:true,scroll:true},
     visibleRange:restoreRange??visibleRange(p),
+    // [官方·Vela 0.11.2] The existing indicator selection owns whether VOL
+    // is requested; opt out of automatic creation via the public option.
+    // https://github.com/LuxAlgo/Vela/blob/3f2e31d42d96a87a064eacecf33cca4c881669ad/src/core/options.ts#L175-L178
+    volume:false,
     drawings:{toolbar:p.drawingToolbar!==false,clearOnSymbolChange:true}},
     {dataFeed:marketFeed});
   chart.renderer.onCrosshairMove(e=>{renderDetailOHLC(e);post('crosshair',{time:e.time??null})});

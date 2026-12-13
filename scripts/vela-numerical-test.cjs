@@ -581,6 +581,27 @@ const bars=Array.from({length:240},(_,i)=>{
         count=studies.size;
         await window.qihuiUpdate({...fresh,studies:[]});
         if(studies.size!==0||chart!==owner)throw Error('Native indicator removal failed');
+        if(owner.presentNativeIndicators().includes('volume'))throw Error('Unselected volume remained');
+        const vol={id:'volume-native-toggle',title:'VOL',nativeType:'volume',placement:'attached',inputJSON:JSON.stringify({upColor:'#123456',downColor:'#654321',heightPct:25})};
+        // Fresh chart with no selected indicators: the official opt-out must
+        // prevent both immediate and deferred volume auto-creation.
+        const blank={...fresh,studies:[],drawingToolbar:fresh.drawingToolbar===false};
+        await window.qihuiUpdate({...blank,bars:[]});
+        await window.qihuiUpdate(blank);
+        const volumeOwner=chart;
+        if(volumeOwner===owner)throw Error('Volume probe did not create a fresh chart');
+        await volumeOwner.historyComplete();
+        await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+        if(volumeOwner.presentNativeIndicators().includes('volume')||volumeOwner.pendingNativeIndicators().includes('volume'))throw Error('Unselected native volume was auto-created');
+        await window.qihuiUpdate({...blank,studies:[vol]});
+        const selected=studies.get(vol.id)?.handle;
+        if(!selected||volumeOwner.presentNativeIndicators().filter(type=>type==='volume').length!==1)throw Error('Explicit native volume selection failed');
+        await window.qihuiUpdate({...blank,studies:[vol]});
+        if(studies.get(vol.id)?.handle!==selected)throw Error('Identical native volume selection recreated the handle');
+        await window.qihuiUpdate({...blank,studies:[]});
+        if(volumeOwner.presentNativeIndicators().includes('volume'))throw Error('Explicit native volume removal failed');
+        await window.qihuiUpdate({...blank,studies:[vol]});
+        if(volumeOwner.presentNativeIndicators().filter(type=>type==='volume').length!==1)throw Error('Native volume could not be reselected');
       }finally{VelaPinets.PineWorkerEngine.prototype.execute=execute}
       return {count};
     },{bars,studies});
