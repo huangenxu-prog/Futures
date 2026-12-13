@@ -1,0 +1,5 @@
+source=c452326dc33c098973501a75a81453504c2268d9
+status=device-preview-not-final-acceptance
+purpose=Monday live trade reconnect verification; Vela default; no CandleKit release selector
+classic-gestures=pending-final-regression
+production-server=unchanged
