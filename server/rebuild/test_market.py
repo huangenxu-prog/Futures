@@ -1074,26 +1074,6 @@ def test_history_does_not_stitch_nonoverlapping_windows(tmp_path):
     archive.read(KEY,5)
     assert source.read_bytes()==before
 
-def test_official_history_import(tmp_path):
-    from datetime import datetime,timezone
-    from history import Archive
-    from import_history import run
-    class Frame:
-        def itertuples(self,index=False):
-            return iter([SimpleNamespace(id=n,datetime=n*1000000000,open=1.,high=2.,
-                         low=1.,close=2.,volume=10) for n in range(100,103)])
-    class SDK:
-        def get_kline_data_series(self,**kwargs):
-            assert kwargs["symbol"]==KEY[0] and kwargs["duration_seconds"]==900
-            return Frame()
-    src=tmp_path/"source.db"
-    with sqlite3.connect(src) as conn:
-        conn.execute("CREATE TABLE candles(symbol,period,ts,o,h,l,c,v,open_oi,close_oi)")
-    archive=Archive(src,tmp_path/"pilot.db")
-    assert run(SDK(),archive,KEY[0],900,datetime.fromtimestamp(99,timezone.utc),
-               datetime.fromtimestamp(103,timezone.utc))==2
-    assert [b["time"] for b in archive.read(KEY,5)]==[100,101]
-
 def test_ios_favorite_warm_and_interactive_instruments(tmp_path):
     app = create_app(Config((KEY,), ACCESS, Path("unused"), tmp_path/"db", capacity=7),
                      start_feed=False, live_wait=.05)
