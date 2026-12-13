@@ -933,3 +933,18 @@ App 版本号 / 内部构建号：
 
 - Gateway Streaming Tests [49071450056](https://github.com/huangenxu-prog/Futures/actions/runs/49071450056) in_progress
 - Architecture boundaries [49071450048](https://github.com/huangenxu-prog/Futures/actions/runs/49071450048) completed / success
+
+## 82. 2026-12-13 历史查询重复身份判断精简及分页诊断核查
+
+- 用户继续授权实际优化。唯一分支 `rebuild/ipad-adaptive`；回滚点 `3080bd9e9e3003a9931033fb4dd63a7976dea96d`；业务源码 `aba44b97d8fb9949af310f8dfedbac0ea2900232`，提交北京时间 2026-12-13 13:29:44.000 UTC+8。
+- market.py history_page：同次查询复用 verified_future 和 reused_code，避免重复执行相同合约正则分类。明确交割月份的 CZCE 别名在实时页之前已与 catalog 核对；CZCE 分支不会进入非CZCE归档 await，至 serial_history.page 之前没有挂起点，故删除第二处相同别名判断。保留首次身份校验、缺失元数据拒绝及异步 SDK 查询后的身份复核，保留非CZCE归档优先和其余数据来源。不是取消合约真实性判断。
+- test_serial_history.py 新增明确交割别名的测试：正确月份可取实时页；目录月份冲突时，无论完整实时页还是需请求历史的最早边界均返回503 history_identity_unverified，且不启动辅助SDK。实际CI结果见下。
+- catalog.py 完整文件中 math 仅出现于 import，删除无用导入。
+- 核查 ChartAssets/Vela/bridge.js history:complete/historyStatus、VelaChartHost.swift 消息接收和 scripts/vela-numerical-test.cjs 第469行：historyStatus 虽未在 Swift 消费，却被实际浏览器测试用于历史完成验证，保留，不按无效消息删除。原生历史分页的宿主触发、深度策略和剩余固定参数仍待进一步核查。保留十字线数值浮窗及小Q有效优化。
+- 上轮 a2b3e0ed 的 Architecture boundaries 49071450048、Gateway Streaming Tests 49071450056 均核实 completed/success；SSE客户端编译及架构通过，最新四布局49070346483最近仍运行、详情49070346486最近仍pending。客户端完整交互和真机性能尚未通过完整验收。
+- 本轮未改客户端、UI、工作流或验收门槛；未构建IPA、未部署、未真实交易。不声称具体性能提升或全仓整改完成。
+
+### 实际 CI
+
+- Gateway Streaming Tests [49071887202](https://github.com/huangenxu-prog/Futures/actions/runs/49071887202) in_progress
+- Architecture boundaries [49071887252](https://github.com/huangenxu-prog/Futures/actions/runs/49071887252) completed / success
