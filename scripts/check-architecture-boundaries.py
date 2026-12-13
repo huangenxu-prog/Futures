@@ -92,7 +92,19 @@ def inspect_files(files):
             continue
         text = data.decode("utf-8")
         for rule, pattern in FORBIDDEN_RE.items():
-            if pattern.search(text):
+            scanned = text
+            # Owner explicitly restored left-edge return for detail/profit pages.
+            # Permit only the three exact native recognizer declarations in the
+            # shared page-scoped bridge, never navigation delegate manipulation.
+            if rule == "NAV-01" and path == "App/Views/InstrumentDetailView.swift":
+                for line in (
+                    "    func makeUIGestureRecognizer(context: Context) -> UIScreenEdgePanGestureRecognizer {",
+                    "        let recognizer = UIScreenEdgePanGestureRecognizer()",
+                    "    func handleUIGestureRecognizerAction(_ recognizer: UIScreenEdgePanGestureRecognizer, context: Context) {",
+                ):
+                    if scanned.count(line) == 1:
+                        scanned = scanned.replace(line, "", 1)
+            if pattern.search(scanned):
                 forbidden.append((rule, path))
         for symbol, count in Counter(DEBT_RE.findall(text)).items():
             debt[(path, symbol)] = count
@@ -131,6 +143,12 @@ def self_test():
     assert compare(base, clean, "restore")
     assert compare(inspect_files({"App/New.swift": b"class CompletedKlineCache {}"}), base, "move")
     assert compare(inspect_files({"App/New.swift": b"nav.interactivePopGestureRecognizer"}), base, "native override")
+    approved_edge = b"        let recognizer = UIScreenEdgePanGestureRecognizer()"
+    detail_path = "App/Views/InstrumentDetailView.swift"
+    assert not compare(inspect_files({detail_path: approved_edge}), clean, "approved edge API")
+    assert compare(inspect_files({"App/New.swift": approved_edge}), clean, "edge API outside approved bridge")
+    assert compare(inspect_files({detail_path: approved_edge + b"\n" + approved_edge}), clean, "duplicate edge API")
+    assert compare(inspect_files({detail_path: approved_edge + b"\nnav.interactivePopGestureRecognizer"}), clean, "native delegate remains forbidden")
     assert compare(inspect_files({"ChartAssets/Vela/bridge.js": b"window.qihuiNativeSwipe = true"}), base, "web arbitration")
     assert compare(inspect_files({"scripts/patch-vela-new.py": b"x"}), base, "new patch")
     assert compare(inspect_files({"scripts/patch-vela-adaptive-axis.py": b"modified"}), base, "changed patch")
