@@ -1379,3 +1379,11 @@ App 版本号 / 内部构建号：
 - 按新授权撤销尚未用于App的两项补偿试验：删除 SDKChartSeries.swift（892affe2）、PineComplexDrawing.swift（93cd2ef8）；保留历史提交和实际CI证据，不回写或删除历史。测试调整为原版滚动窗口重置和原生追加前插诊断（32cf5d9f），保留真实Pine/BRT能力缺口测试（e21cd444）。诊断测试成功表示复现已知限制，不表示候选引擎验收成功。
 - 结论：当前锁定版本 CandleKit 不满足双引擎准入条件，停止集成；正式App仍为Vela单引擎，不新增设置切换，不改任何生产架构门禁、App、交易或服务器，不构建IPA。实验分支保留为证据，不合并。若上游未来正式实现所需接口再评估，不自行维护底层。Vela缩小问题另行以官方原版与现有接入对照复现，未经具体证据不修改。
 - 当前诊断源码93cd2ef8107d2a66e224e212488afb34446ced3b，原始3.0基准72698ce5e49a4874f7d1ba640730b863668372cf；仅 rebuild/native-chart-dual 分支。最新原版诊断 CI 已触发，待核验。
+
+## 138. 2026-12-13 纠正候选结论：恢复正常接口集成及原生 iOS 验证
+
+- 用户纠正上一轮过早淘汰决定：实时数据属于成熟金融图表的基本能力；期汇须解决自身必要接入问题，不因不同数据契约拒绝候选。仅官方原版，不维护 CandleKit 本体、不复制旧宿主、不增加服务器或交易改动。第137节停止集成结论被本轮用户决定取代，历史证据保留。
+- 官方固定834f5618578757da9095c6ed11bb91e20476cb4e README Live data 明确由调用方更新有序唯一时间戳数组、追加新K线、前插历史；CandleKit 自身计算 SeriesChange 和 Viewport。直接把SDK固定窗口整批替换不是其官方推荐的append契约。49114181863 job151080571717 6项0失败，只证明直接整批替换会重置，不能视为实时能力不合格。
+- 新增 SDKNativeFeed（e1cd7081ebfcc5494d08a71e90daaee2df99f501）：复用现有 App/Models/DirectChartFeed.swift 原始Combine发布契约（CI直接复制当前源文件而非另写发布总线），独立一份官方图表所需显示数组，真实时间/OHLCV，权威完整快照覆盖重叠范围，同时间戳末根替换，官方历史前插，源key/订阅owner生命周期；无自研坐标/手势/指标算法/第二行情缓存，不增加数值限制。源换入时重置；异步历史源身份与排他边界验证。实际服务器链路未改；历史规模与长时间资源占用待验证。测试781b665e7939254b0dc1cd902dc06539e124520c覆盖真实发布类的尾根、滚动、修正、历史、源切换、旧订阅释放。
+- 新增隔离的原生iOS模拟器应用 CandleKitPilot（d183410b、5c6d812e、e80f7d96），官方 CandlestickChart、CandleChartState、EMA/MACD、红涨绿跌空心、原生drawings与drawingTool、onReachOldestCandle。UI测试读取官方visibleDateRange/visibleCandleCount，验证历史定位、末根、滚动、新根和前插保持位置，调用官方setVisibleCandleCount验证缩小。确定性合成测试行情，非真实天勤交易时段，也非真实捏合手势验收。未接入正式App界面或设置，未实现复杂BRT绘图，不修改官方CandleKit或生产架构门禁，不构建IPA。
+- 完整试验CI源码831329cb45093227b26ed2bd98c370932b8d79bd，Actions 49114934891 in_progress；最新测试尚未核验。中间提交可能因尚未更新CI复制列表失败，最终以完整提交为准。仅rebuild/native-chart-dual；回滚点15610a83619e76713adf23cc536965b9559298e1。main/test/rebuild/ipad-adaptive不变，不合并、不部署。
