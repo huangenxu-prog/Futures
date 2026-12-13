@@ -11,7 +11,6 @@ struct ProfessionalChartHost: View {
     let feedKey: String
     let priceTick: Double?
     var contractMultiplier: Double? = nil
-    var previousSettlement: Double? = nil
     @Binding var showingIndicatorSettings: Bool
     @Binding var selectedCandleTime: Int64?
     var isReplay = false

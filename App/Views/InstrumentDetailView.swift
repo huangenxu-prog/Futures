@@ -324,7 +324,6 @@ private struct InstrumentDetailPage: View {
                             feed: chartFeed, feedKey: chartKey,
                             priceTick: selectedContract?.priceTick ?? currentPriceTick,
                             contractMultiplier: selectedContract?.volumeMultiple ?? currentVolumeMultiple,
-                            previousSettlement: selectedContract == nil ? quote?.settlement : selectedContract?.settlement,
                             showingIndicatorSettings: $showChartIndicatorSettings,
                             selectedCandleTime: $selectedCandleTime,
                             onVerticalSwipe: immersive ? turnPage : nil,
