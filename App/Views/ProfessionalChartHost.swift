@@ -5,9 +5,9 @@ enum ChartEnginePreference {
     static let defaultValue = "vela"
     static func usesNative(_ stored: String) -> Bool {
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-candlekit-detail-probe") { return true }
+        if ProcessInfo.processInfo.arguments.contains("-tradingchart-detail-probe") { return true }
         #endif
-        return stored == "candlekit"
+        return stored == "tradingchart" || stored == "candlekit" // migrate prior native choice
     }
 }
 
@@ -35,7 +35,7 @@ struct ProfessionalChartHost: View {
     @AppStorage(ChartEnginePreference.key) private var engine = ChartEnginePreference.defaultValue
     var body:some View {
         if !isReplay && ChartEnginePreference.usesNative(engine) {
-            CandleKitDetailHost(backgroundStyle: backgroundStyle, symbol: symbol, period: period,
+            TradingChartDetailHost(backgroundStyle: backgroundStyle, symbol: symbol, period: period,
                 bars: bars, feed: feed, feedKey: feedKey, priceTick: priceTick,
                 contractMultiplier: contractMultiplier,
                 showingIndicatorSettings: $showingIndicatorSettings,
@@ -43,7 +43,7 @@ struct ProfessionalChartHost: View {
                 historyActive: historyActive, immersive: immersiveControls != nil,
                 externalSettings: externalSettings, onVerticalSwipe: onVerticalSwipe,
                 externalDrawingCommand: externalDrawingCommand)
-                .id(symbol)
+                .id(feedKey)
         } else {
             vela
         }

@@ -98,9 +98,9 @@ struct QihuiSettingsView: View {
                         }.pickerStyle(.segmented)
                     }.listRowBackground(backgroundStyle.formRow)
                     Section("图表引擎") {
-                        Picker("图表引擎", selection: $chartEngine) {
+                        Picker("图表引擎", selection: Binding(get: { chartEngine == "candlekit" ? "tradingchart" : chartEngine }, set: { chartEngine = $0 })) {
                             Text("Vela").tag("vela")
-                            Text("CandleKit").tag("candlekit")
+                            Text("TradingChart").tag("tradingchart")
                         }.pickerStyle(.segmented)
                     }.listRowBackground(backgroundStyle.formRow)
                     UnifiedAppearanceFields()

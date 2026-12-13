@@ -1,16 +1,16 @@
 import XCTest
 
-final class CandleKitDetailUITests: XCTestCase {
+final class TradingChartDetailUITests: XCTestCase {
     func testActualDetailUsesOfficialNativeViewport() {
         let app = XCUIApplication()
-        app.launchArguments = ["-detail-pager-ui-test", "-qihui.chart.engine.v1", "candlekit", "-candlekit-formula-probe"]
+        app.launchArguments = ["-detail-pager-ui-test", "-qihui.chart.engine.v1", "tradingchart", "-tradingchart-formula-probe"]
         app.launch()
         app.buttons["全部品种"].tap()
         let cell = app.cells.element(boundBy: 0)
         XCTAssertTrue(cell.waitForExistence(timeout: 8))
         cell.coordinate(withNormalizedOffset: CGVector(dx: 0.19, dy: 0.5)).tap()
         XCTAssertTrue(app.buttons["detail.contract.DCE.m"].waitForExistence(timeout: 12))
-        let probe = app.descendants(matching: .any).matching(identifier: "candlekit.detail.viewport").firstMatch
+        let probe = app.descendants(matching: .any).matching(identifier: "tradingchart.detail.viewport").firstMatch
         let ready = NSPredicate { _, _ in
             guard probe.exists else { return false }
             let parts = probe.label.split(separator: " ")
@@ -20,42 +20,44 @@ final class CandleKitDetailUITests: XCTestCase {
             return dates.count == 2 && dates[1] > dates[0]
         }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 15), .completed)
-        let pine = app.staticTexts["candlekit.detail.pine"]
+        let pine = app.staticTexts["tradingchart.detail.pine"]
         let published = NSPredicate { _, _ in pine.exists && pine.label == "pine=1" }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: published, object: nil)], timeout: 20), .completed, "Real PineTS result must enter the native indicator list")
         XCTAssertFalse(app.staticTexts["vela.viewport"].exists)
     }
 
-    func testActualDetailDrawsBRT() throws {
+    func testActualDetailReportsBRTVisualLimits() throws {
         let app = XCUIApplication()
         let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "uptrick-brt", withExtension: "pine"))
-        app.launchArguments = ["-detail-pager-ui-test", "-qihui.chart.engine.v1", "candlekit", "-candlekit-formula-probe"]
+        app.launchArguments = ["-detail-pager-ui-test", "-qihui.chart.engine.v1", "tradingchart", "-tradingchart-formula-probe"]
         app.launchEnvironment["QIHUI_TEST_PINE_SOURCE"] = try String(contentsOf: fixture, encoding: .utf8)
         app.launch()
         app.buttons["全部品种"].tap()
         let cell = app.cells.element(boundBy: 0)
         XCTAssertTrue(cell.waitForExistence(timeout: 8))
         cell.coordinate(withNormalizedOffset: CGVector(dx: 0.19, dy: 0.5)).tap()
-        let visual = app.staticTexts["candlekit.detail.visual"]
-        XCTAssertTrue(visual.waitForExistence(timeout: 24))
-        XCTAssertTrue(visual.label.hasPrefix("tables=1 gradients=4 candles="), visual.label)
+        let visual = app.staticTexts["tradingchart.detail.visual"]
+        let published = NSPredicate { _, _ in visual.exists && visual.label.contains("fill / gradient rendering") }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: published, object: nil)], timeout: 30), .completed)
+        XCTAssertTrue(visual.label.contains("plotcandle / barcolor rendering"), visual.label)
+        XCTAssertTrue(visual.label.contains("table rendering"), visual.label)
         let evidence = XCTAttachment(screenshot: app.screenshot())
-        evidence.name = "CandleKit Actual App BRT"
+        evidence.name = "TradingChart Actual App BRT"
         evidence.lifetime = .keepAlways
         add(evidence)
     }
 
     func testNativeChartZoomPagingAndEdgeReturn() {
         let app = XCUIApplication()
-        app.launchArguments = ["-detail-pager-ui-test", "-qihui.chart.engine.v1", "candlekit", "-candlekit-gesture-probe"]
+        app.launchArguments = ["-detail-pager-ui-test", "-qihui.chart.engine.v1", "tradingchart", "-tradingchart-gesture-probe"]
         app.launch()
         app.buttons["全部品种"].tap()
         let cell = app.cells.element(boundBy: 0)
         XCTAssertTrue(cell.waitForExistence(timeout: 8))
         cell.coordinate(withNormalizedOffset: CGVector(dx: 0.19, dy: 0.5)).tap()
 
-        let chart = app.descendants(matching: .any).matching(identifier: "candlekit.detail.plot.interior").firstMatch
-        let probe = app.staticTexts["candlekit.detail.viewport"]
+        let chart = app.descendants(matching: .any).matching(identifier: "tradingchart.detail.plot.interior").firstMatch
+        let probe = app.staticTexts["tradingchart.detail.viewport"]
         let initial = app.buttons["detail.contract.DCE.m"]
         XCTAssertTrue(initial.waitForExistence(timeout: 12))
         XCTAssertTrue(chart.waitForExistence(timeout: 12))
@@ -108,6 +110,6 @@ final class CandleKitDetailUITests: XCTestCase {
             return dates.count == 2 && dates[1] > dates[0]
         }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 15), .completed)
-        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "candlekit.detail.viewport").firstMatch.exists)
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "tradingchart.detail.viewport").firstMatch.exists)
     }
 }

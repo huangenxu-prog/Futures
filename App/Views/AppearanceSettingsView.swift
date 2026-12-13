@@ -170,7 +170,7 @@ struct UnifiedAppearanceFields: View {
         let up=CandleAppearance.color(ThemeAppearancePreferences.value(.candleUp,candidate.rawValue),fallback:.red)
         let down=CandleAppearance.color(ThemeAppearancePreferences.value(.candleDown,candidate.rawValue),fallback:.green)
         let upHollow=ThemeAppearancePreferences.value(.risingHollow,candidate.rawValue)==1
-        let downHollow=ThemeAppearancePreferences.value(.fallingHollow,candidate.rawValue)==1
+        let downHollow=false
         return Button { mode=candidate.rawValue } label: {
             VStack(spacing: 6) {
                 HStack(alignment: .center, spacing: 4) {
@@ -296,9 +296,8 @@ struct CandleAppearanceFields: View {
                        set:{ThemeAppearancePreferences.set($0 ? 1 : 0,role:role,mode:key)})
     }
     private var risingBinding: Binding<Bool> { shape(.risingHollow) }
-    private var fallingBinding: Binding<Bool> { shape(.fallingHollow) }
     private var hollow: Bool { risingBinding.wrappedValue }
-    private var downHollow: Bool { fallingBinding.wrappedValue }
+    private var downHollow: Bool { false }
     private var backgroundStyle=MarketBackgroundStyle()
     private func candleDefault(up: Bool) -> Int { ThemeAppearancePreferences.defaultValue(up ? .candleUp : .candleDown,selected) }
     var body: some View {
@@ -308,14 +307,6 @@ struct CandleAppearanceFields: View {
                         Text("上涨K线")
                         Spacer()
                         Picker("上涨K线", selection: risingBinding) {
-                            Text("空心").tag(true)
-                            Text("实心").tag(false)
-                        }.pickerStyle(.segmented).labelsHidden().frame(width: 160)
-                    }
-                    HStack {
-                        Text("下跌K线")
-                        Spacer()
-                        Picker("下跌K线", selection: fallingBinding) {
                             Text("空心").tag(true)
                             Text("实心").tag(false)
                         }.pickerStyle(.segmented).labelsHidden().frame(width: 160)
@@ -413,7 +404,7 @@ struct CandleAppearanceStyle: DynamicProperty {
     var up: Color { CandleAppearance.color(value(.candleUp),fallback:.red) }
     var down: Color { CandleAppearance.color(value(.candleDown),fallback:.green) }
     var hollow: Bool {value(.risingHollow)==1}
-    var downHollow: Bool {value(.fallingHollow)==1}
+    var downHollow: Bool {false}
 }
 
 struct QuoteAppearanceFields: View {

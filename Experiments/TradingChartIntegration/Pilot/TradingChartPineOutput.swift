@@ -12,6 +12,7 @@ struct TradingChartPineOutput: ChartIndicator {
     let output: IndicatorOutput
     let unsupported: [String]
     let missingTimes: [Int64]
+    private let mappedTimes: [Int64: Date]
 
     init(formula: FormulaDefinition, frame: PinePlotFrame, rows: [MarketBar],
          axis: TradingSessionAxis, revision: UUID = UUID()) {
@@ -19,6 +20,7 @@ struct TradingChartPineOutput: ChartIndicator {
         displayName = formula.name
         placement = formula.resolvedPlacement == .pane ? .pane : .overlay
         self.frame = frame
+        mappedTimes = Dictionary(rows.compactMap { row in axis.chartTime(for: row.time).map { (row.time, $0) } }, uniquingKeysWith: { _, latest in latest })
         let projected = NativePineVisualProjection(frame: frame,
             timestampsMS: rows.map { $0.time * 1000 },
             candleValues: rows.map { [$0.open, $0.high, $0.low, $0.close] })
@@ -113,6 +115,10 @@ struct TradingChartPineOutput: ChartIndicator {
         self.unsupported = unsupported.sorted()
         self.missingTimes = missing.sorted()
         output = result
+    }
+
+    func matches(axis: TradingSessionAxis) -> Bool {
+        mappedTimes.allSatisfy { axis.chartTime(for: $0.key) == $0.value }
     }
 
     func calculate(_ input: IndicatorInput) -> IndicatorOutput {

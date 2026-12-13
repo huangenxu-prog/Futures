@@ -4,14 +4,13 @@ options:
   deploymentTarget:
     iOS: "18.0"
   createIntermediateGroups: true
-  preGenCommand: bash scripts/prepare-candlekit.sh
 settings:
   base:
     SWIFT_VERSION: "5.9"
     TARGETED_DEVICE_FAMILY: "1,2"
 packages:
-  CandleKit:
-    path: build/dependencies/CandleKit
+  TradingChart:
+    path: Experiments/TradingChartIntegration/TradingChart
 targets:
   Futures:
     type: application
@@ -20,16 +19,14 @@ targets:
       - path: App
       - path: ChartAssets
         type: folder
-      - path: Experiments/CandleKitIntegration/Sources/NativeBridge/NativeBridge.swift
-      - path: Experiments/CandleKitIntegration/Sources/NativeBridge/SDKNativeFeed.swift
-      - path: Experiments/CandleKitIntegration/Sources/NativeBridge/NativeStudySelection.swift
-      - path: Experiments/CandleKitIntegration/Sources/NativeBridge/NativePineVisualProjection.swift
-      - path: Experiments/CandleKitIntegration/iOSPilot/NativePineCanvasRenderer.swift
+      - path: Experiments/TradingChartIntegration/Pilot/TradingSessionAxis.swift
+      - path: Experiments/TradingChartIntegration/Pilot/NativePineVisualProjection.swift
+      - path: Experiments/TradingChartIntegration/Pilot/TradingChartPineOutput.swift
+      - path: Experiments/TradingChartIntegration/Pilot/TradingChartNativeStudies.swift
+      - path: Experiments/TradingChartIntegration/Pilot/TradingChartFeedBinding.swift
     dependencies:
-      - package: CandleKit
-        product: CandleKit
-      - package: CandleKit
-        product: CandleKitCore
+      - package: TradingChart
+        product: TradingChart
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.huangenxu.futures

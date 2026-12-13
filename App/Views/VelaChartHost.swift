@@ -1,5 +1,5 @@
 import SwiftUI
-import CandleKitCore
+import TradingChart
 import WebKit
 import UIKit
 /// Vela is the single live chart surface. Native code owns market transport,
@@ -257,10 +257,10 @@ struct VelaDrawingPopover: View {
     var drawingEnabled = true
     var nativeDrawing = false
 
-    static let nativeTools: [String: DrawingTool] = [
+    static let nativeTools: [String: DrawingKind] = [
         "hline": .horizontalLine, "trendline": .trendLine, "ray": .ray,
         "vline": .verticalLine, "box": .rectangle, "parallelchannel": .parallelChannel,
-        "fibretracement": .fibonacciRetracement, "text": .textNote
+        "fibretracement": .fibonacci, "polyline": .polyline, "datepricerange": .priceMeasure
     ]
 
     @State private var presented = false
