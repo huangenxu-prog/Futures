@@ -3,7 +3,7 @@
 // No gateway credentials, arbitrary URLs or trade commands cross this bridge.
 const post=(type,extra={})=>window.webkit.messageHandlers.qihuiVela.postMessage({type,...extra});
 let current=null,chart=null,subscribers=new Set(),studies=new Map(),sequence=0,history=new Map();
-let generation=0,lastDrawingCommand=null,drawingEditOwner=null;
+let generation=0,lastDrawingCommand=null;
 let initialStudyOwner=null,chartMarket=null,barStore=null,marketFeed=null;
 let marketListeners=[];
 function onMarket(owner,event,callback){marketListeners.push(owner.on(event,callback))}
@@ -233,11 +233,11 @@ function syncStudies(list){
 // when the user pans near the oldest loaded candles. No duplicate renderer,
 // manual series splice, extra initial request or dependency change.
 function drawingOwnsGesture(owner){
-  return !!owner&&(!!owner.drawings.getTool()||!!owner.drawings.getMode?.()||drawingEditOwner===owner);
+  return !!owner&&(!!owner.drawings.getTool()||!!owner.drawings.getMode?.()||
+    (!!current?.immersiveNavigation&&!!current?.drawingPersistence&&owner.renderer.get('drawingsInteractive')===true));
 }
 function browseDrawings(owner){
   if(owner!==chart)return;
-  drawingEditOwner=null;
   const d=owner.drawings;
   if(d.getTool())d.setTool(null);
   d.setMode(null);
@@ -293,7 +293,6 @@ function installHistoryPaging(owner,initial){
 }
 function resetMarketInput(){
   hideDetailOHLC();detailPointerX=null;
-  drawingEditOwner=null;
 }
 function visibleRange(p){
   const first=p.bars[Math.max(0,p.bars.length-100)]?.time,last=p.bars.at(-1)?.time;
@@ -402,7 +401,6 @@ function applyDrawingCommand(p){
     else {
       chart.renderer.set('drawingsInteractive',true);
       d.setStayMode?.(false);
-      drawingEditOwner=chart;
     }
   }
   if(cmd.action==='edit'){d.setTool(null);d.setMode(null)}
