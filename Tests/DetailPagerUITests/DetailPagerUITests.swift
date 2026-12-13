@@ -560,6 +560,16 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(app.buttons["退出账户"].exists)
         app.buttons["关闭"].tap()
         XCTAssertTrue(probe.waitForExistence(timeout: 8))
+        // Real pushed profit calendar, no account login or order mutation.
+        let profit = app.buttons["当日盈亏"]
+        XCTAssertTrue(profit.waitForExistence(timeout: 8) && profit.isHittable)
+        profit.tap()
+        let calendar = app.staticTexts["盈亏日历"]
+        XCTAssertTrue(calendar.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.navigationBars["盈亏日历"].exists)
+        app.swipeFromLeftEdge(y: 0.5)
+        XCTAssertTrue(calendar.waitForNonExistence(timeout: 8), "Profit calendar must return by physical left-edge swipe")
+        XCTAssertTrue(probe.waitForExistence(timeout: 8) && probe.isHittable)
         let tab = app.buttons["trade.record.tab.持仓"]
         let order = app.buttons["trade.record.tab.委托"]
         XCTAssertTrue(tab.isHittable)
