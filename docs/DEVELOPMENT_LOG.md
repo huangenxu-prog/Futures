@@ -1169,3 +1169,9 @@ App 版本号 / 内部构建号：
 - options.py：SDK query_options 返回的代码仍去重，但保留服务端原顺序，不再在批量报价前按代码排序。锁定TqSdk 3.10.6 [api.py L492-L536](https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/api.py#L492-L536) get_quote_list 按输入顺序构造报价列表，已就地注明。SDK输入与quote逐一对应，原身份/数量/到期/行权价检查、最终按行权价/方向/代码排序、原有600合约无截断回归保留。不改变页面顺序、不新增订阅约束。test_market.py 新增乱序及重复合约输入与实际行映射回归，待CI；不宣称显著性能改善。
 - 期权卖方审计：复核锁定版 api.py 公开方法、risk_rule.py、tafunc.py、objs.py、doc/usage/option_trade.rst 与 TqScenario 源码；未发现可等价取得期权卖方柜台预占用保证金的公共接口。Account/Position 是实际占用；TqScenario仅支持期货；[sim/utils.py](https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/tradeable/sim/utils.py) 内部模拟期权公式不是柜台保证金。保留现有期权SELL参考路径，不新增私有协议，不用模拟值冒充柜台值；后续若用户决定删除该参考字段再按授权执行。发现 query_options 官方另有 has_A/has_MS 参数，但本轮不扩展期权合约支持范围。
 - 第104节完整网关49080324108 job150973643988实际177 passed,1 warning；独立银河交易契约49080324115 job150973643611实际28 passed,1 warning；架构49080324131通过，包括停用期权不阻塞期货及同步场景后账户/委托重投影回归。真实银河权限及延迟、期权私有接口、历史固定深度、缓存与其他技术债、全仓功能授权审计及原生交互尚未完成。未改界面、十字线、交易规则、上游SDK、检查器或工作流；未构建IPA、未部署、未真实交易。
+
+## 106. 2026-12-13 历史缓存无效页解码精简
+
+- 用户继续授权底层精简；唯一分支 rebuild/ipad-adaptive；源码 591de7eb44ed8fa18aa27b8f8ff0c6d6edefdea6，UTC 2026-12-13T07:14:18Z；回滚点 d989056db644faffd38e2aa9cface6e8f6bf7395。
+- serial_history.py VerifiedWindows.read：依据SQLite返回行数及既有验证窗口元数据先判断page/source_window_start/rolling_window_limit或缓存未命中，仅对实际返回的行JSON解码。浅层缓存不足且仍须更深SDK数据时不再解码被舍弃的行。例如1500根窗口、请求300根、仅299根可读且目标5000时省去299次解码；非实际性能测量。保留原SQL快照、身份、顺序、边界、归档、缓存、5000兼容深度及10000 SDK原生最大深度，不新增限制；废弃页JSON损坏也不会提前阻断后续官方重载，返回页仍须正常解码。test_serial_history.py新增3个参数化回归，覆盖浅层未命中零解码、滚动边界与实际源边界部分页完整解码，并逐一验证完整页；待CI。
+- 第105节架构49080599492通过；网关49080599537 job150974504615 实际 2026-12-13T07:14:02.0014923Z 178 passed, 1 warning in 62.24s (0:01:02)。 第104节网关177项、独立交易28项及架构通过，含官方期货试算与交易刷新回归。第105节已取消期权订阅前重复排序；期权卖方公共接口缺失仍保留原有参考路径。历史固定深度、缓存策略、其余技术债、全仓授权审计与原生交互尚未完成。提交过程首次遇到GitHub树对象422错误，重新创建树后成功建立源码提交。未改界面、十字线、交易规则、SDK、检查器或工作流；未构建IPA、未部署、未真实交易。
