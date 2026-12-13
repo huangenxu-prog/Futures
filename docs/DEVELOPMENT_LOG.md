@@ -964,3 +964,17 @@ App 版本号 / 内部构建号：
 - Trade client compile-only [49072192967](https://github.com/huangenxu-prog/Futures/actions/runs/49072192967) in_progress
 - Detail pager UI regression [49072192992](https://github.com/huangenxu-prog/Futures/actions/runs/49072192992) pending
 - Architecture boundaries [49072192965](https://github.com/huangenxu-prog/Futures/actions/runs/49072192965) completed / success
+
+## 84. 2026-12-13 行情板无变化重配与目录重复处理清理
+
+- 用户继续授权实际研发，唯一分支 `rebuild/ipad-adaptive`；回滚点 `df81fcf533dacb14bc278b178bd44c402530b7f3`；业务源码 `3d04026e2da4fd1c84fbbaf02939a958d50e0f89`，提交北京时间 2026-12-13 13:38:05.000 UTC+8。
+- quotes.py QuoteBoard.configure：原先即使 SDK 发现的品种集合完全相同，也重建 rows/revisions 字典并唤醒所有报价 SSE 订阅者。品种集合相同则直接返回；实际增加/删除仍按原逻辑过滤报价、版本并通知行情与结构订阅者，reset 和正常实时价格通知不变。catalog.replace 仍通过独立 on_replace 回调通知主力预热，因此元数据发现不受影响。test_market.py 扩充原1000次价格事件测试，断言同集合重配不复制字典、不替换或唤醒两个事件；保留真实报价、主力换月、目录发现及清空测试。
+- catalog.py：同次目录替换复用已计算 changed 集合生成 retained，去除第二次交割月份分类；原 quote_seen 与待首次报价事件清理、初始报价身份不匹配过滤全部保留。discover 取消查询结果的提前排序去重（allowed 本身是集合，ordered 已确定 SDK 请求排序，最终返回亦排序）；quote 复用 previous，不重复读取字典。未修改 exact quote 时间顺序判断，仍需完整审计并不能据此认定小Q来源。没有额外业务限制。
+- 前轮 f0159d52 客户端编译49072192967 与架构49072192965 已核实 completed/success，布局49072192972运行中、详情49072192992 pending。
+- 实际读取两次旧四布局失败日志：49069865519 iPad job150940667703 success，iPhone job150940667386 failure，纯原生对照 hiddenRoot true/false 均不能返回，应用设置页滑动失败但系统按钮 probe 成功；49070346483 iPad job150942216760 success，iPhone job150942216523 failure，纯原生对照两种配置同样失败，应用交易设置边缘返回失败但按钮成功。SSE源码的详情回归49070346486 cancelled，并非通过。旧2811cfa5详情49069865532最近运行中。证据不能证明真机失败或证明模拟器为唯一根因；保留验收要求，不恢复自研返回手势、不弱化断言。
+- 本轮未改客户端、Vela十字线浮窗、认可界面、SDK权限、工作流或验收门槛。未构建IPA、未部署、未真实交易。实际运行性能未测量，剩余分页增长策略、参数来源、快照及全仓授权与交互验收仍待核实。
+
+### 实际 CI
+
+- Gateway Streaming Tests [49072594200](https://github.com/huangenxu-prog/Futures/actions/runs/49072594200) in_progress
+- Architecture boundaries [49072594170](https://github.com/huangenxu-prog/Futures/actions/runs/49072594170) completed / success
