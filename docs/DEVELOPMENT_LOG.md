@@ -1034,3 +1034,9 @@ App 版本号 / 内部构建号：
 - Architecture boundaries [49074258867](https://github.com/huangenxu-prog/Futures/actions/runs/49074258867) completed / success
 - Gateway Streaming Tests [49074258847](https://github.com/huangenxu-prog/Futures/actions/runs/49074258847) in_progress
 - Galaxy live trade contract [49074258844](https://github.com/huangenxu-prog/Futures/actions/runs/49074258844) completed / success
+
+## 89. 2026-12-13 小Q早期开源源码重新溯源（仅研究记录）
+
+- 用户要求重新研究小Q并对比。期汇源码基准/回滚点 `42b9ba2de466b5a50cf567b9a7649699b9144164`；原官方仓库404，三个保留副本一致为2019-06-25 1.19.9 `f43809c8779d39ad92a458cc90713f5d55f44b2b`，README确认为快期小Q，GPL-3.0。详见 [专项证据报告](XIAOQ_REFERENCE_AUDIT_2026-12-13.md)。
+- 已从实际源码确认24行订阅窗口与初始200根，历史按左缘+100；滚动停止才订阅、重复列表去重、增量更新与可见页通知生命周期。期汇后期倍增、1200/5000与SDK10000不同来源；900待查，16/48不恢复。过去实际引用的具体SHA仍不能断言。
+- 仅研究文档，无业务源码修改、未构建IPA、未部署、未真实交易；不触发主动验收，不更改规则。交互问题继续暂缓；现有记录及门槛保留。
