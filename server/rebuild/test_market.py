@@ -1553,3 +1553,36 @@ def test_pinned_sdk_scenario_uses_buy_margin_rate_for_both_directions(direction)
         assert order.status == "FINISHED" and order.volume_left == 0
         assert scenario.scenario_get_account().margin == pytest.approx(3000.)
     assert calls == [("BUY", account)]
+
+
+def test_option_chain_preserves_sdk_request_order_and_sorts_display_once():
+    from options import OptionBook, collect_chain
+    root=KEY[0]
+    source=[root+"P3000",root+"C2500",root+"P2500",root+"P3000",root+"C2000"]
+    unique=[source[0],source[1],source[2],source[4]]
+    class Changes:
+        async def __aenter__(self): return self
+        async def __aexit__(self,*args): return False
+        async def recv(self): raise asyncio.CancelledError()
+    class SDK:
+        async def query_options(self,underlying,expired):
+            assert underlying==root and expired is False
+            return source
+        async def get_quote_list(self,codes):
+            assert codes==unique
+            return [SimpleNamespace(underlying_symbol=root,expired=False,
+                       option_class="CALL" if code[len(root)]=="C" else "PUT",
+                       strike_price=float(code[len(root)+1:]),last_price=float(i+1))
+                    for i,code in enumerate(codes)]
+        def register_update_notify(self,quotes):
+            assert len(quotes)==4
+            return Changes()
+    async def run():
+        book=OptionBook()
+        book.begin(root)
+        with pytest.raises(asyncio.CancelledError):
+            await collect_chain(SDK(),book,root,lambda fn,*args:fn(*args))
+        rows=book.rows[root]
+        assert [(r["code"],r["last"]) for r in rows]==[
+            (root+"C2000",4.),(root+"C2500",2.),(root+"P2500",3.),(root+"P3000",1.)]
+    asyncio.run(run())

@@ -118,7 +118,10 @@ class OptionBook:
 
 async def collect_chain(api,book,underlying,send):
     try:
-        codes=sorted(set(await api.query_options(underlying,expired=False)))
+        # [SDK原生] get_quote_list preserves the supplied symbol order.
+        # https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/api.py#L492-L536
+        # Deduplicate service results, but sort only the final display rows.
+        codes=list(dict.fromkeys(await api.query_options(underlying,expired=False)))
         if any(option_underlying(s)!=underlying for s in codes):
             raise RuntimeError("unsupported_chain")
         if not codes:
