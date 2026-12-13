@@ -882,3 +882,23 @@ App 版本号 / 内部构建号：
 - Four layout modes acceptance [49069865519](https://github.com/huangenxu-prog/Futures/actions/runs/49069865519) queued
 
 不得将源码清理、编译或原生对照失败冒充完整交付通过。
+
+## 79. 2026-12-13 SSE中间层无效回调与正式版诊断开销清理
+
+- 用户继续授权实际精简；唯一分支 `rebuild/ipad-adaptive`，回滚点 `b2af54e19406474cf9e6b8140bd6e3170ccf3a09`，业务源码 `798ac32d67616628b2c6395c55715735e1686e8e`，提交时间（北京时间）2026-12-13 13:11:10.000 UTC+8。保留小Q参考优化、十字线显示层、已认可UI、免费SDK约束。
+- 逐段核查 MarketDataService.swift 的 HTTP/SSE 会话创建、events 消费、SSEConnectionRouter/SSEEventReceiver，SSELineBuffer.swift、SSEReceiveTrace.swift、现有解析自测和市场协议集成；服务端 market.py 快照/报价/K线SSE 及 production_trade.py SSE。FastAPI 原生 EventSourceResponse 负责服务端传输，URLSession负责连接复用，LaunchDarkly swift-eventsource 3.4.0 的原版 UTF8LineParser/EventParser 负责解析。现有每请求 decoder/task 路由为必要衔接，不贸然重写或合并独立行情传输队列。
+- SSEEventReceiver 未注册为 URLSession delegate，SSETaskReceiver 协议也无重定向回调，删除其无调用重定向函数；真正注册的 NoRedirect 和 SSEConnectionRouter 两处拒绝重定向仍保留，私有网关键不会因此被转发。
+- SSEConnectionRouter.remove 直接返回字典删除值，完成回调由先查找再移除（两次锁）改为一次原子取出并移除；defer 仍取消任务、清理路由及结束 continuation，不影响其他连接。
+- SSEReceiveTrace.record 只在 DEBUG 写日志，但原 receiver 每个数据块仍增长 chunkSequence、每个 K线 frame 在调用前构造 details 字符串。将这些仅供 DEBUG 的状态和字符串格式化移入 #if DEBUG；保留事件到达时间、原生解析器、完整数据、按序 continuation.yield、错误处理、Release 性能采样及 DEBUG 原有诊断。属于减少不必要工作，不声称实际性能提升百分比。
+- docs/client-baseline.json 仅登记 MarketDataService.swift 的新 blob 与具体原因；实际 Git 树56个 App/Vendor 文件哈希全部匹配，无缺失、新增或未批准文件；未修改冻结检查器、工作流及验收断言。
+- 服务端 Snapshots.last_time 用于断线后防止倒退窗口，tail_base 用于增量基准身份，未见等价替代证据；保留。Trading SSE 前后会话确认属于传输身份衔接，不恢复已取消的业务委托限制。尚未完成全量语义审计。前轮491e742d 三个服务端CI通过；2811cfa5架构通过，客户端编译运行中，布局/详情排队。四布局旧iPhone纯原生对照失败仍为待验证阻塞；不恢复自研手势，不放宽测试。
+- 本轮仅客户端与登记文档；未构建IPA、未部署、未真实交易；无真机性能对比。继续核查剩余SSE中间层、行情快照、Vela分页、交易反馈、授权和参数依据。
+
+### 实际 CI
+
+- Trade client compile-only [49070346598](https://github.com/huangenxu-prog/Futures/actions/runs/49070346598) queued
+- Architecture boundaries [49070346484](https://github.com/huangenxu-prog/Futures/actions/runs/49070346484) completed / success
+- Four layout modes acceptance [49070346483](https://github.com/huangenxu-prog/Futures/actions/runs/49070346483) queued
+- Detail pager UI regression [49070346486](https://github.com/huangenxu-prog/Futures/actions/runs/49070346486) pending
+
+未完成的编译和回归不记为通过。
