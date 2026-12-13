@@ -1,0 +1,26 @@
+name: Architecture boundaries
+on:
+  push:
+    branches: [rebuild/ipad-adaptive]
+  pull_request:
+    branches: [rebuild/ipad-adaptive]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  architecture:
+    name: Architecture boundary gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify architecture regression detector
+        run: python3 scripts/check-architecture-boundaries.py --self-test
+      - name: Enforce native-component boundaries
+        env:
+          BEFORE: ${{ github.event.before || github.event.pull_request.base.sha || '' }}
+        run: |
+          python3 scripts/check-architecture-boundaries.py --before "$BEFORE"
+          python3 scripts/check-vela-only.py

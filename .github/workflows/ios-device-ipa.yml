@@ -65,7 +65,7 @@ jobs:
           source = os.environ["ACCEPTED_SOURCE"]
           repo = os.environ["GITHUB_REPOSITORY"]
           branch = "rebuild/ipad-adaptive"
-          for workflow in ("adaptive-layout.yml", "detail-pager-ui.yml"):
+          for workflow in ("architecture-boundaries.yml", "adaptive-layout.yml", "detail-pager-ui.yml"):
               query = urllib.parse.urlencode({"head_sha": source, "branch": branch, "per_page": 100})
               url = f"https://api.github.com/repos/{repo}/actions/workflows/{workflow}/runs?{query}"
               request = urllib.request.Request(url, headers={

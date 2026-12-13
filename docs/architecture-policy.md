@@ -1,0 +1,46 @@
+# 期汇架构边界及清理债务
+
+生效基准：c87ccf28eef278bef220d8a200703314899d7866。本次只建立规则，不宣称业务清理完成。
+适用研发分支：rebuild/ipad-adaptive。合并或迁移到其他分支前必须同时迁移规则及 CI，并重新验收。
+
+## 组件职责
+
+| 能力 | 唯一优先实现 | 期汇允许承担 |
+|---|---|---|
+| 行情、交易、持仓、委托、成交、希腊值 | TqSdk | SDK 对象到 HTTP/SSE 转换、明确的业务操作 |
+| K 线渲染、内置指标、缩放、拖动、十字线、画线 | Vela | 参数、数据转换、官方事件接入、持久化 |
+| 自定义指标及策略信号 | PineTS | 脚本输入、输出映射 |
+| 回测撮合、手续费、滑点、盈亏 | Backtrader | 用户止损止盈规则及结果展示 |
+| 导航、滚动、原生手势 | SwiftUI/UIKit | 原生识别后业务回调 |
+| HTTP、SSE | FastAPI、URLSession / EventSource | 鉴权、消息格式、必要连接衔接 |
+| 存储 | SQLite、UserDefaults | 数据模型和用户偏好 |
+
+## 禁止恢复
+- 自研系统返回手势、导航代理接管、Vela 输入仲裁及相关源码补丁。
+- 已淘汰的图表/公式执行引擎及旧资产。
+- 任何已经清理的专业实现、历史残留或上游补丁，不得因优化、兼容、重构、分支合并重新出现。
+- 不得新增相同专业职责的并行引擎，或在 SDK 官方结果之上无必要地重新计算。
+
+## 已有技术债（仅登记，不授权扩展）
+| 范围 | 当前代码对象 | 处理方向 |
+|---|---|---|
+| 残留指标及 K 线缓存 | NativeFuturesIndicatorMath、FuturesIndicatorMath、CompletedKlineCache、KlineCorrectionPolicy、KlineStreamWindow、KLineWindow | 复核调用，删除无用路径 |
+| 回测默认指标 | AdditionalMovingAverage.nativeValues、defaultSignals、auditedSignals、causalCheckpoints | 统一 PineTS；保留必要的验证语义 |
+| 图表应用层 | installHistoryPaging、installImmersiveDrawingPolicy、paneContact、restorePaneWeights | 核对官方事件、历史及绘图接口；最小衔接 |
+| 图表外观上游修改 | 两个现有 directional-candles / adaptive-axis 补丁 | 暂时锁定，不能新增、修改或恢复已删除补丁；用户认可视觉不变 |
+| 行情中间层 | ValidatedSerialWindow、ArchiveWriter、RecoveryBackoff、WakeQueue、main_warm_batch、VerifiedWindows、SerialHistory、ColdHistory | 复核真实用途，优先 TqSdk、SQLite |
+| SSE | SSEConnectionRouter、SSEFrameDecoder、TradeReconnectBackoff | 核查完整 EventSource 兼容性 |
+| 实盘交易 | OrderIntentLedger、ORDER_LEDGER、close_capacity、MarginPreview、_send_pack、funding_projection、futuresFundingPreview、optionFundingPreview、outside_scheduled_session、TradeFeedbackTracker | 使用 SDK 公共接口，核验实际语义后由用户决定；不擅改生产 |
+| 历史逐笔盈亏及旧首页 | ClosedProfitTracker、close_profit_points、FavoriteNameTouch | 复核正式入口，移除无用实现 |
+
+债务清单来自当前仓库审查，部分只有条件使用或未发现正式调用。生产服务器实际部署尚未核验。存在某项代码不代表该项已确认故障。
+
+## CI 执行方式与不可逾越的边界
+- 每次本分支 push、目标为本分支的 PR、手动运行，执行 architecture-boundaries.yml；无路径过滤。
+- 检查器扫描 Git 中的运行代码、准备脚本及上游补丁；测试、文档、历史归档不作为运行代码计数。
+- 明确禁止符号和路径零容忍；已有债务按文件及符号计数，与固定基准及前一提交比较，只能减少不能增加，不能迁移至新文件；逐一检查推送中的 first-parent 提交。
+- 两个现有外观补丁仅允许原样保留或删除，不允许改写、增加、恢复。
+- CI 自测试覆盖删除、复活、移位、禁止符号、禁止补丁及文档/测试排除。
+- 最终 IPA 的同一源码必须同时通过架构、四布局及详情页回归检查，不以其他提交通过代替。
+- 检查器是静态回归门槛，不是任意算法的语义证明；不能仅凭检查通过认定新代码没有重复实现。
+- 修改本规则、检查器、例外、工作流需要用户明确批准。仅有仓库内文件与 CI 不构成无法绕过的 GitHub 分支保护；分支规则或外部审核须由仓库所有者另行设置。
