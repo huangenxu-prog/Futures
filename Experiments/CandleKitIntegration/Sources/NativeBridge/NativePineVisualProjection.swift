@@ -42,6 +42,11 @@ struct NativePineVisualProjection {
         let color: String?
     }
 
+    struct PaintedCandle: Equatable {
+        let index: Int
+        let open, high, low, close: Double
+        let bodyColor, wickColor, borderColor: String?
+    }
     struct Label: Equatable {
         let index: Int
         let value: Double
@@ -58,6 +63,7 @@ struct NativePineVisualProjection {
         let width: Double
     }
 
+    let paintedCandles: [PaintedCandle]
     let labels: [Label]
     let histograms: [Histogram]
     let frame: PinePlotFrame
@@ -75,6 +81,7 @@ struct NativePineVisualProjection {
         var lines: [Series] = []
         var gradients: [GradientSeries] = []
         var markers: [AbsoluteMarker] = []
+        var paintedCandles: [PaintedCandle] = []
         var labels: [Label] = []
         var histograms: [Histogram] = []
         var unsupported = Set<String>()
@@ -169,18 +176,39 @@ struct NativePineVisualProjection {
                 histograms.append(Histogram(title: entry.title, points: values,
                     baseline: entry.options["histbase"]?.number ?? 0,
                     width: entry.options["linewidth"]?.number ?? 1))
+            case "candle":
+                for p in points {
+                    guard let values = p.value.items, values.count == 4,
+                          let o = values[0].number, let h = values[1].number,
+                          let l = values[2].number, let c = values[3].number,
+                          let i = index(p) else { continue }
+                    paintedCandles.append(PaintedCandle(index:i, open:o, high:h, low:l, close:c,
+                        bodyColor:p.color ?? entry.options["color"]?.text,
+                        wickColor:p.options["wickcolor"]?.text ?? entry.options["wickcolor"]?.text,
+                        borderColor:p.options["bordercolor"]?.text ?? entry.options["bordercolor"]?.text))
+                }
             case "shape":
                 for p in points {
                     guard let value = p.value.number else { continue }
-                    let location = p.location ?? entry.options["location"]?.text
+                    let location = (p.location ?? entry.options["location"]?.text)?.lowercased()
                     guard location == "absolute" || location == "location_absolute" || location == "location.absolute" else {
                         unsupported.insert("shape location: " + entry.title)
                         continue
                     }
                     guard let i = index(p) else { continue }
-                    markers.append(AbsoluteMarker(id: entry.id, index: i, value: value,
-                        shape: p.options["shape"]?.text ?? entry.options["shape"]?.text,
-                        color: p.color ?? entry.options["color"]?.text))
+                    let shape = (p.options["shape"]?.text ?? entry.options["shape"]?.text ?? "").lowercased()
+                    let paint = p.color ?? entry.options["color"]?.text
+                    switch shape {
+                    case "shape_xcross", "xcross", "shape_cross", "cross":
+                        markers.append(AbsoluteMarker(id:entry.id,index:i,value:value,shape:shape,color:paint))
+                    case "shape_labelup", "labelup", "shape_labeldown", "labeldown":
+                        labels.append(Label(index:i,value:value,
+                            text:p.text ?? entry.options["text"]?.text ?? "",
+                            style:shape.hasSuffix("up") ? "label_up" : "label_down",
+                            color:paint,textColor:p.options["textcolor"]?.text ?? entry.options["textcolor"]?.text,
+                            size:p.options["size"]?.text ?? entry.options["size"]?.text))
+                    default: unsupported.insert("shape style: " + entry.title)
+                    }
                 }
             default:
                 // Ordinary indicators continue through the existing native adapter.
@@ -188,6 +216,7 @@ struct NativePineVisualProjection {
                 unsupported.insert(entry.style)
             }
         }
+        self.paintedCandles = paintedCandles
         self.labels = labels
         self.histograms = histograms
         self.lines = lines

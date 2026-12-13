@@ -14,7 +14,7 @@ final class NativePineVisualProjectionTests: XCTestCase {
             {"time":1000,"value":null,"options":{"top_value":25,"bottom_value":20,"top_color":"#FF000080","bottom_color":"#FF000000"}},
             {"time":2000,"value":null,"options":{"top_value":26,"bottom_value":21,"top_color":"#FF000080","bottom_color":"#FF000000"}},
             {"time":4000,"value":null,"options":{"top_value":29,"bottom_value":24,"top_color":"#FF000080","bottom_color":"#FF000000"}}]}},
-          {"id":"tp","payload":{"title":"TP1","options":{"style":"shape","location":"absolute"},"data":[{"time":2000,"value":27},{"time":4000,"value":null}]}}
+          {"id":"tp","payload":{"title":"TP1","options":{"style":"shape","location":"Absolute","shape":"shape_xcross"},"data":[{"time":2000,"value":27},{"time":4000,"value":null}]}}
         ]}
         """
         let frame = try JSONDecoder().decode(PinePlotFrame.self, from: Data(source.utf8))
@@ -94,6 +94,19 @@ final class NativePineVisualProjectionTests: XCTestCase {
             let p = try XCTUnwrap(output.entry("Band Center")?.points.first { lookup[$0.timestampMS] == segment.last.index })
             XCTAssertEqual(segment.last.value, p.value.number)
         }
+        XCTAssertGreaterThan(projection.labels.count, 0)
+        XCTAssertTrue(projection.labels.contains { $0.style == "label_up" })
+        XCTAssertTrue(projection.labels.contains { $0.style == "label_down" })
+        XCTAssertEqual(projection.paintedCandles.count, bars.count)
+        XCTAssertFalse(projection.markers.isEmpty)
+        for marker in projection.markers {
+            let entry = try XCTUnwrap(output.entries.first { $0.id == marker.id })
+            let point = try XCTUnwrap(entry.points.first { $0.timestampMS == bars[marker.index].time*1000 })
+            XCTAssertEqual(marker.value, point.value.number)
+        }
+        XCTAssertFalse(projection.unsupported.contains("candle"))
+        XCTAssertFalse(projection.unsupported.contains("__labels__"))
+        XCTAssertFalse(projection.unsupported.contains(where: { $0.hasPrefix("shape location: TP") }))
         // Emit exact non-numeric payload examples for the next rendering step.
         // No synthetic label or inferred buy/sell direction is acceptable.
         for entry in output.entries where entry.isObjectCollection || entry.style == "candle" || entry.style == "shape" {

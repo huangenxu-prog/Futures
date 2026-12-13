@@ -35,6 +35,27 @@ struct NativePineCanvasRenderer {
                 }
             }
         }
+        // Paint script-provided OHLC only as an indicator overlay. Never
+        // mutate the native candle data or its trading/price semantics.
+        for candle in projection.paintedCandles where range.contains(candle.index) {
+            let px = x(candle.index), hi = y(candle.high), lo = y(candle.low)
+            let op = y(candle.open), cl = y(candle.close)
+            guard [px,hi,lo,op,cl].allSatisfy(\.isFinite) else { continue }
+            let width = max(1, spacing * 0.68)
+            if let wick = color(candle.wickColor) {
+                var path = Path()
+                path.move(to:CGPoint(x:px,y:hi)); path.addLine(to:CGPoint(x:px,y:lo))
+                context.stroke(path,with:.color(wick),lineWidth:1)
+            }
+            let body = Path(CGRect(x:px-width/2,y:min(op,cl),width:width,height:max(1,abs(op-cl))))
+            // Preserve Qihui's existing hollow rising / filled falling visual convention.
+            if candle.close < candle.open, let paint = color(candle.bodyColor) {
+                context.fill(body,with:.color(paint))
+            }
+            if let border = color(candle.borderColor) {
+                context.stroke(body,with:.color(border),lineWidth:1)
+            }
+        }
         for series in projection.histograms {
             for p in series.points where range.contains(p.index) {
                 guard let paint = color(p.color) else { continue }
@@ -54,6 +75,21 @@ struct NativePineCanvasRenderer {
                 path.move(to:a); path.addLine(to:b)
                 context.stroke(path,with:.color(paint),style:StrokeStyle(lineWidth:CGFloat(max(0.5,series.width)),lineCap:.round))
             }
+        }
+        for marker in projection.markers where range.contains(marker.index) {
+            guard let paint = color(marker.color) else { continue }
+            let px = x(marker.index), py = y(marker.value)
+            guard px.isFinite, py.isFinite else { continue }
+            let d: CGFloat = 3
+            var path = Path()
+            if marker.shape == "shape_xcross" || marker.shape == "xcross" {
+                path.move(to:CGPoint(x:px-d,y:py-d));path.addLine(to:CGPoint(x:px+d,y:py+d))
+                path.move(to:CGPoint(x:px+d,y:py-d));path.addLine(to:CGPoint(x:px-d,y:py+d))
+            } else {
+                path.move(to:CGPoint(x:px-d,y:py));path.addLine(to:CGPoint(x:px+d,y:py))
+                path.move(to:CGPoint(x:px,y:py-d));path.addLine(to:CGPoint(x:px,y:py+d))
+            }
+            context.stroke(path,with:.color(paint),lineWidth:1)
         }
         for label in projection.labels where range.contains(label.index) {
             let px = x(label.index), py = y(label.value)
