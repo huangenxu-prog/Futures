@@ -1019,3 +1019,18 @@ App 版本号 / 内部构建号：
 
 - Gateway Streaming Tests [49073754201](https://github.com/huangenxu-prog/Futures/actions/runs/49073754201) in_progress
 - Architecture boundaries [49073754200](https://github.com/huangenxu-prog/Futures/actions/runs/49073754200) completed / success
+
+## 88. 2026-12-13 用户调整研发顺序：暂缓交互，继续底层精简及参数审计
+
+- 用户明确：“第一阶段放一放，优化后面的”。A01–A06 交互问题暂缓修复，保留已有失败证据及原验收门槛，不等于取消功能或批准恢复自研手势。先处理 B01–B08 底层技术债、固定参数、全仓功能授权审计，再进行适用的离线验收。实际免费账户、生产与真机验收仍需独立权限和环境。唯一分支 `rebuild/ipad-adaptive`；回滚点 `d0f87561f065a5f4d312e5c3143dadc426a32e4d`；业务源码 `77148e37399f6cdbcf18cb2adbd7db0bd0f22e14`，提交北京时间 2026-12-13 13:58:22.000 UTC+8。
+- 本轮 B07：trade_gateway.py prepare 不再转换完整账户/持仓/委托/成交展示快照。client_v1.py 将 project_snapshot 既有可平量逻辑原样抽取为 closable_capacity，交易确认仅读取选中持仓，非SHFE/INE 使用同一计算；SHFE/INE 继续使用原平今平昨数量。保留可平数量未知、数量不足提示（非额外本地下单门槛）、原报价、方向、价格、手数和 SDK 执行路径；未恢复委托账本。新增离线用例，禁止调用全量投影时仍能生成普通平仓、超可平提示及平今确认。真实交易未发生。
+- 固定参数溯源：实际读取 docs/HISTORY_PAGING_AUDIT_2026-12-06.md，明确记录初始200根（首屏不增加）、SDK常驻1200根（避免每个订阅常驻5000根）及历史5000根目标（旧容量方案，并非SDK上限）；这些属于已有项目技术决策证据，不能说全部无依据，亦不能冒称小Q原始实现。现行SDK最大10000有官方依据。24行窗口仍只有参考客户端注释，900秒预热仍待原始证据；不更改上述参数。读取 docs/ops/ranking-integration.md 和 option-greeks-integration.md，确认辅助会话单并发、有限缓存/队列及共享锁存在既有设计记录；具体4/2待处理上限、128/32缓存条目与300/3600/45秒TTL尚未找到明确数值依据，不将整个资源控制视为无授权业务限制，暂保留待查。历史5000目标与客户端当前10000深度请求的协调仍待核查。
+- B01/B02/B03/B05/B06/B08尚未结案；已读取 DirectChartFeed、相邻页生命周期、MarginPreview、交易SSE及辅助查询实现，未取得完全等价替代证据。不可因看到旧名称或私有接口就盲删，不新增备用机制。B04 已完成多轮快照/通知精简，仍需最终语义审计。
+- 前轮12455eb2架构49073754200及网关49073754201均 completed/success。f0159d52四布局49072192972 iPad job150948092468 success、iPhone job150948092710 failure；再次读取日志，纯原生两种对照均失败，交易设置边缘返回失败但系统按钮成功。详情49072192992最近 in_progress。按用户要求暂缓该类修复，不放宽测试。
+- 未修改客户端、十字线数值浮窗、已认可界面、工作流或验收门槛；未构建IPA、未部署、未真实交易。尚无实际性能测量，不能宣称全仓整改完成。
+
+### 实际 CI
+
+- Architecture boundaries [49074258867](https://github.com/huangenxu-prog/Futures/actions/runs/49074258867) completed / success
+- Gateway Streaming Tests [49074258847](https://github.com/huangenxu-prog/Futures/actions/runs/49074258847) in_progress
+- Galaxy live trade contract [49074258844](https://github.com/huangenxu-prog/Futures/actions/runs/49074258844) completed / success
