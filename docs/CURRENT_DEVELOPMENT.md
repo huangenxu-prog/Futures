@@ -1,5 +1,9 @@
 # 期汇当前唯一开发基准与全局审计
 
+## 2026-12-13 CandleKit 共用指标配置（本分支当前）
+
+仅rebuild/native-chart-dual；用户确立官方能力优先、必要衔接、上游长期未修的实质缺陷才评估最小临时补丁。源码625cac4919ea44cc8bd22b8dfc77c18f2e306c07，新增当前设置到官方原生指标及VPVR构造映射、试验页接入共用配置，CI49115979917待验。上一轮49114934891 Core/Pine/DirectChartFeed步骤通过，iOS UI仍运行中。正式App/设置切换、BRT绘制、真机尚未验收，不改Vela、服务端、交易及门禁，不构建IPA。详见第139节。
+
 ## 2026-12-13 CandleKit 候选恢复（本分支当前）
 
 用户纠正提前淘汰：正常数据接口衔接由期汇负责，官方CandleKit本体不修改。第137节停止结论被本轮第138节取代。仅rebuild/native-chart-dual；源码831329cb45093227b26ed2bd98c370932b8d79bd；真实DirectChartFeed衔接及原生iOS模拟器验证CI49114934891进行中。仍未接入正式App/设置、未完成BRT复杂绘图或真机联调；不改Vela、服务器及交易，不构建IPA。
