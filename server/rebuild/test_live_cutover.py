@@ -448,36 +448,6 @@ def test_snapshot_rejects_malformed_trade_records_without_fabricating_totals():
     assert client_v1.project_snapshot(read())["fill_total"]==1
 
 
-def test_pinned_sdk_batch_change_semantics():
-    from tqsdk import TqApi
-    account, positions, fills, quote = object(), object(), object(), object()
-    calls = []
-    diffs = []
-    changed = set()
-    def check(obj, *, diffs, key):
-        calls.append(obj)
-        assert key == []
-        return obj in changed
-    api = NS(_loop=NS(is_running=lambda: False), _sync_diffs=diffs,
-             _is_obj_changing=check)
-    batch = [account, positions, fills]
-    for active in (set(), {account}, {positions}, {fills}):
-        changed.clear()
-        changed.update(active)
-        calls.clear()
-        assert TqApi.is_changing(api, batch) == bool(active)
-        expected = batch if not active else batch[:batch.index(next(iter(active)))+1]
-        assert calls == expected
-    changed.clear()
-    changed.add(quote)
-    calls.clear()
-    assert TqApi.is_changing(api, [quote])
-    assert calls == [quote]
-    calls.clear()
-    assert not TqApi.is_changing(api, [])
-    assert calls == []
-
-
 def test_snapshot_reuses_invalid_and_valid_sdk_order_projection(monkeypatch):
     account = NS(balance=10000., available=5000.)
     orders = {"o": NS(instrument_id="m2701", volume_orign=1.5)}

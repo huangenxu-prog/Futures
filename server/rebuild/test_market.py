@@ -1492,3 +1492,64 @@ def test_ranking_uses_official_date_range_not_one_year_limit(tmp_path, monkeypat
             assert response.status_code==400
             assert response.json()["detail"]=="invalid_ranking_date"
         assert len(calls)==2
+
+
+def test_pinned_sdk_batch_change_semantics():
+    from tqsdk import TqApi
+    account, positions, fills, quote = object(), object(), object(), object()
+    calls = []
+    diffs = []
+    changed = set()
+    def check(obj, *, diffs, key):
+        calls.append(obj)
+        assert key == []
+        return obj in changed
+    api = SimpleNamespace(_loop=SimpleNamespace(is_running=lambda: False), _sync_diffs=diffs,
+             _is_obj_changing=check)
+    batch = [account, positions, fills]
+    for active in (set(), {account}, {positions}, {fills}):
+        changed.clear()
+        changed.update(active)
+        calls.clear()
+        assert TqApi.is_changing(api, batch) == bool(active)
+        expected = batch if not active else batch[:batch.index(next(iter(active)))+1]
+        assert calls == expected
+    changed.clear()
+    changed.add(quote)
+    calls.clear()
+    assert TqApi.is_changing(api, [quote])
+    assert calls == [quote]
+    calls.clear()
+    assert not TqApi.is_changing(api, [])
+    assert calls == []
+
+
+@pytest.mark.parametrize("direction", ["BUY", "SELL"])
+def test_pinned_sdk_scenario_uses_buy_margin_rate_for_both_directions(direction):
+    """Real SDK scenario engine; quote and rate lookup fixtures, no broker session."""
+    from tqsdk.scenario import TqScenario
+    symbol = "DCE.m2701"
+    account = object()
+    quote = dict(instrument_id=symbol, exchange_id="DCE", product_id="m",
+                 ins_class="FUTURE", datetime="2026-12-07 10:00:00.000000",
+                 last_price=3000., pre_settlement=3000., ask_price1=3000.,
+                 bid_price1=3000., price_tick=1., volume_multiple=10,
+                 margin=2400., commission=2.)
+    calls = []
+    def get_quote(code):
+        assert code == symbol
+        return quote
+    def rate(quote, direction, account):
+        calls.append((direction, account))
+        # Deliberately asymmetric broker-rate fixture, not live broker data.
+        return .1 if direction == "BUY" else .12
+    def forbidden(*args, **kwargs):
+        raise AssertionError("scenario must not call live insert_order")
+    api = SimpleNamespace(get_quote=get_quote, _get_margin_rate=rate,
+                          insert_order=forbidden)
+    with TqScenario(api, account=account, init_balance=100000.) as scenario:
+        assert scenario.scenario_get_account().margin == 0.
+        order = scenario.scenario_insert_order(symbol, direction, "OPEN", 1, 3000.)
+        assert order.status == "FINISHED" and order.volume_left == 0
+        assert scenario.scenario_get_account().margin == pytest.approx(3000.)
+    assert calls == [("BUY", account)]
