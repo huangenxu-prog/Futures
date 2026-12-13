@@ -3,7 +3,7 @@ import XCTest
 final class CandleKitDetailUITests: XCTestCase {
     func testActualDetailUsesOfficialNativeViewport() {
         let app = XCUIApplication()
-        app.launchArguments = ["-detail-pager-ui-test", "-candlekit-detail-probe"]
+        app.launchArguments = ["-detail-pager-ui-test", "-candlekit-detail-probe", "-candlekit-formula-probe"]
         app.launch()
         app.buttons["全部品种"].tap()
         let cell = app.cells.element(boundBy: 0)
@@ -20,6 +20,9 @@ final class CandleKitDetailUITests: XCTestCase {
             return dates.count == 2 && dates[1] > dates[0]
         }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 15), .completed)
+        let pine = app.staticTexts["candlekit.detail.pine"]
+        let published = NSPredicate { _, _ in pine.exists && pine.label == "pine=1" }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: published, object: nil)], timeout: 20), .completed, "Real PineTS result must enter the native indicator list")
         XCTAssertFalse(app.staticTexts["vela.viewport"].exists)
     }
 
