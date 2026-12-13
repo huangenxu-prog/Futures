@@ -182,26 +182,6 @@ def command_batch(commands):
     return sorted(batch, key=lambda command: command[0] not in ("order", "cancel"))
 
 
-def cancel_status(api, orders, oid):
-    """Owner-thread cancellation; never send a cancel for an absent or terminal order.
-
-    HTTP success means accepted by the gateway, not a confirmed exchange cancel.
-    Repeated cancellation of an already canceled order needs no SDK call.
-    """
-    order = orders.get(oid)
-    if order is None:
-        return 409
-    row = order_row(oid, order)
-    if row["display_state"] in ("CANCELED", "PARTIAL_CANCELED"):
-        return 200
-    if row["status"] != "ALIVE" or row["is_dead"] is True or row["is_error"] is True:
-        return 409
-    if not 0 < row["remaining"] <= row["quantity"]:
-        return 409
-    api.cancel_order(oid)
-    return 200
-
-
 def timestamp_ns(value):
     # Preserve nanosecond precision; never round through a floating point value.
     if isinstance(value, bool):
@@ -549,7 +529,8 @@ class Session:
                         result["status"] = 200
                     elif action == "cancel":
                         audit("cancel_attempt", id=payload)
-                        result["status"] = cancel_status(api, orders, payload)
+                        api.cancel_order(payload)
+                        result["status"] = 200
                     else:
                         result["status"] = 400
                 except Exception as exc:

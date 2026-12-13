@@ -54,7 +54,7 @@ struct ContentView: View {
         return (try? JSONDecoder().decode([String: MarketDataService.MainContract].self, from: data)) ?? [:]
     }
     var body: some View {
-        // Read-only professional market terminal. No account or order screens.
+        // The current market home owns navigation to quote and trade screens.
         LightMarketView(quoteProducts: $quoteProducts)
             .preferredColorScheme((AppAppearanceMode(rawValue: appearanceMode) ?? .dark).colorScheme)
             .environment(\.qihuiThemeRevision,themeRevision)
@@ -106,14 +106,10 @@ struct ContentView: View {
         // rows for navigation but remove unavailable rows within this scope.
         let scope = Set(products)
         let received = incoming.filter { scope.contains($0.key) }
-        let retained = contracts.filter { !scope.contains($0.key) || received[$0.key] != nil }
-        let merged = retained.merging(received) { old, new in
-            guard old.code == new.code, old.month == new.month else { return new }
-            if old.last != nil && new.last == nil { return old }
-            if let oldTime = old.time, let newTime = new.time, newTime < oldTime { return old }
-            if old.time != nil && new.time == nil { return old }
-            return new
-        }
+        let retained = contracts.filter { !scope.contains($0.key) }
+        // The gateway has already assembled the authoritative scoped board.
+        // Do not override missing fields or a newer identity with old prices.
+        let merged = retained.merging(received) { _, new in new }
         let oldIDs = contracts.mapValues { $0.code + "/" + $0.month }
         let newIDs = merged.mapValues { $0.code + "/" + $0.month }
         if oldIDs != newIDs {
@@ -126,8 +122,7 @@ struct ContentView: View {
         // Keep the existing notification path, including equal received rows.
         if contracts != merged { contracts = merged }
         // Only actual received rows may drive live chart updates.
-        let accepted = received.filter { merged[$0.key] == $0.value }
-        NotificationCenter.default.post(name: .qihuiLiveQuotes, object: accepted)
+        NotificationCenter.default.post(name: .qihuiLiveQuotes, object: received)
     }
 
 }

@@ -377,12 +377,8 @@ struct LightMarketView: View {
                 .frame(maxWidth: .infinity).padding(.vertical, 50).listRowBackground(Color.clear) }
         }
     }
-    private var mergedQuotes: [String: MarketDataService.MainContract] {
-        contracts
-    }
-
-    private var mergedMainCodes: [String: String] {
-        mergedQuotes.mapValues(\.code)
+    private var mainCodes: [String: String] {
+        contracts.mapValues(\.code)
     }
 
     private var classicList: some View {
@@ -536,17 +532,17 @@ struct LightMarketView: View {
             .navigationDestination(item: $detailSelection) { selection in
                 InstrumentDetailView(instrument: selection.instrument, selectedContract: selection.contract, sequence: selection.sequence)
                     .id(selection.contract?.code ?? selection.instrument.id)
-                    .environment(\.mainContracts, mergedQuotes)
+                    .environment(\.mainContracts, contracts)
             }
             .navigationDestination(isPresented: $showingTradingCenter) {
-                TradingCenterView(favoriteIDs: favorites.ids, mainCodes: mergedMainCodes)
+                TradingCenterView(favoriteIDs: favorites.ids, mainCodes: mainCodes)
                     .environment(\.qihuiInPageStack, true)
             }
             .navigationDestination(isPresented: $showingCalendar) {
                 FinancialCalendarView()
             }
             .navigationDestination(isPresented: $showingSettings) {
-                QihuiSettingsView(instruments: catalog, favoriteIDs: favorites.ids, mainCodes: mergedMainCodes)
+                QihuiSettingsView(instruments: catalog, favoriteIDs: favorites.ids, mainCodes: mainCodes)
                     .environment(\.qihuiInPageStack, true)
             }
     }
