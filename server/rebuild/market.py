@@ -14,6 +14,7 @@ import re
 import sqlite3
 import threading
 import time
+from bisect import bisect_left
 from collections import deque
 from contextlib import asynccontextmanager, closing
 from dataclasses import dataclass
@@ -1158,9 +1159,11 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
         # Prefer a complete page from the current official SDK serial.
         # A requested boundary must actually belong to that serial.
         rows = store.rows.get(key, ())
-        live_page = [row for row in rows if row["time"] < before][-count:]
-        if len(live_page) == count and any(row["time"] == before for row in rows):
-            return payload(symbol, period, live_page)
+        # The SDK adapter publishes strictly increasing validated timestamps.
+        # Locate the exclusive boundary without scanning/copying the prefix.
+        end = bisect_left(rows, before, key=lambda row: row["time"])
+        if count <= end < len(rows) and rows[end]["time"] == before:
+            return payload(symbol, period, rows[end-count:end])
         # Preserve already complete legacy pages for exact non-CZCE futures
         # (their four-digit delivery codes do not recur every ten years).
         # Reused three-digit CZCE futures must use the verified identity

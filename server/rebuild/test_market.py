@@ -1055,6 +1055,16 @@ def test_history_prefers_complete_sdk_page_without_archive_merge(tmp_path):
         # An incomplete SDK page cannot be stitched with archive rows.
         archived = client.get(url+"&before=12")
         assert [b["close"] for b in archived.json()["bars"]] == [99.]*5
+        # Exact page-size boundary, absent timestamp inside the window,
+        # and after-window requests must retain the original source policy.
+        exact = client.get(url+"&before=15")
+        assert exact.json()["bars"] == [bar(n) for n in range(10,15)]
+        client.portal.call(app.state.snapshots.publish, KEY, tuple(bar(n) for n in range(10,21) if n != 18))
+        for before in (18,21):
+            fallback = client.get(url+f"&before={before}")
+            assert fallback.status_code == 200
+            assert [b["close"] for b in fallback.json()["bars"]] == [99.]*5
+        assert client.get(url+"&before=19").json()["bars"] == [bar(n) for n in (13,14,15,16,17)]
 
 def test_history_does_not_stitch_nonoverlapping_windows(tmp_path):
     from history import Archive
