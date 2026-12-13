@@ -300,9 +300,9 @@ def intraday_session(rows):
     def day(bar):
         return _get_trading_day_from_timestamp(bar["time"] * 1_000_000_000)
     trading_day = day(rows[-1])
-    start = len(rows) - 1
-    while start > 0 and day(rows[start - 1]) == trading_day:
-        start -= 1
+    # The pinned SDK's trading-day mapping is nondecreasing on the
+    # validated chronological candle window, including weekend rollover.
+    start = bisect_left(rows, trading_day, key=day)
     return {
         "trading_day": int(trading_day // 1_000_000_000),
         "session_start": rows[start]["time"],

@@ -1179,6 +1179,33 @@ def test_minute_session_uses_sdk_trading_day():
     next_night = bar(ts("2026-11-23T21:00"))
     assert intraday_session([monday, next_night])["session_start"] == next_night["time"]
     assert intraday_session([]) == {}
+    assert intraday_session([monday]) == dict(
+        trading_day=ts("2026-11-23T00:00"),
+        session_start=monday["time"], session_complete=False)
+
+
+def test_minute_session_boundary_uses_logarithmic_sdk_day_lookups(monkeypatch):
+    from tqsdk import datetime as sdk_datetime
+    from market import intraday_session
+    from datetime import datetime, timezone, timedelta
+    tz = timezone(timedelta(hours=8))
+    start = int(datetime(2026,11,19,9,tzinfo=tz).timestamp())
+    # Synthetic chronological fixture, not exchange session data. Covers
+    # evening rollover and weekend mapping with a large same-day suffix.
+    rows = [bar(start+i*60) for i in range(10000)]
+    native = sdk_datetime._get_trading_day_from_timestamp
+    last_day = native(rows[-1]["time"]*10**9)
+    expected_start = next(i for i,r in enumerate(rows)
+                          if native(r["time"]*10**9) == last_day)
+    calls = []
+    def counted(timestamp):
+        calls.append(timestamp)
+        return native(timestamp)
+    monkeypatch.setattr(sdk_datetime, "_get_trading_day_from_timestamp", counted)
+    assert intraday_session(rows) == dict(
+        trading_day=last_day//10**9, session_start=rows[expected_start]["time"],
+        session_complete=expected_start>0)
+    assert len(calls) <= len(rows).bit_length()+1
 
 
 def test_official_tick_averages_only():
