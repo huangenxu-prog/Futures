@@ -103,10 +103,13 @@ class Catalog:
         retained = contracts.keys() - changed
         # A quote can arrive before initial discovery. Do not carry its
         # readiness into a catalog with a different delivery identity.
-        retained.difference_update(
-            code for code, row in self.quotes.items()
-            if code in contracts and row.get("month") != contracts[code].get("month")
-        )
+        quotes = {}
+        for code, row in self.quotes.items():
+            meta = contracts.get(code)
+            if meta is not None and row.get("month") == meta.get("month"):
+                quotes[code] = row
+            else:
+                retained.discard(code)
         # A pending first-quote request belongs to the old delivery identity.
         # Wake it on rollover as well as removal; the HTTP handler rechecks
         # identity before replying. A new request gets a fresh event.
@@ -114,10 +117,7 @@ class Catalog:
         self.products = products
         self.contracts = contracts
         self.catalog_initialized = True
-        self.quotes = {
-            code: row for code, row in self.quotes.items()
-            if code in contracts and row.get("month") == contracts[code].get("month")
-        }
+        self.quotes = quotes
         for symbol in set(self.quote_events) & (changed | (self.quote_events.keys() - contracts.keys())):
             self.quote_events.pop(symbol).set()
         self.error = None

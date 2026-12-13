@@ -1586,3 +1586,43 @@ def test_option_chain_preserves_sdk_request_order_and_sorts_display_once():
         assert [(r["code"],r["last"]) for r in rows]==[
             (root+"C2000",4.),(root+"C2500",2.),(root+"P2500",3.),(root+"P3000",1.)]
     asyncio.run(run())
+
+
+def test_catalog_replace_preserves_delivery_readiness_and_stream_events():
+    from catalog import Catalog
+    catalog=Catalog()
+    match, mismatch, empty, removed, rolled = ("DCE.m2701", "CZCE.MA701", "SHFE.au2702", "INE.sc2701", "CZCE.SR701")
+    def row(code, month):
+        return dict(code=code, month=month, last=3000)
+    # Quotes may be published before the directory becomes authoritative.
+    catalog.quote(match, row(match,"2701"))
+    catalog.quote(mismatch, row(mismatch,"1701"))
+    catalog.quote(empty,None)
+    catalog.quote(removed,row(removed,"2701"))
+    catalog.quote(rolled,row(rolled,"1701"))
+    first={code: row(code, month) for code,month in [
+        (match,"2701"),(mismatch,"2701"),(empty,"2702"),(removed,"2701"),(rolled,"1701")
+    ]}
+    with catalog.exact_stream(mismatch), catalog.exact_stream(rolled):
+        mismatch_event=catalog.stream_events[mismatch]
+        catalog.replace({},first)
+        assert mismatch_event.is_set()
+        assert catalog.quote_seen=={match,empty,removed,rolled}
+        assert set(catalog.quotes)=={match,removed,rolled}
+        assert catalog.quotes[match]==row(match,"2701")
+        # Preserve readiness for an unchanged SDK None quote; invalidate
+        # readiness and wake original waiters on a removed/reused identity.
+        removed_event=catalog.quote_events[removed]=asyncio.Event()
+        rolled_event=catalog.quote_events[rolled]=asyncio.Event()
+        stable_event=catalog.quote_events[match]=asyncio.Event()
+        rolled_stream=catalog.stream_events[rolled]
+        second={code:meta for code,meta in first.items() if code!=removed}
+        second[rolled]=row(rolled,"2701")
+        catalog.replace({},second)
+        assert catalog.quote_seen=={match,empty}
+        assert catalog.quotes=={match:row(match,"2701")}
+        assert removed_event.is_set() and rolled_event.is_set()
+        assert not stable_event.is_set()
+        assert catalog.quote_events=={match:stable_event}
+        assert rolled_stream.is_set()
+    assert not catalog.stream_readers and not catalog.stream_events
