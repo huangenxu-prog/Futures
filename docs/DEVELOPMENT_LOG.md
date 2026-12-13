@@ -806,3 +806,20 @@ App 版本号 / 内部构建号：
 - `9b694cb8354ae7680236c2e5eb3b136a8a448758`：Trade client compile-only [49068166217](https://github.com/huangenxu-prog/Futures/actions/runs/49068166217) queued；Architecture boundaries [49068166168](https://github.com/huangenxu-prog/Futures/actions/runs/49068166168) completed / success；Four layout modes acceptance [49068166182](https://github.com/huangenxu-prog/Futures/actions/runs/49068166182) in_progress
 
 仍需继续剩余快照/SSE/交易试算/授权审计、小Q证据及真机验证。不以源码清理或单项离线测试冒称全仓优化完成。
+
+## 74. 2026-12-13 保证金试算无效请求时间参数清理
+
+- 用户要求继续优化及删除无效代码，保留有效小Q参考策略与免费SDK原生能力。唯一授权分支 `rebuild/ipad-adaptive`，回滚点 `49ffac9c1dd612fea58352caa091ee5277bf6b7b`，实际源码 `3c595f10d17ae58f0242cf128cdcd3e488ab3d50`，提交时间 2026-12-13T04:51:11Z UTC（北京时间 UTC+8）。
+- server/rebuild/live_cutover/margin_preview.py：MarginPreview.request 的 now 参数在完整函数体中未被读取；正式调用 trade_gateway.py 494 行不传此参数，删除无效参数。缓存按SDK合约身份、交割年月、报价日期、结算价和乘数变化失效，不重新引入固定缓存冷却。step 的 now、5秒官方预查询超时、finish 的现有缓存表示、响应匹配、请求清理、金额及开仓数量展示全部保留；不改变交易指令。
+- server/rebuild/test_live_cutover.py：五处测试调用同步删除无效参数，使用实际受控 step(now=999) 保留长时间后缓存复用及无额外请求的断言；其余方向、无真实下单、失效及超时断言不变。未修改客户端或UI。
+- 上轮 59b364c1 架构 49068450344、网关 49068450379；35d8d337 架构 49068479616、网关 49068479610，均已核实 completed/success。客户端 9b694cb8 编译 49068166217 最近仍 queued，四布局 49068166182 最近仍 in_progress。
+- read_archive 全仓引用扫描尝试覆盖候选104文件中的34个重点文件，工具调用上限中断，未取得完整结果，不删除。复查 RankingService 和 OptionGreeksService 仍有共享锁及有界队列，未取得具体2/4参数的完整依据；不将有界并发调度与无依据品种数量限制混为一谈，继续复核。保证金公开SDK替代能力及其余中间层、授权审计尚未完成。
+- 未构建 IPA、未部署、未真实下单、未修改验收门槛或生产数据。此次无效参数清理不宣称实际性能提高。
+
+### 实际 CI
+
+- Gateway Streaming Tests [49068679019](https://github.com/huangenxu-prog/Futures/actions/runs/49068679019) in_progress
+- Architecture boundaries [49068679036](https://github.com/huangenxu-prog/Futures/actions/runs/49068679036) completed / success
+- Galaxy live trade contract [49068679027](https://github.com/huangenxu-prog/Futures/actions/runs/49068679027) completed / success
+
+本轮尚需相关CI完成，未宣称全仓整改结束。
