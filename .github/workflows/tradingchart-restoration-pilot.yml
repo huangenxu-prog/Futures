@@ -1,0 +1,37 @@
+name: TradingChart restored source pilot
+on:
+  push:
+    branches: [rebuild/native-chart-dual]
+    paths:
+      - 'Experiments/TradingChartIntegration/**'
+      - '.github/workflows/tradingchart-restoration-pilot.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pilot:
+    if: github.ref == 'refs/heads/rebuild/native-chart-dual'
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare current shared feed contracts
+        run: |
+          mkdir -p Experiments/TradingChartIntegration/Shared
+          cp App/Models/DirectChartFeed.swift App/Models/MarketBar.swift Experiments/TradingChartIntegration/Shared/
+      - name: Build restored TradingChart and exercise session mapping on iPhone
+        run: |
+          brew install xcodegen
+          cd Experiments/TradingChartIntegration
+          xcodegen generate
+          udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for key,devices in sorted(json.load(sys.stdin)["devices"].items(),reverse=True) if "iOS" in key for d in devices if "iPhone" in d["name"]))')
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          xcodebuild -project TradingChartPilot.xcodeproj -scheme TradingChartPilot -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -resultBundlePath TradingChart.xcresult test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tradingchart-pilot-xcresult
+          path: Experiments/TradingChartIntegration/TradingChart.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
