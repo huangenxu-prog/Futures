@@ -103,8 +103,9 @@ class Catalog:
     def replace(self, products, contracts):
         previous = {symbol: (self.contracts.get(symbol), self.quotes.get(symbol))
                     for symbol in self.stream_events}
-        retained = {symbol for symbol, meta in contracts.items()
-                    if symbol not in self.contracts or self.contracts[symbol].get("month") == meta.get("month")}
+        changed = {symbol for symbol, meta in self.contracts.items()
+                   if symbol not in contracts or contracts[symbol].get("month") != meta.get("month")}
+        retained = contracts.keys() - changed
         # A quote can arrive before initial discovery. Do not carry its
         # readiness into a catalog with a different delivery identity.
         retained.difference_update(
@@ -114,8 +115,6 @@ class Catalog:
         # A pending first-quote request belongs to the old delivery identity.
         # Wake it on rollover as well as removal; the HTTP handler rechecks
         # identity before replying. A new request gets a fresh event.
-        changed = {symbol for symbol, meta in self.contracts.items()
-                   if symbol not in contracts or contracts[symbol].get("month") != meta.get("month")}
         self.quote_seen.intersection_update(retained)
         self.products = products
         self.contracts = contracts
@@ -152,8 +151,7 @@ class Catalog:
         if row is None:
             self.quotes.pop(symbol,None)
         else:
-            old = self.quotes.get(symbol)
-            if not old or row["time"] >= old["time"]:
+            if not previous or row["time"] >= previous["time"]:
                 self.quotes[symbol] = row
 
         if self.quotes.get(symbol)!=previous:
@@ -184,8 +182,8 @@ class Catalog:
         self.notify()
 
 async def discover(api):
-    codes = sorted(set(await api.query_quotes(ins_class="FUTURE",
-                       exchange_id=list(EXCHANGES), expired=False)))
+    codes = await api.query_quotes(ins_class="FUTURE",
+                                  exchange_id=list(EXCHANGES), expired=False)
     allowed = {s for s in codes if product_for(s)}
     if not allowed:
         raise RuntimeError("empty SDK catalog")

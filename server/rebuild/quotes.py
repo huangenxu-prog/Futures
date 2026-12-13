@@ -68,13 +68,13 @@ class QuoteBoard:
 
     def configure(self, products):
         products = frozenset(products)
-        changed = products != self.products
+        if products == self.products:
+            return
         self.products = products
         self.rows = {p: row for p, row in self.rows.items() if p in self.products}
         self.revisions = {p: rev for p, rev in self.revisions.items() if p in self.products}
         self.notify()
-        if changed:
-            self.notify_structure()
+        self.notify_structure()
 
     def publish(self, product, row):
         if product not in self.products:

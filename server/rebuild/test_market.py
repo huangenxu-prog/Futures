@@ -538,6 +538,13 @@ def test_board_structure_events_do_not_follow_market_ticks():
         unchanged = board.event
         board.publish("DCE.m",dict(first,last=4000.,volume=1000))
         assert not unchanged.is_set()
+        # An identical catalog product set changes neither board contents
+        # nor subscriptions. No needless dictionary copies or SSE wakeup.
+        rows, revisions = board.rows, board.revisions
+        board.configure({"SHFE.ag", "DCE.m"})
+        assert board.rows is rows and board.revisions is revisions
+        assert board.event is unchanged and not unchanged.is_set()
+        assert board.structure_event is structural and not structural.is_set()
         # Discovery arriving after quotes must wake the warmer too.
         catalog.replace({}, {"DCE.m2701":{"month":"2701"}})
         assert structural.is_set()
