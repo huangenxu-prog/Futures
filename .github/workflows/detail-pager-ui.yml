@@ -1,7 +1,7 @@
 name: Detail pager UI regression
 on:
   push:
-    branches: [rebuild/pinets-pilot, rebuild/ipad-adaptive]
+    branches: [rebuild/pinets-pilot, rebuild/ipad-adaptive, rebuild/native-chart-dual]
     paths: ['docs/ipa-build-requests/20261209-live-performance.txt', 'App/Models/MarketDataService.swift', 'App/Views/InstrumentDetailView.swift', 'App/Views/LightMarketView.swift', 'App/Views/ImmersiveInterface.swift', 'App/DetailPagerFixture.swift', 'App/Views/VelaChartHost.swift', 'ChartAssets/Vela/**', 'scripts/prepare-vela.sh', 'scripts/check-architecture-boundaries.py', 'scripts/patch-vela-*.py', 'Tests/DetailPagerUITests/**', 'project.yml', '.github/workflows/detail-pager-ui.yml']
   workflow_dispatch:
 
@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   simulator:
-    if: github.ref == 'refs/heads/rebuild/pinets-pilot' || github.ref == 'refs/heads/rebuild/ipad-adaptive'
+    if: github.ref == 'refs/heads/rebuild/pinets-pilot' || github.ref == 'refs/heads/rebuild/ipad-adaptive' || github.ref == 'refs/heads/rebuild/native-chart-dual'
     runs-on: macos-26
     timeout-minutes: 60
     steps:

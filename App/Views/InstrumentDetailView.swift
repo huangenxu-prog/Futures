@@ -32,7 +32,7 @@ struct InstrumentDetailView: View {
     }
 
     var body: some View {
-        DetailPager(pages: immersive ? pages : [instrument], initial: instrument,
+        DetailPager(pages: pages, initial: instrument,
                     revision: .init(period: period, identities: contracts.mapValues(\.identity), catalog: catalog,
                                     phase: phase, immersive: immersive, themeRevision: themeRevision, colorScheme: colorScheme,
                                     covered: showDetailDestination, layout: layout)) { item, active, turnPage in
@@ -358,7 +358,7 @@ private struct InstrumentDetailPage: View {
                             contractMultiplier: selectedContract?.volumeMultiple ?? currentVolumeMultiple,
                             showingIndicatorSettings: $showChartIndicatorSettings,
                             selectedCandleTime: $selectedCandleTime,
-                            onVerticalSwipe: immersive ? turnPage : nil,
+                            onVerticalSwipe: turnPage,
                             isInteractive: isActive,
                             historyActive: networkActive,
                             immersiveControls: immersive ? immersiveControls : nil,

@@ -774,8 +774,11 @@ final class DetailPagerUITests: XCTestCase {
         drag(0.50,0.55,to:0.50,0.48)
         onPage(0)
         drag(0.50,0.79,to:0.50,0.40)
-        onPage(0)
+        onPage(1)
         drag(0.50,0.30,to:0.50,0.70)
+        onPage(0)
+        // A rightward chart pan, even near the edge, must not dismiss.
+        drag(0.08,0.45,to:0.65,0.45)
         onPage(0)
         app.swipeFromLeftEdge(y: 0.45)
         XCTAssertTrue(app.cells.element(boundBy: 0).waitForExistence(timeout: 8), "Native edge return must return to the market")
@@ -785,13 +788,11 @@ final class DetailPagerUITests: XCTestCase {
         launch(light: false)
         enter(0)
         verify(0)
-        XCTAssertEqual(element("detail.viewport").value as? String, "pages=1")
-        // Exercise repeated up/down swipes; all must stay on the chosen
-        // instrument. Preserve real-chart verification and stress coverage.
-        for step in 0..<32 {
-            if step % 2 == 0 { drag(0.50, 0.79, to: 0.50, 0.40) }
-            else { drag(0.50, 0.30, to: 0.50, 0.70) }
-            verify(0)
+        XCTAssertEqual(element("detail.viewport").value as? String, "pages=3")
+        // Classic and immersive use the same native contract paging.
+        for step in 0..<8 {
+            if step % 2 == 0 { drag(0.50, 0.79, to: 0.50, 0.40); verify(1) }
+            else { drag(0.50, 0.30, to: 0.50, 0.70); verify(0) }
         }
         let before = try visibleMinutes()
         element("detail.viewport").pinch(withScale: 3, velocity: 1)
@@ -818,13 +819,12 @@ final class DetailPagerUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: labelFrame.midX - app.frame.minX, dy: labelFrame.midY - app.frame.minY)).tap()
         XCTAssertTrue(fiveMinutes.isSelected)
-        // A new period must still support chart input, not page turns.
+        // The selected timeframe must follow the contract page.
         verify(0)
         for forwards in [true, false] {
-            if forwards { drag(0.50, 0.79, to: 0.50, 0.40) }
-            else { drag(0.50, 0.30, to: 0.50, 0.70) }
-            verify(0)
-            XCTAssertTrue(fiveMinutes.isSelected)
+            if forwards { drag(0.50, 0.79, to: 0.50, 0.40); verify(1) }
+            else { drag(0.50, 0.30, to: 0.50, 0.70); verify(0) }
+            XCTAssertTrue(app.buttons["5m"].isSelected)
         }
         app.buttons["detail.back"].tap()
         XCTAssertTrue(app.cells.element(boundBy: 1).waitForExistence(timeout: 8))

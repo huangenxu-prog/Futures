@@ -79,7 +79,7 @@ struct VelaChartHost: View {
                         if isReplay {onReplayApplied?(newest,ms)}
                     }
                 },onViewport:{from,to in testViewport="\(from),\(to)"},
-                onInputProbe:{testInputProbe=$0})
+                onInputProbe:{testInputProbe=$0},contractPaging:onVerticalSwipe != nil && !isReplay)
                 .frame(maxHeight:.infinity)
                 .opacity(appliedKey==feedKey ? 1 : 0)
                 .allowsHitTesting(appliedKey==feedKey)
@@ -453,6 +453,7 @@ struct VelaSurface:UIViewRepresentable {
     var onViewport:((Int64,Int64)->Void)? = nil
     var onInputProbe:((String)->Void)? = nil
     var externalCrosshairTime:Int64? = nil
+    var contractPaging:Bool = false
     func makeCoordinator()->Coordinator{Coordinator(self)}
     func makeUIView(context:Context)->WKWebView{
         let creationStarted=DevicePerformanceCapture.shared.beginTiming()
@@ -625,7 +626,7 @@ struct VelaSurface:UIViewRepresentable {
             updateContractSwipes()
         }
         func updateContractSwipes() {
-            let enabled = parent.interactive && parent.payload.immersiveNavigation && !closed
+            let enabled = parent.interactive && parent.contractPaging && !closed
             for recognizer in contractSwipes where recognizer.isEnabled != enabled {
                 recognizer.isEnabled = enabled
             }
@@ -639,7 +640,7 @@ struct VelaSurface:UIViewRepresentable {
             true
         }
         @objc private func contractSwiped(_ recognizer: UISwipeGestureRecognizer) {
-            guard ready, !closed, parent.interactive, parent.payload.immersiveNavigation else { return }
+            guard ready, !closed, parent.interactive, parent.contractPaging else { return }
             parent.onSwipe(recognizer.direction == .up ? 1 : -1)
         }
         // Official renderer ghost cursor, independent of the candle payload.
