@@ -93,6 +93,42 @@ final class AdaptiveLayoutUITests: XCTestCase {
         }
     }
 
+    // Independent UIKit control uses the exact same physical edge drag as
+    // the failing SwiftUI control. No application gesture or test-only pop.
+    func testUIKitNativeNavigationControl() {
+        let device = XCUIDevice.shared
+        device.orientation = .portrait
+        defer { device.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchArguments = ["-native-navigation-control", "-native-control-uikit"]
+        app.launch()
+        let trade = app.buttons["UIKit control: trade"]
+        XCTAssertTrue(trade.waitForExistence(timeout: 8) && trade.isHittable)
+        trade.tap()
+        let settings = app.buttons["UIKit control: settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 8) && settings.isHittable)
+        settings.tap()
+        let destination = app.navigationBars["UIKit settings"]
+        XCTAssertTrue(destination.waitForExistence(timeout: 8) && destination.isHittable)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+        let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.5))
+        origin.press(forDuration: 0.02, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+        let returned = destination.waitForNonExistence(timeout: 10)
+        let parent = settings.exists && settings.isHittable
+        print("UIKIT_EDGE_CONTROL returned=\(returned) parent=\(parent) frame=\(app.frame)")
+        if !returned {
+            capture(app, "UIKit edge control failure")
+            let buttons = destination.buttons.allElementsBoundByIndex.filter { $0.isHittable }
+            if buttons.count == 1, let back = buttons.first {
+                back.tap()
+                print("UIKIT_EDGE_CONTROL_BUTTON returned=\(destination.waitForNonExistence(timeout: 5)) parent=\(settings.exists && settings.isHittable)")
+            }
+        }
+        XCTAssertTrue(returned, "UIKit native control physical edge swipe must return")
+        XCTAssertTrue(parent, "UIKit parent must be foreground after physical edge swipe")
+    }
+
     // Exercise the same real edge drag on phone and tablet; no test-only pop.
     func testPushedPageEdgeReturn() {
         let device = XCUIDevice.shared

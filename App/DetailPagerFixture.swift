@@ -1,5 +1,6 @@
 #if DEBUG
 import SwiftUI
+import UIKit
 
 /// A three-row market with offline chart history for the simulator UI suite.
 struct DetailPagerFixture: View {
@@ -54,6 +55,14 @@ struct DetailPagerFixture: View {
 // navigation delegate overrides, gesture modifiers or trading session.
 struct NativeNavigationControlFixture: View {
     var body: some View {
+        if ProcessInfo.processInfo.arguments.contains("-native-control-uikit") {
+            UIKitNavigationControlFixture()
+        } else {
+            swiftUIControl
+        }
+    }
+
+    private var swiftUIControl: some View {
         NavigationStack {
             NavigationLink("Native control: trade") {
                 Form {
@@ -72,6 +81,64 @@ struct NativeNavigationControlFixture: View {
             .navigationTitle("Native home")
             .toolbar(ProcessInfo.processInfo.arguments.contains("-native-control-hidden-root") ? .hidden : .visible, for: .navigationBar)
         }
+    }
+}
+
+
+/// DEBUG-only independent UIKit control. No gesture installation, delegate
+/// override, navigation-bar hiding, chart, trading session or app routes.
+private struct UIKitNavigationControlFixture: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> UINavigationController {
+        UINavigationController(rootViewController: UIKitNavigationControlPage(level: 0))
+    }
+
+    func updateUIViewController(_ controller: UINavigationController, context: Context) {}
+}
+
+private final class UIKitNavigationControlPage: UIViewController {
+    private let level: Int
+
+    init(level: Int) {
+        self.level = level
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+        title = ["UIKit home", "UIKit trade", "UIKit settings"][level]
+        navigationItem.largeTitleDisplayMode = .never
+        if level < 2 {
+            let button = UIButton(type: .system)
+            button.setTitle(level == 0 ? "UIKit control: trade" : "UIKit control: settings", for: .normal)
+            button.addAction(UIAction { [weak self] _ in
+                guard let self else { return }
+                self.navigationController?.pushViewController(
+                    UIKitNavigationControlPage(level: self.level + 1), animated: true)
+            }, for: .touchUpInside)
+            button.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(button)
+            NSLayoutConstraint.activate([
+                button.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+                button.centerYAnchor.constraint(equalTo: view.centerYAnchor)
+            ])
+        } else {
+            let label = UILabel()
+            label.text = "UIKit control: destination"
+            label.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(label)
+            NSLayoutConstraint.activate([
+                label.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+                label.centerYAnchor.constraint(equalTo: view.centerYAnchor)
+            ])
+        }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        print("UIKIT_NATIVE_CONTROL level=\(level) depth=\(navigationController?.viewControllers.count ?? 0)")
     }
 }
 
