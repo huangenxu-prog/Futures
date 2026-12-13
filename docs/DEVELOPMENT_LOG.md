@@ -1349,3 +1349,8 @@ App 版本号 / 内部构建号：
 
 - 用户明确要求不处理登录耗时，并授权构建。三次实网日志总耗时16.398/17.556/16.313秒，SDK初始化及配置区间15.897/15.967/15.811秒；首次发生在生产升级前，第二次多约1秒为冷导入。未证实升级导致退化，不修改登录或服务器。
 - 源码基准5133ee7bf93e880f7066de186be3e6761d1b1412，架构49108847038通过，编译49108737299及UI回归尚未完成。发布工作流b2e5019664725306f9153823791a3df2a9422ee2仅增加本次精确授权预览入口，原正式验收门槛不变。构建请求7a050676f79731de6124dface1b80851ab8afd18，iOS Device IPA 49109095083已排队。未取得实际产物、版本号或真机验证，不宣称构建成功。无新增业务代码或生产部署，旧3.570.1可保留回滚。
+
+## 134. 2026-12-13 两页右滑返回编译修复及授权重构建
+
+- 上次 IPA 49109095083 job151064472529 实际 archive 失败，两处 highPriorityGesture 要求 Gesture 协议，UIGestureRecognizerRepresentable 不符合。用户明确要求重新构建。依据 Apple 官方 UIGestureRecognizerRepresentable 文档（https://developer.apple.com/documentation/swiftui/uigesturerecognizerrepresentable），仅将两页的挂载改为 .gesture()，保留原生 UIScreenEdgePanGestureRecognizer、启用条件及 dismiss 回调，不增加仲裁、改变布局或服务器。
+- 回滚点 c044afe2bf0785a8a6b51352f9ec059eaedc5baf；两处运行源码 cad1eb130fc174a7add22ca89d1e194a519f7204、cb26e98431cdeb13b3c2f723de4c3f1a68bde03d；基准清单 c6a58ae832482d1a24bc11cbe3b72df59424de81，架构49111541627通过；编译49111541596、四布局49111541622尚未完成。授权一次性预览入口0ba5f14e2223bf4a2e7c39c4f3a6e767c2c895d0，构建请求e4d8f1992ea933e004bca390a1de79ab0b29f97a，IPA 49111581829已排队。原正式验收门槛未变，未生成产物、未验证手势，未部署；三引擎讨论未实施。
