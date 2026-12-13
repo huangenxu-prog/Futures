@@ -15,10 +15,18 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Prepare current shared feed contracts
         run: |
           mkdir -p Experiments/TradingChartIntegration/Shared
-          cp App/Models/DirectChartFeed.swift App/Models/MarketBar.swift Experiments/TradingChartIntegration/Shared/
+          dest=Experiments/TradingChartIntegration
+          for file in DirectChartFeed MarketBar PinePlotFrame PineFormulaRuntime PineChartSnapshot FormulaEngine MarketPricePrecision; do
+            cp "App/Models/$file.swift" "$dest/Shared/"
+          done
+          bash scripts/prepare-pinets.sh "$dest/PineResources"
+          cp Experiments/PineTS/fixtures/uptrick-brt.pine "$dest/PineResources/"
       - name: Build restored TradingChart and exercise session mapping on iPhone
         run: |
           brew install xcodegen

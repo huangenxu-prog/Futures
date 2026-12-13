@@ -6,3 +6,6 @@ The fixture is synthetic. The reported domain is the public core calculation, no
 
 ## 0.1.4 follow-up
 The 0.1.3 restoration pilot run 49145775593 completed successfully. Apply the sole upstream 0.1.4 runtime change verbatim, preserving the previously vendored local modifications. Exercise historical anchor stability on narrow/wide plot changes in addition to the initial synthetic coverage checks. Still not production integration or device acceptance.
+
+## Pine output pilot
+Uses the current pinned PineTS 0.14.0 runtime and real exchange timestamps from deterministic synthetic OHLCV with session gaps; only the resulting visual coordinates map to TradingSessionAxis. The already verified engine-neutral Pine visual projection is copied unchanged from the retired experiment. Native segment, histogram, legend, level and signal interfaces are used. BRT labels/markers are only coordinate/text projections, not exact shape/size; fill gradients, custom candles, and tables remain explicitly unsupported. The UI test compares exact EMA/BRT output sample values, real timestamp mapping, histogram colors and data, and requires the known missing capabilities to be reported. No production activation, no upstream renderer change.

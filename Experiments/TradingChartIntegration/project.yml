@@ -9,7 +9,12 @@ targets:
   TradingChartPilot:
     type: application
     platform: iOS
-    sources: [Pilot, Shared]
+    sources:
+      - Pilot
+      - Shared
+      - path: PineResources
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: TradingChart
         product: TradingChart

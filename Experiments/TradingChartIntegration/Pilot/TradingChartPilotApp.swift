@@ -3,7 +3,15 @@ import TradingChart
 
 @main
 struct TradingChartPilotApp: App {
-    var body: some Scene { WindowGroup { TradingChartFixture() } }
+    var body: some Scene {
+        WindowGroup {
+            if ProcessInfo.processInfo.arguments.contains("-tradingchart-pine") {
+                TradingChartPineFixture()
+            } else {
+                TradingChartFixture()
+            }
+        }
+    }
 }
 
 /// Deterministic synthetic bars with session gaps, not historical exchange quotations.
