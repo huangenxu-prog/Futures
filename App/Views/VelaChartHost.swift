@@ -438,8 +438,28 @@ struct VelaSurface:UIViewRepresentable {
             let source = #"""
             (() => {
                 const touches = new Map();
-                let trace = null, history = [];
+                let trace = null, history = [], touchHistory = [], sequence = 0;
                 const flags = {capture:true, passive:true};
+                const targetInfo = target => {
+                    const r=target?.getBoundingClientRect?.();
+                    return {tag:target?.tagName ?? "?",id:target?.id ?? "",
+                        className:typeof target?.className==="string" ? target.className : "",
+                        pane:target?.closest?.("[data-vela-pane]")?.getAttribute("data-vela-pane") ?? null,
+                        bounds:r ? [r.x,r.y,r.width,r.height].map(Math.round) : null};
+                };
+                // Read-only DEBUG evidence from WebKit's TouchEvent stream,
+                // independently of its PointerEvent conversion. Keep the
+                // latest 8 event records only (diagnostic memory, not input policy).
+                for (const type of ["touchstart","touchend","touchcancel"]) {
+                    window.addEventListener(type,e=>{
+                        touchHistory=[...touchHistory,{type,stamp:e.timeStamp,
+                            active:e.touches.length,changed:[...e.changedTouches].map(t=>({
+                                id:t.identifier,x:Math.round(t.clientX),y:Math.round(t.clientY),
+                                target:targetInfo(t.target)
+                            }))}].slice(-8);
+                        if(type!=="touchstart") publish();
+                    },flags);
+                }
                 const distance = () => {
                     if (touches.size !== 2 || !trace) return;
                     const [a,b] = [...touches.values()];
@@ -450,10 +470,10 @@ struct VelaSurface:UIViewRepresentable {
                     trace.lastDistance=d;
                 };
                 const publish = () => {
-                    if (!trace) return;
-                    const snapshot={...trace, remaining:touches.size};
+                    const pointerHistory=trace ? [...history,{...trace,remaining:touches.size}] : history;
                     window.webkit.messageHandlers.qihuiVela.postMessage({
-                        type:"inputProbe", detail:JSON.stringify([...history,snapshot])
+                        type:"inputProbe", detail:JSON.stringify({sequence,
+                            viewport:[innerWidth,innerHeight],pointerHistory,touchHistory})
                     });
                 };
                 window.addEventListener("pointerdown", e => {
@@ -461,11 +481,14 @@ struct VelaSurface:UIViewRepresentable {
                     if (e.isPrimary && touches.size) {
                         publish(); touches.clear(); trace=null;
                     }
-                    if (!touches.size) trace={downs:0,maxContacts:0,targets:[],ends:[],firstDistance:null};
+                    if (!touches.size) trace={sequence:++sequence,start:e.timeStamp,
+                        downs:0,maxContacts:0,targets:[],contacts:[],ends:[],firstDistance:null};
                     touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
                     trace.downs++;
                     trace.maxContacts=Math.max(trace.maxContacts,touches.size);
                     trace.targets.push(e.target?.tagName ?? "?");
+                    trace.contacts.push({id:e.pointerId,x:Math.round(e.clientX),y:Math.round(e.clientY),
+                        primary:e.isPrimary,target:targetInfo(e.target),stamp:e.timeStamp});
                     distance();
                 },flags);
                 window.addEventListener("pointermove",e=>{

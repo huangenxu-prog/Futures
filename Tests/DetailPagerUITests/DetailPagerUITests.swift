@@ -341,6 +341,7 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(chartSurface.waitForExistence(timeout: 10) && chartSurface.isHittable)
         for scale: CGFloat in [2.0, 0.5, 2.0, 0.5] {
             let before = try visibleMinutes()
+            let inputBefore = app.staticTexts["vela.viewport"].value as? String ?? ""
             // Exercise the plot itself, not the enclosing pager/header.
             chartSurface.pinch(withScale: scale, velocity: scale < 1 ? -1 : 1)
             XCTAssertTrue(title.exists && title.isHittable, "Chart pinch must not navigate back")
@@ -352,10 +353,12 @@ final class DetailPagerUITests: XCTestCase {
                 return scale > 1 ? minutes < before : minutes > before
             }
             let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: changed, object: nil)], timeout: 5)
+            let inputAfter = app.staticTexts["vela.viewport"].value as? String ?? ""
+            print("PINCH_ATTEMPT scale=\(scale) beforeMinutes=\(before) result=\(result.rawValue) inputChanged=\(inputBefore != inputAfter) chart=\(chartSurface.frame)")
+            print("PINCH_INPUT_TRACE \(inputAfter.isEmpty ? "unavailable" : inputAfter)")
             if result != .completed {
                 let actual = app.staticTexts["vela.viewport"].label
                 print("PINCH_RANGE_FAILURE scale=\(scale) beforeMinutes=\(before) actualRange=\(actual) chart=\(element("vela.chart.surface").frame)")
-                print("PINCH_INPUT_TRACE \(app.staticTexts["vela.viewport"].value ?? "unavailable")")
             }
             XCTAssertEqual(result, .completed,
                            "Pinch must change the actual chart range in the requested direction")
