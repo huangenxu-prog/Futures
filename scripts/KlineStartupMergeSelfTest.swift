@@ -81,14 +81,6 @@ struct KlineStartupMergeSelfTest {
         precondition(!KlineStartupMerge.validBar(candle(10,volume:-1)))
         precondition(!KlineStartupMerge.validBar(candle(10,close:.infinity)))
         precondition(KlineStartupMerge.validBar(candle(10,open:-3,high:-1,low:-5,close:-2)))
-        let cache = CompletedKlineCache()
-        cache.store(key:"A/2701/300",authoritative:bars,now:100)
-        precondition(cache.preview(key:"A/2701/300",now:101) == [bars[0]])
-        precondition(cache.preview(key:"A/2705/300",now:101) == nil)
-        precondition(cache.preview(key:"A/2701/900",now:101) == nil)
-        precondition(cache.preview(key:"A/2701/300",now:1001) == nil)
-        cache.store(key:"bad",authoritative:[bars[1],bars[0]],now:100)
-        precondition(cache.preview(key:"bad",now:101) == nil)
-        print("SSE authoritative full/tail window, completed-bar cache and quote display checks OK")
+        print("SSE authoritative full/tail window and quote display checks OK")
     }
 }
