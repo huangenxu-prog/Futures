@@ -1,0 +1,3 @@
+source=c6a58ae832482d1a24bc11cbe3b72df59424de81
+status=device-preview-not-final-acceptance
+Owner explicitly requests rebuild after run 49109095083 failed because highPriorityGesture requires Gesture conformance. Both affected views now use Apple's documented gesture(_:) for UIGestureRecognizerRepresentable. Same recognizer, same callbacks, same acceptance gates. No server/login/chart changes. Actual archive and gestures pending.
