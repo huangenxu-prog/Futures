@@ -1475,7 +1475,8 @@ def test_ranking_uses_official_date_range_not_one_year_limit(tmp_path, monkeypat
     from datetime import date
     from ranking import RankingService
     calls=[]
-    async def get(self,symbol,kind,selected):
+    async def get(self,symbol,kind,selected,*,delivery=None):
+        assert delivery == "2701"
         calls.append((symbol,kind,selected))
         return {"symbol":symbol,"kind":kind,"date":None,"rows":[]}
     monkeypatch.setattr(RankingService,"get",get)
@@ -1643,11 +1644,11 @@ def test_auxiliary_http_disconnect_abandons_queued_sdk_query(tmp_path,monkeypatc
         def unexpected_load(*args):
             calls.append(args)
             raise AssertionError("Disconnected queued query entered SDK")
-        async def blocked(self,*args):
+        async def blocked(self,*args,**kwargs):
             # Hold the existing shared auxiliary session lock, so the real
             # service's native queue/cancellation path is exercised.
             async with self.lock:
-                task=asyncio.create_task(original(self,*args))
+                task=asyncio.create_task(original(self,*args,**kwargs))
                 try:
                     async with asyncio.timeout(2):
                         while not self.pending or not self.waiters:
@@ -1686,3 +1687,27 @@ def test_auxiliary_http_disconnect_abandons_queued_sdk_query(tmp_path,monkeypatc
                 assert cancelled.is_set()
                 assert not calls
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("kind",["ranking","greeks"])
+@pytest.mark.parametrize("replacement",[{}, {KEY[0]:{"month":"3701"}}])
+def test_auxiliary_rejects_directory_identity_changed_during_query(tmp_path,monkeypatch,kind,replacement):
+    from ranking import RankingService
+    from option_greeks import OptionGreeksService
+    app=create_app(Config((KEY,),ACCESS,Path("unused"),tmp_path/"unused"),start_feed=False)
+    service=RankingService if kind=="ranking" else OptionGreeksService
+    seen=[]
+    async def query(self,*args,delivery=None):
+        seen.append(delivery)
+        app.state.catalog.replace({},replacement)
+        return {"symbol":KEY[0],"rows":[] if kind=="ranking" else {}}
+    monkeypatch.setattr(service,"get",query)
+    with TestClient(app) as client:
+        client.portal.call(app.state.catalog.replace,{}, {KEY[0]:{"month":"2701"}})
+        client.portal.call(app.state.option_book.begin,KEY[0])
+        client.portal.call(app.state.option_book.publish,KEY[0],[{"code":KEY[0]+"P2000","side":"PUT"}])
+        path="/v1/ranking" if kind=="ranking" else "/v1/option-greeks"
+        params={"symbol":KEY[0],"kind":"LONG"} if kind=="ranking" else {"symbol":KEY[0],"side":"PUT"}
+        response=client.get(path,params=params,headers=HEADERS)
+        assert seen==["2701"]
+        assert response.status_code==503 and response.json()["detail"]=="contract_delivery_changed"

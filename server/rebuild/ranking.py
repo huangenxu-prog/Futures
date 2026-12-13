@@ -127,8 +127,10 @@ class RankingService:
         finally:
             api.close()
 
-    async def get(self, symbol, kind, selected=None):
-        key = symbol, kind, selected
+    async def get(self, symbol, kind, selected=None, *, delivery=None):
+        # CZCE short codes recur. Cache and coalesce by the verified
+        # directory delivery identity, without changing SDK query arguments.
+        key = symbol, kind, selected, delivery
         cached = self.cache.get(key)
         # [待审计] 3600/300秒具体TTL未证实；有限缓存设计见docs/ops/ranking-integration.md。
         if cached and time.monotonic() - cached[0] < (3600 if selected else 300):
@@ -164,7 +166,7 @@ class RankingService:
             task = asyncio.current_task()
             self.running.add(task)
             try:
-                payload = await asyncio.to_thread(self.loader, *key)
+                payload = await asyncio.to_thread(self.loader, *key[:3])
             finally:
                 self.running.discard(task)
         if payload["rows"] or payload.get("trend"):

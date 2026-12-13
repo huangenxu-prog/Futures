@@ -954,14 +954,17 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
         meta = catalog.contracts.get(canonical)
         if meta is None or not meta.get("month"):
             raise HTTPException(503, "contract_unavailable")
-        if symbol != canonical and symbol[-4:] != meta["month"]:
+        month = meta["month"]
+        if symbol != canonical and symbol[-4:] != month:
             raise HTTPException(400, "contract_delivery_changed")
         async def query():
             try:
-                return await asyncio.wait_for(ranking.get(canonical, kind, selected), timeout=40)
+                return await asyncio.wait_for(ranking.get(canonical, kind, selected, delivery=month), timeout=40)
             except Exception:
                 raise HTTPException(503, "ranking_unavailable")
         result = await until_disconnect(request, query())
+        if catalog.contracts.get(canonical, {}).get("month") != month:
+            raise HTTPException(503, "contract_delivery_changed")
         return dict(result, symbol=symbol)
 
     @app.get("/v1/quote", dependencies=[Depends(authorize)])
@@ -1046,18 +1049,21 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
         if side not in ("CALL", "PUT"):
             raise HTTPException(400, "invalid_option_side")
         meta = catalog.contracts.get(underlying)
-        if not meta or (symbol != underlying and symbol[-4:] != meta.get("month")):
+        if not meta or not meta.get("month") or (symbol != underlying and symbol[-4:] != meta["month"]):
             raise HTTPException(503, "underlying_not_verified")
+        month = meta["month"]
         chain = options.rows.get(underlying)
         if chain is None:
             raise HTTPException(503, "options_not_ready")
         codes = [row["code"] for row in chain if row["side"] == side]
         async def query():
             try:
-                return await asyncio.wait_for(greeks.get(underlying, side, codes), timeout=40)
+                return await asyncio.wait_for(greeks.get(underlying, side, codes, delivery=month), timeout=40)
             except Exception:
                 raise HTTPException(503, "greeks_unavailable")
         result = await until_disconnect(request, query())
+        if catalog.contracts.get(underlying, {}).get("month") != month:
+            raise HTTPException(503, "contract_delivery_changed")
         return dict(result, symbol=symbol)
 
     @app.get("/v1/option-quote", dependencies=[Depends(authorize)])

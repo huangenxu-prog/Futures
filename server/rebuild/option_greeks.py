@@ -102,10 +102,11 @@ class OptionGreeksService:
             raise ValueError("unexpected greeks result")
         return result
 
-    async def get(self, underlying, side, codes):
+    async def get(self, underlying, side, codes, *, delivery=None):
         # [用户取消] 512合约硬上限已删；SDK query_option_greeks接受合约列表。
         # https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/api.py （query_option_greeks）；免费账号实际权限另验。
-        key = underlying, side, tuple(sorted(set(codes)))
+        # Keep cached/pending results separate across reused delivery codes.
+        key = underlying, side, tuple(sorted(set(codes))), delivery
         if not key[2]:
             return {"symbol": underlying, "side": side, "rows": {}}
         hit = self.cache.get(key)
@@ -143,7 +144,7 @@ class OptionGreeksService:
             task = asyncio.current_task()
             self.running.add(task)
             try:
-                rows = await asyncio.to_thread(self.loader, *key)
+                rows = await asyncio.to_thread(self.loader, *key[:3])
             finally:
                 self.running.discard(task)
         payload = {"symbol": key[0], "side": key[1], "rows": rows}

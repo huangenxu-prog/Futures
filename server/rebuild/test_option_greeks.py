@@ -163,3 +163,21 @@ def test_worker_uses_one_official_quote_batch(monkeypatch, tmp_path, spot_ready)
     else:
         assert result == {}
     assert calls == expected + ["close"]
+
+
+def test_greeks_cache_separates_reused_delivery_identity():
+    calls=[]
+    def loader(*args):
+        calls.append(args)
+        return {CODE:{"delta":-.1*len(calls)}}
+    async def check():
+        service=OptionGreeksService(None,asyncio.Lock(),loader)
+        first,second=await asyncio.gather(
+            service.get(ROOT,"PUT",[CODE],delivery="2701"),
+            service.get(ROOT,"PUT",[CODE],delivery="3701"))
+        assert first!=second and len(calls)==2
+        assert all(len(args)==3 for args in calls)
+        assert await service.get(ROOT,"PUT",[CODE],delivery="2701")==first
+        assert await service.get(ROOT,"PUT",[CODE],delivery="3701")==second
+        assert len(calls)==2
+    asyncio.run(check())

@@ -210,3 +210,21 @@ def test_auxiliary_running_call_keeps_lock_after_last_reader_cancels(kind):
         assert not service.pending and not service.waiters and not service.running
         assert not service.lock.locked()
     asyncio.run(check())
+
+
+def test_ranking_cache_separates_reused_delivery_identity():
+    calls=[]
+    def loader(*args):
+        calls.append(args)
+        return ranking_payload([row(change=len(calls))],"CZCE.MA701","LONG")
+    async def check():
+        service=RankingService(None,loader)
+        first,second=await asyncio.gather(
+            service.get("CZCE.MA701","LONG",delivery="2701"),
+            service.get("CZCE.MA701","LONG",delivery="3701"))
+        assert first!=second and len(calls)==2
+        assert all(len(args)==3 for args in calls)
+        assert await service.get("CZCE.MA701","LONG",delivery="2701")==first
+        assert await service.get("CZCE.MA701","LONG",delivery="3701")==second
+        assert len(calls)==2
+    asyncio.run(check())
