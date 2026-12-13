@@ -1057,3 +1057,15 @@ App 版本号 / 内部构建号：
 - Detail pager UI regression [49075320432](https://github.com/huangenxu-prog/Futures/actions/runs/49075320432) pending
 - Gateway Streaming Tests [49075320414](https://github.com/huangenxu-prog/Futures/actions/runs/49075320414) in_progress
 - Architecture boundaries [49075320391](https://github.com/huangenxu-prog/Futures/actions/runs/49075320391) completed / success
+
+## 91. 2026-12-13 用户要求把参考依据及限制决定直接写入源码
+
+- 用户明确：“都给我代码里注释上去，别下次又不知道了！” 唯一分支 `rebuild/ipad-adaptive`，回滚点 `e1b448d66bf773fdafa6306cd0aa231561c8282f`，注释提交 `164384ece3f1d104eaa631c0d27685d415bfd5c4`、`c74e9d7738da632fc9e41282f5c77dd06e22d014`。末次注释提交北京时间 2026-12-13 14:16:48.000 UTC+8。
+- Swift五文件：LightMarketView、KlineStartupMerge、MarketDataService、VelaChartHost、TermStructureView；图表及服务端五文件：bridge.js、market.py、serial_history.py、ranking.py、option_greeks.py。参数旁直接标注已证实小Q 1.19.9（锁定提交f43809c8779d39ad92a458cc90713f5d55f44b2b、源文件及行号）、官方TqSdk 3.10.6（锁定提交4ca1760a9d5908d4ff4e55606ed98ad27be829a1）、项目历史设计、用户取消与待审计。
+- 明确24/200的用途而非全局上限；记录小Q历史+100与Vela倍增的不同含义、1200项目常驻依据、5000最低深度与固定10000请求的待审计性质、10000 SDK单序列边界、300/1100默认值待查、官方龙虎榜起始日期。16/48/512/900秒/365及366天已取消，不得恢复或换值重建；4/2排队上限和128/32缓存、300/3600/45秒TTL标注未证实，仍需完成实际整改，不视为已经取消。
+- 逐文件比较去除注释后的文本完全一致；仅注释及授权文件哈希变化，无运行逻辑变化。App/Vendor全部56文件实测哈希匹配。更新AGENTS强制溯源规则，不修改检查器或降低验收。
+- 第90节实际网关已通过。各提交CI状态如下，以真实Actions为准；未构建IPA、未部署、未真实交易。交互修复继续暂缓；本轮不声称全部参数已完成审计。
+
+- 0190b22d43a4b23eef4d4f8f8046ecc4912057a4: [Architecture boundaries 49075320391](https://github.com/huangenxu-prog/Futures/actions/runs/49075320391) completed/success；[Four layout modes acceptance 49075320374](https://github.com/huangenxu-prog/Futures/actions/runs/49075320374) in_progress/未完成；[Gateway Streaming Tests 49075320414](https://github.com/huangenxu-prog/Futures/actions/runs/49075320414) completed/success；[Trade client compile-only 49075320440](https://github.com/huangenxu-prog/Futures/actions/runs/49075320440) completed/success；[Detail pager UI regression 49075320432](https://github.com/huangenxu-prog/Futures/actions/runs/49075320432) completed/cancelled
+- 164384ece3f1d104eaa631c0d27685d415bfd5c4: [Trade client compile-only 49075758311](https://github.com/huangenxu-prog/Futures/actions/runs/49075758311) queued/未完成；[Architecture boundaries 49075758220](https://github.com/huangenxu-prog/Futures/actions/runs/49075758220) completed/success；[Four layout modes acceptance 49075758235](https://github.com/huangenxu-prog/Futures/actions/runs/49075758235) queued/未完成；[Detail pager UI regression 49075758242](https://github.com/huangenxu-prog/Futures/actions/runs/49075758242) completed/cancelled
+- c74e9d7738da632fc9e41282f5c77dd06e22d014: [Architecture boundaries 49075835870](https://github.com/huangenxu-prog/Futures/actions/runs/49075835870) completed/success；[Gateway Streaming Tests 49075835853](https://github.com/huangenxu-prog/Futures/actions/runs/49075835853) in_progress/未完成；[Vela numerical contract 49075835863](https://github.com/huangenxu-prog/Futures/actions/runs/49075835863) queued/未完成；[Detail pager UI regression 49075835895](https://github.com/huangenxu-prog/Futures/actions/runs/49075835895) pending/未完成
