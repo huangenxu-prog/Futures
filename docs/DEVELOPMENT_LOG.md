@@ -1005,3 +1005,17 @@ App 版本号 / 内部构建号：
 
 - Gateway Streaming Tests [49073348598](https://github.com/huangenxu-prog/Futures/actions/runs/49073348598) in_progress
 - Architecture boundaries [49073348543](https://github.com/huangenxu-prog/Futures/actions/runs/49073348543) completed / success
+
+## 87. 2026-12-13 精确合约目录无消费者通知与共享事件分配清理
+
+- 用户继续授权实际研发；唯一分支 `rebuild/ipad-adaptive`；回滚点 `a6dfe4857f0d8338d499da0b96cea7465a7583d7`；业务源码 `12455eb24eb4076efb668abf18f27a5661b82b52`，提交北京时间 2026-12-13 13:52:03.000 UTC+8。
+- 核查 catalog.py、market.py、现行行情/期权测试及相关运维脚本，目录全局 event/notify 在现行行情路径未发现消费者；首次报价由 quote_events/quote_seen 驱动，实时合约由 exact_stream/stream_events 驱动，目录变化对主力预热由 on_replace 通知。删除全局 event、notify 和 replace/quote/reset_quotes 中无消费者的通知调用，保留上述三类真实消费者。未删除首次报价独立事件：它与实时通知语义不同，初次无报价回调、交割身份变化和 reset 必须唤醒首次等待，而单纯元数据变化不能被误判成首份报价。未修改现有时间顺序策略及身份校验。
+- catalog.py exact_stream/await_quote 与 options.py chain_stream 原用 dict.setdefault(key, asyncio.Event())，已有共享事件时也先构造一个丢弃的 Event。改为仅在事件缺失时创建；现有读者引用计数、取消、通知、重连及数据返回语义不变。无新增业务状态、等待限制或队列。
+- test_market.py 保留原实时隔离、目录变化、首次报价及期权并发回归，新增共享事件已有读者时 Event 构造器不再调用的断言，并确认无用全局目录事件被移除。减少资源分配有源码依据，尚无实际性能测量。
+- 上轮076c8843架构49073348543、网关49073348598 均核实 completed/success。f0159d52 编译、架构成功，四布局49072192972 和详情49072192992 查询时运行中。已读取2811cfa5详情49069865532 job150940667567实际失败日志：共享入口第237行、缩放未改变实际范围第360行、龙虎榜返回第550行、行情页边缘返回第730行、财历各Tab返回失败。该次日志未见自选排序失败，不因此认定所有排序问题已修复；前轮原生对照仍有失败。不能宣称真机交互或整体回归通过，不恢复自研手势、不放宽断言。
+- 本轮未改客户端、图表、十字线显示、界面、SDK限制、工作流或验收门槛。未构建IPA、未部署、未真实交易。剩余固定参数、小Q原始依据、Vela分页策略及全仓授权审计未结束，客户端交互仍为交付阻塞。
+
+### 实际 CI
+
+- Gateway Streaming Tests [49073754201](https://github.com/huangenxu-prog/Futures/actions/runs/49073754201) in_progress
+- Architecture boundaries [49073754200](https://github.com/huangenxu-prog/Futures/actions/runs/49073754200) completed / success
