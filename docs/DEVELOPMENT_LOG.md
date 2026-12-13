@@ -948,3 +948,19 @@ App 版本号 / 内部构建号：
 
 - Gateway Streaming Tests [49071887202](https://github.com/huangenxu-prog/Futures/actions/runs/49071887202) in_progress
 - Architecture boundaries [49071887252](https://github.com/huangenxu-prog/Futures/actions/runs/49071887252) completed / success
+
+## 83. 2026-12-13 Vela历史页重复主线程校验清理
+
+- 用户继续授权实际优化。唯一分支 `rebuild/ipad-adaptive`；回滚点 `d489450c39f2938a7c3535f37be3f3a2bd3dc86a`；业务源码 `f0159d52722bd315f00fcac0568021d6fc8d1bef`，提交北京时间 2026-12-13 13:33:09.000 UTC+8。
+- 核查 ChartAssets/Vela/bridge.js provider、历史请求和分页完成事件，VelaChartHost.swift older/onHistory、MarketDataService.swift fetchOlder/historyPage、KlineStartupMerge.swift validHTTPWindow，以及真实浏览器历史回归 scripts/vela-numerical-test.cjs。MarketDataService 已严格验证 HTTP 状态、合约/周期、最大页长、真实OHLCV、递增时间及排他边界，并仅返回非空已校验页面；空页仅在服务端明确窗口结束时转为 noData。宿主取得同一不可变值数组后再次执行 validHTTPWindow，属重复全页遍历；删除第二次遍历及宿主重复 min(10000,count)，网络适配层仍按SDK最大10000处理，桥接原有上限也未变。保留请求取消、页面活跃状态、合约/周期切换防串页及 JS provider 边界检查；不改变历史返回内容和绘图。
+- Vela 仍负责历史合并、缓存及回填。当前宿主深度倍增钩子由浏览器5300根历史分页测试覆盖（测试设计非本轮实测通过），暂不改变初始200根、分页增长或历史深度参数，尚需核查上游等价能力和来源。十字线事件、数值浮窗、联动、界面、小Q有效策略均不改。
+- docs/client-baseline.json 仅更新授权修改的 VelaChartHost.swift blob 与原因，实际 Git 树 56 个 App/Vendor 文件全匹配，无缺失、新增、未登记变化；不改检查器、测试断言、工作流。
+- 第82节 aba44b97 架构49071887252、网关49071887202 均核实 completed/success。798ac32d 编译与架构成功，四布局49070346483最近运行中、详情49070346486最近pending。2811cfa5 四布局49069865519已失败（本轮只确认状态，尚未读取该次具体失败日志，不能归因）；详情49069865532最近运行中。原生交互尚未完成验收。
+- 本轮未构建IPA、未部署、未真实交易；减少一次主线程整页校验属明确工作量精简，未测真机耗时和性能增幅。剩余分页策略、快照、授权、参数依据及UI回归仍待核实。
+
+### 实际 CI
+
+- Four layout modes acceptance [49072192972](https://github.com/huangenxu-prog/Futures/actions/runs/49072192972) in_progress
+- Trade client compile-only [49072192967](https://github.com/huangenxu-prog/Futures/actions/runs/49072192967) in_progress
+- Detail pager UI regression [49072192992](https://github.com/huangenxu-prog/Futures/actions/runs/49072192992) pending
+- Architecture boundaries [49072192965](https://github.com/huangenxu-prog/Futures/actions/runs/49072192965) completed / success
