@@ -8,6 +8,7 @@ struct IndicatorSettingsView: View {
     private var backgroundStyle=MarketBackgroundStyle()
     let pineMarket: PineChartSnapshot?
     let toolbarVisibilityOnly: Bool
+    let nativeOnly: Bool
     let onSave:(ChartDisplaySettings)->Void
     var onExit:(()->Void)?=nil
     private enum Route:Hashable {
@@ -16,10 +17,11 @@ struct IndicatorSettingsView: View {
         case formula(UUID)
         case newFormula
     }
-    init(settings:ChartDisplaySettings,pineMarket:PineChartSnapshot?=nil,toolbarVisibilityOnly:Bool=false,onExit:(()->Void)?=nil,onSave:@escaping(ChartDisplaySettings)->Void) {
+    init(settings:ChartDisplaySettings,pineMarket:PineChartSnapshot?=nil,toolbarVisibilityOnly:Bool=false,nativeOnly:Bool=false,onExit:(()->Void)?=nil,onSave:@escaping(ChartDisplaySettings)->Void) {
         _draft=State(initialValue:settings)
         self.pineMarket=pineMarket
         self.toolbarVisibilityOnly=toolbarVisibilityOnly
+        self.nativeOnly=nativeOnly
         self.onExit=onExit
         self.onSave=onSave
     }
@@ -31,20 +33,22 @@ struct IndicatorSettingsView: View {
     private var workspace:some View {
         VStack(spacing:12) {
             List {
-                Section {
-                    Toggle("允许调整副图高度", isOn: $draft.paneResizeEnabled)
-                } footer: {
-                    Text("关闭后锁定副图高度，不重置当前比例。")
+                if !nativeOnly {
+                    Section {
+                        Toggle("允许调整副图高度", isOn: $draft.paneResizeEnabled)
+                    } footer: {
+                        Text("关闭后锁定副图高度，不重置当前比例。")
+                    }
                 }
                 Section {
-                    ForEach(MovingAverageType.allCases) { type in
+                    ForEach(MovingAverageType.allCases.filter { !nativeOnly || NativeStudySelection.supports($0) }) { type in
                         row(type.title,detail:description(type)+" · 主图",visible:Binding(get:{toolbarVisibilityOnly ? draft.toolbarAverages.contains(type) : draft.activeAverages.contains(type)},set:{ active in
                             if toolbarVisibilityOnly { draft.setToolbarAverage(type,active);return }
                             if active { draft.setToolbarAverage(type,true);draft.activeAverages.insert(type) }
                             else { draft.activeAverages.remove(type) }
                         })) { route = .average(type) }
                     }
-                    ForEach(ChartDisplaySettings.mainKinds+ChartDisplaySettings.subKinds) { kind in
+                    ForEach((ChartDisplaySettings.mainKinds+ChartDisplaySettings.subKinds).filter { !nativeOnly || NativeStudySelection.supports($0, settings: draft) }) { kind in
                         row(kind.title,detail:ChartDisplaySettings.mainKinds.contains(kind) ? "主图":"副图",visible:Binding(get:{toolbarVisibilityOnly ? draft.toolbarKinds.contains(kind) : draft.enabled.contains(kind)},set:{ active in
                             if toolbarVisibilityOnly { draft.setToolbarKind(kind,active);return }
                             if active { draft.setToolbarKind(kind,true);draft.enabled.insert(kind) }

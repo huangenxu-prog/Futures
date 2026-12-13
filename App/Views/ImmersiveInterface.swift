@@ -248,6 +248,8 @@ struct DetailActionCapsule: View {
 // A separate Settings entry opens the existing full editor.
 // Explicit presentation state and a dedicated scroll view, not a native Menu.
 struct ImmersiveIndicatorMenu: View {
+    @AppStorage(ChartEnginePreference.key) private var engine = ChartEnginePreference.defaultValue
+    private var nativeOnly: Bool { ChartEnginePreference.usesNative(engine) }
     @Binding var settings: ChartDisplaySettings
     let openSettings: () -> Void
 
@@ -256,12 +258,12 @@ struct ImmersiveIndicatorMenu: View {
                     Text("指标选择").font(.caption).foregroundStyle(MarketPalette.muted).padding(12)
                     ScrollView {
                         LazyVGrid(columns: [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)], spacing: 0) {
-                            ForEach(MovingAverageType.allCases.filter { settings.toolbarAverages.contains($0) }) { type in
+                            ForEach(MovingAverageType.allCases.filter { settings.toolbarAverages.contains($0) && (!nativeOnly || NativeStudySelection.supports($0)) }) { type in
                                 selection(type.title, enabled: settings.activeAverages.contains(type)) {
                                     settings.toggleAverageGroup(type)
                                 }
                             }
-                            ForEach((ChartDisplaySettings.mainKinds + ChartDisplaySettings.subKinds).filter { settings.toolbarKinds.contains($0) }) { kind in
+                            ForEach((ChartDisplaySettings.mainKinds + ChartDisplaySettings.subKinds).filter { settings.toolbarKinds.contains($0) && (!nativeOnly || NativeStudySelection.supports($0, settings: settings)) }) { kind in
                                 selection(kind.title, enabled: settings.enabled.contains(kind)) {
                                     settings = settings.toggle(kind)
                                 }

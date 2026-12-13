@@ -6,6 +6,20 @@ import CandleKitCore
 /// and no reimplementation of indicator math. Keep unavailable settings
 /// intact, reporting differences instead of silently substituting algorithms.
 struct NativeStudySelection {
+    // Capability filtering only. Never mutate or prune the shared saved configuration.
+    static func supports(_ type: MovingAverageType) -> Bool {
+        switch type {
+        case .sma, .ema, .wma, .ema2: return true
+        default: return false
+        }
+    }
+    static func supports(_ kind: ChartIndicatorKind, settings: ChartDisplaySettings) -> Bool {
+        switch kind {
+        case .kdj, .opi, .pivotPoints: return false
+        case .adx: return settings.adxDILength == settings.adxSmoothing
+        default: return true
+        }
+    }
     struct Study {
         let id: String
         let indicator: any Indicator

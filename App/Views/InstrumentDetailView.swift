@@ -266,6 +266,7 @@ private struct InstrumentDetailPage: View {
     @State private var headerDrawingCommand: VelaDrawingCommand?
     @State private var headerDrawingKey = ""
     @State private var confirmHeaderClear = false
+    @AppStorage(ChartEnginePreference.key) private var chartEngine = ChartEnginePreference.defaultValue
     @State private var showNoChartIndicators = false
     @State private var idleIndicatorSettings = ChartDisplaySettings.load()
     private let immersive: Bool
@@ -489,7 +490,8 @@ private struct InstrumentDetailPage: View {
         }
         .onChange(of: idleIndicatorSettings) { _, value in if value.isValid { value.save() } }
         .sheet(isPresented: $showNoChartIndicators) {
-            IndicatorSettingsView(settings: idleIndicatorSettings, toolbarVisibilityOnly: true) { idleIndicatorSettings = $0 }
+            IndicatorSettingsView(settings: idleIndicatorSettings, toolbarVisibilityOnly: true,
+                nativeOnly: ChartEnginePreference.usesNative(chartEngine)) { idleIndicatorSettings = $0 }
                 .environment(\.qihuiInPageStack, false)
         }
         .confirmationDialog("清空当前合约画线？", isPresented: $confirmHeaderClear, titleVisibility: .visible) {

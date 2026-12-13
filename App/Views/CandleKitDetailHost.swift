@@ -2,8 +2,7 @@ import SwiftUI
 import CandleKit
 import CandleKitCore
 
-// Actual app-target integration probe. Only the explicit DEBUG entry selects
-// this host until drawing/indicator parity and both device layouts are accepted.
+// App-target native chart preview. DEBUG selection only until device acceptance.
 @MainActor
 struct CandleKitDetailHost: View {
     var backgroundStyle: MarketBackgroundStyle
@@ -94,7 +93,7 @@ struct CandleKitDetailHost: View {
         .sheet(isPresented: $showingIndicatorSettings) {
             IndicatorSettingsView(settings: settings, pineMarket: PineChartSnapshot(symbol: symbol,
                 period: period, tick: priceTick, multiplier: contractMultiplier, bars: bars),
-                toolbarVisibilityOnly: immersive) { updated in
+                toolbarVisibilityOnly: immersive, nativeOnly: true) { updated in
                     if let externalSettings { externalSettings.wrappedValue = updated }
                     else { localSettings = updated; updated.save() }
                 }

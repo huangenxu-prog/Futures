@@ -1,6 +1,18 @@
 import SwiftUI
 
-/// Single Vela chart entry; retains the same quote feed and contract identity.
+enum ChartEnginePreference {
+    static let key = "qihui.chart.engine.v1"
+    static let defaultValue = "vela"
+    static func usesNative(_ stored: String) -> Bool {
+        #if DEBUG
+        return stored == "candlekit" || ProcessInfo.processInfo.arguments.contains("-candlekit-detail-probe")
+        #else
+        return false
+        #endif
+    }
+}
+
+/// Shared detail entry; retains the same quote feed and contract identity.
 @available(iOS 17.0, *)
 struct ProfessionalChartHost: View {
     var backgroundStyle = MarketBackgroundStyle()
@@ -21,9 +33,10 @@ struct ProfessionalChartHost: View {
     var immersiveControls: ImmersiveDetailControls? = nil
     var externalDrawingCommand: VelaDrawingCommand? = nil
     var externalSettings: Binding<ChartDisplaySettings>? = nil
+    @AppStorage(ChartEnginePreference.key) private var engine = ChartEnginePreference.defaultValue
     var body:some View {
         #if DEBUG
-        if !isReplay && ProcessInfo.processInfo.arguments.contains("-candlekit-detail-probe") {
+        if !isReplay && ChartEnginePreference.usesNative(engine) {
             CandleKitDetailHost(backgroundStyle: backgroundStyle, symbol: symbol, period: period,
                 bars: bars, feed: feed, feedKey: feedKey, priceTick: priceTick,
                 contractMultiplier: contractMultiplier,
