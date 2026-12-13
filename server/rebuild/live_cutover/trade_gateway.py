@@ -587,7 +587,6 @@ class Session:
                 if snapshot_changed:
                     data = snapshot(account, positions, orders, fills, cached_orders=cached_orders)
                     if data is not None:
-                        data["simulation_orders"] = False
                         data["trade_mode"] = self.mode
                         data["order_submission_enabled"] = self.mode == "live"
                     with self.data_lock:
