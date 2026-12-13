@@ -105,33 +105,7 @@ struct CandleKitDetailHost: View {
         let studies = selection
         let context = formulaContext
         VStack(spacing: 0) {
-            CandlestickChart(native.candles, state: chart)
-                .candleChartStyle(CandleChartStyle(upColor: candleAppearance.up,
-                    downColor: candleAppearance.down, hollowUpCandles: candleAppearance.hollow))
-                .indicators(studies.studies.map { ChartIndicator($0.indicator, colors: $0.colors.map(swiftColor)) } + formulaIndicators(context))
-                .volumeVisible(studies.volumeVisible)
-                .volumeProfile(studies.profile.map {
-                    VolumeProfileStyle(bucketCount: $0.bucketCount,
-                        maximumWidthShare: $0.maximumWidthShare, valueAreaShare: $0.valueAreaShare,
-                        showsPointOfControl: $0.showsPointOfControl)
-                })
-                .priceFractionDigits(MarketPricePrecision.tickDigits(priceTick))
-                .drawings($drawings)
-                .drawingTool($drawingTool)
-                .selectedDrawing($selectedDrawing)
-                .onCrosshairChange { candle in
-                    guard active else { return }
-                    selectedCandleTime = candle.map { Int64($0.time.timeIntervalSince1970.rounded()) }
-                }
-                .onReachOldestCandle { loadHistory() }
-                .frame(maxHeight: .infinity)
-                .simultaneousGesture(NativeContractPagePan { translation in
-                    guard active, drawingTool == nil, selectedCandleTime == nil,
-                          let direction = ContractPageSwipe.direction(translation) else { return }
-                    onVerticalSwipe?(direction)
-                }, isEnabled: onVerticalSwipe != nil && active && drawingTool == nil)
-                .allowsHitTesting(active)
-                .accessibilityIdentifier("candlekit.detail.chart")
+            chartView(studies: studies, context: context)
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-detail-pager-ui-test") {
                 Text(verbatim: probe)
@@ -159,46 +133,7 @@ struct CandleKitDetailHost: View {
             }
             if let historyError { Text(historyError).font(.caption2).foregroundStyle(MarketPalette.muted) }
             if !immersive {
-                HStack(spacing: 2) {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 3) {
-                            ForEach(MovingAverageType.allCases.filter {
-                                settings.toolbarAverages.contains($0) && NativeStudySelection.supports($0)
-                            }) { type in
-                                Button { updateSettings { $0.toggleAverageGroup(type) } } label: {
-                                    studyLabel(type.title, enabled: settings.activeAverages.contains(type))
-                                }.buttonStyle(.plain)
-                            }
-                            ForEach((ChartDisplaySettings.mainKinds + ChartDisplaySettings.subKinds).filter {
-                                settings.toolbarKinds.contains($0) && NativeStudySelection.supports($0, settings: settings)
-                            }) { kind in
-                                Button { updateSettings { $0 = $0.toggle(kind) } } label: {
-                                    studyLabel(kind.title, enabled: settings.enabled.contains(kind))
-                                }.buttonStyle(.plain)
-                            }
-                            ForEach(settings.formulas.filter { settings.toolbarFormulas.contains($0.id) }) { formula in
-                                Button {
-                                    updateSettings {
-                                        if let index = $0.formulas.firstIndex(where: { $0.id == formula.id }) {
-                                            $0.formulas[index].enabled.toggle()
-                                        }
-                                    }
-                                } label: {
-                                    studyLabel(formula.name, enabled: formula.enabled)
-                                }.buttonStyle(.plain)
-                            }
-                        }
-                    }
-                    Rectangle().fill(backgroundStyle.divider.opacity(0.55)).frame(width: 0.5, height: 18)
-                    Button { showingIndicatorSettings = true } label: {
-                        Image(systemName: "slider.horizontal.3").font(.system(size: 15))
-                            .foregroundStyle(MarketPalette.ink).frame(width: 34, height: 32)
-                    }.buttonStyle(.plain).accessibilityLabel("指标参数设置")
-                    VelaDrawingPopover(immersive: false, chooseDrawing: applyDrawing,
-                        confirmClear: { confirmClear = true }, nativeDrawing: true)
-                }.padding(.horizontal, 6)
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("classic.detail.toolbar")
+                indicatorToolbar
             }
         }
         .background(chartBackground)
@@ -233,6 +168,90 @@ struct CandleKitDetailHost: View {
                 }
         }
     }
+
+    private func chartView(studies: NativeStudySelection, context: FormulaContext) -> some View {
+        let nativeStudies = studies.studies.map { study in
+            ChartIndicator(study.indicator, colors: study.colors.map(swiftColor))
+        }
+        let indicators = nativeStudies + formulaIndicators(context)
+        let pagePan = NativeContractPagePan(
+            enabled: active && drawingTool == nil && onVerticalSwipe != nil,
+            onEnd: handlePagePan
+        )
+        return CandlestickChart(native.candles, state: chart)
+            .candleChartStyle(CandleChartStyle(upColor: candleAppearance.up,
+                downColor: candleAppearance.down, hollowUpCandles: candleAppearance.hollow))
+            .indicators(indicators)
+            .volumeVisible(studies.volumeVisible)
+            .volumeProfile(studies.profile.map {
+                VolumeProfileStyle(bucketCount: $0.bucketCount,
+                    maximumWidthShare: $0.maximumWidthShare, valueAreaShare: $0.valueAreaShare,
+                    showsPointOfControl: $0.showsPointOfControl)
+            })
+            .priceFractionDigits(MarketPricePrecision.tickDigits(priceTick))
+            .drawings($drawings)
+            .drawingTool($drawingTool)
+            .selectedDrawing($selectedDrawing)
+            .onCrosshairChange { candle in
+                guard active else { return }
+                selectedCandleTime = candle.map { Int64($0.time.timeIntervalSince1970.rounded()) }
+            }
+            .onReachOldestCandle { loadHistory() }
+            .frame(maxHeight: .infinity)
+            .gesture(pagePan)
+            .allowsHitTesting(active)
+            .accessibilityIdentifier("candlekit.detail.chart")
+    }
+
+    private func handlePagePan(_ translation: CGPoint) {
+        guard active, drawingTool == nil, selectedCandleTime == nil,
+              let direction = ContractPageSwipe.direction(translation) else { return }
+        onVerticalSwipe?(direction)
+    }
+
+    private var indicatorToolbar: some View {
+        HStack(spacing: 2) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 3) {
+                    ForEach(MovingAverageType.allCases.filter {
+                        settings.toolbarAverages.contains($0) && NativeStudySelection.supports($0)
+                    }) { type in
+                        Button { updateSettings { $0.toggleAverageGroup(type) } } label: {
+                            studyLabel(type.title, enabled: settings.activeAverages.contains(type))
+                        }.buttonStyle(.plain)
+                    }
+                    ForEach((ChartDisplaySettings.mainKinds + ChartDisplaySettings.subKinds).filter {
+                        settings.toolbarKinds.contains($0) && NativeStudySelection.supports($0, settings: settings)
+                    }) { kind in
+                        Button { updateSettings { $0 = $0.toggle(kind) } } label: {
+                            studyLabel(kind.title, enabled: settings.enabled.contains(kind))
+                        }.buttonStyle(.plain)
+                    }
+                    ForEach(settings.formulas.filter { settings.toolbarFormulas.contains($0.id) }) { formula in
+                        Button {
+                            updateSettings {
+                                if let index = $0.formulas.firstIndex(where: { $0.id == formula.id }) {
+                                    $0.formulas[index].enabled.toggle()
+                                }
+                            }
+                        } label: {
+                            studyLabel(formula.name, enabled: formula.enabled)
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }
+            Rectangle().fill(backgroundStyle.divider.opacity(0.55)).frame(width: 0.5, height: 18)
+            Button { showingIndicatorSettings = true } label: {
+                Image(systemName: "slider.horizontal.3").font(.system(size: 15))
+                    .foregroundStyle(MarketPalette.ink).frame(width: 34, height: 32)
+            }.buttonStyle(.plain).accessibilityLabel("指标参数设置")
+            VelaDrawingPopover(immersive: false, chooseDrawing: applyDrawing,
+                confirmClear: { confirmClear = true }, nativeDrawing: true)
+        }.padding(.horizontal, 6)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("classic.detail.toolbar")
+    }
+
     // One view-scoped consumer of the native display array. AsyncStream keeps
     // only the most recent pending array while the existing PineTS worker runs.
     // No independent market feed, polling, indicator math or drawing engine.
@@ -385,14 +404,20 @@ struct CandleKitDetailHost: View {
 
 
 private struct NativeContractPagePan: UIGestureRecognizerRepresentable {
+    let enabled: Bool
     let onEnd: (CGPoint) -> Void
 
     func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
         let recognizer = UIPanGestureRecognizer()
         recognizer.maximumNumberOfTouches = 1
         recognizer.cancelsTouchesInView = false
+        recognizer.isEnabled = enabled
         recognizer.delegate = context.coordinator
         return recognizer
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        if recognizer.isEnabled != enabled { recognizer.isEnabled = enabled }
     }
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }

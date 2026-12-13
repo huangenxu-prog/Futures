@@ -171,13 +171,14 @@ struct NativePineVisualProjection {
             case "style_line", "style_linebr", "style_stepline", "style_steplinebr":
                 var segments: [Segment] = []
                 var previous: Point?
+                let bridgesGaps = entry.style == "style_line"
                 for p in points {
                     guard let value = p.value.number, let i = index(p) else {
-                        if entry.style != "style_line" { previous = nil }
+                        if !bridgesGaps { previous = nil }
                         continue
                     }
                     let current = Point(index: i, value: value, color: p.color ?? entry.options["color"]?.text)
-                    if let old = previous, i > old.index {
+                    if let old = previous, i > old.index, bridgesGaps || i == old.index + 1 {
                         segments.append(Segment(first: old, last: current))
                     }
                     previous = current

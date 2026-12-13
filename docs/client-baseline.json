@@ -119,6 +119,6 @@
     "App/Models/ProfitCalendar.swift": "64590fe5dcd9d2fb656a8d44019f28de4b8ba6d4",
     "App/Views/ProfitCalendarView.swift": "7a96fb5c14fae83ce8a2b7cc371017d972ddbc70",
     "App/Models/QihuiLayoutProfile.swift": "0302c8980c195137cc2f9237441634238aa66718",
-    "App/Views/CandleKitDetailHost.swift": "780e8f2a1e622f275d091e1d686fbba9e8e0d139"
+    "App/Views/CandleKitDetailHost.swift": "863fb9ad29ae4d5a34941c7a5221880e3d1abfe9"
   }
 }
