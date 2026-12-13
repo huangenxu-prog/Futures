@@ -35,6 +35,7 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
             assert account in (("Y银河期货","fixture","fixture-pass"),("Y银河期货","fixture-2","fixture-pass-2"))
             assert auth==("fixture-user","fixture-auth")
             self.owner=threading.get_ident()
+            self.order_change_checks=0
             def account_key(a):
                 assert threading.get_ident()==self.owner
                 return a[1]
@@ -62,8 +63,16 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
             return self.loop.create_task(coro)
         def wait_update(self,deadline):
             self.loop.run_until_complete(asyncio.sleep(.01))
+            self.order_change_checks=0
             return True
-        def is_changing(self,*args): return True
+        def is_changing(self,obj,*args):
+            if obj is orders:
+                self.order_change_checks+=1
+                assert self.order_change_checks==1, "one SDK order-change check per update"
+                return True
+            # Account/position-only short-circuit must not conceal a redundant
+            # order check when this fixture emits an order update.
+            return obj is q
         def insert_order(self,**kw):
             assert threading.get_ident()==self.owner
             calls.append(("insert",kw))

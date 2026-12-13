@@ -564,8 +564,8 @@ class Session:
                 # Forward actual SDK order changes before margin work and
                 # full account projection. Order feedback remains independent
                 # of account/position validity and never implies a fill itself.
-                orders_changed = cached_orders is None or (updated and api.is_changing(orders))
-                if orders_changed:
+                sdk_orders_changed = updated and api.is_changing(orders)
+                if cached_orders is None or sdk_orders_changed:
                     cached_orders = order_records(orders)
                     feedback = None if cached_orders is None else [client_v1.project_order(row) for row in cached_orders]
                     with self.data_lock:
@@ -583,7 +583,8 @@ class Session:
                     self.margin_preview.finish(api,None)
                     audit("margin_preview_disabled",error_type=type(exc).__name__)
                 phase = "build_snapshot"
-                snapshot_changed = data is None or (updated and any(api.is_changing(obj) for obj in (account, positions, orders, fills)))
+                snapshot_changed = data is None or (updated and (sdk_orders_changed or
+                    any(api.is_changing(obj) for obj in (account, positions, fills))))
                 if snapshot_changed:
                     data = snapshot(account, positions, orders, fills, cached_orders=cached_orders)
                     if data is not None:
