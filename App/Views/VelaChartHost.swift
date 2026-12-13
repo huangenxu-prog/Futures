@@ -85,7 +85,16 @@ struct VelaChartHost: View {
                 .allowsHitTesting(appliedKey==feedKey)
             #if DEBUG
             // Expose the real Vela viewport to XCTest, not a second chart model.
-            if viewportProbe {Text(testViewport).font(.system(size:8)).accessibilityIdentifier("vela.viewport").accessibilityValue(testInputProbe)}
+            if viewportProbe {
+                // Keep the diagnostic label from changing the plot's proposed
+                // height as the first range arrives or its digits change.
+                Text(testViewport)
+                    .font(.system(size:8))
+                    .lineLimit(1)
+                    .frame(height:12)
+                    .accessibilityIdentifier("vela.viewport")
+                    .accessibilityValue(testInputProbe)
+            }
             #endif
             if let error {Text(error).font(.caption2).foregroundStyle(MarketPalette.muted).lineLimit(2)}
             if immersiveControls == nil {
