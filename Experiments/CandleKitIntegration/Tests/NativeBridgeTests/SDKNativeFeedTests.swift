@@ -11,6 +11,41 @@ final class SDKNativeFeedTests: XCTestCase {
     }
 
     @MainActor
+    func testOfficialCandleDataContract() {
+        let feed = DirectChartFeed<[MarketBar]>()
+        let native = SDKNativeFeed()
+        let first = MarketBar(time: 1_700_000_000, open: 3211.25,
+            high: 3224.5, low: 3200.75, close: 3218.5, preSettlement: 3190,
+            volume: 12345, openInterest: 67890, closeInterest: 67900)
+        let next = MarketBar(time: 1_700_000_300, open: 3218.5,
+            high: 3218.5, low: 3218.5, close: 3218.5, preSettlement: 3190,
+            volume: 0, openInterest: 67900, closeInterest: 67900)
+        feed.publish(key: "contract:300", snapshot: [first, next])
+        native.attach(feed, key: "contract:300", fallback: [])
+        // Expected values are independent of Candle.init(sdkBar:).
+        XCTAssertEqual(native.candles, [
+            Candle(time: Date(timeIntervalSince1970: 1_700_000_000),
+                open: 3211.25, high: 3224.5, low: 3200.75, close: 3218.5, volume: 12345),
+            Candle(time: Date(timeIntervalSince1970: 1_700_000_300),
+                open: 3218.5, high: 3218.5, low: 3218.5, close: 3218.5, volume: 0)
+        ])
+        let revised = MarketBar(time: next.time, open: 3218.5, high: 3231,
+            low: 3210, close: 3226.5, preSettlement: 3190, volume: 654)
+        feed.publish(key: "contract:300", snapshot: [first, revised], tailOnly: true)
+        XCTAssertEqual(native.candles.count, 2)
+        XCTAssertEqual(native.candles[0].volume, 12345)
+        XCTAssertEqual(native.candles[1], Candle(time: Date(timeIntervalSince1970: 1_700_000_300),
+            open: 3218.5, high: 3231, low: 3210, close: 3226.5, volume: 654))
+        let older = MarketBar(time: 1_699_999_700, open: 3198,
+            high: 3211.25, low: 3190, close: 3211.25, preSettlement: nil, volume: 321)
+        XCTAssertTrue(native.prepend([older], key: "contract:300", before: first.time))
+        XCTAssertEqual(native.candles.map(\.time), [1_699_999_700.0, 1_700_000_000.0, 1_700_000_300.0].map { Date(timeIntervalSince1970: $0) })
+        XCTAssertFalse(native.prepend([older], key: "contract:300", before: first.time))
+        native.detach()
+        print("CANDLEKIT_OFFICIAL_OHLCV_CONTRACT_OK")
+    }
+
+    @MainActor
     func testProductionFeedLifecycleAndNativeViewport() async throws {
         let feed = DirectChartFeed<[MarketBar]>()
         let native = SDKNativeFeed()
