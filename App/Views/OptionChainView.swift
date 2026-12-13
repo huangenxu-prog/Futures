@@ -163,7 +163,7 @@ struct OptionChainView: View {
             }
             .task(id: productID) { await loadMonths() }
             .navigationDestination(isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } })) {
-                if let q = selected { OptionDetailView(underlying: activeCode, name: name, initial: q, initialSpot: spot).qihuiPadEdgeReturn() }
+                if let q = selected { OptionDetailView(underlying: activeCode, name: name, initial: q, initialSpot: spot) }
             }
             .task(id: "\(activeCode)-\(scenePhase)-\(selected?.code ?? "")") {
                 guard scenePhase == .active, selected == nil else { return }

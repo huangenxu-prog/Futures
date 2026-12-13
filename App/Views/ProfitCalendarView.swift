@@ -40,7 +40,6 @@ struct ProfitCalendarView: View {
         .foregroundStyle(MarketPalette.ink)
         .background(MarketPalette.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .background(CalendarEdgeReturn { dismiss() })
         .task(id: "\(year)/\(revision)") { await load() }
         .onChange(of: monthOffset) { _, _ in selected = nil }
     }

@@ -326,7 +326,7 @@ final class DetailPagerUITests: XCTestCase {
     }
 
     func testImmersiveNativeReturnAndBadge() throws {
-        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive", "-nav-pop-diagnostics", "-vela-input-diagnostics"]
+        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive", "-vela-input-diagnostics"]
         app.launch()
         app.buttons["切换行情列表"].tap()
         app.buttons["全部商品"].tap()
@@ -335,18 +335,6 @@ final class DetailPagerUITests: XCTestCase {
         row.tap()
         let title = app.buttons["detail.contract.CZCE.SR"]
         requireDetailTitle("CZCE.SR")
-        let viewport = element("detail.viewport")
-        func assertEdgePopEnabled() {
-            let policy = NSPredicate { _, _ in
-                guard let value = viewport.value as? String else { return false }
-                return value.contains("nav=present") &&
-                    (value.contains("content=off") || value.contains("content=absent") || value.contains("content=unavailable")) &&
-                    value.contains("edge=on")
-            }
-            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: policy, object: nil)], timeout: 8), .completed,
-                           "Only native edge return should be enabled")
-        }
-        assertEdgePopEnabled()
         // The real rendered range must change as well as the page surviving.
         // Cover ordinary two-finger zoom before selecting any drawing tool.
         let chartSurface = element("vela.chart.surface")
@@ -390,7 +378,6 @@ final class DetailPagerUITests: XCTestCase {
         requireDetailTitle("DCE.m")
         drag(0.50, 0.30, to: 0.50, 0.70)
         requireDetailTitle("CZCE.SR")
-        assertEdgePopEnabled()
         drag(0.01, 0.45, to: 0.65, 0.45)
         XCTAssertTrue(row.waitForExistence(timeout: 8) && row.isHittable, "Full edge swipe must return")
         row.tap()
@@ -740,7 +727,7 @@ final class DetailPagerUITests: XCTestCase {
         drag(0.50,0.30,to:0.50,0.70)
         onPage(0)
         drag(0.01,0.45,to:0.65,0.45)
-        onPage(0)
+        XCTAssertTrue(app.cells.element(boundBy: 0).waitForExistence(timeout: 8), "Native edge return must return to the market")
     }
 
     func testChartInputAndPaging() throws {

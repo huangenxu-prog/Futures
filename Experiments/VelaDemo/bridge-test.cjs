@@ -345,48 +345,25 @@ const wait=()=>new Promise(r=>setImmediate(r));
  gesture([[90,200],[120,201],[190,201]]);
  assert.equal(backs(),backCount,'WebKit never navigates back');
  const canvas={tagName:'CANVAS',style:{touchAction:'none'},getBoundingClientRect(){return {left:0,right:390,top:0,bottom:622,height:622,width:390}}};
- function region(detail){for(const handler of touchHandlers.get('qihui-input-region')||[])handler({detail})}
- function pointer(type,x,y,id=1,ownerRegion='data'){
+ function pointer(type,x,y,id=1){
    let stopped=false;
    const e={type,pointerId:id,pointerType:'touch',target:canvas,clientX:x,clientY:y,
      preventDefault(){},stopImmediatePropagation(){stopped=true}};
    for(const handler of touchHandlers.get(type)||[]){handler(e);if(stopped)break}
-   if(type==='pointerdown'&&id===1&&ownerRegion)region(ownerRegion);
    return stopped;
  }
- const native=(x,y)=>ctx.window.qihuiNativeSwipe(immersive.symbol,immersive.timeframe,x,y);
  const originalSwipes=countSwipes();
+ assert.equal(ctx.window.qihuiNativeSwipe,undefined,'No web navigation arbitration API');
+ assert.equal((touchHandlers.get('qihui-input-region')||[]).length,0,'No renderer ownership hook');
  pointer('pointerdown',100,200);
  pointer('pointermove',110,140);
  pointer('pointerup',110,110);
- assert.equal(await native(100,200),true,'Vela data region permits a UIKit-recognized swipe');
- assert.equal(await native(100,200),false,'A contact cannot be consumed twice');
- pointer('pointerdown',100,200);
- const early=native(100,200);
- pointer('pointerup',102,100);
- assert.equal(await early,true,'UIKit may recognize before the renderer receives pointer-up');
- pointer('pointerdown',100,200,1,'price');
- pointer('pointerup',100,80);
- assert.equal(await native(100,200),false,'Price axis remains Vela-owned');
- pointer('pointerdown',100,200,1,'separator');
- pointer('pointerup',100,80);
- assert.equal(await native(100,200),false,'Separator remains Vela-owned even without a layout change');
- pointer('pointerdown',100,200);
- region('crosshair');
- pointer('pointerup',100,80);
- assert.equal(await native(100,200),false,'Long-press crosshair stays Vela-owned');
  pointer('pointerdown',100,200);
  pointer('pointerdown',130,200,2);
- region('pinch');
  pointer('pointerup',100,80);
  pointer('pointerup',130,200,2);
- assert.equal(await native(100,200),false,'Two-finger gesture is not eligible');
  pointer('pointerdown',100,200);
  pointer('pointercancel',100,80);
- assert.equal(await native(100,200),false,'Cancelled contact cannot navigate');
- pointer('pointerdown',100,200);
- pointer('pointerup',100,80);
- assert.equal(await native(120,200),false,'Different touch origin cannot consume ownership');
  const panes=[{id:'price',order:0,heightWeight:2},{id:'macd',order:1,heightWeight:1},{id:'roc',order:2,heightWeight:1}];
  owner.panes={supported:true,list:()=>panes,setHeightWeight:(id,w)=>{panes.find(p=>p.id===id).heightWeight=w}};
  const savedPaneCount=messages.filter(m=>m.type==='paneWeights').length;
@@ -394,7 +371,6 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(pointer('pointermove',100,420),false,'Native Vela receives immediate drag');
  panes[0].heightWeight=2.8;panes[1].heightWeight=.2;owner.emit('pane:changed');
  assert.equal(pointer('pointerup',100,420),false);
- assert.equal(await native(100,300),false,'Official resize action takes precedence over paging');
  assert.equal(messages.filter(m=>m.type==='paneWeights').length,savedPaneCount+1);
  assert.deepEqual(Array.from(messages.filter(m=>m.type==='paneWeights').at(-1).weights),[2.8,.2,1]);
  owner.emit('pane:changed');
@@ -411,7 +387,6 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(owner.drawingsInteractive,true);assert.equal(owner.tool,'hline');
  gesture([[5,200],[30,200],[100,200]]);
  assert.equal(backs(),backCount);
- assert.equal(messages.filter(x=>x.type==='drawingInput').at(-1).active,true);
  pointer('pointerdown',100,200);
  assert.equal(pointer('pointermove',105,201),false,'Drawing is not buffered');
  pointer('pointerup',105,201);

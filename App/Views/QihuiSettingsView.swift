@@ -19,7 +19,7 @@ struct QihuiSettingsView: View {
     private func groupHeader(_ group: SettingsGroup, _ title: String, icon: String, subtitle: String) -> some View {
         Section {
             NavigationLink {
-                groupPage(group, title: title).qihuiPadEdgeReturn()
+                groupPage(group, title: title)
             } label: {
                 HStack(spacing: 12) {
                     Image(systemName: icon).font(.system(size: 20, weight: .medium))

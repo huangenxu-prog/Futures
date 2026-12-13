@@ -1,22 +1,6 @@
 import SwiftUI
 import WebKit
 import UIKit
-import UIKit.UIGestureRecognizerSubclass
-
-// UIKit still does all swipe recognition. This recognizer is a passive
-// observer of the same touches; it must not cancel WebKit's pinch/pan input.
-private final class VelaContractSwipeRecognizer: UISwipeGestureRecognizer {
-    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
-    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool {
-        preventingGestureRecognizer is UIScreenEdgePanGestureRecognizer
-    }
-}
-
-// Native edge navigation consults only this host-owned drawing interaction flag.
-final class QihuiVelaWebView: WKWebView {
-    var drawingOwnsInput = false
-}
-
 /// Vela is the single live chart surface. Native code owns market transport,
 /// contract identity, history budget and settings; the official renderer and
 /// PineWorkerEngine own computation and drawing.
@@ -93,7 +77,7 @@ struct VelaChartHost: View {
                     if let newest=window.last,newest.time==bar {
                         if isReplay {onReplayApplied?(newest,ms)}
                     }
-                },onViewport:{from,to in testViewport="\(from),\(to)"},onBack:immersiveControls?.onBack,
+                },onViewport:{from,to in testViewport="\(from),\(to)"},
                 onInputProbe:{testInputProbe=$0})
                 .frame(maxHeight:.infinity)
                 .opacity(appliedKey==feedKey ? 1 : 0)
@@ -438,7 +422,6 @@ struct VelaSurface:UIViewRepresentable {
     let onSwipe:(Int)->Void
     let onApplied:(Int64,Double)->Void
     var onViewport:((Int64,Int64)->Void)? = nil
-    var onBack:(()->Void)? = nil
     var onInputProbe:((String)->Void)? = nil
     func makeCoordinator()->Coordinator{Coordinator(self)}
     func makeUIView(context:Context)->WKWebView{
@@ -475,8 +458,7 @@ struct VelaSurface:UIViewRepresentable {
                     if (e.isPrimary && touches.size) {
                         publish(); touches.clear(); trace=null;
                     }
-                    if (!touches.size) trace={downs:0,maxContacts:0,regions:[],
-                        targets:[],ends:[],firstDistance:null};
+                    if (!touches.size) trace={downs:0,maxContacts:0,targets:[],ends:[],firstDistance:null};
                     touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
                     trace.downs++;
                     trace.maxContacts=Math.max(trace.maxContacts,touches.size);
@@ -487,9 +469,6 @@ struct VelaSurface:UIViewRepresentable {
                     if (!touches.has(e.pointerId)) return;
                     touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
                     distance();
-                },flags);
-                window.addEventListener("qihui-input-region",e=>{
-                    if (trace && trace.regions.length<12) trace.regions.push(String(e.detail));
                 },flags);
                 for (const kind of ["pointerup","pointercancel"]) {
                     window.addEventListener(kind,e=>{
@@ -510,7 +489,7 @@ struct VelaSurface:UIViewRepresentable {
                 injectionTime:.atDocumentEnd,forMainFrameOnly:true))
         }
         #endif
-        let view=QihuiVelaWebView(frame:.zero,configuration:c)
+        let view=WKWebView(frame:.zero,configuration:c)
         view.navigationDelegate=context.coordinator
         view.scrollView.isScrollEnabled=false
         // Immersive SwiftUI already owns the system safe-area policy. Do not
@@ -550,18 +529,15 @@ struct VelaSurface:UIViewRepresentable {
         private var retried=false
         init(_ parent:VelaSurface){self.parent=parent}
 
-        // UIKit alone recognizes vertical swipes. Vela receives its original
-        // touches, and its actual input region can veto navigation.
+        // Standard UIKit swipe recognizers only. Vela receives unmodified
+        // touch events and owns all chart interaction; Swift changes contracts.
         private var contractSwipes: [UISwipeGestureRecognizer] = []
-        private var swipeOrigins: [ObjectIdentifier: CGPoint] = [:]
         func installContractSwipes(on view: WKWebView) {
             for direction in [UISwipeGestureRecognizer.Direction.up, .down] {
-                let recognizer = VelaContractSwipeRecognizer(target: self, action: #selector(contractSwiped(_:)))
+                let recognizer = UISwipeGestureRecognizer(target: self, action: #selector(contractSwiped(_:)))
                 recognizer.direction = direction
                 recognizer.numberOfTouchesRequired = 1
                 recognizer.cancelsTouchesInView = false
-                recognizer.delaysTouchesBegan = false
-                recognizer.delaysTouchesEnded = false
                 recognizer.delegate = self
                 view.addGestureRecognizer(recognizer)
                 contractSwipes.append(recognizer)
@@ -573,49 +549,18 @@ struct VelaSurface:UIViewRepresentable {
             for recognizer in contractSwipes where recognizer.isEnabled != enabled {
                 recognizer.isEnabled = enabled
             }
-            if !enabled { swipeOrigins.removeAll() }
         }
         func removeContractSwipes() {
-            for recognizer in contractSwipes {
-                recognizer.delegate = nil
-                web?.removeGestureRecognizer(recognizer)
-            }
+            for recognizer in contractSwipes { web?.removeGestureRecognizer(recognizer) }
             contractSwipes.removeAll()
-            swipeOrigins.removeAll()
-        }
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            guard contractSwipes.contains(where: { $0 === gestureRecognizer }),
-                  let view = web as? QihuiVelaWebView, let window = view.window,
-                  parent.interactive, parent.payload.immersiveNavigation, !view.drawingOwnsInput,
-                  touch.location(in: window).x - window.bounds.minX > 24 else { return false }
-            swipeOrigins[ObjectIdentifier(gestureRecognizer)] = touch.location(in: view)
-            return true
         }
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-            contractSwipes.contains(where: { $0 === gestureRecognizer }) &&
-                !(otherGestureRecognizer is UIScreenEdgePanGestureRecognizer)
+            true
         }
         @objc private func contractSwiped(_ recognizer: UISwipeGestureRecognizer) {
-            guard recognizer.state == .recognized, let web,
-                  ready, !closed, parent.interactive, parent.payload.immersiveNavigation,
-                  let origin = swipeOrigins.removeValue(forKey: ObjectIdentifier(recognizer)) else { return }
-            let epoch = pageEpoch
-            let symbol = parent.payload.symbol, timeframe = parent.payload.timeframe
-            let sourceKey = parent.payload.sourceKey
-            let direction = recognizer.direction == .up ? 1 : -1
-            // Ownership arbitration only. If UIKit recognizes first, wait for
-            // the renderer's pointer-up rather than cancel its native gesture.
-            web.callAsyncJavaScript(
-                "return await window.qihuiNativeSwipe(symbol, timeframe, x, y);",
-                arguments: ["symbol": symbol, "timeframe": timeframe, "x": Double(origin.x), "y": Double(origin.y)],
-                in: nil, in: .page, completionHandler: { [weak self] result in
-                    guard let self, !closed, pageEpoch == epoch, parent.interactive,
-                          parent.payload.immersiveNavigation, parent.payload.symbol == symbol,
-                          parent.payload.timeframe == timeframe, parent.payload.sourceKey == sourceKey,
-                          case .success(let value) = result, (value as? Bool) == true else { return }
-                    parent.onSwipe(direction)
-                })
+            guard ready, !closed, parent.interactive, parent.payload.immersiveNavigation else { return }
+            parent.onSwipe(recognizer.direction == .up ? 1 : -1)
         }
         func flush(){
             guard ready,!closed,let web,sent?.matches(parent.payload) != true else{return}
@@ -682,17 +627,12 @@ struct VelaSurface:UIViewRepresentable {
                 }
             #endif
             case "error":parent.onError(event["message"] as? String)
-            case "back":
-                if parent.interactive, parent.payload.immersiveNavigation,
-                   event["symbol"] as? String == parent.payload.symbol { parent.onBack?() }
             case "paneWeights":
                 if parent.interactive, parent.payload.immersiveNavigation,
                    event["symbol"] as? String == parent.payload.symbol,
                    let weights = event["weights"] as? [Double] {
                     VelaPanePreferences.save(weights, studies: parent.payload.studies)
                 }
-            case "drawingInput":
-                if let view=web as? QihuiVelaWebView {view.drawingOwnsInput=event["active"] as? Bool ?? false}
             case "drawings":
                 guard parent.interactive,parent.payload.drawingPersistence,
                       let symbol=event["symbol"] as? String,symbol==parent.payload.symbol,

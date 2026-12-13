@@ -18,26 +18,11 @@ struct QihuiPageStack<Content: View>: View {
     @ViewBuilder let content: () -> Content
     var body: some View {
         if inStack {
-            content().toolbar(.visible,for:.navigationBar).qihuiPadEdgeReturn()
+            content().toolbar(.visible,for:.navigationBar)
         } else {
             NavigationStack {
                 content().environment(\.qihuiInPageStack,true)
             }
         }
     }
-}
-
-// Destination-local fallback, never installed on the chart or on phones.
-private struct QihuiPadEdgeReturn: ViewModifier {
-    @Environment(\.dismiss) private var dismiss
-    @ViewBuilder func body(content: Content) -> some View {
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            content.background { CalendarEdgeReturn { dismiss() } }
-        } else {
-            content
-        }
-    }
-}
-extension View {
-    func qihuiPadEdgeReturn() -> some View { modifier(QihuiPadEdgeReturn()) }
 }

@@ -66,7 +66,6 @@ struct FinancialCalendarView: View {
         .foregroundStyle(MarketPalette.ink)
         .background(MarketPalette.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .background(CalendarEdgeReturn { dismiss() })
         .task(id: key + "/" + String(refreshID) + "/" + String(describing: scenePhase)) {
             guard scenePhase == .active else { return }
             while !Task.isCancelled {
@@ -381,127 +380,6 @@ struct FinancialCalendarView: View {
         } catch {
             guard !Task.isCancelled, requestID == id, scope == key else { return }
             failureKey = scope
-        }
-    }
-}
-
-
-// Page-local edge fallback for pushed calendar and analysis pages.
-// Native edge pop retains priority. Never change shared navigation delegates
-// or enabled states; only the visible destination owns this recognizer.
-struct CalendarEdgeReturn: UIViewControllerRepresentable {
-    let onReturn: () -> Void
-
-    func makeUIViewController(context: Context) -> Controller {
-        let controller = Controller()
-        controller.onReturn = onReturn
-        return controller
-    }
-
-    func updateUIViewController(_ controller: Controller, context: Context) {
-        controller.onReturn = onReturn
-    }
-
-    static func dismantleUIViewController(_ controller: Controller, coordinator: ()) {
-        controller.detach()
-    }
-
-    final class Controller: UIViewController, UIGestureRecognizerDelegate {
-        var onReturn: (() -> Void)?
-        private weak var owner: UIViewController?
-        private weak var navigation: UINavigationController?
-        private var edge: UIScreenEdgePanGestureRecognizer?
-
-        override func loadView() {
-            view = UIView()
-            view.backgroundColor = .clear
-            view.isUserInteractionEnabled = false
-        }
-
-        private var visible = false
-
-        override func viewDidAppear(_ animated: Bool) {
-            super.viewDidAppear(animated)
-            visible = true
-            attach()
-            // SwiftUI can finish mounting the representable after appearance.
-            DispatchQueue.main.async { [weak self] in self?.attach() }
-        }
-
-        override func viewDidLayoutSubviews() {
-            super.viewDidLayoutSubviews()
-            if visible { attach() }
-        }
-
-        override func viewWillDisappear(_ animated: Bool) {
-            visible = false
-            detach()
-            super.viewWillDisappear(animated)
-        }
-
-        private func attach() {
-            guard visible, edge == nil, view.window != nil,
-                  let nav = navigationController,
-                  let top = nav.topViewController, nav.viewControllers.count > 1,
-                  let host = top.viewIfLoaded, view.isDescendant(of: host) else { return }
-
-            let gesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handle(_:)))
-            gesture.edges = .left
-            gesture.maximumNumberOfTouches = 1
-            gesture.delegate = self
-            if let native = nav.interactivePopGestureRecognizer {
-                gesture.require(toFail: native)
-            }
-            // Do not wait for full-content or scroll pans: a valid edge
-            // swipe must win over those, while interior pans remain untouched.
-            host.addGestureRecognizer(gesture)
-            owner = top
-            navigation = nav
-            edge = gesture
-        }
-
-        func detach() {
-            if let edge {
-                edge.view?.removeGestureRecognizer(edge)
-            }
-            edge = nil
-            owner = nil
-            navigation = nil
-        }
-
-        private var canReturn: Bool {
-            guard let nav = navigation, let owner else { return false }
-            return nav.topViewController === owner &&
-                nav.viewControllers.count > 1 &&
-                nav.transitionCoordinator == nil &&
-                owner.presentedViewController == nil &&
-                nav.presentedViewController == nil
-        }
-
-        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard canReturn, let pan = gestureRecognizer as? UIScreenEdgePanGestureRecognizer else { return false }
-            let velocity = pan.velocity(in: pan.view)
-            return velocity.x > abs(velocity.y)
-        }
-
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
-                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            guard gestureRecognizer === edge, let nav = navigation, let host = owner?.viewIfLoaded,
-                  other !== nav.interactivePopGestureRecognizer,
-                  other is UIPanGestureRecognizer, let otherView = other.view else { return false }
-            if #available(iOS 26.0, *), other === nav.interactiveContentPopGestureRecognizer {
-                return true
-            }
-            return otherView === host || otherView.isDescendant(of: host)
-        }
-
-        @objc private func handle(_ gesture: UIScreenEdgePanGestureRecognizer) {
-            guard gesture.state == .ended, canReturn else { return }
-            let offset = gesture.translation(in: gesture.view)
-            let width = gesture.view?.bounds.width ?? 0
-            let minimum = UIDevice.current.userInterfaceIdiom == .pad ? min(120, max(60, width * 0.22)) : max(60, width * 0.22)
-            guard offset.x >= minimum, offset.x > abs(offset.y) else { return }
-            onReturn?()
         }
     }
 }

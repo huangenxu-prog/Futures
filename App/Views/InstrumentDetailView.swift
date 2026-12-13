@@ -33,7 +33,6 @@ struct InstrumentDetailView: View {
 
     var body: some View {
         DetailPager(pages: immersive ? pages : [instrument], initial: instrument,
-                    suppressSystemPop: !showDetailDestination,
                     revision: .init(period: period, identities: contracts.mapValues(\.identity), catalog: catalog,
                                     phase: phase, immersive: immersive, themeRevision: themeRevision, colorScheme: colorScheme,
                                     covered: showDetailDestination, layout: layout)) { item, active, turnPage in
@@ -74,164 +73,6 @@ struct InstrumentDetailView: View {
     }
 }
 
-// Scope the native edge pop policy to detail. Interior chart touches stay in Vela.
-private final class DetailPageController: UIPageViewController, UIGestureRecognizerDelegate {
-    private var active = false
-    private var suppressSystemPop = true
-    private var nativeEdgeReturn = false
-    private weak var scopedNavigation: UINavigationController?
-    private weak var scopedDetailRoot: UIViewController?
-    private var savedEdgeMaximumTouches: Int?
-    private var savedGestures: [(recognizer: UIGestureRecognizer, enabled: Bool)] = []
-    private weak var edgeRecognizer: UIGestureRecognizer?
-    private weak var originalEdgeDelegate: UIGestureRecognizerDelegate?
-
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        active = true
-        enforceNavigationPolicy()
-    }
-
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        active = true
-        // SwiftUI may finish configuring its navigation controller during
-        // appearance. Reapply once, with the original values still saved.
-        enforceNavigationPolicy()
-    }
-
-    override func viewDidDisappear(_ animated: Bool) {
-        super.viewDidDisappear(animated)
-        active = false
-        // A pushed analysis/trade/option page is still inside the detail stack.
-        // Keep the native edge recognizer scoped to that stack until detail exits.
-        if nativeEdgeReturn, let nav = scopedNavigation, let root = scopedDetailRoot,
-           nav.viewControllers.contains(where: { $0 === root }) {
-            enforceNavigationPolicy()
-        } else {
-            releaseNavigationPolicy()
-        }
-    }
-
-    func setSystemPopSuppressed(_ suppressed: Bool, nativeEdgeReturn: Bool) {
-        if self.nativeEdgeReturn != nativeEdgeReturn { restoreGestures() }
-        self.nativeEdgeReturn = nativeEdgeReturn
-        suppressSystemPop = suppressed
-        if suppressed || nativeEdgeReturn { enforceNavigationPolicy() }
-        else { restoreGestures() }
-    }
-
-    func enforceNavigationPolicy() {
-        guard let nav = navigationController ?? scopedNavigation else { return }
-        if scopedNavigation !== nav {
-            restoreGestures()
-            scopedNavigation = nav
-        }
-        if active, let top = nav.topViewController, view.isDescendant(of: top.view) {
-            scopedDetailRoot = top
-        }
-        if nativeEdgeReturn {
-            guard let root = scopedDetailRoot,
-                  nav.viewControllers.contains(where: { $0 === root }) else { return }
-        } else {
-            guard active, suppressSystemPop else { return }
-        }
-        // Keep UIKit edge return for detail AND its pushed destinations.
-        // Do not enable the competing full-content return recognizer.
-        if #available(iOS 26.0, *) {
-            suppress(nav.interactiveContentPopGestureRecognizer)
-        }
-        if !nativeEdgeReturn {
-            suppress(nav.interactivePopGestureRecognizer)
-        } else if let edge = nav.interactivePopGestureRecognizer {
-            if edgeRecognizer !== edge {
-                edgeRecognizer = edge
-                originalEdgeDelegate = edge.delegate
-                savedGestures.append((edge, edge.isEnabled))
-                if let pan = edge as? UIPanGestureRecognizer {
-                    savedEdgeMaximumTouches = pan.maximumNumberOfTouches
-                }
-            }
-            edge.delegate = self
-            if let pan = edge as? UIPanGestureRecognizer { pan.maximumNumberOfTouches = 1 }
-            edge.isEnabled = true
-        }
-        #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-nav-pop-diagnostics") {
-            func status(_ gesture: UIGestureRecognizer?) -> String {
-                guard let gesture else { return "absent" }
-                return gesture.isEnabled ? "on" : "off"
-            }
-            var content = "unavailable"
-            if #available(iOS 26.0, *) {
-                content = status(nav.interactiveContentPopGestureRecognizer)
-            }
-            let value = "nav=present content=" + content + " edge=" + status(nav.interactivePopGestureRecognizer)
-            view.accessibilityValue = value
-            print("DETAIL_NAV_POLICY " + value)
-        }
-        #endif
-    }
-
-    private func suppress(_ gesture: UIGestureRecognizer?) {
-        guard let gesture else { return }
-        if !savedGestures.contains(where: { $0.recognizer === gesture }) {
-            savedGestures.append((gesture, gesture.isEnabled))
-        }
-        if gesture.isEnabled { gesture.isEnabled = false }
-    }
-
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        // A pushed destination may detach the chart pager from its window.
-        // The native recognizer stays on the navigation container, so use its
-        // live coordinate space for every page in the scoped detail stack.
-        guard gestureRecognizer === edgeRecognizer, let nav = scopedNavigation,
-              let root = scopedDetailRoot, nav.viewControllers.contains(where: { $0 === root }),
-              let window = gestureRecognizer.view?.window else { return false }
-        let x = touch.location(in: window).x - window.bounds.minX
-        return x >= 0 && x <= 24
-    }
-
-    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        guard gestureRecognizer === edgeRecognizer, nativeEdgeReturn,
-              let nav = scopedNavigation, nav.viewControllers.count > 1,
-              nav.transitionCoordinator == nil, let root = scopedDetailRoot,
-              nav.viewControllers.contains(where: { $0 === root }) else { return false }
-        guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
-        let v = pan.velocity(in: gestureRecognizer.view ?? nav.view)
-        return v.x > abs(v.y)
-    }
-
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
-                           shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-        guard gestureRecognizer === edgeRecognizer, otherGestureRecognizer is UIPanGestureRecognizer,
-              let child = otherGestureRecognizer.view,
-              let top = scopedNavigation?.topViewController?.view else { return false }
-        return child === top || child.isDescendant(of: top)
-    }
-
-    private func restoreGestures() {
-        if let edge = edgeRecognizer, edge.delegate === self {
-            edge.delegate = originalEdgeDelegate
-            if let pan = edge as? UIPanGestureRecognizer, let maximum = savedEdgeMaximumTouches {
-                pan.maximumNumberOfTouches = maximum
-            }
-        }
-        edgeRecognizer = nil
-        originalEdgeDelegate = nil
-        savedEdgeMaximumTouches = nil
-        scopedDetailRoot = nil
-        for saved in savedGestures { saved.recognizer.isEnabled = saved.enabled }
-        savedGestures.removeAll()
-        scopedNavigation = nil
-    }
-
-    func releaseNavigationPolicy() {
-        active = false
-        restoreGestures()
-    }
-}
-
 private struct DetailPager: UIViewControllerRepresentable {
     // Root controllers depend on structure and contract identities, not every market tick.
     // Quotes continue through the existing native Combine notification publisher.
@@ -248,25 +89,17 @@ private struct DetailPager: UIViewControllerRepresentable {
     }
     let pages: [FuturesInstrument]
     let initial: FuturesInstrument
-    let suppressSystemPop: Bool
     let revision: Revision
     let content: (FuturesInstrument, Bool, @escaping (Int) -> Void) -> AnyView
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIViewController(context: Context) -> UIPageViewController {
-        let pager = DetailPageController(transitionStyle: .scroll, navigationOrientation: .vertical)
-        pager.setSystemPopSuppressed(suppressSystemPop, nativeEdgeReturn: revision.immersive)
+        let pager = UIPageViewController(transitionStyle: .scroll, navigationOrientation: .vertical)
         pager.view.clipsToBounds = true
         pager.view.accessibilityIdentifier = "detail.viewport"
         for scroll in pager.view.subviews.compactMap({ $0 as? UIScrollView }) {
             scroll.contentInsetAdjustmentBehavior = .never
-            scroll.panGestureRecognizer.maximumNumberOfTouches = 1
-            scroll.isDirectionalLockEnabled = true
-            // Disable the ungated system scroll pan; programmatic animated
-            // page turns still use the existing UIPageViewController.
-            scroll.alwaysBounceVertical = false
-            scroll.panGestureRecognizer.isEnabled = false
         }
         let coordinator = context.coordinator
         // No competing pager pan: UIKit's chart swipe requests the existing animated page turn.
@@ -288,16 +121,9 @@ private struct DetailPager: UIViewControllerRepresentable {
         context.coordinator.parent = self
         // Retain the latest closure for a page transition, but avoid resetting
         // all three hosting controllers on an unrelated quote tick.
-        // Destination visibility changes independently of market revisions.
-        // Retain native edge return across the detail navigation stack.
-        (pager as? DetailPageController)?.setSystemPopSuppressed(suppressSystemPop, nativeEdgeReturn: revision.immersive)
         if previous != revision {
             context.coordinator.refresh()
         }
-    }
-
-    static func dismantleUIViewController(_ pager: UIPageViewController, coordinator: Coordinator) {
-        (pager as? DetailPageController)?.releaseNavigationPolicy()
     }
 
     @MainActor final class Coordinator: NSObject, UIPageViewControllerDelegate {
@@ -331,7 +157,7 @@ private struct DetailPager: UIViewControllerRepresentable {
             }
         }
 
-        // UIKit recognizes vertical swipes; Vela reports only input ownership.
+        // UIKit recognizes vertical swipes; the coordinator only changes contracts.
         private func turnPage(from id: String, offset: Int) {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-detail-pager-ui-test") {
@@ -1325,7 +1151,6 @@ private struct DetailMarketOverview: View {
         }.navigationTitle(name + month + " · 行情概览")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.visible, for: .navigationBar)
-            .background(CalendarEdgeReturn { dismiss() })
             .task(id: scene) {
                 guard scene == .active else { return }
                 while !Task.isCancelled {
