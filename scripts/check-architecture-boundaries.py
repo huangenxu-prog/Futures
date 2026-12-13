@@ -53,6 +53,8 @@ RETIRED_PATHS = (
     "App/Models/PineBacktestSignals.swift", "server/rebuild/backtest.py",
     "server/rebuild/backtest_http.py", "server/rebuild/backtest_worker.py",
     "server/rebuild/ohlc_backtest.py", "server/rebuild/requirements-backtest.txt",
+    "server/rebuild/replay_trade.py", "server/rebuild/sim_execution.py",
+    "server/rebuild/test_sim_execution.py",
 )
 PATCH_RE = re.compile(r"^scripts/patch-(?:vela|pinets)(?:[-_.]|$)", re.I)
 APPROVED_PATCHES = {
