@@ -538,40 +538,37 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                     (lambda frame: current_live_bars(key[0], frame, convert))
                     if config.serial_history else convert)
                 send(store.mark,key,"await_serial")
-                try:
-                    serial = await api.get_kline_serial(key[0], duration_seconds=key[1], data_length=depths[key])
-                    async def refresh():
-                        nonlocal queued_closed
-                        if not api.is_serial_ready(serial):
-                            window.reset()
-                            send(store.invalidate, key)
-                            send(store.mark,key,"serial_not_ready")
-                            return
-                        previous_rows = window.rows
-                        started = time.monotonic()
-                        bars = window.update(serial)
-                        if not bars or bars is not previous_rows:
-                            converted = time.monotonic()
-                            send(store.publish, key, bars, converted - started, converted, window.tail_only)
-                        if bars:
-                            recovery.reset()
-                        else:
-                            send(store.mark,key,"validated_window_empty")
-                        if bars is not previous_rows and not window.tail_only and len(bars) > 1:
-                            closed = bars[:-1]
-                            changed = closed_archive_delta(queued_closed, closed)
-                            if changed:
-                                # Publish and enqueue on the same receiving
-                                # loop in order. Never await disk on SDK loop.
-                                send(archive_writer.submit, key, changed)
-                            queued_closed = closed
-                    async with api.register_update_notify(serial) as updates:
-                        await refresh()
-                        async for _ in updates:
-                            if not window.rows or not api.is_serial_ready(serial) or api.is_changing(serial):
-                                await refresh()
-                except Exception:
-                    raise
+                serial = await api.get_kline_serial(key[0], duration_seconds=key[1], data_length=depths[key])
+                async def refresh():
+                    nonlocal queued_closed
+                    if not api.is_serial_ready(serial):
+                        window.reset()
+                        send(store.invalidate, key)
+                        send(store.mark,key,"serial_not_ready")
+                        return
+                    previous_rows = window.rows
+                    started = time.monotonic()
+                    bars = window.update(serial)
+                    if not bars or bars is not previous_rows:
+                        converted = time.monotonic()
+                        send(store.publish, key, bars, converted - started, converted, window.tail_only)
+                    if bars:
+                        recovery.reset()
+                    else:
+                        send(store.mark,key,"validated_window_empty")
+                    if bars is not previous_rows and not window.tail_only and len(bars) > 1:
+                        closed = bars[:-1]
+                        changed = closed_archive_delta(queued_closed, closed)
+                        if changed:
+                            # Publish and enqueue on the same receiving
+                            # loop in order. Never await disk on SDK loop.
+                            send(archive_writer.submit, key, changed)
+                        queued_closed = closed
+                async with api.register_update_notify(serial) as updates:
+                    await refresh()
+                    async for _ in updates:
+                        if not window.rows or not api.is_serial_ready(serial) or api.is_changing(serial):
+                            await refresh()
             async def watch(key):
                 # One supervised task per key; exceptions cannot leave a
                 # permanently tracked but abandoned subscription.
@@ -582,8 +579,6 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                         if stop.is_set():
                             return
                         raise RuntimeError("subscription_stream_ended")
-                    except asyncio.CancelledError:
-                        raise
                     except Exception as exc:
                         send(store.fail,key,type(exc).__name__)
                         await asyncio.sleep(recovery.next_delay())

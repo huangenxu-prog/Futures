@@ -144,8 +144,6 @@ async def watch_main(api, product, board, send, on_roll=None):
                             send(board.publish, product, board_row(code, quote, allow_identity_only=True))
                             await changes.recv()
                             recovery.reset()
-        except asyncio.CancelledError:
-            raise
         except Exception:
             send(board.publish, product, None)
             # TqSdk keeps the other product tasks running.
