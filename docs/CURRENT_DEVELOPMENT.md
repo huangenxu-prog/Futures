@@ -1,5 +1,9 @@
 # 期汇当前唯一开发基准与全局审计
 
+## 2026-12-13 Vela + CandleKit 独立验证（本分支当前）
+
+仅 rebuild/native-chart-dual 试验，基准72698ce5e49a4874f7d1ba640730b863668372cf；不修改 main/test/rebuild/ipad-adaptive，不增加分支。用户授权双引擎、默认 Vela、共用 Pine 指标、最短行情链路、原生能力优先，禁止恢复 TradingChart。独立试验源码8fcfc1e199d4ba6a450e14557831300be60e5552，CI待验；尚未接入正式App、未新增设置、未完成BRT复杂绘制。详见第135节。
+
 ## 2026-12-13 两页右滑返回编译修复及重构建（当前）
 
 唯一分支 rebuild/ipad-adaptive；运行源码 cb26e98431cdeb13b3c2f723de4c3f1a68bde03d，基准清单 c6a58ae832482d1a24bc11cbe3b72df59424de81，架构49111541627通过。两处改用 Apple .gesture() 挂载 UIKit recognizer；构建请求e4d8f1992ea933e004bca390a1de79ab0b29f97a，IPA 49111581829已排队。编译及真实手势待验，正式验收门槛不变，不改服务器或登录，三引擎未实施。详见第134节。
