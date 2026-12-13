@@ -67,11 +67,18 @@ struct CandleKitPinePlotAdapter: Indicator {
             }
             let style: IndicatorPlotStyle
             let width = entry.options["linewidth"]?.number ?? 1
+            let dash: [Double]?
+            switch entry.options["linestyle"]?.text {
+            case nil, "solid", "linestyle_solid": dash = nil
+            case "dashed", "linestyle_dashed": dash = [5, 3]
+            case "dotted", "linestyle_dotted": dash = [1, 3]
+            default: dash = nil; if !hidden { missing.insert("plot linestyle") }
+            }
             if hidden {
                 style = .hidden
             } else {
                 switch entry.style {
-                case "style_line", "style_linebr": style = .line(width: width)
+                case "style_line", "style_linebr": style = .line(width: width, dash: dash)
                 case "style_stepline", "style_steplinebr": style = .steppedLine(width: width)
                 case "style_histogram", "style_columns":
                     style = .histogram(baseline: entry.options["histbase"]?.number ?? 0)
@@ -91,9 +98,6 @@ struct CandleKitPinePlotAdapter: Indicator {
             if !hidden && colors.count > 1 {
                 missing.insert("dynamic plot color")
                 continue
-            }
-            if !hidden && entry.options["linestyle"]?.text != nil {
-                missing.insert("plot linestyle")
             }
             mapped.append(Series(key: entry.id, title: entry.title,
                 values: Dictionary(values, uniquingKeysWith: { _, latest in latest }),
