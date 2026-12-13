@@ -507,9 +507,8 @@ private struct InstrumentDetailPage: View {
         func apply(_ board: [String: MarketDataService.MainContract]) {
             guard !Task.isCancelled, selectedContract == nil else { return }
             let incoming = board[product]
-            if let old = quote, let new = incoming,
-               old.code == new.code, old.month == new.month,
-               let oldTime = old.time, let newTime = new.time, newTime < oldTime { return }
+            // The scoped gateway stream owns the current main quote. Do not
+            // override its snapshot with a page-local timestamp heuristic.
             receivedMainQuote = true
             liveQuote = incoming
             if incoming != nil { recordQuoteKlineDifference(source: "quote") }
