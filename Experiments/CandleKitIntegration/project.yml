@@ -1,0 +1,40 @@
+name: CandleKitPilot
+options:
+  deploymentTarget:
+    iOS: "18.0"
+packages:
+  CandleKit:
+    url: https://github.com/LalanaChami/CandleKit.git
+    revision: 834f5618578757da9095c6ed11bb91e20476cb4e
+targets:
+  CandleKitPilot:
+    type: application
+    platform: iOS
+    sources:
+      - iOSPilot
+      - Sources/NativeBridge
+    dependencies:
+      - package: CandleKit
+        product: CandleKit
+      - package: CandleKit
+        product: CandleKitCore
+    settings:
+      base:
+        SWIFT_VERSION: "5.9"
+        PRODUCT_BUNDLE_IDENTIFIER: com.huangenxu.candlekitpilot
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+    scheme:
+      testTargets: [CandleKitPilotTests]
+  CandleKitPilotTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [iOSPilotTests]
+    dependencies:
+      - target: CandleKitPilot
+    settings:
+      base:
+        SWIFT_VERSION: "5.9"
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.huangenxu.candlekitpilot.tests
+        TEST_TARGET_NAME: CandleKitPilot
