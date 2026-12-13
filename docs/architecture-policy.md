@@ -3,6 +3,10 @@
 生效基准：c87ccf28eef278bef220d8a200703314899d7866。本次只建立规则，不宣称业务清理完成。
 适用研发分支：rebuild/ipad-adaptive。合并或迁移到其他分支前必须同时迁移规则及 CI，并重新验收。
 
+## 2026-12-13 双图表引擎授权（rebuild/native-chart-dual）
+
+用户明确允许官方 CandleKit 进入正式 App 构建，与 Vela 并列为获准图表组件；此条仅替代旧的 Vela-only 限制及禁止并列引擎的一般规则中针对这两套官方组件的部分。允许通过官方 API 及必要适配接入，不授权恢复旧 PineCandleKitAdapter、其他退役引擎、自研图表内核或新增上游补丁。原有 PineTS、TqSdk、架构债务、界面冻结及生产部署限制不变。门禁以 check-chart-engines.py 为准，旧脚本路径作为兼容入口。允许构建依赖不等于已完成正式宿主、BRT 或 IPA 验收。
+
 ## 组件职责
 
 | 能力 | 唯一优先实现 | 期汇允许承担 |

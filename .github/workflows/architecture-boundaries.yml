@@ -23,4 +23,5 @@ jobs:
           BEFORE: ${{ github.event.before || github.event.pull_request.base.sha || '' }}
         run: |
           python3 scripts/check-architecture-boundaries.py --before "$BEFORE"
-          python3 scripts/check-vela-only.py
+          python3 scripts/check-chart-engines.py --self-test
+          python3 scripts/check-chart-engines.py
