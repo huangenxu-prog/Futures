@@ -863,3 +863,22 @@ App 版本号 / 内部构建号：
 - 用户明确要求：“Vela好像十字线的手势用它，呈现数字，是你研发的，要保留”。唯一分支 `rebuild/ipad-adaptive`；本轮基准及回滚点 `b340c9164005bd24632ddfa362e59bbaa53eaa52`；业务源码仍为 `491e742d980c84c245c87b998e42a11527a8f3cc`。本轮仅登记授权，不改运行源码或界面。
 - 核实 ChartAssets/Vela/bridge.js 117–161、315、519–520 行：使用 Vela renderer.onCrosshairMove 原生事件和 event.ohlc，期汇 renderDetailOHLC 只负责开高低收和日期时间的显示、格式化、位置避让及配色；触点记录为 passive 监听，不接管十字线手势。detailPrice 仅处理特定数值标签尾零；保留。ChartAssets/Vela/index.html 14–19 行 qihui-ohlc 浮窗 pointer-events:none，不拦截输入。App/Views/VelaChartHost.swift 72、632 行转发选中时间；570–575 行使用 Vela 外部十字线桥接。以上为用户已认可显示能力，不属于应删除的专业算法或额外业务限制。
 - AGENTS.md 新增第14条；不得因架构精简删除此显示层或其必要衔接，也不恢复已禁止的自研手势仲裁。当前检查的是源码实现，不等于真机交互已经验收；第75–76节的图表缩放及导航回归仍须处理。未构建 IPA、未部署、未真实交易；本轮无业务源码变更，无新功能验收结论。
+
+## 78. 2026-12-13 图表无效昨结算参数清理与原生导航对照证据
+
+- 用户要求继续优化，并明确保留 Vela 十字线事件与期汇数值浮窗。唯一授权分支 `rebuild/ipad-adaptive`；回滚点 `5444b5ad9a2df56cdd3aca545e274a0c1d306f35`；业务源码 `2811cfa5149e896e97fccc8e322d570dbfe44e56`，提交时间 2026-12-13T05:05:27Z UTC（北京时间 UTC+8）。
+- ProfessionalChartHost.swift 定义 previousSettlement，但 body 完整转发 VelaChartHost 时从未读取或传递。InstrumentDetailView.swift 327行传入该无效参数；删除两处。其他昨结算价数据、行情涨跌幅、指标、图表显示、十字线、画线、手势及性能策略不改。未触碰 bridge.js/index.html/VelaChartHost.swift。
+- ChartReplayView.swift 整体受 DEBUG 编译条件保护，QihuiappApp.swift 专用 -qihui-chart-replay 启动分支确有调用，通过真实 ProfessionalChartHost 测量模拟行情更新。其 isReplay/onReplayApplied 有实际测试用途，不属于用户已取消的生产策略回测；保留，不以名字判断为死代码。QihuiToolbarTint 等未做完整引用核查，暂不删除。
+- docs/client-baseline.json 仅同步上述两个已授权删除无效参数的文件哈希和原因。实际 Git 树56个 App/Vendor 文件全部匹配，无新增、缺失或未登记变化；不改检查器、验收断言、工作流、旧 verified_client_tree。
+- 前轮491e742d 的 Gateway Streaming Tests 49069393033、Galaxy live trade contract 49069393019、Architecture boundaries 49069392996 均核实 completed/success。
+- 四布局49068166182 已完成：iPad job 150935281077 success，iPhone job 150935280836 failure。原生导航对照测试 NativeNavigationControlFixture（App/DetailPagerFixture.swift 55行起，仅 NavigationStack/NavigationLink/Form/toolbar，无期汇自研图表或手势）在 hiddenRoot=false 与 true 下物理边缘拖动均返回 false；正常交易设置页物理滑动失败，随后独立系统返回按钮 probe 成功。iPhone 横竖屏旋转与手动交易登录测试通过。这是证据表明故障不仅出现在期汇图表页面；仍不能断言是模拟器输入缺陷而非系统或其他环境影响，更不能以此豁免失败。现阶段不恢复自研边缘手势，不为通过测试改变认可界面，保留完整原生回归门槛。真机尚未验证。
+- 本轮实际源码已提交，相关测试自动运行，未主动构建IPA、未部署、未真实交易。小Q原始依据、剩余辅助队列参数、SSE/历史分页与UI回归及全仓授权审计仍未完成。
+
+### 本轮实际 CI
+
+- Architecture boundaries [49069865540](https://github.com/huangenxu-prog/Futures/actions/runs/49069865540) completed / success
+- Detail pager UI regression [49069865532](https://github.com/huangenxu-prog/Futures/actions/runs/49069865532) queued
+- Trade client compile-only [49069865520](https://github.com/huangenxu-prog/Futures/actions/runs/49069865520) queued
+- Four layout modes acceptance [49069865519](https://github.com/huangenxu-prog/Futures/actions/runs/49069865519) queued
+
+不得将源码清理、编译或原生对照失败冒充完整交付通过。
