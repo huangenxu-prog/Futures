@@ -189,7 +189,15 @@ function settings(p){
 // Swift JSONEncoder does not promise object key order. Compare only the
 // study's actual transport fields so identical studies survive every tick.
 const studyKey=s=>JSON.stringify([s.id,s.title,s.source,s.placement,s.inputJSON??null,s.nativeType??null]);
-const studyListKey=list=>JSON.stringify(list.map(studyKey));
+// VelaStudy transports four required strings and two optional strings.
+// Compare in list order without serializing either full list on every frame.
+function sameStudyList(a,b){
+  return a.length===b.length&&a.every((s,i)=>{
+    const t=b[i];
+    return s.id===t.id&&s.title===t.title&&s.source===t.source&&s.placement===t.placement&&
+      (s.inputJSON??null)===(t.inputJSON??null)&&(s.nativeType??null)===(t.nativeType??null);
+  });
+}
 function removeStaleStudies(list){
   const next=new Map(list.map(s=>[s.id,s]));
   for(const [id,old] of studies){
@@ -481,7 +489,7 @@ async function apply(p){
     chart.renderer.set('paneResize',p.paneResizeEnabled!==false);
   }
   if(old.dark!==p.dark||old.hollow!==p.hollow||old.downHollow!==p.downHollow||old.up!==p.up||old.down!==p.down||old.background!==p.background||old.appearanceMode!==p.appearanceMode||old.compactDetail!==p.compactDetail)settings(p);
-  if(initialStudyOwner!==chart&&studyListKey(old.studies)!==studyListKey(p.studies)){
+  if(initialStudyOwner!==chart&&!sameStudyList(old.studies,p.studies)){
     syncStudies(p.studies);restorePaneWeights(chart,p.paneWeights);
   }else if(initialStudyOwner!==chart&&JSON.stringify(old.paneWeights)!==JSON.stringify(p.paneWeights))restorePaneWeights(chart,p.paneWeights);
 }
