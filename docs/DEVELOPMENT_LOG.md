@@ -1354,3 +1354,11 @@ App 版本号 / 内部构建号：
 
 - 上次 IPA 49109095083 job151064472529 实际 archive 失败，两处 highPriorityGesture 要求 Gesture 协议，UIGestureRecognizerRepresentable 不符合。用户明确要求重新构建。依据 Apple 官方 UIGestureRecognizerRepresentable 文档（https://developer.apple.com/documentation/swiftui/uigesturerecognizerrepresentable），仅将两页的挂载改为 .gesture()，保留原生 UIScreenEdgePanGestureRecognizer、启用条件及 dismiss 回调，不增加仲裁、改变布局或服务器。
 - 回滚点 c044afe2bf0785a8a6b51352f9ec059eaedc5baf；两处运行源码 cad1eb130fc174a7add22ca89d1e194a519f7204、cb26e98431cdeb13b3c2f723de4c3f1a68bde03d；基准清单 c6a58ae832482d1a24bc11cbe3b72df59424de81，架构49111541627通过；编译49111541596、四布局49111541622尚未完成。授权一次性预览入口0ba5f14e2223bf4a2e7c39c4f3a6e767c2c895d0，构建请求e4d8f1992ea933e004bca390a1de79ab0b29f97a，IPA 49111581829已排队。原正式验收门槛未变，未生成产物、未验证手势，未部署；三引擎讨论未实施。
+
+## 135. 2026-12-13 Vela + CandleKit 双引擎授权及官方能力验证
+
+- 用户明确授权两套引擎（不集成 TradingChart），默认 Vela、设置可选并记忆；已有 Pine 源码/参数/位置/启用状态不丢失，内置指标与手势画线由所选官方引擎负责。基于最新3.0最短 TqSdk 行情链路，不移植旧窗口/缓存/TradingChart时间轴/手势仲裁。不改服务器、交易及未授权界面。
+- 原 test 与3.0分歧6个独立历史提交（旧交易实现）；不覆盖、不强推，不新增第25个分支。现有 rebuild/native-chart-dual 从 bc61f7e283707ce8241fc11a6289304fcdd74cd4 无损快进至3.0基准72698ce5e49a4874f7d1ba640730b863668372cf（比较ahead667/behind0）。仅此分支试验，main/test/rebuild/ipad-adaptive不改。正式3.572.1 IPA 49111581829 成功，产物16675710458，真机右滑未确认。
+- 官方 CandleKit 固定834f5618578757da9095c6ed11bb91e20476cb4e，Core Candle/Viewport/Indicator/IndicatorOutput公开接口：保留真实时间戳并按序号绘制；原生线/柱/点/水平线/隐藏plot/普通填充；复杂动态颜色、渐变、label、plotcandle、attached autoscale需验证或最小扩展。无官方PineTS插件，不将普通plot适配冒充BRT完成。
+- 已创建 Experiments/CandleKitIntegration 独立SwiftPM试验：直接转换当前 MarketBar，复用现有PineFormulaRuntime/PineChartSnapshot/PinePlotFrame/FormulaDefinition，不重新计算指标；CandleKitPinePlotAdapter 通过公开 Indicator 输出静态序列，明确列出不支持的绘制，不接入正式App或显示错误的BRT。测试直接时间戳/休市等间距、原生MACD/ROC、数据窗口不入价轴、真实PineTS LINE1及已有BRT测试公式输出。固定官方依赖与既有PineTS校验脚本，CI提交8fcfc1e199d4ba6a450e14557831300be60e5552；测试结果待核验。无真实行情或用户手机全部保存公式样本，未宣称完整兼容、原生绘制或性能通过。
+- 现阶段仅独立实验源文件与工作流，无App、项目包依赖、生产架构门禁、Vela、设置入口、服务器修改；不触发IPA。后续门槛：真实Pine输出分类及BRT最小绘制扩展、原生实时尾根与历史追加、当前DirectChartFeed、用户配置与选择切换、完整iPhone/iPad验证。原正式版架构及构建规则保持不变。
