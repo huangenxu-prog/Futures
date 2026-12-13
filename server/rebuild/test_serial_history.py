@@ -211,10 +211,11 @@ def test_fresh_window_cannot_bridge_unverified_newer_boundary(tmp_path):
     cache=VerifiedWindows(tmp_path/"window.db")
     cache.initialize()
     key=(IDENTITY,300)
-    cache.save(key,[dict(time=1),dict(time=2),dict(time=3)],5000,True)
     assert cache.read(key,4,2,5000) is None
-    assert cache.read(key,4,2,5000,fresh=True) is None
-    assert cache.read(key,3,2,5000,fresh=True)==([dict(time=1),dict(time=2)],"page")
+    cache.save(key,[dict(time=1),dict(time=2),dict(time=3)],5000,True)
+    # A completed SDK load cannot make a newer unobserved boundary valid.
+    assert cache.read(key,4,2,5000) is None
+    assert cache.read(key,3,2,5000)==([dict(time=1),dict(time=2)],"page")
 
 
 def test_large_page_requests_load_enough_completed_candles(tmp_path):
@@ -266,11 +267,12 @@ def test_concurrent_same_depth_boundary_miss_is_loaded_once(tmp_path):
         def read(*args,**kwargs):
             nonlocal n
             result=original(*args,**kwargs)
-            if not kwargs.get("fresh"):
-                with lock:
-                    n+=1
-                    if n==2:
-                        reads.set()
+            # The native load is held until both initial reads finish.
+            # No post-load read can occur before the release event.
+            with lock:
+                n+=1
+                if n==2:
+                    reads.set()
             return result
         history.cache.read=read
         try:

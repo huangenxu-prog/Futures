@@ -141,7 +141,7 @@ class VerifiedWindows:
                 "observed_end=excluded.observed_end,fetched_at=excluded.fetched_at",
                 (*key,bars[0]["time"],bars[-1]["time"],requested,int(observed_end),int(time.time())))
 
-    def read(self,key,before,count,requested,*,fresh=False):
+    def read(self,key,before,count,requested):
         if not self.path.exists():
             return None
         with closing(sqlite3.connect(self.path,timeout=2)) as conn:
@@ -256,7 +256,7 @@ class SerialHistory:
                 future.add_done_callback(finished)
             future,loaded_depth,_=pending
             await asyncio.shield(future)
-            found=await asyncio.to_thread(self.cache.read,key,before,count,requested,fresh=True)
+            found=await asyncio.to_thread(self.cache.read,key,before,count,requested)
             if found is not None:
                 return found
             # A shared load at sufficient depth is just as authoritative as
