@@ -576,8 +576,10 @@ def test_quote_board_and_contract_rollover(tmp_path):
         response = client.get("/v1/main-contracts",headers=HEADERS)
         assert response.json()["CZCE.MA"]["code"] == "CZCE.MA701"
         assert client.get("/v1/product-quotes?product=CZCE.MA",headers=HEADERS).json() == response.json()
-        client.portal.call(board.publish,"CZCE.MA",dict(row,time="2026-11-29 10:00:00"))
-        assert client.get("/v1/main-contracts",headers=HEADERS).json() == response.json()
+        # The SDK is authoritative even when its reported timestamp moves back.
+        corrected = dict(row,time="2026-11-29 10:00:00",last=2499.)
+        client.portal.call(board.publish,"CZCE.MA",corrected)
+        assert client.get("/v1/main-contracts",headers=HEADERS).json()["CZCE.MA"] == corrected
         client.portal.call(board.publish,"CZCE.MA",None)
         assert client.get("/v1/main-contracts",headers=HEADERS).status_code == 503
         new = dict(row,code="CZCE.MA705",month="2705")

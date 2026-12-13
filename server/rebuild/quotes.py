@@ -88,9 +88,8 @@ class QuoteBoard:
         else:
             if product_for(row["code"]) != product or old == row:
                 return
-            if (old and old["code"] == row["code"] and old.get("month") == row.get("month")
-                    and old.get("time") and row.get("time") and row["time"] < old["time"]):
-                return
+            # One SDK producer per product publishes in ASGI-loop arrival order.
+            # Do not override the official current quote with a local time heuristic.
             self.rows[product] = row
             self.revision += 1
             self.revisions[product] = self.revision
