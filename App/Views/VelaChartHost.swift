@@ -59,6 +59,7 @@ struct VelaChartHost: View {
     }
     @State private var error:String?
     @State private var testViewport=""
+    @State private var testInputProbe=""
     @State private var drawingCommand:VelaDrawingCommand?
     @State private var confirmClearDrawings=false
     private var viewportProbe:Bool {
@@ -92,13 +93,14 @@ struct VelaChartHost: View {
                     if let newest=window.last,newest.time==bar {
                         if isReplay {onReplayApplied?(newest,ms)}
                     }
-                },onViewport:{from,to in testViewport="\(from),\(to)"},onBack:immersiveControls?.onBack)
+                },onViewport:{from,to in testViewport="\(from),\(to)"},onBack:immersiveControls?.onBack,
+                onInputProbe:{testInputProbe=$0})
                 .frame(maxHeight:.infinity)
                 .opacity(appliedKey==feedKey ? 1 : 0)
                 .allowsHitTesting(appliedKey==feedKey)
             #if DEBUG
             // Expose the real Vela viewport to XCTest, not a second chart model.
-            if viewportProbe {Text(testViewport).font(.system(size:8)).accessibilityIdentifier("vela.viewport")}
+            if viewportProbe {Text(testViewport).font(.system(size:8)).accessibilityIdentifier("vela.viewport").accessibilityValue(testInputProbe)}
             #endif
             if let error {Text(error).font(.caption2).foregroundStyle(MarketPalette.muted).lineLimit(2)}
             if immersiveControls == nil {
@@ -437,11 +439,77 @@ struct VelaSurface:UIViewRepresentable {
     let onApplied:(Int64,Double)->Void
     var onViewport:((Int64,Int64)->Void)? = nil
     var onBack:(()->Void)? = nil
+    var onInputProbe:((String)->Void)? = nil
     func makeCoordinator()->Coordinator{Coordinator(self)}
     func makeUIView(context:Context)->WKWebView{
         let c=WKWebViewConfiguration()
         c.websiteDataStore = .nonPersistent()
         c.userContentController.add(context.coordinator,name:"qihuiVela")
+        #if DEBUG
+        // Read-only device input evidence, opt-in for the failing regression.
+        // No event cancellation, synthetic touches, or renderer configuration.
+        if payload.viewportProbe && ProcessInfo.processInfo.arguments.contains("-vela-input-diagnostics") {
+            let source = #"""
+            (() => {
+                const touches = new Map();
+                let trace = null, history = [];
+                const flags = {capture:true, passive:true};
+                const distance = () => {
+                    if (touches.size !== 2 || !trace) return;
+                    const [a,b] = [...touches.values()];
+                    const d = Math.round(Math.hypot(a.x-b.x,a.y-b.y));
+                    if (trace.firstDistance === null) trace.firstDistance=d;
+                    trace.minDistance=Math.min(trace.minDistance ?? d,d);
+                    trace.maxDistance=Math.max(trace.maxDistance ?? d,d);
+                    trace.lastDistance=d;
+                };
+                const publish = () => {
+                    if (!trace) return;
+                    const snapshot={...trace, remaining:touches.size};
+                    window.webkit.messageHandlers.qihuiVela.postMessage({
+                        type:"inputProbe", detail:JSON.stringify([...history,snapshot])
+                    });
+                };
+                window.addEventListener("pointerdown", e => {
+                    if (e.pointerType !== "touch") return;
+                    if (e.isPrimary && touches.size) {
+                        publish(); touches.clear(); trace=null;
+                    }
+                    if (!touches.size) trace={downs:0,maxContacts:0,regions:[],
+                        targets:[],ends:[],firstDistance:null};
+                    touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+                    trace.downs++;
+                    trace.maxContacts=Math.max(trace.maxContacts,touches.size);
+                    trace.targets.push(e.target?.tagName ?? "?");
+                    distance();
+                },flags);
+                window.addEventListener("pointermove",e=>{
+                    if (!touches.has(e.pointerId)) return;
+                    touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+                    distance();
+                },flags);
+                window.addEventListener("qihui-input-region",e=>{
+                    if (trace && trace.regions.length<12) trace.regions.push(String(e.detail));
+                },flags);
+                for (const kind of ["pointerup","pointercancel"]) {
+                    window.addEventListener(kind,e=>{
+                        if (!touches.has(e.pointerId) || !trace) return;
+                        touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+                        distance(); touches.delete(e.pointerId);
+                        trace.ends.push(kind);
+                        publish();
+                        if (!touches.size) {
+                            history=[...history,{...trace,remaining:0}].slice(-3);
+                            trace=null;
+                        }
+                    },flags);
+                }
+            })();
+            """#
+            c.userContentController.addUserScript(WKUserScript(source:source,
+                injectionTime:.atDocumentEnd,forMainFrameOnly:true))
+        }
+        #endif
         let view=QihuiVelaWebView(frame:.zero,configuration:c)
         view.navigationDelegate=context.coordinator
         view.scrollView.isScrollEnabled=false
@@ -607,6 +675,12 @@ struct VelaSurface:UIViewRepresentable {
                       let from=event["from"] as? NSNumber,let to=event["to"] as? NSNumber,
                       from.int64Value<to.int64Value else{return}
                 parent.onViewport?(from.int64Value,to.int64Value)
+            #if DEBUG
+            case "inputProbe":
+                if parent.payload.viewportProbe, let detail=event["detail"] as? String {
+                    parent.onInputProbe?(detail)
+                }
+            #endif
             case "error":parent.onError(event["message"] as? String)
             case "back":
                 if parent.interactive, parent.payload.immersiveNavigation,

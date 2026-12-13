@@ -317,7 +317,7 @@ final class DetailPagerUITests: XCTestCase {
     }
 
     func testImmersiveNativeReturnAndBadge() throws {
-        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive", "-nav-pop-diagnostics"]
+        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive", "-nav-pop-diagnostics", "-vela-input-diagnostics"]
         app.launch()
         app.buttons["切换行情列表"].tap()
         app.buttons["全部商品"].tap()
@@ -358,6 +358,7 @@ final class DetailPagerUITests: XCTestCase {
             if result != .completed {
                 let actual = app.staticTexts["vela.viewport"].label
                 print("PINCH_RANGE_FAILURE scale=\(scale) beforeMinutes=\(before) actualRange=\(actual) chart=\(element("vela.chart.surface").frame)")
+                print("PINCH_INPUT_TRACE \(app.staticTexts["vela.viewport"].value ?? "unavailable")")
             }
             XCTAssertEqual(result, .completed,
                            "Pinch must change the actual chart range in the requested direction")
