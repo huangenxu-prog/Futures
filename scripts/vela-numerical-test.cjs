@@ -551,6 +551,48 @@ const bars=Array.from({length:240},(_,i)=>{
       return {before,after,drawings:doc.drawings.length};
     },bars);
     console.log('REAL_VELA_DRAWING_PINCH_OK',JSON.stringify(drawingPinch));
+    // Isolate repeated pinch direction from iOS XCTest/WebView touch delivery.
+    // Synthetic browser PointerEvents exercise the actual shipped Vela input
+    // controller, not UIKit and not a replacement zoom algorithm.
+    const repeatedPinch=await page.evaluate(async bars=>{
+      const p={...current,symbol:'SHFE.cu2702',timeframe:'15',bars,studies:[],
+        drawingPersistence:false,drawingDocument:null,drawingCommand:null,historyLimit:0,
+        immersiveNavigation:true};
+      await window.qihuiUpdate(p);
+      const owner=chart,delay=ms=>new Promise(r=>setTimeout(r,ms));
+      await owner.historyComplete();
+      await delay(120);
+      const surface=[...document.querySelectorAll('#chart canvas')].find(c=>c.style.touchAction==='none');
+      if(!surface)throw new Error('Repeated pinch: native input canvas missing');
+      const r=surface.getBoundingClientRect(),x=r.left+r.width*.4,y=r.top+r.height*.4;
+      const near=25,far=50;
+      const pointer=(type,id,px)=>surface.dispatchEvent(new PointerEvent(type,{
+        pointerId:id,pointerType:'touch',isPrimary:id===1,button:0,buttons:type==='pointerup'?0:1,
+        clientX:px,clientY:y,bubbles:true,cancelable:true
+      }));
+      const measurements=[];
+      const span=range=>range.to-range.from;
+      for(const [start,end] of [[near,far],[far,near],[near,far],[far,near]]){
+        const before=owner.getVisibleRange();
+        if(!before||span(before)<=0)throw new Error('Repeated pinch: initial viewport missing');
+        if([x-start,x+start].some(px=>document.elementFromPoint(px,y)!==surface))
+          throw new Error('Repeated pinch: contacts not on native plot');
+        pointer('pointerdown',1,x-start);pointer('pointerdown',2,x+start);
+        pointer('pointermove',1,x-end);pointer('pointermove',2,x+end);
+        pointer('pointerup',2,x+end);pointer('pointerup',1,x-end);
+        await delay(180);
+        const after=owner.getVisibleRange();
+        const direction=end>start?'in':'out';
+        if(!after||!(end>start?span(after)<span(before):span(after)>span(before)))
+          throw new Error('Repeated pinch direction failed: '+JSON.stringify({direction,before,after,measurements}));
+        if(chart!==owner||owner.market.symbol!=='TQ:'+p.symbol)
+          throw new Error('Repeated pinch changed chart ownership');
+        measurements.push({direction,before:span(before),after:span(after)});
+      }
+      return measurements;
+    },bars);
+    assert.deepEqual(repeatedPinch.map(m=>m.direction),['in','out','in','out']);
+    console.log('REAL_VELA_REPEATED_PINCH_OK',JSON.stringify(repeatedPinch));
     // Official native integration only; do not reimplement upstream algorithms.
     const nativeProbe=await page.evaluate(async({bars,studies:fixtures})=>{
       const p={...current,symbol:'SHFE.ag2702',timeframe:'15',bars,studies:fixtures,historyLimit:0,drawingPersistence:false,drawingCommand:null};
