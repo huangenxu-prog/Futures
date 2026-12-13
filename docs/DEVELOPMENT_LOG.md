@@ -919,3 +919,17 @@ App 版本号 / 内部构建号：
 - `9aa69d01b6cd020ccf44f8a4e4b931a55d526e2f`：Gateway Streaming Tests [49071089046](https://github.com/huangenxu-prog/Futures/actions/runs/49071089046) in_progress；Architecture boundaries [49071088995](https://github.com/huangenxu-prog/Futures/actions/runs/49071088995) completed / success；Galaxy live trade contract [49071089035](https://github.com/huangenxu-prog/Futures/actions/runs/49071089035) completed / success
 
 未完成检查不冒称通过；未作实际性能百分比结论。
+
+## 81. 2026-12-13 K线历史页精确边界定位优化
+
+- 用户继续授权实际研发；唯一分支 `rebuild/ipad-adaptive`，回滚点 `498bff0c49f9e8e67eb55f507e230e7f4bd96275`，业务源码 `a2b3e0ed7ed6c465142663d48cd75214bcc1c7ca`，提交北京时间 2026-12-13 13:24:19.000 UTC+8。
+- 核查 market.py history_page、已验证 SDK 窗口转换、serial_history.py、history.py、Vela 历史分页衔接及现有回归。现行 SDK 快照按时间严格递增，历史实时窗口快速路径原先遍历全部行构造前缀，再检查边界存在；改用 Python 3.11 标准库 bisect_left（网关CI已锁定3.11）直接定位排他时间边界，仅截取所需页。定位从 O(n) 降为 O(log n)，输出页复制仍为 O(count)。不另建索引或历史缓存，不改变请求规模、数据来源、真实K线或分页协议。
+- 保留原条件：边界必须实际存在且有足量前序K线，才采用 SDK 实时页；不存在的时间、超出窗口或不足一页仍进入原有归档/已验证序列路径。保留交割身份、历史数据真实性、SDK 深度上限。Vela 原生历史合并和现有宿主分页触发本轮未改，不能称其审计已结束。
+- test_market.py 在原有真实 SDK 页优先和不拼接归档回归基础上，增加精确页长边界、窗口内不存在时间、窗口外时间及含正常时间间隔的历史页断言，确认不因二分定位误切换数据来源。未修改其他断言或验收门槛。
+- 第80节两个源码提交的 CI 已全部核实 completed/success：a4d93164（架构49071017493、银河49071017555、网关49071017601）；9aa69d01（架构49071088995、银河49071089035、网关49071089046）。798ac32d 的客户端编译及架构成功，四布局49070346483仍运行中、详情49070346486仍pending，完整交互尚未验收。
+- 保留小Q有效优化、十字线浮窗、免费SDK约束及界面；未构建IPA、未部署、未真实交易。复杂度改善有源码依据，实际耗时及真机体感提升尚无测量。剩余全仓审计、分页及客户端回归未完成。
+
+### 实际 CI
+
+- Gateway Streaming Tests [49071450056](https://github.com/huangenxu-prog/Futures/actions/runs/49071450056) in_progress
+- Architecture boundaries [49071450048](https://github.com/huangenxu-prog/Futures/actions/runs/49071450048) completed / success
