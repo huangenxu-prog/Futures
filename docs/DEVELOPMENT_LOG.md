@@ -823,3 +823,20 @@ App 版本号 / 内部构建号：
 - Galaxy live trade contract [49068679027](https://github.com/huangenxu-prog/Futures/actions/runs/49068679027) completed / success
 
 本轮尚需相关CI完成，未宣称全仓整改结束。
+
+## 75. 2026-12-13 无效保证金缓存时间及试算参数清理；详情回归阻塞
+
+- 用户要求继续优化、删除无效代码；唯一分支 `rebuild/ipad-adaptive`，回滚点 `bb9d51c7bac6ff0a88cfebe774bacbe3132af1a5`，业务源码 `1474708b0a473be84b284b7ec6404b68fcc5a288`，提交时间 2026-12-13T04:55:18Z UTC（北京时间 UTC+8）。
+- margin_preview.py：缓存原值 (amount,now) 中时间不参与有效期、金额、请求或身份判断，读取仅使用索引0。直接保存金额，删除 finish 的 now 参数及两处调用传参；trade_gateway.py 异常清理调用同步调整，保留 SDK 真实超时、请求匹配、失效和清理。交易网关仍比较缓存字典以通知变化；删除时间分量后同一身份、同一金额不再仅因记录时刻不同产生不同字典。无实际性能百分比结论。
+- client_v1.py：funding_projection 的 symbol 参数在完整函数中无读取，唯一当前调用同步删除；估算公式、容量、旧客户端兼容字段不变。test_live_cutover.py 更新两处缓存夹具为金额值，保留失效、方向和金额断言。未改界面、交易提交、重试或生产数据。
+- 上轮 3c595f10 网关49068679019、架构49068679036、银河协议49068679027 均核实 completed/success。
+- 实际读取旧源码 cd99a304 的详情页回归 [49065260420](https://github.com/huangenxu-prog/Futures/actions/runs/49065260420) job 150926260367 完整失败摘要：6个测试失败。testImmersiveSharedEntries（概览物理边缘返回）、testImmersiveNativeReturnAndBadge（捏合未产生要求的实际图表范围变化）、testImmersiveFavoriteReorder（SHFE.au按钮命中点无效）、testRankingEntryIndependentOfMarketData（入口断言）、testDeliberateVerticalPagingOnly（原生边缘返回市场）、testCalendarEdgeReturnOnAllTabs（财经日历边缘返回及后续入口）。这些是实测失败，原因尚未完全定位，不能把全部归因于一次行情修改、不能断言真机必然同样失败；禁止恢复自研手势或降低断言以使CI通过。当前源码客户端文件与该次回归之间的变更为已登记基准/后端等，需核对最新设备回归。9b694cb8 编译49068166217、四布局49068166182 最近核实 in_progress。优先排查 SwiftUI NavigationStack / Vela 原生输入及原有可访问性布局，保留认可视觉与行为。
+- read_archive 全引用扫描尚未完成；队列2/4参数、快照/SSE、历史分页、保证金公共SDK等价替代及全仓授权审计仍待核实，不能宣称完成。未构建IPA、未部署、未真实交易。
+
+### 本轮实际 CI
+
+- Gateway Streaming Tests [49069018481](https://github.com/huangenxu-prog/Futures/actions/runs/49069018481) in_progress
+- Architecture boundaries [49069018515](https://github.com/huangenxu-prog/Futures/actions/runs/49069018515) completed / success
+- Galaxy live trade contract [49069018424](https://github.com/huangenxu-prog/Futures/actions/runs/49069018424) completed / success
+
+详情回归失败必须在正式交付前处理；当前不具备完整交付条件。

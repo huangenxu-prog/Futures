@@ -1,5 +1,10 @@
 # 期汇当前唯一开发基准与全局审计
 
+## 2026-12-13 保证金缓存清理及详情回归阻塞（最新）
+
+- 分支 `rebuild/ipad-adaptive`；业务源码 `1474708b0a473be84b284b7ec6404b68fcc5a288`；回滚点 `bb9d51c7bac6ff0a88cfebe774bacbe3132af1a5`。删除无用缓存时间及试算参数，保留官方超时和金额；上轮三项服务端CI通过。
+- 详情回归49065260420实际6项失败，见 DEVELOPMENT_LOG.md 第75节。不得恢复已禁止自研手势或弱化测试。最新编译/布局仍待验收。未构建IPA、未部署、未真实交易。
+
 ## 2026-12-13 保证金无效时间参数清理（最新）
 
 - 分支 `rebuild/ipad-adaptive`；业务源码 `3c595f10d17ae58f0242cf128cdcd3e488ab3d50`；回滚点 `49ffac9c1dd612fea58352caa091ee5277bf6b7b`。删除 MarginPreview.request 无效 now 参数，保留 SDK 试算超时、金额及真实交易路径。详见 DEVELOPMENT_LOG.md 第74节。
