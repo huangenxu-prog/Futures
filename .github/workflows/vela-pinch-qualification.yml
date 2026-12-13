@@ -1,0 +1,53 @@
+name: Vela native pinch anchor qualification
+on:
+  push:
+    branches: [rebuild/ipad-adaptive]
+    paths:
+      - 'Experiments/VelaPinchFix/**'
+      - '.github/workflows/vela-pinch-qualification.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reproduce-and-fix:
+    if: github.ref == 'refs/heads/rebuild/ipad-adaptive'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Preserve production architecture gates
+        run: |
+          python3 scripts/check-client-baseline.py
+          python3 scripts/check-architecture-boundaries.py --self-test
+          python3 scripts/check-vela-only.py
+      - name: Reproduce upstream failure and verify the minimal correction
+        shell: bash
+        run: |
+          set -euo pipefail
+          upstream="$RUNNER_TEMP/vela"
+          git init -q "$upstream"
+          git -C "$upstream" fetch --depth=1 https://github.com/LuxAlgo/Vela.git 3f2e31d42d96a87a064eacecf33cca4c881669ad
+          git -C "$upstream" checkout --detach -q FETCH_HEAD
+          cp Experiments/VelaPinchFix/native-touch-prepend.test.ts "$upstream/test/qihui-touch-prepend.test.ts"
+          cd "$upstream"
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run test -- test/qihui-touch-prepend.test.ts -t 'control:'
+          set +e
+          npm run test -- test/qihui-touch-prepend.test.ts -t 'history prepended mid-pinch' 2>&1 | tee "$RUNNER_TEMP/vela-original-pinch.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          test "$code" -ne 0
+          grep -q 'AssertionError' "$RUNNER_TEMP/vela-original-pinch.log"
+          grep -q 'history prepended mid-pinch keeps the original real candle under the fingers' "$RUNNER_TEMP/vela-original-pinch.log"
+          echo "VELA_ORIGINAL_TOUCH_PREPEND_REPRODUCED"
+          python3 "$GITHUB_WORKSPACE/Experiments/VelaPinchFix/apply.py" "$upstream"
+          git diff --check
+          git diff --stat
+          npm run test -- test/qihui-touch-prepend.test.ts test/input-touch.test.ts test/native-prepend-anchor.test.ts test/native-hold-view.test.ts test/native-depth-change.test.ts test/native-clamp-viewport.test.ts test/native-history-load.test.ts
+          npm run build
+          echo "VELA_NATIVE_TOUCH_ANCHOR_FIX_VERIFIED"
