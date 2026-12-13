@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fail closed on known architecture regressions. Read committed Git objects only."""
 import argparse
+import hashlib
 import re
 import subprocess
 from pathlib import Path
@@ -60,7 +61,18 @@ PATCH_RE = re.compile(r"^scripts/patch-(?:vela|pinets)(?:[-_.]|$)", re.I)
 APPROVED_PATCHES = {
     "scripts/patch-vela-directional-candles.py",
     "scripts/patch-vela-adaptive-axis.py",
+    "scripts/patch-vela-touch-series-anchor.py",
 }
+# Owner 2026-12-13: exact verified temporary native touch anchor correction.
+# Pin its Git blob digest; all other new/changed patches still fail closed.
+# Remove the exception and prepare step when upstream fixes the same bug.
+APPROVED_EXACT_PATCH = {
+    "scripts/patch-vela-touch-series-anchor.py": "ea350f88517fb6a140e7fea453b11bc3c4a7ce5c",
+}
+def exact_patch_allowed(path, data):
+    digest = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+    return APPROVED_EXACT_PATCH.get(path) == digest
+
 
 def git(*args):
     return subprocess.check_output(["git", *args], cwd=ROOT)
@@ -128,6 +140,10 @@ def compare(current, prior, label):
         if count > allowed:
             errors.append(f"DEBT-01 {label}: {path}: {symbol} {allowed} -> {count}")
     for path, data in sorted(patches.items()):
+        if path in APPROVED_EXACT_PATCH:
+            if not exact_patch_allowed(path, data):
+                errors.append(f"PATCH-02 {label}: unapproved exact patch bytes: {path}")
+            continue
         if path not in old_patches or old_patches[path] != data:
             errors.append(f"PATCH-02 {label}: new/restored/modified upstream patch: {path}")
     return errors
@@ -151,6 +167,7 @@ def self_test():
     assert compare(inspect_files({detail_path: approved_edge + b"\nnav.interactivePopGestureRecognizer"}), clean, "native delegate remains forbidden")
     assert compare(inspect_files({"ChartAssets/Vela/bridge.js": b"window.qihuiNativeSwipe = true"}), base, "web arbitration")
     assert compare(inspect_files({"scripts/patch-vela-new.py": b"x"}), base, "new patch")
+    assert compare(inspect_files({"scripts/patch-vela-touch-series-anchor.py": b"tampered"}), base, "unapproved patch bytes")
     assert compare(inspect_files({"scripts/patch-vela-adaptive-axis.py": b"modified"}), base, "changed patch")
     assert not compare(inspect_files({"Tests/Foo.swift": b"CalendarEdgeReturn",
                                       "docs/example.md": b"CalendarEdgeReturn"}), clean, "test/doc")

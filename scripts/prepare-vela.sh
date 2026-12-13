@@ -10,8 +10,8 @@ fetch_package() {
   tar -xzf "$tmp/$tarball" --strip-components=1 -C "$dest"
 }
 # Build the exact reviewed Vela version from its locked upstream source.
-# Preserve existing Qihui appearance changes only.
-# Pinch and history anchoring use upstream 0.11.2 without Qihui fixes.
+# Preserve existing appearance changes and the owner-approved temporary native pinch anchor correction.
+# Remove the correction once upstream carries it; locked upstream 0.11.2.
 VELA_COMMIT=3f2e31d42d96a87a064eacecf33cca4c881669ad
 mkdir -p "$tmp/vela"
 git -C "$tmp/vela" init -q
@@ -20,11 +20,13 @@ git -C "$tmp/vela" checkout --detach -q FETCH_HEAD
 test "$(git -C "$tmp/vela" rev-parse HEAD)" = "$VELA_COMMIT"
 python3 scripts/patch-vela-directional-candles.py "$tmp/vela"
 python3 scripts/patch-vela-adaptive-axis.py "$tmp/vela"
+python3 scripts/patch-vela-touch-series-anchor.py "$tmp/vela"
+cp Experiments/VelaPinchFix/native-touch-prepend.test.ts "$tmp/vela/test/qihui-touch-prepend.test.ts"
 git -C "$tmp/vela" diff --check
 (
   cd "$tmp/vela"
   npm ci --ignore-scripts --no-audit --no-fund
-  npm run test -- test/native-barcolor-candles.test.ts test/input-touch.test.ts test/native-history-load.test.ts
+  npm run test -- test/native-barcolor-candles.test.ts test/input-touch.test.ts test/native-history-load.test.ts test/qihui-touch-prepend.test.ts test/native-prepend-anchor.test.ts test/native-hold-view.test.ts test/native-depth-change.test.ts test/native-clamp-viewport.test.ts
   npm run build
 )
 fetch_package '@luxalgo/vela-pinets@0.3.5' "$tmp/addon"
@@ -34,7 +36,7 @@ cp "$tmp/vela/dist/vela.global.min.js" "$dest/"
 cp "$tmp/addon/dist/vela-pinets.global.min.js" "$dest/"
 cp "$tmp/vela/LICENSE" "$dest/licenses/Vela.txt"
 cp "$tmp/vela/NOTICE" "$dest/licenses/Vela-NOTICE.txt"
-printf '%s\n' "Vela source commit $VELA_COMMIT (v0.11.2)" 'Modified by Qihui: directional candle body visibility in Canvas2D/WebGL2 and measured compact price-axis gutter with right-aligned ticks and chips; unchanged market data.' 'Source and license: https://github.com/LuxAlgo/Vela' 'Patches: scripts/patch-vela-directional-candles.py, scripts/patch-vela-adaptive-axis.py' > "$dest/licenses/Vela-Qihui-modifications.txt"
+printf '%s\n' "Vela source commit $VELA_COMMIT (v0.11.2)" 'Modified by Qihui: directional candle body visibility in Canvas2D/WebGL2 and measured compact price-axis gutter with right-aligned ticks and chips; native active pinch anchor tracks upstream same-series history index shift; unchanged market data.' 'Source and license: https://github.com/LuxAlgo/Vela' 'Patches: scripts/patch-vela-directional-candles.py, scripts/patch-vela-adaptive-axis.py, scripts/patch-vela-touch-series-anchor.py' > "$dest/licenses/Vela-Qihui-modifications.txt"
 cp "$tmp/addon/LICENSE" "$dest/licenses/Vela-PineTS-AGPL.txt"
 cp "$tmp/vela/package.json" "$dest/licenses/Vela-package.json"
 cp "$tmp/addon/package.json" "$dest/licenses/Vela-PineTS-package.json"
