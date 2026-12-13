@@ -34,7 +34,8 @@ assert "recoverAutomatically" not in view
 assert view.count("await session.recover(address: address)") == 1
 assert view.count("await connectDefault()") == 1
 assert "guard scenePhase == .active, !feedbackLayoutProbe, session.signedIn else { return }" in view
-assert "交易连接已断开，请手动重新登录。" in view
+assert "交易连接中断，正在重连。" in view
+assert "交易连接已断开，请手动重新登录。" not in view
 assert "signedIn && snapshotUsable && snapshot?.order_submission_enabled" in view
 for method, next_method in (("func confirm(_ draft:", "func submitOpen("),
                             ("func cancel(_ id:", "private let http:")):
@@ -62,6 +63,14 @@ assert stream.index("snapshotStreamRun = run") < stream.index("snapshot = nil; l
 assert "if snapshotStreamRun == run && generation == current {" in stream
 assert "guard snapshotStreamRun == run, generation == current else" in stream
 assert "guard !Task.isCancelled, generation == current, snapshotStreamRun == run else" in stream
+snapshot_follow = stream.split("private func followOrderFeedback(",1)[0]
+failure = snapshot_follow.split("} catch {",1)[1]
+assert "if let failure = error as? CloudTradeError, failure.isSessionExpiry {" in failure
+assert failure.count("expireSession(") == 1
+transient = failure.split("expireSession(failure)",1)[1].split("return\n                }",1)[1]
+assert "snapshot = nil; latencyMS = nil" in transient
+assert "retry.failureDelay()" in transient
+assert "expireSession(" not in transient and "login(" not in transient and "request(" not in transient
 assert "guard draft.can_confirm, canTrade" in confirm
 assert "guard signedIn, snapshotUsable" in cancel and "$0.id == id && $0.potentiallyOpen" in cancel
 step = view.split("private func stepPrice(",1)[1].split("private func choose(",1)[0]

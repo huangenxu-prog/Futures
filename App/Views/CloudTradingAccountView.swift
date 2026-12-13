@@ -504,9 +504,11 @@ private final class CloudTradeSession: ObservableObject {
                     expireSession(failure)
                     return
                 }
-                expireSession()
-                self.error = "交易连接已断开，请手动重新登录。"
-                return
+                // Losing the read stream is not proof that the broker session ended.
+                // Retain the existing authorization and reconnect only the SSE stream.
+                snapshot = nil; latencyMS = nil
+                self.error = "交易连接中断，正在重连。"
+                do { try await Task.sleep(for: .seconds(retry.failureDelay())) } catch { return }
             }
         }
     }

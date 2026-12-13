@@ -1,7 +1,7 @@
 name: Trade client compile-only
 on:
   push:
-    branches: [rebuild/pinets-pilot, rebuild/ipad-adaptive]
+    branches: [rebuild/pinets-pilot, rebuild/ipad-adaptive, rebuild/native-chart-dual]
     paths:
       - 'App/Views/CloudTradingAccountView.swift'
       - 'App/Models/MarketDataService.swift'
@@ -25,7 +25,7 @@ on:
   workflow_dispatch:
 jobs:
   simulator-compile:
-    if: github.ref == 'refs/heads/rebuild/pinets-pilot' || github.ref == 'refs/heads/rebuild/ipad-adaptive'
+    if: github.ref == 'refs/heads/rebuild/pinets-pilot' || github.ref == 'refs/heads/rebuild/ipad-adaptive' || github.ref == 'refs/heads/rebuild/native-chart-dual'
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
