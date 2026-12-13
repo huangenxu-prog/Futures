@@ -1181,3 +1181,11 @@ App 版本号 / 内部构建号：
 - 用户要求继续并说明剩余问题；唯一分支 rebuild/ipad-adaptive；审计运行源码基准及回滚点 9b339e0fe525198a1d8410633da0e382dfbefcc1（本轮无运行源码改动，不冒充业务提交）。新增 docs/REMAINING_WORK_2026-12-13.md，按交付优先级登记7类事项、实际源码及结案条件，避免把已采用成熟组件的必要衔接当作自研引擎。保留原架构政策和用户决定，未改检查器或工作流。
 - 第106节网关49080786953 job150975112353 实际 2026-12-13T07:16:22.8245194Z 181 passed, 1 warning in 63.47s (0:01:03)；架构49080787005通过。第96节四布局49077931711已核实 iPad job150966136319成功，iPhone job150966136672失败；实际日志原生对照hiddenRoot=false/true均returned=false/parent=false，应用推入页物理返回失败，不能宣称真机失败或豁免。A01–A06仍按用户决定暂缓。第104节独立交易28项及第96节Vela双浏览器通过，不代表完整最终验收。
 - 核查DirectChartFeed已用Combine，SSELineBuffer已用LaunchDarkly原生解析器及JSONDecoder，close_capacity仍被快照展示实际调用，非取消的下单门槛；不盲删。期货官方保证金已接管，期权SELL及只读银行能力诊断仍有私有依赖，真实免费账户/延迟待验；历史5000/客户端10000、缓存128/32与TTL、订阅生命周期、SSE及全仓授权仍有待办。没有实测性能量化、未修改界面/十字线、未构建IPA、未部署、未真实交易。
+
+## 108. 2026-12-13 用户授权恢复原生交互整改，独立UIKit对照
+
+- 用户明确：“原生交互验收失败，现在可以修复了”。A01–A06不再暂缓；唯一分支 rebuild/ipad-adaptive；诊断源码 8a2fccb519adbe3efcb12910cf536758e2f5eb3d，UTC 2026-12-13T07:21:58Z；回滚点 f96961daa168779588612c2ff4cd0fcb3ed91bc6。保留AGENTS原生职责/禁止恢复手势/不改检查器工作流与不构建IPA约束。
+- 复查实际四布局49077931711：iPad成功，iPhone job150966136672 Xcode26.6/iOS Simulator26.5 iPhone17 Pro失败，SwiftUI纯原生对照hiddenRoot=false/true均失败，应用交易设置边缘返回失败。现有原生NavigationStack/Form对照无期汇手势、Vela或交易逻辑，不能认定故障仅由期汇导致；也不能认定模拟器是唯一原因。Apple NavigationStack原生返回与UINavigationController原生前缘返回接口文档：https://developer.apple.com/documentation/swiftui/navigationstack ；https://developer.apple.com/documentation/uikit/uinavigationcontroller/interactivepopgesturerecognizer 。不得通过修改系统手势代理或重新安装边缘识别器修复。
+- 旧详情job150940667567实际日志：scale=0.5时420分钟范围不变；前次触点trace两指CANVAS，后次单指SPAN（仅已收到的事件，未证明根因）。49077128610 最新旧详情仍运行中。不能据此修改Vela输入、OHLC或缩放算法；入口、排序、分页、日历的实际失败仍分别验收。
+- App/DetailPagerFixture.swift仅DEBUG新增独立UINavigationController、UIViewController、UIButton原生push的对照，无手势识别器/代理/导航栏隐藏、无市场交易，无生产路由。通过现有native control启动参数选择；只记录viewDidAppear的栈深度。Tests/DetailPagerUITests/AdaptiveLayoutUITests.swift新增testUIKitNativeNavigationControl，沿用原真实物理边缘拖动起止、时长、速度及严格返回断言；失败只采集截图/原生按钮诊断，不以按钮成功替代手势成功。原有SwiftUI及实际App测试完全保留。更新唯一DEBUG文件的实际Git blob 11baeb29450de5c83840635a1e1e2b65b11ce42e与授权原因；没有改检查器、工作流或原生业务逻辑。新增对照待Xcode/模拟器CI，不宣称已经修复故障。
+- 最新底层基准第106节网关181项/架构通过，第104节独立交易28项，第96节Vela双浏览器通过；其余剩余事项见第107节。当前优先定位A01–A06实际失败并最小修复。不修改认可界面/十字线，不构建IPA、不部署、不真实交易。
