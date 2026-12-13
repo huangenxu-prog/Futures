@@ -145,8 +145,11 @@ class Catalog:
         if row is None:
             self.quotes.pop(symbol,None)
         else:
-            if not previous or row["time"] >= previous["time"]:
-                self.quotes[symbol] = row
+            # [SDK原生] TqSdk 3.10.6 get_quote returns the current quote;
+            # the single producer publishes in ASGI-loop arrival order.
+            # https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/api.py#L422-L429
+            # Do not let a local timestamp comparison override SDK data.
+            self.quotes[symbol] = row
 
         if self.quotes.get(symbol)!=previous:
             self.notify_exact(symbol)

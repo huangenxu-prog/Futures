@@ -754,6 +754,15 @@ def test_catalog_and_exact_quote_http(tmp_path):
         assert client.get(url,headers=HEADERS).json()==dict(meta,**row,quoteAvailable=True) | {"code":"CZCE.MA2701"}
         assert client.get("/v1/quote?symbol=CZCE.MA705",headers=HEADERS).status_code==503
         assert client.get("/v1/contracts?product=CZCE.MA",headers=HEADERS).json()[0]["last"]==2500.
+        # A current SDK snapshot can carry an earlier quote timestamp. Do
+        # not substitute the previous price; preserve delivery identity.
+        current=dict(row,time="2026-11-30 09:59:59",last=2499.)
+        client.portal.call(catalog.quote,KEY[0],current)
+        assert client.get(url,headers=HEADERS).json()==dict(meta,**current,quoteAvailable=True) | {"code":"CZCE.MA2701"}
+        assert client.get("/v1/contracts?product=CZCE.MA",headers=HEADERS).json()[0]["last"]==2499.
+        client.portal.call(catalog.quote,KEY[0],dict(current,month="2705",last=9999.))
+        client.portal.call(catalog.quote,KEY[0],dict(current,code="CZCE.MA705",last=9999.))
+        assert client.get(url,headers=HEADERS).json()["last"]==2499.
         client.portal.call(catalog.reset_quotes)
         assert client.get(url,headers=HEADERS).json()==dict(meta,code="CZCE.MA2701",quoteAvailable=False)
 
