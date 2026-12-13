@@ -1,5 +1,9 @@
 # 期汇当前唯一开发基准与全局审计
 
+## 2026-12-13 CandleKit 原生窗口及复杂 Pine 输出（本分支当前）
+
+仅 rebuild/native-chart-dual；上一轮49113017924三项测试通过。源码f421dd6f1ab4d35e71bde0fa94d09dd42ef8288c；新增最小权威窗口衔接、官方原生缓存身份、真实BRT复杂输出坐标及样式转换，CI49113529588/49113657382运行中。未接入正式App、未完成绘制或设置切换，不改服务器、Vela及交易，不构建IPA。详见第136节。
+
 ## 2026-12-13 Vela + CandleKit 独立验证（本分支当前）
 
 仅 rebuild/native-chart-dual 试验，基准72698ce5e49a4874f7d1ba640730b863668372cf；不修改 main/test/rebuild/ipad-adaptive，不增加分支。用户授权双引擎、默认 Vela、共用 Pine 指标、最短行情链路、原生能力优先，禁止恢复 TradingChart。独立试验源码8fcfc1e199d4ba6a450e14557831300be60e5552，CI待验；尚未接入正式App、未新增设置、未完成BRT复杂绘制。详见第135节。
