@@ -52,6 +52,33 @@ final class NativeBridgeTests: XCTestCase {
         XCTAssertNotNil(roc.plot("roc"))
     }
 
+    func testOfficialIndicatorCacheSeparatesFormulasAndAsyncResults() throws {
+        func frame(_ value: Double) throws -> PinePlotFrame {
+            let json = """
+            {"entries":[{"id":"line","payload":{"title":"Value","options":{"style":"style_line"},"data":[{"time":1700000000000,"value":\(value)}]}}]}
+            """
+            return try JSONDecoder().decode(PinePlotFrame.self, from: Data(json.utf8))
+        }
+        let a = FormulaDefinition(name: "Formula A")
+        let b = FormulaDefinition(name: "Formula B")
+        let one = CandleKitPinePlotAdapter(formula: a, frame: try frame(3200))
+        let two = CandleKitPinePlotAdapter(formula: b, frame: try frame(3300))
+        let updated = CandleKitPinePlotAdapter(formula: a, frame: try frame(3250))
+        let candles = [Candle(time: Date(timeIntervalSince1970: 1700000000),
+                              open: 3200, high: 3300, low: 3190, close: 3200)]
+        var cache = IndicatorCache()
+        let first = cache.results(for: [one, two], candles: candles)
+        XCTAssertEqual(first[0].plot("line")?.values, [3200])
+        XCTAssertEqual(first[1].plot("line")?.values, [3300])
+        XCTAssertEqual(cache.computations, 2)
+        _ = cache.results(for: [one, two], candles: candles)
+        XCTAssertEqual(cache.computations, 2)
+        let second = cache.results(for: [updated, two], candles: candles)
+        XCTAssertEqual(second[0].plot("line")?.values, [3250])
+        XCTAssertEqual(second[1].plot("line")?.values, [3300])
+        XCTAssertEqual(cache.computations, 3)
+    }
+
     func testActualPineRuntimeAndBRTOutputInventory() async throws {
         let env = ProcessInfo.processInfo.environment
         let assetPath = try XCTUnwrap(env["QIHUI_PINE_ASSETS"])
