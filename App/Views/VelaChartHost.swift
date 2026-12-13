@@ -146,15 +146,14 @@ struct VelaChartHost: View {
             sourceKey=nil
             return
         }
-        // Vela owns history and its live window. Native retains only the SDK
-        // transport baseline (replay retains its existing offline behavior).
-        let next=isReplay ? KLineWindow.update(window,incoming:incoming,limit:ChartHistoryBudget.interactiveLimit) : incoming
-        if isReplay && next == window {return}
+        // Vela owns history and its live window. Both live and deterministic
+        // replay deliver complete authoritative transport snapshots.
+        if isReplay && incoming == window {return}
         // The revision changes only on an authoritative full source frame.
         // This also protects a coalesced WebKit update from skipping a correction.
         sourceRevision=UUID()
         sourceKey=feedKey
-        window=next
+        window=incoming
     }
     @MainActor private func acceptTail(_ incoming:[MarketBar]) {
         // Only the authoritative same-timestamp delta path calls this.

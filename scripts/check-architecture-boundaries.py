@@ -44,6 +44,9 @@ RETIRED_PATHS = (
     "scripts/prepare-native-charts.sh", "scripts/prepare-klinechart.sh",
     "scripts/patch-vela-input-ownership.py", "scripts/patch-vela-pinch-history-anchor.py",
     "App/Models/PineIndicatorScheduler.swift", "App/Models/IntradaySession.swift",
+    "App/Views/MarketHomeView.swift", "App/Views/FavoriteNameTouch.swift",
+    "App/Views/WatchlistView.swift", "App/Views/InstrumentRow.swift",
+    "App/Views/StrategyCenterView.swift",
 )
 PATCH_RE = re.compile(r"^scripts/patch-(?:vela|pinets)(?:[-_.]|$)", re.I)
 APPROVED_PATCHES = {

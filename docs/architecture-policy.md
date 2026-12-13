@@ -24,14 +24,12 @@
 ## 已有技术债（仅登记，不授权扩展）
 | 范围 | 当前代码对象 | 处理方向 |
 |---|---|---|
-| 残留 K 线窗口处理 | KlineStreamWindow、KLineWindow | 复核调用，删除无用路径 |
 | 回测默认指标 | AdditionalMovingAverage.nativeValues、defaultSignals、auditedSignals、causalCheckpoints | 统一 PineTS；保留必要的验证语义 |
 | 图表应用层 | installHistoryPaging、installImmersiveDrawingPolicy、paneContact、restorePaneWeights | 核对官方事件、历史及绘图接口；最小衔接 |
 | 图表外观上游修改 | 两个现有 directional-candles / adaptive-axis 补丁 | 暂时锁定，不能新增、修改或恢复已删除补丁；用户认可视觉不变 |
 | 行情中间层 | ValidatedSerialWindow、ArchiveWriter、RecoveryBackoff、WakeQueue、main_warm_batch、VerifiedWindows、SerialHistory、ColdHistory | 复核真实用途，优先 TqSdk、SQLite |
 | SSE | SSEConnectionRouter、SSEFrameDecoder、TradeReconnectBackoff | 核查完整 EventSource 兼容性 |
 | 实盘交易 | OrderIntentLedger、ORDER_LEDGER、close_capacity、MarginPreview、_send_pack、funding_projection、futuresFundingPreview、optionFundingPreview、outside_scheduled_session、TradeFeedbackTracker | 使用 SDK 公共接口，核验实际语义后由用户决定；不擅改生产 |
-| 历史逐笔盈亏及旧首页 | ClosedProfitTracker、close_profit_points、FavoriteNameTouch | 复核正式入口，移除无用实现 |
 
 债务清单来自当前仓库审查，部分只有条件使用或未发现正式调用。生产服务器实际部署尚未核验。存在某项代码不代表该项已确认故障。
 
@@ -51,3 +49,5 @@
 - A02（2026-12-13，明确同意彻底删除）：移除未发现正式调用的 CompletedKlineCache 及专用测试；保留其余协议校验、窗口逻辑、Vela 数据层和服务端历史归档。架构 CI 禁止该已登记符号恢复。
 
 - A03（2026-12-13，用户明确同意）：删除未发现正式调用的 KlineCorrectionPolicy；保留 TqSdk 原生变化通知和 Vela 数据更新，保留正在使用的协议身份校验及其他待逐项决定的窗口逻辑。架构 CI 禁止恢复已登记的自研修正策略。
+
+- A04–A07（2026-12-13，用户明确授权批量删除无调用或可直接接管的实现）：删除 KlineStreamWindow、仅复盘路径的 KLineWindow / ChartHistoryBudget 与未调用请求常量；复盘保留完整快照输入，Vela 负责数据窗口。删除旧首页、自选触摸控制、旧自选页、旧行组件、未调用的 StrategyCenterView 包装；保留 Favorites 模型原有语义、正式 LightMarketView 与回测页。删除未启用的逐笔平仓盈亏估算 ClosedProfitTracker / close_profit_points 及其废弃数据库创建、读写代码，不删除服务器历史数据库，不改正式委托账本或官方账户盈亏。保留现行协议校验及有效回归测试。
