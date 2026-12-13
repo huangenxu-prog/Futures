@@ -1254,7 +1254,11 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
         if intraday and period != 60:
             raise HTTPException(400, "intraday requires period 60")
         key = key_for(symbol, period)
-        await until_disconnect(request,require_live(key,count))
+        # Match the warm HTTP path: a ready snapshot needs no startup waiter.
+        # Cold requests retain disconnect cancellation; native SSE owns the
+        # connection lifecycle after startup, including for warm requests.
+        if key not in store.rows:
+            await until_disconnect(request,require_live(key,count))
         if intraday:
             average_requests.put(key)
         return key
