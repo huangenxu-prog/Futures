@@ -788,3 +788,21 @@ App 版本号 / 内部构建号：
 - `9b694cb8354ae7680236c2e5eb3b136a8a448758`：Trade client compile-only [49068166217](https://github.com/huangenxu-prog/Futures/actions/runs/49068166217) queued；Architecture boundaries [49068166168](https://github.com/huangenxu-prog/Futures/actions/runs/49068166168) completed / success；Four layout modes acceptance [49068166182](https://github.com/huangenxu-prog/Futures/actions/runs/49068166182) in_progress
 
 文档与哈希匹配不代表编译、布局或设备验收通过；保留所有验收门槛。
+
+## 73. 2026-12-13 期权希腊值额外数量限制及无效历史参数清理
+
+- 用户要求继续认真优化、删除无效代码。遵循免费 SDK、小Q有依据策略保留、无依据限制删除。唯一分支 `rebuild/ipad-adaptive`；回滚点 `5b0af349a8d43f2cce7604f3ad8b7ca43fe5b236`；业务源码 `59b364c1993ac03975ccfaa6121a7e52e60163b8`、`35d8d337df479595c4ee15770f633ba7d078d3f8`，后者提交时间 2026-12-13T04:48:50Z UTC（北京时间 UTC+8）。
+- 核查锁定 TqSdk 3.10.6 [api.py query_option_greeks](https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/api.py#L3612) 和 [TqOptionGreeksDataFrame](https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/objs_not_entity.py#L559)：接受非空列表，校验参数长度、期权类型，调用官方 get_quote_list 并计算；未见512上限。docs/ops/option-greeks-integration.md 记录用户批准五列、按需加载、隔离子进程及与龙虎榜共享锁，未给512限制依据。不能据此保证实际免费账户支持任意数量或没有上游资源限制。
+- server/rebuild/option_greeks.py 删除本地512合约硬拒绝；保留按已验证期权链构造的代码列表、去重、真实 SDK 计算、模型单位、隔离子进程、共享锁、现有超时和缓存。test_option_greeks.py 添加513个不同合约加一个重复项的离线测试，断言完整传给加载器、仅调用一次、结果覆盖全部513个。该测试不是实际免费账户报价或计算性能实测。
+- server/rebuild/options.py 删除仅原样 raise 的 asyncio.CancelledError 捕获；Python CancelledError 属 BaseException，不会被 except Exception 拦截，保留故障通知和取消语义。
+- server/rebuild/serial_history.py：VerifiedWindows.read 的 fresh 参数在函数体内完全未读取，删除参数及唯一传递点；初次读与 SDK 加载后的再次读保留。test_serial_history.py 将重复 fresh 参数调用改为加载前后边界验证；原并发测试通过 native load release 门控，两次初始 read 完成前绝无加载后读取，直接计数代替无效参数识别，仍验证两个读者、一次 native load、边界错误。不改 SQLite schema、归档、交割身份及历史数据内容。
+- 有意暂保留 Greeks pending=2、Ranking pending=4 的排队控制及共享锁：原文档记录 bounded queue/隔离会话，具体2/4的依据尚未核实，不能把 SDK 无数量上限自动等同于并发无限制。后续专项复核，不能认定已优化完成。也不删除期权模型输入验证、旧 read_archive 包装（全仓引用未穷尽）或专属历史身份约束。
+- 第72节源码 50cc5d04 架构 49068138705、网关 49068138650 均核实 completed/success。未改客户端或界面，未修改验收规则，未生成 IPA、未部署、未真实交易。
+
+### 实际 CI
+
+- `59b364c1993ac03975ccfaa6121a7e52e60163b8`：Gateway Streaming Tests [49068450379](https://github.com/huangenxu-prog/Futures/actions/runs/49068450379) in_progress；Architecture boundaries [49068450344](https://github.com/huangenxu-prog/Futures/actions/runs/49068450344) completed / success
+- `35d8d337df479595c4ee15770f633ba7d078d3f8`：Gateway Streaming Tests [49068479610](https://github.com/huangenxu-prog/Futures/actions/runs/49068479610) in_progress；Architecture boundaries [49068479616](https://github.com/huangenxu-prog/Futures/actions/runs/49068479616) completed / success
+- `9b694cb8354ae7680236c2e5eb3b136a8a448758`：Trade client compile-only [49068166217](https://github.com/huangenxu-prog/Futures/actions/runs/49068166217) queued；Architecture boundaries [49068166168](https://github.com/huangenxu-prog/Futures/actions/runs/49068166168) completed / success；Four layout modes acceptance [49068166182](https://github.com/huangenxu-prog/Futures/actions/runs/49068166182) in_progress
+
+仍需继续剩余快照/SSE/交易试算/授权审计、小Q证据及真机验证。不以源码清理或单项离线测试冒称全仓优化完成。
