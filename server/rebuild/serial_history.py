@@ -183,6 +183,20 @@ class VerifiedWindows:
                 status = "rolling_window_limit"
             return [json.loads(row[0]) for row in reversed(rows)],status
 
+    def extension_depth(self,key,before,count,requested):
+        """Exact oldest boundary of a verified full, shallower SDK window."""
+        if not self.path.exists():
+            return None
+        with closing(sqlite3.connect(self.path,timeout=2)) as conn:
+            conn.execute("PRAGMA query_only=ON")
+            row=conn.execute("SELECT requested FROM serial_windows WHERE identity=? AND period=? "
+                             "AND oldest=? AND observed_end=0 AND requested<?",
+                             (*key,before,requested)).fetchone()
+        # A non-exhausted SDK snapshot contained its full requested depth.
+        # Include that window (forming candle included) and the next page.
+        # This is a first-load hint only: the market may have advanced.
+        return min(requested,row[0]+count) if row is not None else None
+
 class SerialHistory:
     def __init__(self, credentials, archive_path, convert):
         self.credentials=Path(credentials)
@@ -250,6 +264,13 @@ class SerialHistory:
         found=await asyncio.to_thread(self.cache.read,key,before,count,requested)
         if found is not None:
             return found
+        if initial_depth is None:
+            # [项目设计] Continue a verified shallow SDK window from its exact
+            # oldest boundary rather than immediately expanding to full depth.
+            # The original full-depth fallback remains authoritative.
+            extension=await asyncio.to_thread(self.cache.extension_depth,key,before,count,requested)
+            if extension is not None:
+                target=extension
         # Different identities may run concurrently, each with its own SDK
         # owner thread. Same identity shares its load; a deeper request may
         # need a second load after the earlier one completes.

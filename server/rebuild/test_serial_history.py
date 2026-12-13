@@ -429,11 +429,17 @@ def test_history_uses_actual_live_boundary_then_expands_if_needed(tmp_path, monk
         older = get(client, 300, times[index-300], count=300, depth=depth)
         assert older.status_code == 200, older.text
         assert [b["time"] for b in older.json()["bars"]] == times[index-600:index-300]
-        assert [c for c in calls if len(c) == 3] == [
-            (SYMBOL, 300, 1500), (SYMBOL, 300, full_depth)]
+        # With an exact verified shallow-cache boundary, the next SDK load
+        # adds only the requested page. A lagged first load already fetched
+        # the full window, so this second page needs no additional session.
+        expected = [(SYMBOL, 300, 1500), (SYMBOL, 300, full_depth if lag else 1800)]
+        assert [c for c in calls if len(c) == 3] == expected
         end = get(client, 300, times[-full_depth], count=300, depth=depth)
         assert end.json()["bars"] == []
         assert end.json()["history_status"] == "rolling_window_limit"
+        if not lag:
+            expected.append((SYMBOL,300,full_depth))
+        assert [c for c in calls if len(c) == 3] == expected
 
 
 @pytest.mark.parametrize("observed_end,requested,expected_status", [
@@ -465,3 +471,42 @@ def test_verified_window_only_decodes_rows_used_in_response(tmp_path,monkeypatch
     decoded.clear()
     assert cache.read(key,301,300,requested)==(bars[:300],"page")
     assert decoded==bars[:300]
+
+
+def test_history_extension_hint_requires_exact_shallow_full_window(tmp_path):
+    cache=VerifiedWindows(tmp_path/"window.db")
+    key=IDENTITY,900
+    assert cache.extension_depth(key,1,300,10000) is None
+    cache.initialize()
+    assert cache.extension_depth(key,1,300,10000) is None
+    bars=[dict(time=i) for i in range(100,1600)]
+    cache.save(key,bars,1500,False)
+    assert cache.extension_depth(key,100,300,10000)==1800
+    assert cache.extension_depth(key,100,300,1600)==1600
+    assert cache.extension_depth(key,100,300,1500) is None
+    assert cache.extension_depth(key,99,300,10000) is None
+    assert cache.extension_depth(key,101,300,10000) is None
+    assert cache.extension_depth((IDENTITY,300),100,300,10000) is None
+    cache.save(key,bars,5000,True)
+    assert cache.extension_depth(key,100,300,10000) is None
+
+def test_history_extension_reloads_full_window_when_sdk_advances(tmp_path,monkeypatch):
+    serial,times=tape(300,10000)
+    cfg=config(tmp_path,[300])
+    frames={300:serial.iloc[:-50]}
+    calls=mock_sdk(monkeypatch,frames)
+    app=create_app(cfg,start_feed=False)
+    with TestClient(app) as client:
+        setup_client(app,client,frames)
+        boundary=len(times)-50-1200
+        first=get(client,300,times[boundary],depth=10000)
+        assert first.status_code==200,first.text
+        assert [b["time"] for b in first.json()["bars"]]==times[boundary-300:boundary]
+        frames[300]=serial
+        second=get(client,300,times[boundary-300],depth=10000)
+        assert second.status_code==200,second.text
+        assert [b["time"] for b in second.json()["bars"]]==times[boundary-600:boundary-300]
+        assert second.json()["history_status"]=="page"
+        assert [c for c in calls if len(c)==3]==[
+            (SYMBOL,300,1500),(SYMBOL,300,1800),(SYMBOL,300,10000)]
+        assert calls.count(("open",))==calls.count(("close",))==3
