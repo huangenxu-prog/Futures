@@ -114,7 +114,18 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertEqual(viewport.frame.maxY, app.frame.maxY, accuracy: 4)
         // DEBUG-only viewport text is the only intentional space below the surface.
         XCTAssertGreaterThanOrEqual(chart.frame.maxY, app.frame.maxY - 16)
+        let initial = chart.frame
+        let range = app.staticTexts["vela.viewport"]
+        let ready = NSPredicate { _, _ in
+            guard range.exists else { return false }
+            let parts = range.label.split(separator: ",").compactMap { Double($0) }
+            return parts.count == 2 && parts[1] > parts[0]
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 15), .completed)
         let before = chart.frame
+        // The first real range must not move the diagnostic-only footer or plot.
+        XCTAssertEqual(before.maxY, initial.maxY, accuracy: 2)
+        XCTAssertEqual(before.height, initial.height, accuracy: 2)
         let toggle = app.buttons["detail.action.toggle"]
         XCTAssertTrue(toggle.isHittable)
         toggle.tap()
