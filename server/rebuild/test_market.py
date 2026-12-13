@@ -1626,3 +1626,63 @@ def test_catalog_replace_preserves_delivery_readiness_and_stream_events():
         assert catalog.quote_events=={match:stable_event}
         assert rolled_stream.is_set()
     assert not catalog.stream_readers and not catalog.stream_events
+
+
+@pytest.mark.parametrize("kind",["ranking","greeks"])
+def test_auxiliary_http_disconnect_abandons_queued_sdk_query(tmp_path,monkeypatch,kind):
+    import httpx
+    from ranking import RankingService
+    from option_greeks import OptionGreeksService
+
+    async def exercise():
+        entered=asyncio.Event()
+        cancelled=asyncio.Event()
+        calls=[]
+        service_type=RankingService if kind=="ranking" else OptionGreeksService
+        original=service_type.get
+        def unexpected_load(*args):
+            calls.append(args)
+            raise AssertionError("Disconnected queued query entered SDK")
+        async def blocked(self,*args):
+            # Hold the existing shared auxiliary session lock, so the real
+            # service's native queue/cancellation path is exercised.
+            async with self.lock:
+                task=asyncio.create_task(original(self,*args))
+                try:
+                    async with asyncio.timeout(2):
+                        while not self.pending or not self.waiters:
+                            await asyncio.sleep(.001)
+                    entered.set()
+                    return await task
+                finally:
+                    if not task.done():
+                        task.cancel()
+                    await asyncio.gather(task,return_exceptions=True)
+                    assert not self.pending and not self.waiters and not self.running
+                    cancelled.set()
+        monkeypatch.setattr(service_type,"_load",unexpected_load)
+        monkeypatch.setattr(service_type,"get",blocked)
+        app=create_app(Config((KEY,),ACCESS,Path("unused"),tmp_path/"unused"),start_feed=False)
+        app.state.catalog.replace({}, {KEY[0]:{"month":"2701"}})
+        app.state.option_book.begin(KEY[0])
+        app.state.option_book.publish(KEY[0],[{"code":KEY[0]+"P2000","side":"PUT"}])
+        async def wrapped(scope,receive,send):
+            first=True
+            async def disconnect_after_queue():
+                nonlocal first
+                if first:
+                    first=False
+                    return await receive()
+                await entered.wait()
+                return {"type":"http.disconnect"}
+            await app(scope,disconnect_after_queue,send)
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=wrapped),
+                                         base_url="http://test",headers=HEADERS) as client:
+                path="/v1/ranking" if kind=="ranking" else "/v1/option-greeks"
+                params={"symbol":KEY[0],"kind":"LONG"} if kind=="ranking" else {"symbol":KEY[0],"side":"PUT"}
+                response=await asyncio.wait_for(client.get(path,params=params),5)
+                assert response.status_code==499 and response.json()["detail"]=="client_disconnected"
+                assert cancelled.is_set()
+                assert not calls
+    asyncio.run(exercise())

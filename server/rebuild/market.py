@@ -937,7 +937,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
         return canonical, month
 
     @app.get("/v1/ranking", dependencies=[Depends(authorize)])
-    async def contract_ranking(symbol: str, kind: str = "LONG", day: str | None = None):
+    async def contract_ranking(symbol: str, request: Request, kind: str = "LONG", day: str | None = None):
         try:
             canonical = normalize(symbol)
             selected = parse_day(day) if day is not None else None
@@ -956,10 +956,12 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
             raise HTTPException(503, "contract_unavailable")
         if symbol != canonical and symbol[-4:] != meta["month"]:
             raise HTTPException(400, "contract_delivery_changed")
-        try:
-            result = await asyncio.wait_for(ranking.get(canonical, kind, selected), timeout=40)
-        except Exception:
-            raise HTTPException(503, "ranking_unavailable")
+        async def query():
+            try:
+                return await asyncio.wait_for(ranking.get(canonical, kind, selected), timeout=40)
+            except Exception:
+                raise HTTPException(503, "ranking_unavailable")
+        result = await until_disconnect(request, query())
         return dict(result, symbol=symbol)
 
     @app.get("/v1/quote", dependencies=[Depends(authorize)])
@@ -1036,7 +1038,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
         return await until_disconnect(request,option_chain(symbol))
 
     @app.get("/v1/option-greeks", dependencies=[Depends(authorize)])
-    async def option_greeks(symbol: str, side: str):
+    async def option_greeks(symbol: str, side: str, request: Request):
         try:
             underlying = normalize(symbol)
         except ValueError:
@@ -1050,10 +1052,12 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
         if chain is None:
             raise HTTPException(503, "options_not_ready")
         codes = [row["code"] for row in chain if row["side"] == side]
-        try:
-            result = await asyncio.wait_for(greeks.get(underlying, side, codes), timeout=40)
-        except Exception:
-            raise HTTPException(503, "greeks_unavailable")
+        async def query():
+            try:
+                return await asyncio.wait_for(greeks.get(underlying, side, codes), timeout=40)
+            except Exception:
+                raise HTTPException(503, "greeks_unavailable")
+        result = await until_disconnect(request, query())
         return dict(result, symbol=symbol)
 
     @app.get("/v1/option-quote", dependencies=[Depends(authorize)])
