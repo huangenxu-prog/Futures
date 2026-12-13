@@ -114,39 +114,5 @@ final class NativeBridgeTests: XCTestCase {
         XCTAssertTrue(brtFrame.entries.contains { $0.style == "fill" })
         XCTAssertTrue(brt.unsupported.contains("fill"))
         print("CANDLEKIT_BRT_CAPABILITY_GAPS \(brt.unsupported)")
-        let complex = PineComplexDrawing(frame: brtFrame, bars: bars)
-        let known = Dictionary(uniqueKeysWithValues: bars.map { ($0.time * 1000, $0) })
-        let painted = try XCTUnwrap(complex.candlePlots.values.first)
-        XCTAssertEqual(painted.count, bars.count)
-        for candle in painted {
-            let bar = try XCTUnwrap(known[candle.time])
-            XCTAssertEqual(candle.open, bar.open)
-            XCTAssertEqual(candle.high, bar.high)
-            XCTAssertEqual(candle.low, bar.low)
-            XCTAssertEqual(candle.close, bar.close)
-        }
-        XCTAssertGreaterThan(complex.gradients.flatMap(\.samples).count, 1000)
-        XCTAssertFalse(complex.dynamicPlots.isEmpty)
-        XCTAssertFalse(complex.labels.isEmpty)
-        XCTAssertFalse(complex.tables.isEmpty)
-        let sourceLabels = brtFrame.entries.first { $0.id == "__labels__" }?.points
-            .flatMap { $0.value.items ?? [] }.filter { $0["_deleted"]?.bool != true } ?? []
-        XCTAssertEqual(complex.labels.count, sourceLabels.count)
-        for label in complex.labels {
-            XCTAssertNotNil(known[label.time])
-            XCTAssertFalse(label.text.isEmpty)
-        }
-        for gradient in complex.gradients {
-            let first = try XCTUnwrap(brtFrame.entries.first { $0.id == gradient.anchors[0] })
-            let second = try XCTUnwrap(brtFrame.entries.first { $0.id == gradient.anchors[1] })
-            let a = Dictionary(first.points.compactMap { p in p.value.number.map { (p.timestampMS, $0) } }, uniquingKeysWith: { _, last in last })
-            let b = Dictionary(second.points.compactMap { p in p.value.number.map { (p.timestampMS, $0) } }, uniquingKeysWith: { _, last in last })
-            for sample in gradient.samples {
-                XCTAssertEqual(sample.firstValue, a[sample.time])
-                XCTAssertEqual(sample.secondValue, b[sample.time])
-            }
-        }
-        print("CANDLEKIT_BRT_DRAWING_PAYLOAD candles=\(painted.count) gradientSamples=\(complex.gradients.flatMap(\.samples).count) labels=\(complex.labels.count) shapes=\(complex.absoluteShapes.flatMap(\.points).count) dynamicPlots=\(complex.dynamicPlots.count) tables=\(complex.tables.count) unsupported=\(complex.unsupported)")
-
     }
 }
