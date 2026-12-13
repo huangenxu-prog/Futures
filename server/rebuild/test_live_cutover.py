@@ -70,8 +70,10 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
                 self.order_change_checks+=1
                 assert self.order_change_checks==1, "one SDK order-change check per update"
                 return True
-            # Account/position-only short-circuit must not conceal a redundant
-            # order check when this fixture emits an order update.
+            # Match the official SDK list contract, without rechecking orders.
+            if isinstance(obj, list):
+                assert all(item is not orders for item in obj)
+                return any(item is q for item in obj)
             return obj is q
         def insert_order(self,**kw):
             assert threading.get_ident()==self.owner
@@ -444,6 +446,36 @@ def test_snapshot_rejects_malformed_trade_records_without_fabricating_totals():
     account.commission=True
     assert read()["account"]["commission"] is None
     assert client_v1.project_snapshot(read())["fill_total"]==1
+
+
+def test_pinned_sdk_batch_change_semantics():
+    from tqsdk import TqApi
+    account, positions, fills, quote = object(), object(), object(), object()
+    calls = []
+    diffs = []
+    changed = set()
+    def check(obj, *, diffs, key):
+        calls.append(obj)
+        assert key == []
+        return obj in changed
+    api = NS(_loop=NS(is_running=lambda: False), _sync_diffs=diffs,
+             _is_obj_changing=check)
+    batch = [account, positions, fills]
+    for active in (set(), {account}, {positions}, {fills}):
+        changed.clear()
+        changed.update(active)
+        calls.clear()
+        assert TqApi.is_changing(api, batch) == bool(active)
+        expected = batch if not active else batch[:batch.index(next(iter(active)))+1]
+        assert calls == expected
+    changed.clear()
+    changed.add(quote)
+    calls.clear()
+    assert TqApi.is_changing(api, [quote])
+    assert calls == [quote]
+    calls.clear()
+    assert not TqApi.is_changing(api, [])
+    assert calls == []
 
 
 def test_snapshot_reuses_invalid_and_valid_sdk_order_projection(monkeypatch):

@@ -588,8 +588,12 @@ class Session:
                     self.margin_preview.finish(api,None)
                     audit("margin_preview_disabled",error_type=type(exc).__name__)
                 phase = "build_snapshot"
+                # [SDK原生] TqSdk 3.10.6 is_changing accepts a list and
+                # short-circuits on the first changed object. Delegate batch
+                # change detection to the SDK, keeping order feedback separate.
+                # https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/api.py#L2293-L2304
                 snapshot_changed = data is None or (updated and (sdk_orders_changed or
-                    any(api.is_changing(obj) for obj in (account, positions, fills))))
+                    api.is_changing([account, positions, fills])))
                 if snapshot_changed:
                     data = snapshot(account, positions, orders, fills, cached_orders=cached_orders)
                     if data is not None:
@@ -599,7 +603,7 @@ class Session:
                         self.data = data
                         self.snapshot_monotonic = time.monotonic() if data is not None else None
                 if (snapshot_changed or before_margins != self.margin_preview.cache
-                        or (updated and any(api.is_changing(q) for q in self.quotes.values()))):
+                        or (updated and api.is_changing(list(self.quotes.values())))):
                     self.notify_updates()
                 if data is not None:
                     if not self.ready.is_set():
