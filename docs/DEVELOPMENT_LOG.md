@@ -1387,3 +1387,12 @@ App 版本号 / 内部构建号：
 - 新增 SDKNativeFeed（e1cd7081ebfcc5494d08a71e90daaee2df99f501）：复用现有 App/Models/DirectChartFeed.swift 原始Combine发布契约（CI直接复制当前源文件而非另写发布总线），独立一份官方图表所需显示数组，真实时间/OHLCV，权威完整快照覆盖重叠范围，同时间戳末根替换，官方历史前插，源key/订阅owner生命周期；无自研坐标/手势/指标算法/第二行情缓存，不增加数值限制。源换入时重置；异步历史源身份与排他边界验证。实际服务器链路未改；历史规模与长时间资源占用待验证。测试781b665e7939254b0dc1cd902dc06539e124520c覆盖真实发布类的尾根、滚动、修正、历史、源切换、旧订阅释放。
 - 新增隔离的原生iOS模拟器应用 CandleKitPilot（d183410b、5c6d812e、e80f7d96），官方 CandlestickChart、CandleChartState、EMA/MACD、红涨绿跌空心、原生drawings与drawingTool、onReachOldestCandle。UI测试读取官方visibleDateRange/visibleCandleCount，验证历史定位、末根、滚动、新根和前插保持位置，调用官方setVisibleCandleCount验证缩小。确定性合成测试行情，非真实天勤交易时段，也非真实捏合手势验收。未接入正式App界面或设置，未实现复杂BRT绘图，不修改官方CandleKit或生产架构门禁，不构建IPA。
 - 完整试验CI源码831329cb45093227b26ed2bd98c370932b8d79bd，Actions 49114934891 in_progress；最新测试尚未核验。中间提交可能因尚未更新CI复制列表失败，最终以完整提交为准。仅rebuild/native-chart-dual；回滚点15610a83619e76713adf23cc536965b9559298e1。main/test/rebuild/ipad-adaptive不变，不合并、不部署。
+
+## 139. 2026-12-13 双引擎共用指标配置与官方原生构造
+
+- 用户明确：SDK、Vela、CandleKit、PineTS由各上游负责专业能力，期汇负责翻译、接口及生命周期；只有确认上游缺陷、长期未解决并严重影响实际使用时才评估最小临时补丁，写明版本、原因、撤销条件。没有为本轮批准修改上游或绕过现有架构门禁。
+- 原生iOS试验49114934891 job151082943890：现有生产门禁、PineTS准备及DirectChartFeed/Core测试步骤通过；iOS模拟器编译与UI测试步骤仍in_progress。尚无真机或完整原生UI通过结论。
+- 新增 NativeStudySelection（25d76022）：直接读取现有 ChartDisplaySettings、MovingAverageConfiguration、IndicatorAppearance、ThemeAppearancePreferences 及现有主题颜色助手，使用官方 MovingAverageIndicator、MACDIndicator、BollingerBandsIndicator、RSIIndicator、ATRIndicator、ParabolicSARIndicator、ROCIndicator、ADXIndicator，按原有启用及工具栏配置筛选；不通过Vela运行时、不重写指标数学、不新增独立公式库、不改变用户公式UUID/源码/参数/启用状态。iOS试验页将原硬编码EMA/MACD替换为共用配置映射（8da97d48）；官方原生成交量与 VolumeProfileStyle（f0fb0578、4d8990da）映射VPVR桶数/宽度比例/价值区/POC。60%最大宽度是锁定上游自身约束，参见 Sources/CandleKit/VolumeProfileLayer.swift，不修改用户原有参数。
+- 明确差异：原生MA仅SMA/EMA/WMA；HMA/DEMA/TEMA/RMA无等价官方构造，ADX只支持单周期且无独立阈值/DI配色，MACD柱颜色依赖图表涨跌色，Pivot日历日与中国期货夜盘交易日需核实，VPVR无独立多空颜色；不将近似值当作完整兼容。原始自定义公式保留，但BRT复杂输出及真实绘制尚未接入正式图表。禁止因试验不支持而删除现有偏好。
+- 新增 NativeStudySelectionTests（02e72d1f、625cac49）：真实现有设置模型无损读取、参数对应、EMA20/50、MACD8/21/5、ROC9、VPVR32/45%/65%/关闭POC、LINE1/BRT UUID与原源码参数不变、不同ADX周期和HMA明确缺口。CI复制当前App模型原文件（25e010bb）而非另建偏好模型；完整试验源码625cac4919ea44cc8bd22b8dfc77c18f2e306c07，CI49115979917 queued，待结果。中间提交可能缺少复制依赖，不作为验收对象。
+- 仅rebuild/native-chart-dual，回滚点7b5be9f0bebf6be5439bcf41344bd3e1355c7bc7。不改生产App、默认Vela、服务器、交易及原架构门禁；无IPA构建。正式设置切换、用户自定义Pine实际绘制、完整iOS/真机行情验收待完成。
