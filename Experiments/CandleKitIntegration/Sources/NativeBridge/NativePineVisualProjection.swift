@@ -42,6 +42,24 @@ struct NativePineVisualProjection {
         let color: String?
     }
 
+    struct Label: Equatable {
+        let index: Int
+        let value: Double
+        let text: String
+        let style: String
+        let color: String?
+        let textColor: String?
+        let size: String?
+    }
+    struct Histogram {
+        let title: String
+        let points: [Point]
+        let baseline: Double
+        let width: Double
+    }
+
+    let labels: [Label]
+    let histograms: [Histogram]
     let frame: PinePlotFrame
     let lines: [Series]
     let gradients: [GradientSeries]
@@ -57,6 +75,8 @@ struct NativePineVisualProjection {
         var lines: [Series] = []
         var gradients: [GradientSeries] = []
         var markers: [AbsoluteMarker] = []
+        var labels: [Label] = []
+        var histograms: [Histogram] = []
         var unsupported = Set<String>()
         var unmatched = Set<Int64>()
         if indices.count != timestampsMS.count { unsupported.insert("duplicate candle times") }
@@ -71,9 +91,37 @@ struct NativePineVisualProjection {
         for entry in frame.entries {
             let points = entry.points
             if entry.isObjectCollection {
-                if points.contains(where: { !($0.value.items ?? []).isEmpty }) {
-                    unsupported.insert(entry.id)
-                }
+                // PineTS stores the current live objects on the last container
+                // sample. Do not replay deleted historical label snapshots.
+                let objects = points.last?.value.items ?? []
+                if entry.id == "__labels__" {
+                    for object in objects where object["_deleted"]?.bool != true {
+                        let xloc = object["xloc"]?.text?.lowercased() ?? "bar_index"
+                        let yloc = object["yloc"]?.text?.lowercased() ?? "price"
+                        guard yloc == "price" || yloc == "pr",
+                              let x = object["x"]?.number, let y = object["y"]?.number,
+                              let raw = Int64(exactly: x) else {
+                            unsupported.insert("label coordinates"); continue
+                        }
+                        let resolved: Int?
+                        if xloc == "bt" || xloc.contains("time") {
+                            resolved = indices[raw]
+                        } else if xloc == "bi" || xloc.contains("index") {
+                            resolved = Int(exactly: raw).flatMap { timestampsMS.indices.contains($0) ? $0 : nil }
+                        } else { resolved = nil }
+                        guard let i = resolved else {
+                            unsupported.insert("label outside current candle indices"); continue
+                        }
+                        let style = (object["style"]?.text ?? "").replacingOccurrences(of: "style_", with: "")
+                        guard style == "label_up" || style == "label_down" else {
+                            unsupported.insert("label style: " + style); continue
+                        }
+                        labels.append(Label(index: i, value: y,
+                            text: object["text"]?.text ?? "", style: style,
+                            color: object["color"]?.text, textColor: object["textcolor"]?.text,
+                            size: object["size"]?.text))
+                    }
+                } else if !objects.isEmpty { unsupported.insert(entry.id) }
                 continue
             }
             if let display = entry.options["display"]?.text,
@@ -113,6 +161,14 @@ struct NativePineVisualProjection {
                     previous = current
                 }
                 gradients.append(GradientSeries(id: entry.id, title: entry.title, strips: strips))
+            case "style_histogram", "style_columns":
+                let values = points.compactMap { p -> Point? in
+                    guard let value = p.value.number, let i = index(p) else { return nil }
+                    return Point(index: i, value: value, color: p.color ?? entry.options["color"]?.text)
+                }
+                histograms.append(Histogram(title: entry.title, points: values,
+                    baseline: entry.options["histbase"]?.number ?? 0,
+                    width: entry.options["linewidth"]?.number ?? 1))
             case "shape":
                 for p in points {
                     guard let value = p.value.number else { continue }
@@ -132,6 +188,8 @@ struct NativePineVisualProjection {
                 unsupported.insert(entry.style)
             }
         }
+        self.labels = labels
+        self.histograms = histograms
         self.lines = lines
         self.gradients = gradients
         self.markers = markers

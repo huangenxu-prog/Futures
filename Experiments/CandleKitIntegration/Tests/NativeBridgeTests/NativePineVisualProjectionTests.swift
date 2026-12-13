@@ -39,6 +39,31 @@ final class NativePineVisualProjectionTests: XCTestCase {
         XCTAssertTrue(projection.unsupported.isEmpty)
     }
 
+    func testLiveLabelsAndHistogramPreserveSignalPosition() throws {
+        let source = """
+        {"entries":[
+          {"id":"__labels__","payload":{"data":[
+            {"time":1000,"value":[{"x":0,"y":99,"style":"label_up","text":"stale"}]},
+            {"time":2000,"value":[
+              {"x":1,"y":21,"xloc":"bi","yloc":"price","style":"style_label_up","text":"买","color":"#FF0000","textcolor":"#FFFFFF"},
+              {"x":1000,"y":23,"xloc":"bt","yloc":"price","style":"label_down","text":"卖"},
+              {"x":0,"y":99,"style":"label_up","text":"deleted","_deleted":true}
+            ]}]}},
+          {"id":"hist","payload":{"title":"MACD","options":{"style":"style_histogram","histbase":0,"linewidth":2},"data":[
+            {"time":1000,"value":-2,"options":{"color":"#00FF00"}},
+            {"time":2000,"value":1,"options":{"color":"#FF0000"}}]}}
+        ]}
+        """
+        let frame = try JSONDecoder().decode(PinePlotFrame.self, from: Data(source.utf8))
+        let projection = NativePineVisualProjection(frame: frame, timestampsMS: [1000,2000])
+        XCTAssertEqual(projection.labels.map(\.text), ["买","卖"])
+        XCTAssertEqual(projection.labels.map(\.index), [1,0])
+        XCTAssertEqual(projection.labels.map(\.value), [21,23])
+        XCTAssertEqual(projection.histograms.first?.points.map(\.value), [-2,1])
+        XCTAssertEqual(projection.histograms.first?.points.map(\.color), ["#00FF00","#FF0000"])
+        XCTAssertTrue(projection.unsupported.isEmpty)
+    }
+
     func testRealBRTVisualProjectionUsesUnchangedPineOutput() async throws {
         let env = ProcessInfo.processInfo.environment
         let directory = try XCTUnwrap(env["QIHUI_PINE_ASSETS"])
