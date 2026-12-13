@@ -705,3 +705,35 @@ App 版本号 / 内部构建号：
 
 累计既有26项及第67节1项见第66、67节及 architecture-policy.md；本轮新增3项实际清理（16批次、48上限、详情主力时间覆盖），按该统计口径累计30项，不是完成率或已验收功能数量。客户端构建/测试可能排队；不将网关测试替代 Swift 编译或设备验收。本轮未构建 IPA、未部署、未进行真实交易；原版本号规则不变，未做性能量化。后续优先完成本轮 CI 与修复实际失败，然后处理 K线、SSE 生命周期、交易状态权限和历史兼容依赖；未完成范围继续保留记录。
 
+
+
+## 69. 2026-12-13 TqSdk 免费版能力重新核查与生产路径整改
+
+- 用户明确现有 SDK 为免费版，按既有最短成熟组件链路统一整改，不要求升级、其他账户或额外付费能力。授权分支 `rebuild/ipad-adaptive`；本轮开始/回滚点 `c2f42f3f95053d0f5e1b108396a668f4e894cc60`；实际源码提交 `14294655d3f48bd11d2d275685f1497ca020bef4` 及启动配置提交 `f1ac2fd934594b55594fb16b70b047506610f7e7`，后者提交时间 2026-12-13T04:17:22Z UTC（北京时间 UTC+8）。
+- 核查官方[3.10.6发布源码](https://github.com/shinnytech/tqsdk-python/tree/4ca1760a9d5908d4ff4e55606ed98ad27be829a1)、[api.py](https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/api.py)、[专业版权限](https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/doc/profession.rst)、[TqScenario 官方参考](https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/doc/ai_editor/skills/tqsdk-trading-and-data/references/scenario-and-margin.md)。
+
+| 能力 | 锁定版本核查 | 当前决定 |
+|---|---|---|
+| 行情、滚动 K 线 | get_quote/get_kline_serial，单序列最多10000根 | 保留 SDK，实际数据覆盖由账户及合约决定 |
+| 历史任意时间段数据 | get_kline_data_series/get_tick_data_series 有 tq_dl 权限检查；DataDownloader 专业版 | 取消生产专业历史配置，使用已有 SerialHistory 和真实归档 |
+| 交易状态 | get_trading_status 检查 tq_trading_status | 免费账户不作为可依赖能力；不增加调用、不把本地交易时段提示当作实时交易所状态 |
+| 账户/订单/持仓/成交 | get_account/get_order/get_position/get_trade 与 insert_order/cancel_order | 保留原始 SDK 真值，免费实盘限获支持期货公司，账户实际权限待核实 |
+| 龙虎榜 | query_symbol_ranking 接口未见直接付费权限判断 | 改用原行情账户；不承诺未经实际账户验证的服务权限 |
+| 保证金 | TqScenario 已存在且公开；仅期货、同步、BUY 方向率、查询失败可降级 Quote.margin，非真实柜台精确计算 | 更正第68节未找到公开接口的表述：存在公开试算，但不是现有非阻塞期货/期权预占用的等价替代；暂不替换、不绕权限 |
+| 期权希腊值 | query_option_greeks 现有调用 | 保留原有接口，账户和具体合约权限未实测 |
+| 回测、付费本地风控 | 回测已删除；add_risk_rule 有 tq_lc_rk 检查 | 不恢复、不增加本地风控引擎 |
+
+### 代码修改与边界
+
+- server/rebuild/market.py：Config.from_env 不再读取 QIHUI_REBUILD_HISTORY_AUTH_FILE，生产固定启用现有官方滚动 K 线 SerialHistory（不是新建历史引擎）；RankingService 使用 config.auth，取消专业历史账号耦合。旧 ColdHistory 及显式 Config.history_auth 仍留在隔离测试/历史兼容构造，尚未物理删除；正式 app_factory 不再从环境启用它。现有 SQLite 归档保留，连续合约与期权的深度历史可能仅有现有归档，不能承诺全部10000根、任意起止日期或无限历史。启用既有精确期货序列路径可能改变原来关闭该功能的生产配置，部署前核实实际配置和覆盖。
+- server/rebuild/ops/start-market：取消旧专业历史凭据环境导出；market.env.example 说明无需专业凭据及历史开关。没有读取或删除任何服务器凭据/数据库，没有部署。
+- server/rebuild/test_market.py：在现有生产配置测试中加入旧专业凭据及关闭滚动历史开关的环境，断言正式配置不再采用旧凭据、默认走滚动序列，原容量断言保留。
+- AGENTS.md 第12条记录免费版正式能力约束。没有修改架构/测试门槛、UI 或真实交易路径。下次获准 IPA 构建版本号规则不变。
+- 尚待：清查旧专业历史类、旧脚本和测试的全部依赖并收敛；连续/期权历史覆盖、实际免费账号交易与排行榜/希腊值、现有保证金试算用户授权及等价替代；其余第68节未完成项。不能把免费版权限限制自行补成额外业务功能，也不能把用户明确指定的功能未经核查删除。
+
+### 验收
+
+- `14294655d3f48bd11d2d275685f1497ca020bef4`：Gateway Streaming Tests [49065806916](https://github.com/huangenxu-prog/Futures/actions/runs/49065806916) in_progress；Architecture boundaries [49065806912](https://github.com/huangenxu-prog/Futures/actions/runs/49065806912) completed / success
+- `f1ac2fd934594b55594fb16b70b047506610f7e7`：Architecture boundaries [49065844854](https://github.com/huangenxu-prog/Futures/actions/runs/49065844854) completed / success；Gateway Streaming Tests [49065844857](https://github.com/huangenxu-prog/Futures/actions/runs/49065844857) in_progress
+
+没有构建 IPA、部署、真实交易或真实账户认证；CI 尚未成功的项目不计作已验收。上述改动属于免费版适配候选，不冒称全仓整改结束。累计既有30项见第68节，本轮另记录生产历史依赖与启动凭据清理、龙虎榜账号解耦，不以数量代表功能验收率。
