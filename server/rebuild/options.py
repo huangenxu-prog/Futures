@@ -57,12 +57,12 @@ class OptionBook:
         self.pending=set()
         self.rows={}
         self.errors={}
-        self.event=asyncio.Event()
         self.stream_events={}
         self.stream_readers={}
 
     @contextmanager
     def chain_stream(self, underlying):
+        """Share one notification channel across HTTP and SSE readers."""
         self.stream_readers[underlying]=self.stream_readers.get(underlying,0)+1
         self.stream_events.setdefault(underlying,asyncio.Event())
         try:
@@ -80,11 +80,6 @@ class OptionBook:
         if old is not None:
             self.stream_events[underlying]=asyncio.Event()
             old.set()
-
-    def notify(self):
-        old=self.event
-        self.event=asyncio.Event()
-        old.set()
 
     def begin(self,underlying):
         if underlying in self.pending:
@@ -105,7 +100,6 @@ class OptionBook:
             self.rows[underlying]=rows
             self.errors.pop(underlying,None)
             self.notify_chain(underlying)
-            self.notify()
 
     def fail(self,underlying,reason,terminal=False):
         if terminal:
@@ -113,7 +107,6 @@ class OptionBook:
         self.rows.pop(underlying,None)
         self.errors[underlying]=reason
         self.notify_chain(underlying)
-        self.notify()
 
     def reset(self):
         self.rows.clear()
@@ -121,7 +114,6 @@ class OptionBook:
         self.errors.clear()
         for underlying in self.stream_events:
             self.notify_chain(underlying)
-        self.notify()
 
 async def collect_chain(api,book,underlying,send):
     try:

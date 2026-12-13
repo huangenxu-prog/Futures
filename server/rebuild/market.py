@@ -1000,16 +1000,17 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
                     raise HTTPException(503, "option_pilot_capacity")
                 option_requests.put(underlying)
             deadline = None if sdk_authoritative else asyncio.get_running_loop().time() + 5
-            while underlying not in options.rows:
-                if underlying in options.errors:
-                    raise HTTPException(503, "options_unavailable")
-                remaining = None if deadline is None else deadline - asyncio.get_running_loop().time()
-                if remaining is not None and remaining <= 0:
-                    raise HTTPException(503, "options_not_ready")
-                try:
-                    await asyncio.wait_for(options.event.wait(), remaining)
-                except asyncio.TimeoutError:
-                    raise HTTPException(503, "options_not_ready")
+            with options.chain_stream(underlying):
+                while underlying not in options.rows:
+                    if underlying in options.errors:
+                        raise HTTPException(503, "options_unavailable")
+                    remaining = None if deadline is None else deadline - asyncio.get_running_loop().time()
+                    if remaining is not None and remaining <= 0:
+                        raise HTTPException(503, "options_not_ready")
+                    try:
+                        await asyncio.wait_for(options.stream_events[underlying].wait(), remaining)
+                    except asyncio.TimeoutError:
+                        raise HTTPException(503, "options_not_ready")
         return options.rows[underlying]
 
     @app.get("/v1/options", dependencies=[Depends(authorize)])

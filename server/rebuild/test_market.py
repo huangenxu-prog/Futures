@@ -977,6 +977,52 @@ def test_option_chain_third_underlying_api(tmp_path, monkeypatch):
             assert len(app.state.option_book.pending) == 3
     asyncio.run(run())
 
+def test_pending_option_http_requests_share_scoped_notifications(tmp_path):
+    import httpx
+    async def run():
+        app = create_app(Config((KEY, OTHER), ACCESS, Path("unused"), tmp_path/"unused"),
+                         start_feed=False)
+        a,b=KEY[0],OTHER[0]
+        app.state.catalog.replace({}, {a:{"code":a}, b:{"code":b}})
+        book=app.state.option_book
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                     base_url="http://test", headers=HEADERS) as client:
+            tasks=[asyncio.create_task(client.get("/v1/options", params={"symbol":root}))
+                   for root in (a,a,b)]
+            try:
+                for _ in range(100):
+                    if book.stream_readers == {a:2,b:1}:
+                        break
+                    await asyncio.sleep(.005)
+                assert book.stream_readers == {a:2,b:1}
+                assert not hasattr(book, "event")
+                ea,eb=book.stream_events[a],book.stream_events[b]
+                row=dict(code=b+"P100",side="PUT",strike=100.)
+                book.publish(b,[row])
+                assert eb.is_set() and not ea.is_set()
+                reply=await tasks[2]
+                assert reply.status_code==200 and reply.json()==[row]
+                assert book.stream_readers == {a:2}
+                assert book.stream_events[a] is ea and not ea.is_set()
+                assert not tasks[0].done() and not tasks[1].done()
+                tasks[0].cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await tasks[0]
+                assert book.stream_readers == {a:1}
+                assert book.stream_events[a] is ea
+                book.fail(a,"fixture",True)
+                failed=await tasks[1]
+                assert failed.status_code==503
+                assert failed.json()["detail"]=="options_unavailable"
+                assert not book.stream_readers and not book.stream_events
+            finally:
+                for task in tasks:
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(*tasks,return_exceptions=True)
+    asyncio.run(run())
+
+
 def test_option_sdk_discovery():
     from options import OptionBook,collect_chain
     class Changes:
