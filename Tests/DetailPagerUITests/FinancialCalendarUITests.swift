@@ -14,7 +14,11 @@ final class FinancialCalendarUITests: XCTestCase {
             entry.tap()
             let title = app.staticTexts["财经日历"]
             XCTAssertTrue(title.waitForExistence(timeout: 5))
+            let bar = app.navigationBars["财经日历"]
+            XCTAssertTrue(bar.exists && bar.buttons["BackButton"].isHittable)
+            XCTAssertTrue(app.buttons["财经日历筛选与刷新"].isHittable)
             app.buttons[tab].tap()
+            XCTAssertTrue(app.buttons[tab].isSelected)
             func drag(_ x: CGFloat, _ y: CGFloat, _ endX: CGFloat, _ endY: CGFloat) {
                 let start = app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
                 let end = app.coordinate(withNormalizedOffset: CGVector(dx: endX, dy: endY))

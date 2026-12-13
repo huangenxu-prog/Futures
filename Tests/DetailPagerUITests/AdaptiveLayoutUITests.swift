@@ -32,6 +32,8 @@ final class AdaptiveLayoutUITests: XCTestCase {
         let viewport = app.staticTexts["vela.viewport"]
         let toggle = app.buttons["detail.action.toggle"]
         XCTAssertTrue(title.waitForExistence(timeout: 10) && title.isHittable)
+        XCTAssertTrue(app.navigationBars["行情详情"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["行情详情"].buttons["BackButton"].isHittable)
         XCTAssertTrue(chart.waitForExistence(timeout: 15))
         let ready = NSPredicate { _, _ in
             guard viewport.exists else { return false }
@@ -93,11 +95,10 @@ final class AdaptiveLayoutUITests: XCTestCase {
 
     // Match the destination visibility used by the calendar and detail,
     // independently of WebKit, the pager, or a calendar scroll view.
-    func testHiddenDestinationEdgeReturn() {
+    func testSystemBarDestinationEdgeReturn() {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
-        app.launchArguments = ["-native-navigation-control", "-native-control-hidden-root",
-                               "-native-control-hidden-destination"]
+        app.launchArguments = ["-native-navigation-control", "-native-control-hidden-root"]
         app.launch()
         let entry = app.buttons["Native control: trade"]
         XCTAssertTrue(entry.waitForExistence(timeout: 8) && entry.isHittable)
@@ -108,11 +109,13 @@ final class AdaptiveLayoutUITests: XCTestCase {
         let child = app.staticTexts["Native control: destination"]
         XCTAssertTrue(child.waitForExistence(timeout: 8) && child.isHittable)
         RunLoop.current.run(until: Date().addingTimeInterval(0.8))
-        XCTAssertFalse(app.navigationBars["Native settings"].exists)
+        let bar = app.navigationBars["Native settings"]
+        XCTAssertTrue(bar.exists && bar.isHittable)
+        XCTAssertTrue(bar.buttons["BackButton"].isHittable)
         app.swipeFromLeftEdge()
         let returned = child.waitForNonExistence(timeout: 10)
-        print("HIDDEN_DESTINATION returned=\(returned) parent=\(parent.exists && parent.isHittable)")
-        XCTAssertTrue(returned, "Physical edge swipe on hidden destination must return")
+        print("SYSTEM_BAR_DESTINATION returned=\(returned) parent=\(parent.exists && parent.isHittable)")
+        XCTAssertTrue(returned, "Physical edge swipe on system bar destination must return")
         XCTAssertTrue(parent.waitForExistence(timeout: 5) && parent.isHittable)
     }
 

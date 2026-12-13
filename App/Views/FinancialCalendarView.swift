@@ -2,7 +2,6 @@ import SwiftUI
 import UIKit
 
 struct FinancialCalendarView: View {
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.qihuiThemeRevision) private var themeRevision
     @Environment(\.scenePhase) private var scenePhase
     private enum Category: String, CaseIterable {
@@ -57,7 +56,6 @@ struct FinancialCalendarView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
             categories
             if category == .holiday { monthBar } else { dateBar }
             statusLine
@@ -65,7 +63,12 @@ struct FinancialCalendarView: View {
         }
         .foregroundStyle(MarketPalette.ink)
         .background(MarketPalette.background.ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .navigationTitle("财经日历")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { calendarMenu }
+        }
         .task(id: key + "/" + String(refreshID) + "/" + String(describing: scenePhase)) {
             guard scenePhase == .active else { return }
             while !Task.isCancelled {
@@ -83,40 +86,29 @@ struct FinancialCalendarView: View {
         }
     }
 
-    private var header: some View {
-        HStack {
-            Button { dismiss() } label: {
-                Image(systemName: "chevron.left").font(.system(size: 20, weight: .semibold))
-                    .frame(width: 44, height: 44)
-            }.accessibilityLabel("返回")
-            Spacer()
-            Text("财经日历").font(.system(size: 20, weight: .semibold))
-            Spacer()
-            Menu {
-                if category != .holiday {
-                    if category == .economic {
-                        Picker("重要程度", selection: $minimum) {
-                            Text("全部").tag(0)
-                            Text("三级及以上").tag(3)
-                            Text("四级").tag(4)
-                        }
-                    }
-                    Picker("国家 / 地区", selection: $country) {
-                        Text("全部").tag("")
-                        ForEach(Array(Set((events?.events ?? []).map(\.country).filter { !$0.isEmpty })).sorted(), id: \.self) {
-                            Text($0).tag($0)
-                        }
+    private var calendarMenu: some View {
+        Menu {
+            if category != .holiday {
+                if category == .economic {
+                    Picker("重要程度", selection: $minimum) {
+                        Text("全部").tag(0)
+                        Text("三级及以上").tag(3)
+                        Text("四级").tag(4)
                     }
                 }
-                Button("刷新", systemImage: "arrow.clockwise") {
-                    clock = Date(); refreshID += 1
+                Picker("国家 / 地区", selection: $country) {
+                    Text("全部").tag("")
+                    ForEach(Array(Set((events?.events ?? []).map(\.country).filter { !$0.isEmpty })).sorted(), id: \.self) {
+                        Text($0).tag($0)
+                    }
                 }
-            } label: {
-                Image(systemName: "calendar").font(.system(size: 21)).frame(width: 44, height: 44)
-            }.accessibilityLabel("财经日历筛选与刷新")
-        }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 8)
+            }
+            Button("刷新", systemImage: "arrow.clockwise") {
+                clock = Date(); refreshID += 1
+            }
+        } label: {
+            Image(systemName: "calendar").font(.system(size: 21)).frame(width: 44, height: 44)
+        }.accessibilityLabel("财经日历筛选与刷新")
     }
 
     private var categories: some View {
