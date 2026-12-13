@@ -2,7 +2,7 @@ name: PineTS replacement contract
 on:
   push:
     branches: [rebuild/pinets-pilot]
-    paths: ['Experiments/PineTS/**', '.github/workflows/pinets-pilot.yml', 'App/Models/Pine*.swift', 'App/Models/NativeFuturesIndicatorMath.swift', 'scripts/prepare-pinets.sh']
+    paths: ['Experiments/PineTS/**', '.github/workflows/pinets-pilot.yml', 'App/Models/Pine*.swift', 'scripts/prepare-pinets.sh']
   workflow_dispatch:
 permissions:
   contents: read
@@ -68,11 +68,6 @@ jobs:
           bash "$ref/scripts/build-talib-host.sh"
           bash "$ref/scripts/test-lua-formula.sh" --prepare-ios
           { echo 'import Foundation'; sed -n '/^struct FormulaProgram:/,$p' "$ref/App/Models/FormulaEngine.swift"; } > "$ref/LegacyProgram.swift"
-      - name: Compare production native indicators with historical reference
-        run: |
-          ref="$RUNNER_TEMP/legacy-reference"
-          swiftc -O -I "$ref/Vendor/CTALib/Sources/CTALib/include" -L "$RUNNER_TEMP/qihui-talib" -lqihuitalib "$ref/App/Models/TALibMath.swift" App/Models/FuturesIndicatorMath.swift App/Models/NativeFuturesIndicatorMath.swift Experiments/PineTS/LegacyFuturesIndicatorReference.swift Experiments/PineTS/native-indicator-parity.swift -o "$RUNNER_TEMP/native-indicator-parity"
-          "$RUNNER_TEMP/native-indicator-parity"
       - name: Compare production native averages with historical reference
         run: |
           ref="$RUNNER_TEMP/legacy-reference"

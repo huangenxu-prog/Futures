@@ -24,7 +24,7 @@
 ## 已有技术债（仅登记，不授权扩展）
 | 范围 | 当前代码对象 | 处理方向 |
 |---|---|---|
-| 残留指标及 K 线缓存 | NativeFuturesIndicatorMath、FuturesIndicatorMath、CompletedKlineCache、KlineCorrectionPolicy、KlineStreamWindow、KLineWindow | 复核调用，删除无用路径 |
+| 残留 K 线缓存 | CompletedKlineCache、KlineCorrectionPolicy、KlineStreamWindow、KLineWindow | 复核调用，删除无用路径 |
 | 回测默认指标 | AdditionalMovingAverage.nativeValues、defaultSignals、auditedSignals、causalCheckpoints | 统一 PineTS；保留必要的验证语义 |
 | 图表应用层 | installHistoryPaging、installImmersiveDrawingPolicy、paneContact、restorePaneWeights | 核对官方事件、历史及绘图接口；最小衔接 |
 | 图表外观上游修改 | 两个现有 directional-candles / adaptive-axis 补丁 | 暂时锁定，不能新增、修改或恢复已删除补丁；用户认可视觉不变 |
@@ -44,3 +44,6 @@
 - 最终 IPA 的同一源码必须同时通过架构、四布局及详情页回归检查，不以其他提交通过代替。
 - 检查器是静态回归门槛，不是任意算法的语义证明；不能仅凭检查通过认定新代码没有重复实现。
 - 修改本规则、检查器、例外、工作流需要用户明确批准。仅有仓库内文件与 CI 不构成无法绕过的 GitHub 分支保护；分支规则或外部审核须由仓库所有者另行设置。
+
+## 用户逐项清理决定
+- A01（2026-12-13，明确同意彻底删除）：移除 NativeFuturesIndicatorMath / FuturesIndicatorMath、对应专用数值测试及 CI/基准调用。实时图表仍由 Vela / PineTS 实现；默认回测均线算法不属于本项，暂不修改。保留既有架构检查中的禁止恢复计数。功能验收以本次提交 CI 为准。

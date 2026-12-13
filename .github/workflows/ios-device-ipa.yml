@@ -127,11 +127,6 @@ jobs:
           /tmp/paper-trading-test
 
 
-      - name: Verify futures indicator calculations
-        run: |
-          swiftc -O App/Models/FuturesIndicatorMath.swift App/Models/NativeFuturesIndicatorMath.swift scripts/FuturesIndicatorSelfTest.swift -o /tmp/futures-indicators
-          /tmp/futures-indicators
-
       - name: Verify direct live chart delivery
         run: |
           swiftc App/Models/DirectChartFeed.swift scripts/DirectChartFeedSelfTest.swift -o /tmp/direct-chart-feed-test

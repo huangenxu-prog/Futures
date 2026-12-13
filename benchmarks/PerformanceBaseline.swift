@@ -30,7 +30,6 @@ struct PerformanceBaseline {
                 return MarketBar(time: 1700000000+Int64(i)*300, open:c-1,high:c+3,low:c-3,close:c,preSettlement:nil,volume:Int64(100+i))
             }
             let formula = bars.map { FormulaBar(open:$0.open,high:$0.high,low:$0.low,close:$0.close,volume:Double($0.volume)) }
-            let ohlc = bars.map { FuturesIndicatorMath.OHLC(high:$0.high,low:$0.low,close:$0.close) }
             for (name,program) in [("dual_ema",dual),("macd_formula",macd),("custom",custom)] {
                 try measure(name,bars:n,iterations:100) {
                     let result = try program.evaluate(formula)
@@ -38,9 +37,6 @@ struct PerformanceBaseline {
                     return result.reduce(0) { $0 + ($1.values.last! ?? 0) }
                 }
             }
-            measure("kdj",bars:n,iterations:100) { FuturesIndicatorMath.kdj(ohlc,period:9,kPeriod:3,dPeriod:3).j.last! ?? 0 }
-            measure("atr",bars:n,iterations:100) { FuturesIndicatorMath.atr(ohlc,period:14).last! ?? 0 }
-            measure("sar",bars:n,iterations:100) { FuturesIndicatorMath.sar(ohlc,step:0.02,maximum:0.2).last! ?? 0 }
             let encoded = try JSONEncoder().encode(bars)
             try measure("json_encode",bars:n,iterations:30) { Double(try JSONEncoder().encode(bars).count) }
             try measure("json_decode",bars:n,iterations:30) { Double(try JSONDecoder().decode([MarketBar].self,from:encoded).count) }
