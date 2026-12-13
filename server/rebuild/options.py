@@ -142,8 +142,6 @@ async def collect_chain(api,book,underlying,send):
                 else:
                     send(book.publish,underlying,sorted(rows,key=lambda row:(row["strike"],row["side"],row["code"])))
                 await changes.recv()
-    except asyncio.CancelledError:
-        raise
     except Exception as exc:
         # The task has exited. The next explicit request can subscribe again.
         send(book.fail,underlying,type(exc).__name__,True)

@@ -102,8 +102,6 @@ class OptionGreeksService:
         key = underlying, side, tuple(sorted(set(codes)))
         if not key[2]:
             return {"symbol": underlying, "side": side, "rows": {}}
-        if len(key[2]) > 512:
-            raise ValueError("greeks batch too large")
         hit = self.cache.get(key)
         if hit and time.monotonic() - hit[0] < 45:
             self.cache.move_to_end(key)

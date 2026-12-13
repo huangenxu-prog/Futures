@@ -100,3 +100,20 @@ def test_sdk_greeks_against_independent_price_derivatives(side, strike, days, vo
     assert set(actual) == {code}
     for field, value in expected.items():
         assert actual[code][field] == pytest.approx(value, rel=2e-5, abs=2e-7), field
+
+def test_greeks_no_arbitrary_contract_count_limit():
+    # The SDK accepts a list of option codes. This is an offline gateway
+    # admission test, not a promise about the free account's actual coverage.
+    codes = [ROOT+"P"+str(1000+i*5) for i in range(513)]
+    calls = []
+    def loader(underlying, side, symbols):
+        assert underlying == ROOT and side == "PUT"
+        assert set(symbols) == set(codes) and len(symbols) == 513
+        calls.append(symbols)
+        return {symbol: {"delta": -.5} for symbol in symbols}
+    async def check():
+        service = OptionGreeksService(None, asyncio.Lock(), loader)
+        result = await service.get(ROOT, "PUT", codes + [codes[0]])
+        assert set(result["rows"]) == set(codes)
+        assert len(calls) == 1
+    asyncio.run(check())
