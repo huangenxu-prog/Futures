@@ -737,3 +737,31 @@ App 版本号 / 内部构建号：
 - `f1ac2fd934594b55594fb16b70b047506610f7e7`：Architecture boundaries [49065844854](https://github.com/huangenxu-prog/Futures/actions/runs/49065844854) completed / success；Gateway Streaming Tests [49065844857](https://github.com/huangenxu-prog/Futures/actions/runs/49065844857) in_progress
 
 没有构建 IPA、部署、真实交易或真实账户认证；CI 尚未成功的项目不计作已验收。上述改动属于免费版适配候选，不冒称全仓整改结束。累计既有30项见第68节，本轮另记录生产历史依赖与启动凭据清理、龙虎榜账号解耦，不以数量代表功能验收率。
+
+
+## 70. 2026-12-13 免费版历史运行链路进一步收敛
+
+- 用户要求继续执行免费版及最少自研整改。唯一授权分支 `rebuild/ipad-adaptive`；本轮开始/回滚点 `c448fa5487f02f79e8649a9363e128614a7f009b`；实际源码 `1fcfff5c77f5cd66abe55f7d49fc7d7718c67384`、`8ad7546ceb9e66f2794596d9439d9082b069fb21`；最新提交时间 2026-12-13T04:27:32Z UTC（北京时间 UTC+8）。未构建 IPA、未部署、未真实交易。
+- 上轮 `14294655` 架构 49065806912、网关 49065806916；`f1ac2fd9` 架构 49065844854、网关 49065844857，均实际核实 completed/success。
+
+### 已实施
+
+| 文件 | 实际改动 |
+|---|---|
+| server/rebuild/market.py | 物理移除 ColdHistory 导入、Config.history_auth、实例化、关闭和付费历史回退 HTTP 分支。保留官方滚动序列、真实 SQLite 归档、部分页与缺页语义，保留连续合约及期权既有归档读取。 |
+| server/rebuild/cold_history.py | 删除完整的专业版在线冷历史类，不再保留测试专用启动方式。 |
+| server/rebuild/import_history.py | 删除独立的专业版任意日期历史导入 CLI；不迁移到其他实现，不改真实数据。 |
+| server/rebuild/test_cold_history.py | 删除已退役专业版路径专属测试，HTTP 断开取消测试迁入免费滚动路径。 |
+| server/rebuild/test_serial_history.py | 保留免费版最后等待者取消队列测试，新增免费版 HTTP 断开取消及失败后下一显式请求重新打开 SDK 测试；保留既有身份/归档/深度/并发断言。 |
+| server/rebuild/test_market.py | 更新配置断言为 history_auth 属性不存在；删除已退役专业 CLI 的专用测试。 |
+
+- 已核对历史 release-candidate.json、production-release.json、phase19/quality staging manifest 及固定历史部署脚本仍引用旧 ColdHistory/CLI 文件或旧源码哈希；这些是旧版本的固定证据，保留不改，不能用于发布当前版本。verify_staging.py 仍是旧17文件清单的校验器，production_preflight.py 仍能观察旧部署文件和旧环境变量是否存在；这不等同生产运行依赖。正式发布前需要按现行完整依赖组另做验收，未擅自改写历史清单。
+- 不是全仓所有历史文档/脚本的穷尽审计；本轮只处理已核实的运行路径。现有 SQLite 文件未读写或删除；没有新增历史算法、付费权限、界面或业务规则。免费版数据覆盖以及连续/期权历史深度仍需现场测试。
+- 已退休的专业版下载不能作为免费版备用链路。剩余重点：历史固定清单/正式发布依赖核查，免费历史单路径实际覆盖、行情窗口/快照、SSE、保证金、交易状态及授权全量复审，见第68、69节。
+
+### 本轮 CI
+
+- `1fcfff5c77f5cd66abe55f7d49fc7d7718c67384`：Gateway Streaming Tests [49066653205](https://github.com/huangenxu-prog/Futures/actions/runs/49066653205) in_progress；Architecture boundaries [49066653226](https://github.com/huangenxu-prog/Futures/actions/runs/49066653226) completed / success
+- `8ad7546ceb9e66f2794596d9439d9082b069fb21`：Architecture boundaries [49066693575](https://github.com/huangenxu-prog/Futures/actions/runs/49066693575) completed / success；Gateway Streaming Tests [49066693553](https://github.com/huangenxu-prog/Futures/actions/runs/49066693553) in_progress
+
+尚未成功的项目不记为通过；源码清理已提交，不等于完整整改及真机验收。
