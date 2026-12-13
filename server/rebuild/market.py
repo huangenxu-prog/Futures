@@ -668,9 +668,14 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                 sdk_loop.close()
         stop.wait(reconnect.next_delay())
 
-def main_warm_batch(board, catalog, tracked, admitted, register, capacity, limit):
-    """Admit only official current main contracts; prioritize 30m across products."""
-    codes = sorted({row["code"] for row in board.rows.values() if row["code"] in catalog.contracts})
+def verified_main_codes(board, catalog):
+    """Current SDK main identities that are present in the official catalog."""
+    return frozenset(row["code"] for row in board.rows.values() if row["code"] in catalog.contracts)
+
+
+def main_warm_batch(codes, tracked, admitted, register, capacity, limit):
+    """Admit the verified main snapshot; prioritize 30m across products."""
+    codes = sorted(codes)
     added = 0
     for period in MAIN_WARM_PERIODS:
         for code in codes:
@@ -738,9 +743,11 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
         previous = None
         while True:
             changed = board.structure_event
-            codes = frozenset(row["code"] for row in board.rows.values() if row["code"] in catalog.contracts)
+            codes = verified_main_codes(board, catalog)
             if codes != previous:
-                main_warm_batch(board, catalog, store.keys, main_warmed, register, config.capacity, warm_ceiling)
+                # Reuse the same verified SDK identity snapshot; no second
+                # traversal of the board or catalog on structural changes.
+                main_warm_batch(codes, store.keys, main_warmed, register, config.capacity, warm_ceiling)
                 previous = codes
             await changed.wait()
     @asynccontextmanager
