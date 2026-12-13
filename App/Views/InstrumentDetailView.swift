@@ -57,11 +57,7 @@ struct InstrumentDetailView: View {
         .padding(.top, immersive ? layout.detailTop : 0)
         .ignoresSafeArea(.container, edges: immersive && layout.detailExtendsBottom ? .bottom : [])
         .background((immersive ? ImmersivePalette.chart : (ThemePalette.storedMode == "light" ? backgroundStyle.raised : backgroundStyle.surface)).ignoresSafeArea())
-        // Keep the pushed navigation bar visible for system edge return.
-        // The active page owns the changing contract and quote controls.
-        .toolbar(.visible, for: .navigationBar)
-        .navigationTitle("行情详情")
-        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(isPresented: $showDetailDestination) {
             if let detailDestination {
                 detailDestination
@@ -376,6 +372,7 @@ private struct InstrumentDetailPage: View {
         }
         .padding(.horizontal, immersive ? 0 : 3)
         .background(immersive ? ImmersivePalette.chart : (ThemePalette.storedMode == "light" ? backgroundStyle.raised : backgroundStyle.surface))
+        .toolbar(.hidden, for: .navigationBar)
         .task(id: chartSymbol + "/" + (selectedContract?.month ?? quote?.month ?? "") + (networkActive ? "/active" : "/preview") + (scenePhase == .active ? "/foreground" : "/paused")) {
             guard networkActive, scenePhase == .active, chartDelivery != nil else { return }
             let symbol = chartSymbol

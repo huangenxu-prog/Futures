@@ -32,8 +32,6 @@ final class AdaptiveLayoutUITests: XCTestCase {
         let viewport = app.staticTexts["vela.viewport"]
         let toggle = app.buttons["detail.action.toggle"]
         XCTAssertTrue(title.waitForExistence(timeout: 10) && title.isHittable)
-        XCTAssertTrue(app.navigationBars["行情详情"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.navigationBars["行情详情"].buttons["BackButton"].isHittable)
         XCTAssertTrue(chart.waitForExistence(timeout: 15))
         let ready = NSPredicate { _, _ in
             guard viewport.exists else { return false }
@@ -42,6 +40,8 @@ final class AdaptiveLayoutUITests: XCTestCase {
         }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 15), .completed)
         XCTAssertTrue(toggle.isHittable)
+        XCTAssertFalse(app.navigationBars.firstMatch.exists && app.navigationBars.firstMatch.isHittable)
+        print("DETAIL_GEOMETRY portrait title=\(title.frame) toggle=\(toggle.frame) chart=\(chart.frame)")
         capture(app, "Chart portrait before rotation")
         for orientation in [UIDeviceOrientation.landscapeLeft, .landscapeRight, .portrait] {
             device.orientation = orientation
@@ -58,6 +58,8 @@ final class AdaptiveLayoutUITests: XCTestCase {
                 XCTAssertLessThanOrEqual(toggle.frame.maxY, chart.frame.minY + 4, "Landscape action must stay outside the chart")
             }
             XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 10), .completed)
+            XCTAssertFalse(app.navigationBars.firstMatch.exists && app.navigationBars.firstMatch.isHittable)
+            print("DETAIL_GEOMETRY \(orientation.rawValue) title=\(title.frame) toggle=\(toggle.frame) chart=\(chart.frame)")
             capture(app, "Chart " + String(describing: orientation))
         }
     }
@@ -93,12 +95,13 @@ final class AdaptiveLayoutUITests: XCTestCase {
         }
     }
 
-    // Match the destination visibility used by the calendar and detail,
+    // Match the destination visibility used by the frozen detail header,
     // independently of WebKit, the pager, or a calendar scroll view.
-    func testSystemBarDestinationEdgeReturn() {
+    func testHiddenDestinationEdgeReturn() {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
-        app.launchArguments = ["-native-navigation-control", "-native-control-hidden-root"]
+        app.launchArguments = ["-native-navigation-control", "-native-control-hidden-root",
+                               "-native-control-hidden-destination"]
         app.launch()
         let entry = app.buttons["Native control: trade"]
         XCTAssertTrue(entry.waitForExistence(timeout: 8) && entry.isHittable)
@@ -109,13 +112,11 @@ final class AdaptiveLayoutUITests: XCTestCase {
         let child = app.staticTexts["Native control: destination"]
         XCTAssertTrue(child.waitForExistence(timeout: 8) && child.isHittable)
         RunLoop.current.run(until: Date().addingTimeInterval(0.8))
-        let bar = app.navigationBars["Native settings"]
-        XCTAssertTrue(bar.exists && bar.isHittable)
-        XCTAssertTrue(bar.buttons["BackButton"].isHittable)
+        XCTAssertFalse(app.navigationBars["Native settings"].exists)
         app.swipeFromLeftEdge()
         let returned = child.waitForNonExistence(timeout: 10)
-        print("SYSTEM_BAR_DESTINATION returned=\(returned) parent=\(parent.exists && parent.isHittable)")
-        XCTAssertTrue(returned, "Physical edge swipe on system bar destination must return")
+        print("HIDDEN_DESTINATION returned=\(returned) parent=\(parent.exists && parent.isHittable)")
+        XCTAssertTrue(returned, "Physical edge swipe on hidden destination must return")
         XCTAssertTrue(parent.waitForExistence(timeout: 5) && parent.isHittable)
     }
 
