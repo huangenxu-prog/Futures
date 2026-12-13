@@ -67,6 +67,8 @@ class Config:
     warm_limit: int | None = None
     warm_all_main: bool = False
     serial_history: bool = False
+    # [项目设计] docs/HISTORY_PAGING_AUDIT_2026-12-06.md:
+    # 1200常驻避免每个订阅常驻5000根；非小Q原始值，非固定上限。
     live_depth: int = 1200  # initial warm target, not a fixed maximum
 
     def __post_init__(self):
@@ -809,6 +811,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
             requests.put((key,depth) if depth>config.live_depth else key)
 
     @app.get("/v1/cache/warm", dependencies=[Depends(authorize)])
+    # [用户取消] 16合约分批、900秒客户端限时不得恢复；生产不设额外容量上限。
     async def warm(symbol: list[str] = Query(...)):
         if not symbol:
             raise HTTPException(400, "invalid_warm_symbols")
@@ -931,7 +934,9 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
         if kind not in FIELDS and kind != "SUMMARY":
             raise HTTPException(400, "invalid_ranking_kind")
         today = datetime.now(CHINA).date()
-        # Pinned TqSdk query_symbol_ranking documents coverage from 2020-07-20.
+        # [SDK官方范围] 2020-07-20起；用户取消原365/366天额外限制。
+        # https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/api.py#L2756-L2848
+        # 具体合约、日期和免费账号能否取得数据由SDK决定。
         if selected is not None and not date(2020, 7, 20) <= selected <= today:
             raise HTTPException(400, "invalid_ranking_date")
         meta = catalog.contracts.get(canonical)
@@ -1089,6 +1094,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
         return board.rows
 
     @app.get("/v1/product-quotes", dependencies=[Depends(authorize)])
+    # [用户取消] M09/M10 48品种硬上限不得恢复；24仅客户端可视窗口。
     async def product_quotes(product: list[str] = Query(...)):
         if not product or any(p not in board.products for p in product):
             raise HTTPException(400, "product_not_configured")

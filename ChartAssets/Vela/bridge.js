@@ -74,6 +74,8 @@ const provider={
     // Source API is exclusive in whole seconds; Vela's range.to is inclusive
     // in milliseconds. Request the missing part without inventing bars.
     const before=Math.min(first,range.to==null?first:(Math.floor(range.to/1000)+1)*1000);
+    // [SDK原生] TqSdk 3.10.6 get_kline_serial 单序列10000；非图表总容量。
+    // https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/api.py
     const rows=await requestOlder(before,Math.min(10000,limit-selected.length));
     if(epoch!==generation||!belongs(ticker,timeframe))throw new Error('历史请求已失效：合约或周期已切换');
     if(!Array.isArray(rows)||rows.some((b,i)=>!Number.isFinite(b.time)||b.time>=before||(i>0&&rows[i-1].time>=b.time)))
@@ -276,8 +278,10 @@ function installHistoryPaging(owner,initial){
        !Number.isFinite(from)||!Number.isFinite(to)||from>=to||
        !Number.isFinite(oldest)||!Number.isFinite(previous)||from>=previous||
        from>oldest||drawingOwnsGesture(owner))return;
-    // Geometric target growth avoids one host round trip for each tiny
-    // page. Vela chooses actual request sizes and preserves the viewport.
+    // [期汇策略·待审计] 倍增的是Vela总目标深度，不是单页大小。
+    // 小Q 1.19.9 原始实现为viewWidth+=100：
+    // https://github.com/rongkai878/shinny-futures-ios/blob/f43809c8779d39ad92a458cc90713f5d55f44b2b/shinnyfutures/Controller/KlineViewController.swift#L165-L173
+    // 协议不同，不照搬+100；减少往返是设计理由，尚无实测最优依据。
     const target=Math.max(loaded,owner.market.bars??0)*2;
     if(!Number.isSafeInteger(target)||target<=0)return;
     busy=true;

@@ -99,14 +99,19 @@ class OptionGreeksService:
         return result
 
     async def get(self, underlying, side, codes):
+        # [用户取消] 512合约硬上限已删；SDK query_option_greeks接受合约列表。
+        # https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/api.py （query_option_greeks）；免费账号实际权限另验。
         key = underlying, side, tuple(sorted(set(codes)))
         if not key[2]:
             return {"symbol": underlying, "side": side, "rows": {}}
         hit = self.cache.get(key)
+        # [待审计] 45秒TTL具体数值未证实；隔离计算设计见docs/ops/option-greeks-integration.md。
         if hit and time.monotonic() - hit[0] < 45:
             self.cache.move_to_end(key)
             return hit[1]
         if key not in self.pending:
+            # [待取消无依据限制] 2个待处理上限数值未获证实。
+            # 先核查共享锁+shield取消后的排队生命周期，不换数字恢复。
             if len(self.pending) >= 2:
                 raise RuntimeError("greeks_busy")
             task = asyncio.create_task(self._fetch(key))
@@ -126,6 +131,7 @@ class OptionGreeksService:
         if rows:
             self.cache[key] = (time.monotonic(), payload)
             self.cache.move_to_end(key)
+            # [待审计] 32条缓存容量未证实，非小Q或SDK上限。
             while len(self.cache) > 32:
                 self.cache.popitem(last=False)
         return payload

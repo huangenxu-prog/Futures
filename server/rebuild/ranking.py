@@ -128,10 +128,13 @@ class RankingService:
     async def get(self, symbol, kind, selected=None):
         key = symbol, kind, selected
         cached = self.cache.get(key)
+        # [待审计] 3600/300秒具体TTL未证实；有限缓存设计见docs/ops/ranking-integration.md。
         if cached and time.monotonic() - cached[0] < (3600 if selected else 300):
             self.cache.move_to_end(key)
             return cached[1]
         if key not in self.pending:
+            # [待取消无依据限制] 4个待处理上限数值未获证实。
+            # 共享锁+shield会保留取消后的任务；先验证等待者生命周期，勿另设任意上限。
             if len(self.pending) >= 4:
                 raise RuntimeError("ranking_busy")
             task = asyncio.create_task(self._fetch(key))
@@ -150,6 +153,7 @@ class RankingService:
         if payload["rows"] or payload.get("trend"):
             self.cache[key] = (time.monotonic(), payload)
             self.cache.move_to_end(key)
+            # [待审计] 128条缓存容量无具体数值证据，不冒称小Q或SDK上限。
             while len(self.cache) > 128:
                 self.cache.popitem(last=False)
         return payload
