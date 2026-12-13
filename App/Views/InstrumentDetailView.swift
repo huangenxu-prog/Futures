@@ -57,6 +57,7 @@ struct InstrumentDetailView: View {
         .padding(.top, immersive ? layout.detailTop : 0)
         .ignoresSafeArea(.container, edges: immersive && layout.detailExtendsBottom ? .bottom : [])
         .background((immersive ? ImmersivePalette.chart : (ThemePalette.storedMode == "light" ? backgroundStyle.raised : backgroundStyle.surface)).ignoresSafeArea())
+        .highPriorityGesture(QihuiPageEdgeBack(enabled: !showDetailDestination, onBack: { dismiss() }))
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(isPresented: $showDetailDestination) {
             if let detailDestination {
@@ -70,6 +71,31 @@ struct InstrumentDetailView: View {
         }
         .onAppear { NotificationCenter.default.post(name: .qihuiDetailVisibility, object: true) }
         .onDisappear { NotificationCenter.default.post(name: .qihuiDetailVisibility, object: false) }
+    }
+}
+
+
+// Owner-authorized page return for hidden navigation bars; UIKit recognizes
+// the physical left edge. No global navigation delegate or chart input override.
+@MainActor
+struct QihuiPageEdgeBack: UIGestureRecognizerRepresentable {
+    var enabled = true
+    let onBack: () -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UIScreenEdgePanGestureRecognizer {
+        let recognizer = UIScreenEdgePanGestureRecognizer()
+        recognizer.edges = .left
+        recognizer.maximumNumberOfTouches = 1
+        recognizer.isEnabled = enabled
+        return recognizer
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UIGestureRecognizerType, context: Context) {
+        if recognizer.isEnabled != enabled { recognizer.isEnabled = enabled }
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIScreenEdgePanGestureRecognizer, context: Context) {
+        if enabled && recognizer.state == .ended { onBack() }
     }
 }
 
