@@ -1362,3 +1362,11 @@ App 版本号 / 内部构建号：
 - 官方 CandleKit 固定834f5618578757da9095c6ed11bb91e20476cb4e，Core Candle/Viewport/Indicator/IndicatorOutput公开接口：保留真实时间戳并按序号绘制；原生线/柱/点/水平线/隐藏plot/普通填充；复杂动态颜色、渐变、label、plotcandle、attached autoscale需验证或最小扩展。无官方PineTS插件，不将普通plot适配冒充BRT完成。
 - 已创建 Experiments/CandleKitIntegration 独立SwiftPM试验：直接转换当前 MarketBar，复用现有PineFormulaRuntime/PineChartSnapshot/PinePlotFrame/FormulaDefinition，不重新计算指标；CandleKitPinePlotAdapter 通过公开 Indicator 输出静态序列，明确列出不支持的绘制，不接入正式App或显示错误的BRT。测试直接时间戳/休市等间距、原生MACD/ROC、数据窗口不入价轴、真实PineTS LINE1及已有BRT测试公式输出。固定官方依赖与既有PineTS校验脚本，CI提交8fcfc1e199d4ba6a450e14557831300be60e5552；测试结果待核验。无真实行情或用户手机全部保存公式样本，未宣称完整兼容、原生绘制或性能通过。
 - 现阶段仅独立实验源文件与工作流，无App、项目包依赖、生产架构门禁、Vela、设置入口、服务器修改；不触发IPA。后续门槛：真实Pine输出分类及BRT最小绘制扩展、原生实时尾根与历史追加、当前DirectChartFeed、用户配置与选择切换、完整iPhone/iPad验证。原正式版架构及构建规则保持不变。
+
+## 136. 2026-12-13 CandleKit 原生窗口衔接与复杂 Pine 输出适配
+
+- 上轮真实 CI 49113017924 job151076911345 成功，3项测试0失败（3.708s）。真实 PineTS LINE1/BRT 执行与直接 CandleKitCore 输出验证通过，非实际绘制验收。BRT 明确缺口：__labels__、__tables__、candle、dynamic plot color、fill、shape。
+- 官方 CandleKit 834f5618 SeriesChange.swift：SDK 固定长度滚动窗口直接赋值且旧首根不再存在时，返回 replaced，Viewport.apply 会回到 latest；这是源码证实的机制，不是对旧版实际跳K成因的确认。新 SDKChartSeries 仅维护选中图表的一份展示数组：完整权威快照精确重叠时保留范围之前的已显示前缀，覆盖重叠区含修正值；无重叠直接替换，显式同时间戳尾根更新，已验证历史页按排他边界前插。原生 SeriesChange 和 Viewport.apply 接管坐标与视口；无自研时间映射、缓存权威、计算或额外固定窗口限制。真实宿主尚未接入，源身份及异步取消须由当前宿主提供，独立数组资源增长需设备验证。提交 be77bddd、165dcd16。
+- 官方 IndicatorCache 按 descriptor.id 与 candle array 缓存：自定义公式 UUID + 完成帧 revision 作为原生描述符身份，避免同时启用两个公式或同一行情收到新异步输出时误用缓存；不改变用户公式 UUID 或持久化。新增真实官方缓存测试，提交292db7e1、72d86d3b。
+- 新增 PineComplexDrawing 只解析当前 PinePlotFrame 已有真实字段：动态 plot、渐变锚点与颜色、plotcandle OHLC、label 的 bar_index/真实时间、绝对价 shape、table 原始对象。复用 SDK 时间戳，不另算 BRT 或生成价格。提交 a1914113；真实1200根BRT回归 f421dd6f，核对原始 OHLC、渐变锚点、标签与时间。此为数据边界，不是 Canvas 绘制完成，非绝对标记/其他对象/attached autoscale/表格渲染仍需实现和验证。
+- CI 49113529588 / 49113657382 最近核验 in_progress；新增测试尚无通过结论。正式App、Vela、服务器、交易、设置、架构门禁不变，无 IPA 构建。仅 rebuild/native-chart-dual。当前回滚点45234025cd1487ac3cb1956c083776d9f34a2ba3。正式3.0分支不动。
