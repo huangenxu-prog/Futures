@@ -1,0 +1,32 @@
+name: PineTS dependency version differential
+on:
+  push:
+    branches: [rebuild/native-chart-dual]
+    paths:
+      - 'Experiments/PineTS/dual-version-parity.cjs'
+      - '.github/workflows/dual-pine-parity.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  version-parity:
+    if: github.ref == 'refs/heads/rebuild/native-chart-dual'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify Vela addon upstream lock and obtain both browser dependencies
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pine-old"
+          curl -fLsS --retry 3 https://raw.githubusercontent.com/LuxAlgo/Vela-pinets/95936d46dcd432b4d90f0a944b22d971a01eadcd/package-lock.json -o "$RUNNER_TEMP/vela-addon-lock.json"
+          node -e 'const l=require(process.argv[1]);if(l.packages["node_modules/pinets"].version!=="0.13.1")process.exit(1);console.log(l.packages["node_modules/pinets"].integrity)' "$RUNNER_TEMP/vela-addon-lock.json"
+          npm pack pinets@0.13.1 --ignore-scripts --silent --pack-destination "$RUNNER_TEMP/pine-old"
+          node -e 'const fs=require("fs"),crypto=require("crypto"),l=require(process.argv[1]);const actual="sha512-"+crypto.createHash("sha512").update(fs.readFileSync(process.argv[2])).digest("base64");if(actual!==l.packages["node_modules/pinets"].integrity)throw Error("Pinned tarball mismatch")' "$RUNNER_TEMP/vela-addon-lock.json" "$RUNNER_TEMP/pine-old/pinets-0.13.1.tgz"
+          tar -xzf "$RUNNER_TEMP/pine-old/pinets-0.13.1.tgz" -C "$RUNNER_TEMP/pine-old" package/dist/pinets.min.browser.js
+          bash scripts/prepare-pinets.sh "$RUNNER_TEMP/pine-new"
+      - name: Compare LINE1 ROC MACD trend stop fills BRT
+        run: node Experiments/PineTS/dual-version-parity.cjs "$RUNNER_TEMP/pine-old/package/dist/pinets.min.browser.js" "$RUNNER_TEMP/pine-new/pinets.js"
