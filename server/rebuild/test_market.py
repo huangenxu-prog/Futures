@@ -1711,3 +1711,55 @@ def test_auxiliary_rejects_directory_identity_changed_during_query(tmp_path,monk
         response=client.get(path,params=params,headers=HEADERS)
         assert seen==["2701"]
         assert response.status_code==503 and response.json()["detail"]=="contract_delivery_changed"
+
+@pytest.mark.parametrize("warm", [True, False])
+def test_sse_startup_waiter_only_for_cold_snapshot(tmp_path, monkeypatch, warm):
+    import json
+    import httpx
+    import market
+
+    async def run():
+        app = create_app(Config((KEY,), ACCESS, Path("unused"), tmp_path/"unused"),
+                         start_feed=False)
+        store = app.state.snapshots
+        rows = tuple(bar(n) for n in range(1, 21))
+        if warm:
+            store.publish(KEY, rows)
+        original = market.until_disconnect
+        entered = asyncio.Event()
+        calls = []
+        async def traced(request, operation):
+            calls.append(1)
+            entered.set()
+            return await original(request, operation)
+        monkeypatch.setattr(market, "until_disconnect", traced)
+
+        async def wrapped(scope, receive, send):
+            async def observe(message):
+                await send(message)
+                if message["type"] == "http.response.body" and b"data:" in message.get("body", b""):
+                    store.invalidate(KEY)
+            await app(scope, receive, observe)
+
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=wrapped),
+                                     base_url="http://fixture") as client:
+            task = asyncio.create_task(client.get(
+                "/v1/stream/klines", params=dict(symbol=KEY[0], period=KEY[1], count=5),
+                headers=HEADERS))
+            try:
+                if not warm:
+                    await asyncio.wait_for(entered.wait(), timeout=3)
+                    store.publish(KEY, rows)
+                response = await asyncio.wait_for(task, timeout=3)
+            finally:
+                if not task.done():
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/event-stream")
+        frames = [json.loads(line[5:]) for line in response.text.splitlines()
+                  if line.startswith("data:")]
+        assert frames == [dict(symbol=KEY[0], period=KEY[1], bars=list(rows[-5:]))]
+        assert len(calls) == (0 if warm else 1)
+
+    asyncio.run(run())
