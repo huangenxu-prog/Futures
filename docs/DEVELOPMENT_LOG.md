@@ -1276,3 +1276,9 @@ App 版本号 / 内部构建号：
 - market.py stream_ready：对已经存在的有效SDK快照，沿用普通HTTP热态直接读取思路，跳过不必要的until_disconnect/require_live启动等待；冷态仍走原订阅、身份校验、SDK错误及断开取消，原生EventSourceResponse负责流连接阶段的取消。保留认证、周期校验、分时均价请求、首帧数据、增量及重连语义，不新增缓存、限制或手势。
 - 实际隔离Linux Python3.13.5复现原until_disconnect函数和已就绪require_live空等待路径，使用模拟request.receive，每轮10000次、5轮中位数50.395→0.221微秒；热态省去两个显式asyncio任务，非真实ASGI/SDK/网络/设备测量，不能外推整体首帧速度。当前容器仍缺锁定fastapi.sse和TqSdk，未运行实际网关回归。
 - test_market.py增加warm/cold两种实际ASGI有限流测试，验证热态不调用启动等待、冷态调用一次且收到完整正确首帧；不弱化既有断线和流协议回归。源码提交架构49091292379已成功，网关49091292413查询时运行中；测试提交查询时尚无workflow记录，不宣称新增测试已通过。未构建IPA、未部署、不真实交易。
+
+## 122. 2026-12-13 Vela高频末根K线比较精简
+
+- 用户继续授权性能整改；唯一分支 rebuild/ipad-adaptive；开始/回滚点 f7589746cae0b8f40dcbb873e1a0323c55794ef7；实际客户端源码 907241e823886d6c0eb1e84c618df4981b056b7f；批准文件登记 903b658014210e4d755565fca2c972c6188d53af。上一轮网关运行49091305359/job151008216657实际194 passed,1 warning in 62.19s，新增冷热SSE入口回归随完整套件通过；49091292413/job151008175146旧测试组192 passed,1 warning in 61.62s。两轮架构49091305381/49091292379均通过。
+- VelaChartHost.swift VelaPayload.matches：live sourceRevision非nil时，原先先比较去掉bars的完整配置再比较末根K线；实际行情末根变化后flush仍会进入tailUpdate并比较配置。调换两个无副作用的布尔条件，末根不等直接短路；末根相同仍完整比较配置及sourceRevision，nil revision预览/回放分支不变。不改tailUpdate、完整帧/尾部数据、WebKit调用、Vela/PineTS、界面、原生手势或交易。仅减少符合条件的增量更新中一次配置比较，未测iOS实际性能。
+- 本地Linux Swift编译并执行隔离等价性检查，使用相同before/after谓词、模拟MarketBar/Study及配置值，覆盖180个组合payload（正常、修改末根、空、删首/末行、版本存在/变化/nil、身份和配置变化）的全部32400组有序比较，结果一致（MATCH_EQUIVALENCE_OK）。不是实际SwiftUI/WebKit或完整生产类型测试。client-baseline只登记App/Views/VelaChartHost.swift实际blob 4990fe88e0a5c69285ee440d93419cefa9cfc4c3和本轮授权依据；未修改检查器、工作流、其他文件hash或verified_client_tree。当前客户端编译49091484709、四布局49091484675、架构49091484749已触发，查询时queued，未宣称通过。真实iPhone手势和端到端性能仍待验收；未构建IPA、未部署、不真实交易。
