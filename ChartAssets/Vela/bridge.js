@@ -42,7 +42,7 @@ function requestOlder(before,count){
     // The existing native HTTP history request has a 35-second timeout.
     const timer=setTimeout(()=>{history.delete(id);reject(new Error('历史查询超时'))},40000);
     history.set(id,{resolve,reject,timer});
-    post('history',{id,before,count});
+    post('history',{id,before,count,symbol:current?.symbol,timeframe:current?.timeframe,sourceKey:current?.sourceKey??null});
   });
 }
 window.qihuiHistory=(id,rows,failed)=>{

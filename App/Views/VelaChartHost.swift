@@ -19,6 +19,7 @@ struct VelaChartHost: View {
     var onReplayApplied:((MarketBar,Double)->Void)?
     var onVerticalSwipe:((Int)->Void)?
     var isInteractive=true
+    var historyActive=true
     var immersiveControls: ImmersiveDetailControls? = nil
     var externalDrawingCommand: VelaDrawingCommand? = nil
     private var chartBackground: Color { immersiveControls == nil ? backgroundStyle.chart : ImmersivePalette.chart }
@@ -58,7 +59,7 @@ struct VelaChartHost: View {
     private var payload:VelaPayload {
         let dark=scheme == .dark
         let mode=ThemeAppearancePreferences.resolve(ThemePalette.storedMode,light:!dark)
-        let allowHistory = !isReplay && isInteractive && scene == .active
+        let allowHistory = !isReplay && isInteractive && historyActive && scene == .active
         let studies=settings.velaStudies(for:mode)
         return .init(symbol:symbol,timeframe:timeframe,bars:sourceKey==feedKey ? window : [],studies:studies,
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:candleAppearance.hollow,
@@ -166,7 +167,7 @@ struct VelaChartHost: View {
         window[window.count-1]=tail
     }
     @MainActor private func older(before:Int64,count:Int) async throws -> [VelaBar] {
-        guard isInteractive,!isReplay,scene == .active,before>0,count>0 else{throw CancellationError()}
+        guard isInteractive,historyActive,!isReplay,scene == .active,before>0,count>0 else{throw CancellationError()}
         // The network adapter owns the SDK per-request maximum and validates
         // the returned identity, exclusive boundary, order and candle values.
         // The upstream provider requests an exact exclusive boundary.
@@ -181,7 +182,7 @@ struct VelaChartHost: View {
             return []
         }
         try Task.checkCancellation()
-        guard isInteractive,scene == .active else{throw MarketDataError.invalidResponse}
+        guard isInteractive,historyActive,scene == .active else{throw CancellationError()}
         DevicePerformanceCapture.shared.record("KLINE_HISTORY_PROVIDER symbol=\(symbol) period=\(period) before=\(before) returned=\(page.count)")
         return page.map(VelaBar.init)
     }
@@ -535,13 +536,14 @@ struct VelaSurface:UIViewRepresentable {
         return view
     }
     func updateUIView(_ view:WKWebView,context:Context){
-        context.coordinator.parent=self
+        context.coordinator.updateParent(self)
         context.coordinator.updateContractSwipes()
         context.coordinator.flush()
         context.coordinator.updateLinkedCrosshair()
     }
     static func dismantleUIView(_ view:WKWebView,coordinator:Coordinator){
         coordinator.closed=true
+        coordinator.cancelHistory()
         coordinator.removeContractSwipes()
         view.configuration.userContentController.removeScriptMessageHandler(forName:"qihuiVela")
         view.stopLoading()
@@ -555,7 +557,26 @@ struct VelaSurface:UIViewRepresentable {
         private var pageEpoch=UUID()
         private var retried=false
         private var linkedCrosshairSent:Int64? = nil
+        // Own only the native tasks currently serving this WebView. Swift
+        // cancellation propagates to URLSession.data(for:); Vela still owns
+        // pagination and its historical cache.
+        private var historyTasks: [Int: Task<Void, Never>] = [:]
         init(_ parent:VelaSurface){self.parent=parent}
+
+        func updateParent(_ next: VelaSurface) {
+            let old=parent.payload, new=next.payload
+            let invalidated = old.symbol != new.symbol || old.timeframe != new.timeframe ||
+                old.sourceKey != new.sourceKey || (!old.bars.isEmpty && new.bars.isEmpty) ||
+                (old.historyLimit > 0 && new.historyLimit <= 0) ||
+                (parent.interactive && !next.interactive)
+            parent=next
+            if invalidated { cancelHistory() }
+        }
+
+        func cancelHistory() {
+            for task in historyTasks.values { task.cancel() }
+            historyTasks.removeAll()
+        }
 
         // Standard UIKit swipe recognizers only. Vela receives unmodified
         // touch events and owns all chart interaction; Swift changes contracts.
@@ -637,6 +658,7 @@ struct VelaSurface:UIViewRepresentable {
             })
         }
         func recoverApplication(_ message:String){
+            cancelHistory()
             pageEpoch=UUID();sent=nil
             parent.onError(message)
             guard !retried,!closed else{return}
@@ -645,7 +667,7 @@ struct VelaSurface:UIViewRepresentable {
         func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!){ready=true;flush()}
         func webView(_ webView:WKWebView,didFail navigation:WKNavigation!,withError error:Error){parent.onError(error.localizedDescription)}
         func webView(_ webView:WKWebView,didFailProvisionalNavigation navigation:WKNavigation!,withError error:Error){parent.onError(error.localizedDescription)}
-        func webViewWebContentProcessDidTerminate(_ webView:WKWebView){pageEpoch=UUID();ready=false;sent=nil;retried=false;webView.reload()}
+        func webViewWebContentProcessDidTerminate(_ webView:WKWebView){cancelHistory();pageEpoch=UUID();ready=false;sent=nil;retried=false;webView.reload()}
         func webView(_ webView:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping(WKNavigationActionPolicy)->Void){
             if action.request.url?.isFileURL==true {decisionHandler(.allow);return}
             decisionHandler(.cancel)
@@ -680,7 +702,10 @@ struct VelaSurface:UIViewRepresentable {
                 VelaDrawingStore.save(document,symbol:symbol)
             case "history":
                 guard let id=event["id"] as? Int,let before=event["before"] as? NSNumber else{return}
-                guard parent.payload.historyLimit>0,parent.interactive else{
+                guard parent.payload.historyLimit>0,parent.interactive,
+                      (event["symbol"] as? String)==parent.payload.symbol,
+                      (event["timeframe"] as? String)==parent.payload.timeframe,
+                      (event["sourceKey"] as? String)==parent.payload.sourceKey else{
                     web?.evaluateJavaScript("window.qihuiHistory(\(id),[],true)",completionHandler:nil)
                     return
                 }
@@ -689,15 +714,30 @@ struct VelaSurface:UIViewRepresentable {
                     return
                 }
                 let count=min(10_000,requested)
+                guard historyTasks[id] == nil else { return }
                 let symbol=parent.payload.symbol,timeframe=parent.payload.timeframe
-                Task { @MainActor [weak self] in
-                    guard let self,!closed else{return}
+                let sourceKey=parent.payload.sourceKey,epoch=pageEpoch
+                let request=parent.onHistory
+                historyTasks[id]=Task { @MainActor [weak self] in
+                    guard let self else{return}
+                    defer { if pageEpoch == epoch { historyTasks.removeValue(forKey:id) } }
                     do {
-                        let bars=try await parent.onHistory(before.int64Value/1000,count)
-                        guard !closed,parent.payload.symbol==symbol,parent.payload.timeframe==timeframe,
-                              let data=try? JSONEncoder().encode(bars) else{return}
+                        try Task.checkCancellation()
+                        guard !closed,pageEpoch==epoch else{return}
+                        let bars=try await request(before.int64Value/1000,count)
+                        try Task.checkCancellation()
+                        guard !closed,pageEpoch==epoch else{return}
+                        guard parent.payload.symbol==symbol,parent.payload.timeframe==timeframe,
+                              parent.payload.sourceKey==sourceKey,parent.payload.historyLimit>0,
+                              parent.interactive else{throw CancellationError()}
+                        let data=try JSONEncoder().encode(bars)
                         web?.evaluateJavaScript("window.qihuiHistory(\(id),"+String(decoding:data,as:UTF8.self)+",false)",completionHandler:nil)
-                    }catch{web?.evaluateJavaScript("window.qihuiHistory(\(id),[],true)",completionHandler:nil)}
+                    }catch{
+                        // A cancelled request is a failure, not source genesis.
+                        // Never settle a reused request ID in a reloaded document.
+                        guard !closed,pageEpoch==epoch else{return}
+                        web?.evaluateJavaScript("window.qihuiHistory(\(id),[],true)",completionHandler:nil)
+                    }
                 }
             default:break
             }

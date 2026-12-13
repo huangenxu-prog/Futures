@@ -328,6 +328,7 @@ private struct InstrumentDetailPage: View {
                             selectedCandleTime: $selectedCandleTime,
                             onVerticalSwipe: immersive ? turnPage : nil,
                             isInteractive: isActive,
+                            historyActive: networkActive,
                             immersiveControls: immersive ? immersiveControls : nil,
                             externalDrawingCommand: immersive && headerDrawingKey == chartKey ? headerDrawingCommand : nil,
                             externalSettings: immersive ? $idleIndicatorSettings : nil

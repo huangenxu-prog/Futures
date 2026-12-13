@@ -17,6 +17,7 @@ struct ProfessionalChartHost: View {
     var onReplayApplied: ((MarketBar, Double) -> Void)? = nil
     var onVerticalSwipe: ((Int) -> Void)? = nil
     var isInteractive = true
+    var historyActive = true
     var immersiveControls: ImmersiveDetailControls? = nil
     var externalDrawingCommand: VelaDrawingCommand? = nil
     var externalSettings: Binding<ChartDisplaySettings>? = nil
@@ -24,7 +25,7 @@ struct ProfessionalChartHost: View {
         VelaChartHost(backgroundStyle:backgroundStyle,symbol:symbol,period:period,bars:bars,feed:feed,
             feedKey:feedKey,priceTick:priceTick,contractMultiplier:contractMultiplier,
             showingIndicatorSettings:$showingIndicatorSettings,selectedCandleTime:$selectedCandleTime,
-            isReplay:isReplay,onReplayApplied:onReplayApplied,onVerticalSwipe:onVerticalSwipe,isInteractive:isInteractive,immersiveControls: immersiveControls,externalDrawingCommand: externalDrawingCommand, externalSettings: externalSettings)
+            isReplay:isReplay,onReplayApplied:onReplayApplied,onVerticalSwipe:onVerticalSwipe,isInteractive:isInteractive,historyActive:historyActive,immersiveControls: immersiveControls,externalDrawingCommand: externalDrawingCommand, externalSettings: externalSettings)
     }
 }
 

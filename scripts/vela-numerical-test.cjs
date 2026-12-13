@@ -480,7 +480,7 @@ const bars=Array.from({length:240},(_,i)=>{
         }
       };
       try{
-        const p={...current,symbol:'CZCE.MA709',timeframe:'5',bars:tape.slice(-200),studies:[],
+        const p={...current,symbol:'CZCE.MA709',timeframe:'5',sourceKey:'history-paging-fixture',bars:tape.slice(-200),studies:[],
           historyLimit:1,drawingPersistence:true,drawingDocument:null,drawingCommand:null};
         await window.qihuiUpdate(p);
         const owner=chart;
@@ -503,6 +503,8 @@ const bars=Array.from({length:240},(_,i)=>{
           await delay(80);
         }
         const total=requests.length;
+        if(requests.some(r=>r.symbol!==p.symbol||r.timeframe!==p.timeframe||r.sourceKey!==p.sourceKey))
+          throw new Error('Native history request identity missing or incorrect');
         owner.setVisibleRange({from:tape.at(-80).time,to:tape.at(-1).time});await delay(120);
         owner.setVisibleRange({from:tape[0].time,to:tape[60].time});await delay(250);
         if(requests.length!==total)throw new Error('Requested after source genesis');
