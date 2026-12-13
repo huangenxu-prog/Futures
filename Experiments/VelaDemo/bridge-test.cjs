@@ -3,7 +3,7 @@ let builds=0,received=[],messages=[],chart,nativeSpecs=new Map(),readyGate=null;
 let frames=[],manualFrames=true;
 const advanceFrame=()=>{const pending=frames;frames=[];for(const cb of pending)cb()};
 class FakeChart {
-  constructor(_,options,deps){this.feed=deps.dataFeed;builds++;this.options=options;this.handles=[];this.data={registerProvider:(_,p)=>{this.provider=p}};this.renderer={onCrosshairMove:fn=>{this.crosshair=fn;return ()=>{}},set:(k,v)=>{if(k==='scalePriceOnly')this.scale=v;if(k==='drawingsInteractive')this.drawingsInteractive=v;if(k==='paneResize')this.paneResize=v},applyConfig:c=>{this.config=c;this.configWrites=(this.configWrites||0)+1}};this.events={};this.document={version:1,drawings:[]};this.drawings={getTool:()=>this.tool??null,toolDefaults:()=>this.defaults||{},setToolDefaults:d=>{this.defaults=d},setTool:t=>{this.tool=t;this.toolWrites=(this.toolWrites||0)+1},setMode:m=>{this.mode=m},undo(){},redo(){},clear(){},toJSON:()=>this.document,fromJSON:d=>{this.document=d}};chart=this}
+  constructor(_,options,deps){this.feed=deps.dataFeed;builds++;this.options=options;this.handles=[];this.data={registerProvider:(_,p)=>{this.provider=p}};this.renderer={onCrosshairMove:fn=>{this.crosshair=fn;return ()=>{}},onClick:fn=>{this.click=fn;return ()=>{}},setExternalCrosshair:time=>{this.externalCrosshair=time},set:(k,v)=>{if(k==='scalePriceOnly')this.scale=v;if(k==='drawingsInteractive')this.drawingsInteractive=v;if(k==='paneResize')this.paneResize=v},applyConfig:c=>{this.config=c;this.configWrites=(this.configWrites||0)+1}};this.events={};this.document={version:1,drawings:[]};this.drawings={getTool:()=>this.tool??null,toolDefaults:()=>this.defaults||{},setToolDefaults:d=>{this.defaults=d},setTool:t=>{this.tool=t;this.toolWrites=(this.toolWrites||0)+1},setMode:m=>{this.mode=m},undo(){},redo(){},clear(){},toJSON:()=>this.document,fromJSON:d=>{this.document=d}};chart=this}
   registerEngine(){this.pineRegistrations=(this.pineRegistrations||0)+1}
   on(event,fn){
     let listeners=this.listeners?.[event];
@@ -400,7 +400,7 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(owner.drawingsInteractive,true);
  await ctx.window.qihuiUpdate({...immersive,drawingCommand:{id:'immersive-browse',action:'cancel'}});
  assert.equal(owner.drawingsInteractive,false);assert.equal(chart,owner);
- assert.equal(messages.filter(x=>x.type==='drawingInput').at(-1).active,false);
+ assert.equal(messages.filter(x=>x.type==='drawingInput').length,0,'Retired input arbitration must not reappear');
  const originalWindow=[bar(oldest,3200),bar(oldest+900000,3210),bar(oldest+1800000,3220),bar(oldest+2700000,3230)];
  const rolling={...q,symbol:'SHFE.cu2702',bars:originalWindow};
  await ctx.window.qihuiUpdate(rolling);
@@ -409,5 +409,15 @@ const wait=()=>new Promise(r=>setImmediate(r));
  const start=received.length;
  await ctx.window.qihuiUpdate({...rolling,bars:[corrected,originalWindow[2],originalWindow[3],opened]});
  assert.deepEqual(received.slice(start),[corrected,opened]);
+ const selection={...rolling,symbol:'SHFE.cu2703',linkedSelection:true,historyLimit:0};
+ await ctx.window.qihuiUpdate(selection);
+ const linked=chart;
+ linked.click({time:selection.bars[0].time});
+ assert.equal(messages.filter(m=>m.type==='crosshair').at(-1).time,selection.bars[0].time);
+ const eventCount=messages.filter(m=>m.type==='crosshair').length;
+ await ctx.window.qihuiExternalCrosshair(selection.bars[0].time);
+ assert.equal(linked.externalCrosshair,selection.bars[0].time);
+ assert.equal(messages.filter(m=>m.type==='crosshair').length,eventCount,'External cursor does not echo');
+ await ctx.window.qihuiExternalCrosshair(null);assert.equal(linked.externalCrosshair,null);
  console.log('Native snapshot provider: tail, append, studies, history overlap, coalescing, stale contract, source genesis and immersive gestures passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

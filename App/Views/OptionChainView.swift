@@ -557,6 +557,7 @@ private struct OptionDetailView: View {
     @State private var optionBars: [MarketBar] = []
     @State private var period = 1800
     @State private var selectedTime: Int64?
+    @State private var selectedSource: String?
     @State private var error: String?
     @State private var trading = false
     private var q: MarketDataService.OptionQuote { quote ?? initial }
@@ -574,9 +575,9 @@ private struct OptionDetailView: View {
                     metric("剩余期限", optionDays(q.expireEpoch), color: MarketPalette.countdown)
                 }
                 Divider()
-                chartSection(name + " · 标的走势", bars: underlyingBars)
+                chartSection(name + " · 标的走势", symbol: underlying, bars: underlyingBars)
                 Divider()
-                chartSection(label + " · 期权走势", bars: optionBars)
+                chartSection(label + " · 期权走势", symbol: initial.code, bars: optionBars)
                 HStack {
                     ForEach([60,300,900,1800,3600,86400], id: \.self) { p in
                         Button(p == 86400 ? "日线" : "\(p/60)分") { period = p }
@@ -609,7 +610,7 @@ private struct OptionDetailView: View {
         }
         .task(id: "\(period)-\(scenePhase)") {
             guard scenePhase == .active else { return }
-            underlyingBars = []; optionBars = []; selectedTime = nil; error = nil
+            underlyingBars = []; optionBars = []; selectedTime = nil; selectedSource = nil; error = nil
             let p = period
             repeat {
                 async let u = try? MarketDataService.fetch(symbol: underlying, period: p, count: 200)
@@ -637,14 +638,25 @@ private struct OptionDetailView: View {
             Text(value).font(.system(size: 19, weight: .semibold)).monospacedDigit().foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.6)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
-    private func chartSection(_ title: String, bars: [MarketBar]) -> some View {
+    private func chartSection(_ title: String, symbol: String, bars: [MarketBar]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.subheadline.weight(.semibold))
             if bars.isEmpty {
                 Text("暂无K线 · 正在请求行情").font(.caption).foregroundStyle(MarketPalette.muted).frame(maxWidth: .infinity).frame(height: 155)
             } else {
-            OptionCandles(bars: bars, axis: Array(Set(underlyingBars.map(\.time) + optionBars.map(\.time))).sorted().suffix(52).map { $0 }, selectedTime: $selectedTime)
-                .frame(height: 155)
+                let axis = Set(Array(Set(underlyingBars.map(\.time) + optionBars.map(\.time))).sorted().suffix(52))
+                let visible = bars.filter { axis.contains($0.time) }
+                OptionVelaChart(symbol: symbol, period: period, bars: visible,
+                    selectedTime: selectedTime, onSelection: { time in
+                        if let time {
+                            selectedSource = symbol
+                            selectedTime = time
+                        } else if selectedSource == symbol {
+                            selectedSource = nil
+                            selectedTime = nil
+                        }
+                    })
+                    .frame(height: 155)
             }
             if let selectedTime, let bar = bars.first(where: { $0.time == selectedTime }) {
                 Text("收 " + optionNumber(bar.close) + "  高 " + optionNumber(bar.high) + "  低 " + optionNumber(bar.low)).font(.caption2)
@@ -653,46 +665,32 @@ private struct OptionDetailView: View {
     }
 }
 
-private struct OptionCandles: View {
-    var candleAppearance=CandleAppearanceStyle()
-    var backgroundStyle=MarketBackgroundStyle()
+/// Thin transport adapter. Vela owns all candles, scales and native selection.
+private struct OptionVelaChart: View {
+    @Environment(\.colorScheme) private var scheme
+    var candleAppearance = CandleAppearanceStyle()
+    var backgroundStyle = MarketBackgroundStyle()
+    let symbol: String
+    let period: Int
     let bars: [MarketBar]
-    let axis: [Int64]
-    @Binding var selectedTime: Int64?
+    let selectedTime: Int64?
+    let onSelection: (Int64?) -> Void
+    @State private var error: String?
+    private var payload: VelaPayload {
+        let dark = scheme == .dark
+        return .init(symbol: symbol, timeframe: period == 86400 ? "1D" : String(period/60),
+            bars: bars, studies: [], tick: nil, multiplier: nil, dark: dark, hollow: candleAppearance.hollow,
+            up: VelaColor.css(candleAppearance.up, dark: dark), down: VelaColor.css(candleAppearance.down, dark: dark),
+            background: VelaColor.css(backgroundStyle.chart, dark: dark), drawingToolbar: false,
+            hostAttribution: true, compactDetail: true, downHollow: candleAppearance.downHollow,
+            linkedSelection: true)
+    }
     var body: some View {
-        GeometryReader { geo in
-            Canvas { ctx, size in
-                let plotted = bars.filter { axis.contains($0.time) }
-                guard let lo = plotted.map(\.low).min(), let hi = plotted.map(\.high).max(), !axis.isEmpty else { return }
-                let span = max(hi-lo, 0.000001), width = max(1,size.width-42), height = size.height-12
-                let step = width / CGFloat(axis.count)
-                func y(_ p: Double) -> CGFloat { 6 + CGFloat((hi-p)/span)*max(1,height-12) }
-                for j in 0...3 {
-                    let v = hi-span*Double(j)/3, yy = y(v)
-                    var line = Path(); line.move(to: CGPoint(x:0,y:yy)); line.addLine(to: CGPoint(x:width,y:yy))
-                    ctx.stroke(line, with: .color(MarketPalette.divider), style: StrokeStyle(lineWidth:0.6,dash:[3,3]))
-                    ctx.draw(Text(optionNumber(v)).font(.system(size:9)).foregroundStyle(MarketPalette.muted), at: CGPoint(x:width+3,y:yy), anchor:.leading)
-                }
-                for (index,t) in axis.enumerated() {
-                    guard let b = plotted.first(where: { $0.time == t }) else { continue }
-                    let x = (CGFloat(index)+0.5)*step, color = b.close >= b.open ? candleAppearance.up : candleAppearance.down
-                    var wick = Path(); wick.move(to: CGPoint(x:x,y:y(b.high))); wick.addLine(to: CGPoint(x:x,y:y(b.low)))
-                    ctx.stroke(wick, with:.color(color),lineWidth:0.8)
-                    let rect = CGRect(x:x-step*0.3,y:min(y(b.open),y(b.close)),width:max(1,step*0.6),height:max(1,abs(y(b.open)-y(b.close))))
-                    let hollow = b.close >= b.open ? candleAppearance.hollow : candleAppearance.downHollow
-                    if hollow { ctx.stroke(Path(rect),with:.color(color),lineWidth:1) } else { ctx.fill(Path(rect),with:.color(color)) }
-                }
-                if let selectedTime, let index = axis.firstIndex(of:selectedTime) {
-                    let x = (CGFloat(index)+0.5)*step
-                    var line = Path(); line.move(to:CGPoint(x:x,y:0)); line.addLine(to:CGPoint(x:x,y:height))
-                    ctx.stroke(line,with:.color(MarketPalette.muted),style:StrokeStyle(lineWidth:1,dash:[3,3]))
-                }
-            }.background(backgroundStyle.chart).contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { value in
-                guard !axis.isEmpty else { return }
-                let ratio = value.location.x / max(1,geo.size.width-42)
-                selectedTime = axis[min(axis.count-1,max(0,Int(ratio*CGFloat(axis.count))))]
-            })
+        VStack(spacing: 2) {
+            VelaSurface(payload: payload, interactive: true, onCrosshair: onSelection,
+                onError: { error = $0 }, onHistory: { _, _ in [] }, onSwipe: { _ in }, onApplied: { _, _ in },
+                externalCrosshairTime: selectedTime.flatMap { t in bars.contains(where: { $0.time == t }) ? t : nil })
+            if let error { Text(error).font(.caption2).foregroundStyle(MarketPalette.muted).lineLimit(1) }
         }
     }
 }

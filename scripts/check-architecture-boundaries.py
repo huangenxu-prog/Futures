@@ -15,6 +15,7 @@ FORBIDDEN = {
     "VELA-01": r"\b(?:VelaContractSwipeRecognizer|QihuiVelaWebView|qihuiNativeSwipe|qihui-input-region|swipeContact|drawingOwnsInput)\b",
     "VELA-02": r"patch-vela-(?:input-ownership|pinch-history-anchor)\.py",
     "BACKTEST-01": r"\b(?:FuturesBacktest|PineBacktestSignals|StrategyBacktestView|register_backtest|executeBacktest|backtestHistory|nativeValues)\b|v1/backtest/run",
+    "OPTION-CHART-01": r"\bOptionCandles\b",
     "ENGINE-01": r"\b(?:QihuiChartEngine|QihuiNativeChartSurface|PineIndicatorScheduler|PineTradingChartAdapter|PineCandleKitAdapter|LuaFormulaRuntime|FormulaProgram|TALibMath)\b",
 }
 

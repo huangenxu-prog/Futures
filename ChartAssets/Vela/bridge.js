@@ -314,6 +314,8 @@ async function build(p,restoreRange=null,restoreDrawings=null){
     drawings:{toolbar:p.drawingToolbar!==false,clearOnSymbolChange:true}},
     {dataFeed:marketFeed});
   chart.renderer.onCrosshairMove(e=>{renderDetailOHLC(e);post('crosshair',{time:e.time??null})});
+  // Native Vela click is a tap on touch devices; never install a gesture recognizer.
+  chart.renderer.onClick(e=>{if(current?.linkedSelection)post('crosshair',{time:e.time??null})});
   chart.on('indicator:error',({error})=>post('error',{message:String(error?.message||error)}));
   chart.data.registerProvider('TQ',provider);
   await chart.ready();
@@ -501,6 +503,10 @@ window.qihuiUpdate=p=>submit(async()=>{
     chartMarket=null;current=null;subscribers.clear();studies.clear();
     post('error',{message:'Vela：'+String(e?.message||e)});throw e
   }
+});
+window.qihuiExternalCrosshair=time=>submit(()=>{
+  if(chart&&current?.linkedSelection)chart.renderer.setExternalCrosshair(Number.isFinite(time)?time:null);
+  return true;
 });
 window.qihuiUpdateTail=(identity,bar)=>submit(()=>{
   if(!chart||!current||identity[0]!==current.symbol||identity[1]!==current.timeframe||

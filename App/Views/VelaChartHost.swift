@@ -379,6 +379,7 @@ struct VelaPayload:Encodable,Equatable {
     var sourceRevision:UUID? = nil
     var sourceKey:String? = nil
     var paneResizeEnabled:Bool = true
+    var linkedSelection:Bool = false
 
     private func sameSettings(as other: VelaPayload) -> Bool {
         var lhs = self, rhs = other
@@ -422,6 +423,7 @@ struct VelaSurface:UIViewRepresentable {
     let onApplied:(Int64,Double)->Void
     var onViewport:((Int64,Int64)->Void)? = nil
     var onInputProbe:((String)->Void)? = nil
+    var externalCrosshairTime:Int64? = nil
     func makeCoordinator()->Coordinator{Coordinator(self)}
     func makeUIView(context:Context)->WKWebView{
         let c=WKWebViewConfiguration()
@@ -511,6 +513,7 @@ struct VelaSurface:UIViewRepresentable {
         context.coordinator.parent=self
         context.coordinator.updateContractSwipes()
         context.coordinator.flush()
+        context.coordinator.updateLinkedCrosshair()
     }
     static func dismantleUIView(_ view:WKWebView,coordinator:Coordinator){
         coordinator.closed=true
@@ -526,6 +529,7 @@ struct VelaSurface:UIViewRepresentable {
         var sent:VelaPayload?
         private var pageEpoch=UUID()
         private var retried=false
+        private var linkedCrosshairSent:Int64? = nil
         init(_ parent:VelaSurface){self.parent=parent}
 
         // Standard UIKit swipe recognizers only. Vela receives unmodified
@@ -561,6 +565,15 @@ struct VelaSurface:UIViewRepresentable {
             guard ready, !closed, parent.interactive, parent.payload.immersiveNavigation else { return }
             parent.onSwipe(recognizer.direction == .up ? 1 : -1)
         }
+        // Official renderer ghost cursor, independent of the candle payload.
+        // Native timestamps stay in seconds; Vela's public port uses milliseconds.
+        func updateLinkedCrosshair(force:Bool=false){
+            guard ready,!closed,parent.payload.linkedSelection,let web,
+                  force || linkedCrosshairSent != parent.externalCrosshairTime else{return}
+            linkedCrosshairSent=parent.externalCrosshairTime
+            let time:Any=parent.externalCrosshairTime.map { NSNumber(value:$0*1000) as Any } ?? NSNull()
+            web.callAsyncJavaScript("return await window.qihuiExternalCrosshair(time);",arguments:["time":time],in:nil,in:.page,completionHandler:nil)
+        }
         func flush(){
             guard ready,!closed,let web,sent?.matches(parent.payload) != true else{return}
             let snapshot=parent.payload
@@ -586,7 +599,10 @@ struct VelaSurface:UIViewRepresentable {
                     recoverApplication(error.localizedDescription)
                 case .success:
                     retried=false
-                    if sent?.matches(snapshot) == true {parent.onError(nil)}
+                    if sent?.matches(snapshot) == true {
+                        parent.onError(nil)
+                        if snapshot.linkedSelection { updateLinkedCrosshair(force:true) }
+                    }
                     if parent.payload.symbol==snapshot.symbol,parent.payload.timeframe==snapshot.timeframe,
                        parent.payload.sourceKey==snapshot.sourceKey,
                        let last=snapshot.bars.last {
