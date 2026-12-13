@@ -1344,3 +1344,25 @@ def test_all_main_mode_reserves_warm_budget(tmp_path):
         assert app.state.snapshots.keys=={KEY}
         h=client.get("/health").json()["kline_cache"]
         assert h["max_live_series"]==1024 and h["warm_ceiling"]==534 and h["warm_all_main"] is True
+
+
+def test_authoritative_gateway_accepts_more_than_legacy_client_batch_limits(tmp_path):
+    # Production uses no fixed 16-symbol warmup or 48-product quote limit.
+    from market import WARM_PERIODS
+    products = ["DCE." + chr(97+i//26) + chr(97+i%26) for i in range(49)]
+    symbols = [p + "2701" for p in products]
+    app = create_app(Config((KEY,), ACCESS, Path("unused"), tmp_path/"db"),
+                     start_feed=False, live_wait=None, sdk_authoritative=True)
+    with TestClient(app, headers=HEADERS) as client:
+        board = app.state.quote_board
+        client.portal.call(board.configure, products)
+        for p, symbol in zip(products, symbols):
+            client.portal.call(board.publish, p, dict(code=symbol, month="2701", time="10:00:00", last=2000.))
+        quotes = client.get("/v1/product-quotes", params=[("product", p) for p in products])
+        assert quotes.status_code == 200 and set(quotes.json()) == set(products)
+        warm = [("symbol", s) for s in symbols]
+        first = client.get("/v1/cache/warm", params=warm)
+        assert first.status_code == 200 and first.json()["accepted"] == len(symbols)
+        assert {(s, p) for s in symbols for p in WARM_PERIODS} <= app.state.snapshots.keys
+        assert client.get("/v1/cache/warm", params=warm).json()["accepted"] == 0
+        assert len(app.state.snapshots.keys) == 1 + len(symbols)*len(WARM_PERIODS)

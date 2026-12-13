@@ -110,25 +110,22 @@ enum MarketDataService {
         return base
     }
 
-    /// Schedule a bounded VPS history warmup for actual watchlist contracts.
-    /// This never changes the user's favorites or creates an account.
+    /// Submit the distinct watchlist contracts to the existing SDK gateway.
+    /// The gateway owns subscription admission and deduplication.
     static func warmFavoriteHistory(_ symbols: [String]) async throws {
         let unique = Array(Set(symbols)).sorted()
         guard !unique.isEmpty else { return }
-        for start in stride(from: 0, to: unique.count, by: 16) {
-            try Task.checkCancellation()
-            let batch = Array(unique[start..<min(start + 16, unique.count)])
-            let url = try baseURL().appendingPathComponent("v1/cache/warm")
-                .appending(queryItems: batch.map {
-                    URLQueryItem(name: "symbol", value: $0)
-                })
-            let (data, response) = try await httpSession.data(
-                for: authorizedRequest(url: url, timeoutInterval: 12)
-            )
-            guard (response as? HTTPURLResponse)?.statusCode == 200,
-                  (try? JSONSerialization.jsonObject(with: data)) != nil else {
-                throw MarketDataError.invalidResponse
-            }
+        try Task.checkCancellation()
+        let url = try baseURL().appendingPathComponent("v1/cache/warm")
+            .appending(queryItems: unique.map {
+                URLQueryItem(name: "symbol", value: $0)
+            })
+        let (data, response) = try await httpSession.data(
+            for: authorizedRequest(url: url, timeoutInterval: 12)
+        )
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              (try? JSONSerialization.jsonObject(with: data)) != nil else {
+            throw MarketDataError.invalidResponse
         }
     }
 
@@ -146,9 +143,8 @@ enum MarketDataService {
     }
 
     /// Fetches only actively viewed or favorited main-contract quotes.
-    /// The server rejects requests larger than 48 products.
     static func selectedProductQuotes(_ products: [String]) async throws -> [String: MainContract] {
-        guard !products.isEmpty, products.count <= 48 else { return [:] }
+        guard !products.isEmpty else { return [:] }
         let url = try baseURL().appendingPathComponent("v1/product-quotes")
             .appending(queryItems: products.map { URLQueryItem(name: "product", value: $0) })
         let (data, response) = try await httpSession.data(
