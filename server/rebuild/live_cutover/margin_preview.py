@@ -1,9 +1,8 @@
-"""Nonblocking OTG pre-margin reads on the existing SDK owner thread.
+"""Official TqScenario futures reference; existing option-only OTG preview.
 
-Protocol copied from installed TqSdk 3.10.6 _get_margin_rate.
-No insert_order, no second login, no fallback to Quote.margin.
-Only the documented futures rate conversion is used for price-dependent estimates.
-Option SELL preview is a raw settlement-based reference, not a validated rate.
+Futures use the SDK's public scenario engine on the existing owner thread.
+SDK fallback to simulated margin and BUY-rate reuse are accepted estimates.
+The pre-existing option SELL reference is unchanged; no real order is sent.
 """
 import time
 from datetime import date
@@ -16,13 +15,22 @@ class MarginPreview:
 
     def __init__(self, audit):
         self.audit = audit
-        self.enabled = False
+        self.enabled = False  # existing option-only preview capability
+        self.scenario_factory = None
+        self.scenario_key = None
         self.pending = None
         self.cache = {}
         self.wanted = {}
         self.contexts = {}
 
     def configure(self, api, account):
+        # [用户授权] §103: public TqScenario estimates, including SDK fallback.
+        # https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/scenario/tqscenario.py#L17-L58
+        try:
+            from tqsdk.scenario import TqScenario
+            self.scenario_factory = TqScenario if version("tqsdk") == "3.10.6" and type(account).__name__ == "TqAccount" else None
+        except Exception:
+            self.scenario_factory = None
         try:
             self.enabled = (version("tqsdk") == "3.10.6"
                             and type(account).__name__ == "TqAccount"
@@ -67,7 +75,7 @@ class MarginPreview:
 
     def request(self, symbol, q):
         ctx = self.context(q,symbol)
-        if not self.enabled:
+        if ctx is not None and not (self.enabled if ctx[1] else self.scenario_factory is not None):
             return {}
         self.contexts[symbol] = ctx
         # Session cache, invalidated on reported delivery/date or price context changes.
@@ -79,12 +87,45 @@ class MarginPreview:
                 self.wanted.pop(key)
         if ctx is None:
             return {}
-        directions = ("SELL",) if ctx[1] else ("BUY","SELL")
+        directions = ("SELL",) if ctx[1] else ("SCENARIO",)
         for direction in directions:
             key = ctx,direction
-            if key not in self.cache and (self.pending is None or self.pending[:2] != key):
+            if key not in self.cache and self.scenario_key != key and (self.pending is None or self.pending[:2] != key):
                 self.wanted[key] = None
         return {d:self.cache[(ctx,d)] for d in directions if (ctx,d) in self.cache}
+
+    def run_scenario(self, api, account, quotes):
+        """Owner's synchronous boundary only; never inside an SDK coroutine."""
+        if self.pending is not None or self.scenario_key is not None or self.scenario_factory is None:
+            return False
+        key = next(iter(self.wanted), None)
+        if key is None or key[1] != "SCENARIO":
+            return False
+        ctx, _ = key
+        symbol = ctx[0]
+        self.wanted.pop(key)
+        if self.context(quotes.get(symbol), symbol) != ctx:
+            return False
+        self.scenario_key = key
+        try:
+            # [SDK原生] Empty scenario, one lot at settlement reference.
+            # Both quote directions use the official BUY-rate estimate;
+            # the public API does not report whether simulated fallback occurred.
+            # https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/scenario/tqscenario.py#L373-L379
+            with self.scenario_factory(api, account=account) as trial:
+                order = trial.scenario_insert_order(symbol, "BUY", "OPEN", 1, ctx[2])
+                amount = positive(trial.scenario_get_account().margin) if order.status == "FINISHED" and order.volume_left == 0 else None
+            if amount is not None and self.contexts.get(symbol) == ctx and self.context(quotes.get(symbol), symbol) == ctx:
+                self.cache[key] = amount
+            self.audit("scenario_margin_result", symbol=symbol, source="sdk_scenario_estimate",
+                       status="returned" if key in self.cache else "unavailable")
+        except Exception as exc:
+            self.audit("scenario_margin_error", symbol=symbol, error_type=type(exc).__name__)
+        finally:
+            self.scenario_key = None
+        # SDK synchronous calls can consume update diffs. Refresh live state
+        # after this boundary even if the estimate was unavailable.
+        return True
 
     @staticmethod
     def row(api, pack):
@@ -118,6 +159,10 @@ class MarginPreview:
 
     def step(self, api, account, *, updated=False, stopping=False, now=None):
         now = time.monotonic() if now is None else now
+        # TqScenario may pump SDK tasks while waiting; do not issue the
+        # existing option preview on the same account request ID meanwhile.
+        if self.scenario_key is not None:
+            return
         if self.pending is not None:
             ctx,direction,pack,deadline,stale = self.pending
             amount = None
@@ -142,6 +187,8 @@ class MarginPreview:
         if not self.wanted:
             return
         ctx,direction = next(iter(self.wanted))
+        if not ctx[1] or direction != "SELL":
+            return  # futures are handled solely by run_scenario
         self.wanted.pop((ctx,direction))
         symbol = ctx[0]
         try:

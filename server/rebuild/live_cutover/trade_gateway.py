@@ -560,16 +560,21 @@ class Session:
                 self.command_dispatch = (sdk_loop, dispatch_commands)
             data = None
             cached_orders = None
+            refresh_after_scenario = False
             while not self.stop.is_set():
                 phase = "wait_update"
-                updated = api.wait_update(deadline=time.time() + 0.5)
+                # TqScenario is synchronous on the SDK owner and may consume
+                # SDK diffs. Reproject immediately before the next wait.
+                refreshed = refresh_after_scenario
+                refresh_after_scenario = False
+                updated = False if refreshed else api.wait_update(deadline=time.time() + 0.5)
                 if updated:
                     with self.data_lock:
                         self.sdk_update_monotonic = time.monotonic()
                 # Forward actual SDK order changes before margin work and
                 # full account projection. Order feedback remains independent
                 # of account/position validity and never implies a fill itself.
-                sdk_orders_changed = updated and api.is_changing(orders)
+                sdk_orders_changed = refreshed or (updated and api.is_changing(orders))
                 if cached_orders is None or sdk_orders_changed:
                     cached_orders = order_records(orders)
                     feedback = None if cached_orders is None else [client_v1.project_order(row) for row in cached_orders]
@@ -578,8 +583,8 @@ class Session:
                         self.feedback_orders = feedback
                     if changed:
                         self.notify_updates()
-                # Preview has its own deadline and flow control, never blocks
-                # the normal wait_update or the live order command queue.
+                # Existing option preview remains asynchronous; futures
+                # scenario runs after live feedback and snapshot publication.
                 before_margins=dict(self.margin_preview.cache)
                 try:
                     self.margin_preview.step(api,sdk_account,updated=updated)
@@ -592,7 +597,7 @@ class Session:
                 # short-circuits on the first changed object. Delegate batch
                 # change detection to the SDK, keeping order feedback separate.
                 # https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/api.py#L2293-L2304
-                snapshot_changed = data is None or (updated and (sdk_orders_changed or
+                snapshot_changed = refreshed or data is None or (updated and (sdk_orders_changed or
                     api.is_changing([account, positions, fills])))
                 if snapshot_changed:
                     data = snapshot(account, positions, orders, fills, cached_orders=cached_orders)
@@ -609,6 +614,10 @@ class Session:
                     if not self.ready.is_set():
                         progress("initial_snapshot_ready")
                     self.ready.set()
+                # Public synchronous scenario only outside the running SDK loop.
+                # No second login. First uncached rate can wait inside SDK.
+                if not refreshed and not self.stop.is_set():
+                    refresh_after_scenario = self.margin_preview.run_scenario(api, sdk_account, self.quotes)
         except Exception as exc:
             # No exception text, source lines, locals or credential values.
             frames = [{"file":os.path.basename(f.filename),"line":f.lineno,"function":f.name}

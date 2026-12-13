@@ -500,45 +500,82 @@ def test_close_capacity_inconsistent_counts_are_unknown():
     assert client_v1.project_snapshot(raw)["position_totals"]["closable"] is None
 
 
-def test_margin_preview_is_read_only_and_directional():
+def test_futures_margin_preview_uses_public_scenario_and_never_private_packets():
     from server.rebuild.live_cutover.margin_preview import MarginPreview
-    events,packets=[],[]
-    p=MarginPreview(lambda event,**kw:events.append((event,kw)))
-    p.enabled=True
-    q=NS(instrument_id="DCE.m2701",ins_class="FUTURE",expired=False,pre_settlement=2000.,volume_multiple=10)
-    response={}
-    api=NS(_account=NS(_get_account_key=lambda a:"account-key",_get_account_id=lambda a:"user"),
-           _data={"trade":{"account-key":{"pre_insert_orders":{"account-key_user":response}}}},
-           _send_pack=lambda pack:packets.append(pack.copy()),is_changing=lambda *args:False)
-    account=object()
-    assert p.request("DCE.m2701",q)=={}
-    p.step(api,account,now=0)
-    assert packets[0]["aid"]=="pre_insert_order"
-    assert packets[0]["direction"]=="BUY" and packets[0]["volume"]==1 and packets[0]["limit_price"]==0
-    response.update(exchange_id="DCE",instrument_id="wrong",direction="BUY",pre_margin=3000)
-    p.step(api,account,updated=True,now=.5)
-    assert p.request("DCE.m2701",q)=={}
-    response.update(instrument_id="m2701",pre_margin=2370.9)
-    p.step(api,account,updated=True,now=1)
-    assert packets[-2]["instrument_id"]==""
-    assert packets[-1]["direction"]=="SELL"
-    assert p.request("DCE.m2701",q)=={"BUY":2370.9}
-    p.step(api,account,updated=True,now=1.1)
-    response.update(direction="SELL",pre_margin=2500.)
-    p.step(api,account,updated=True,now=1.2)
-    p.step(api,account,now=999)
-    assert p.request("DCE.m2701",q)=={"BUY":2370.9,"SELL":2500.}
-    assert len(packets)==4
-    q.pre_settlement=2001.
+    events, calls = [], []
+    p = MarginPreview(lambda event, **kw: events.append((event, kw)))
+    p.enabled = True  # even when the existing option preview is available
+    q = NS(instrument_id="DCE.m2701", ins_class="FUTURE", expired=False,
+           pre_settlement=2000., volume_multiple=10)
+    quotes = {q.instrument_id: q}
+    account, api = object(), object()
+    class Trial:
+        def __init__(self, actual_api, *, account):
+            assert actual_api is api
+            calls.append(("account", account))
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            calls.append(("close",))
+        def scenario_insert_order(self, symbol, direction, offset, volume, price):
+            calls.append((symbol, direction, offset, volume, price))
+            # A nested SDK callback can read the ticket but cannot queue or
+            # send a second preview for this same running context.
+            assert p.request(symbol, q) == {}
+            assert not p.wanted
+            p.step(api, account, updated=True)
+            return NS(status="FINISHED", volume_left=0)
+        def scenario_get_account(self):
+            return NS(margin=2370.)
+    p.scenario_factory = Trial
+    assert p.request(q.instrument_id, q) == {}
+    p.step(api, account, now=0)  # no synchronous trial inside a coroutine
+    assert not calls and p.pending is None
+    assert p.run_scenario(api, account, quotes)
+    assert calls == [("account", account), (q.instrument_id, "BUY", "OPEN", 1, 2000.), ("close",)]
+    assert p.request(q.instrument_id, q) == {"SCENARIO": 2370.}
+    assert not p.run_scenario(api, account, quotes)
+    assert events[-1][1]["source"] == "sdk_scenario_estimate"
+    q.pre_settlement = 2001.
+    assert p.request(q.instrument_id, q) == {}
+    assert p.run_scenario(api, account, quotes)
+    assert calls[-2] == (q.instrument_id, "BUY", "OPEN", 1, 2001.)
+    assert not hasattr(api, "insert_order") and not hasattr(api, "_send_pack")
+
+
+def test_option_margin_preview_retains_read_only_sell_protocol():
+    from server.rebuild.live_cutover.margin_preview import MarginPreview
+    packets = []
+    p = MarginPreview(lambda *args, **kw: None)
+    p.enabled = True
+    q = NS(instrument_id="DCE.m2701-C-2000", ins_class="OPTION", expired=False,
+           pre_settlement=20., volume_multiple=10)
+    response = {}
+    api = NS(_account=NS(_get_account_key=lambda a:"key", _get_account_id=lambda a:"user"),
+             _data={"trade":{"key":{"pre_insert_orders":{"key_user":response}}}},
+             _send_pack=lambda pack: packets.append(pack.copy()), is_changing=lambda *args:False)
+    account = object()
+    assert p.request(q.instrument_id, q) == {}
+    p.step(api, account, now=0)
+    assert packets[0]["aid"] == "pre_insert_order"
+    assert packets[0]["direction"] == "SELL" and packets[0]["volume"] == 1 and packets[0]["limit_price"] == 0
+    response.update(exchange_id="DCE", instrument_id="wrong", direction="SELL", pre_margin=3000)
+    p.step(api, account, updated=True, now=.5)
+    assert p.request(q.instrument_id, q) == {}
+    response.update(instrument_id="m2701-C-2000", pre_margin=2370.9)
+    p.step(api, account, updated=True, now=1)
+    assert packets[-1]["instrument_id"] == ""
+    assert p.request(q.instrument_id, q) == {"SELL":2370.9}
+    assert len(packets) == 2
+    q.pre_settlement=21.
     assert p.request(q.instrument_id,q)=={}
     p.step(api,account,now=1000)
     p.step(api,account,now=1005.1)
-    assert packets[-1]["direction"]=="SELL"
-    p.step(api,account,stopping=True,now=1006)
-    assert all(x["aid"]=="pre_insert_order" for x in packets)
     assert packets[-1]["instrument_id"]==""
-    # No actual SDK insert_order method exists on this fixture.
+    p.step(api,account,stopping=True,now=1006)
+    assert all(x["aid"]=="pre_insert_order" and x["direction"]=="SELL" for x in packets)
     assert not hasattr(api,"insert_order")
+
 
 def test_margin_projection_preserves_client_contract():
     data={"account":{"available":4000},"positions":[],"order_submission_enabled":True}
@@ -546,15 +583,15 @@ def test_margin_projection_preserves_client_contract():
          ask_price1=2001.,bid_price1=1999.,last_price=2000.,pre_settlement=2000.,
          volume_multiple=10,price_tick=1)
     f=dict(symbol="DCE.m2701",price_mode="opponent",limit_price="",quantity="2",holding_side="",change_basis="settlement")
-    t=client_v1.ticket(data,q,f,{"BUY":2000.,"SELL":3000.})
-    assert t["funding_text"]=="约多4002.00/空5997.00"
-    assert t["futures_funding"] is not None and t["futures_funding"]["total"]=="5997.00"
-    assert t["futures_funding"]["capacity"]==t["sell_capacity_text"]
-    assert t["buy_capacity_text"]=="约1" and t["sell_capacity_text"]=="约1"
+    t=client_v1.ticket(data,q,f,{"SCENARIO":2000.})
+    assert t["funding_text"]=="约多4002.00/空3998.00"
+    assert t["futures_funding"] is not None and t["futures_funding"]["total"]=="4002.00"
+    assert t["futures_funding"]["capacity"]==t["buy_capacity_text"]
+    assert t["buy_capacity_text"]=="约1" and t["sell_capacity_text"]=="约2"
     # Estimates do not gate order admission.
     assert t["buy"]["enabled"] and t["sell"]["enabled"]
-    t=client_v1.ticket(data,q,dict(f,price_mode="limit",limit_price="1800",quantity="1"),{"BUY":2000.,"SELL":3000.})
-    assert t["funding_text"]=="约多1800.00/空2700.00"
+    t=client_v1.ticket(data,q,dict(f,price_mode="limit",limit_price="1800",quantity="1"),{"SCENARIO":2000.})
+    assert t["funding_text"]=="约1800.00元"
     assert t["buy_capacity_text"]=="约2"
     t=client_v1.ticket(data,q,f)
     assert t["funding_text"]=="--" and t["buy_capacity_text"]=="—"
@@ -852,7 +889,7 @@ def test_margin_reply_for_invalidated_settlement_is_not_cached():
     packets=[]
     preview=MarginPreview(lambda *a,**kw:None)
     preview.enabled=True
-    q=NS(instrument_id="DCE.m2701",ins_class="FUTURE",expired=False,
+    q=NS(instrument_id="DCE.m2701-C-2000",ins_class="OPTION",expired=False,
          pre_settlement=2000.,volume_multiple=10)
     row={}
     api=NS(_account=NS(_get_account_key=lambda a:"key",_get_account_id=lambda a:"user"),
@@ -868,9 +905,9 @@ def test_margin_reply_for_invalidated_settlement_is_not_cached():
     preview.step(api,account,now=.1)
     # Do not reuse the native request ID before the previous request drains.
     assert len(packets)==1 and preview.pending[0]==previous
-    row.update(exchange_id="DCE",instrument_id="m2701",direction="BUY",pre_margin=2000.)
+    row.update(exchange_id="DCE",instrument_id="m2701-C-2000",direction="SELL",pre_margin=2000.)
     preview.step(api,account,updated=True,now=.2)
-    assert (previous,"BUY") not in preview.cache
+    assert (previous,"SELL") not in preview.cache
     assert len(packets)==3 and packets[1]["instrument_id"]==""
     assert preview.pending[0]==preview.context(q,q.instrument_id)
     assert preview.request(q.instrument_id,q)=={}
@@ -883,24 +920,24 @@ def test_margin_reply_for_invalidated_settlement_is_not_cached():
 def test_margin_cache_invalidates_same_price_on_delivery_and_quote_date():
     from server.rebuild.live_cutover.margin_preview import MarginPreview
     p = MarginPreview(lambda *a,**kw:None)
-    p.enabled = True
+    p.scenario_factory = object()
     q = NS(instrument_id="CZCE.MA701",ins_class="FUTURE",expired=False,
            pre_settlement=2500.,volume_multiple=10,delivery_year=2027,
            delivery_month=1,datetime="2026-12-07 21:00:00")
     first = p.context(q,q.instrument_id)
-    p.cache[(first,"BUY")] = 2500.
-    assert p.request(q.instrument_id,q)=={"BUY":2500.}
+    p.cache[(first,"SCENARIO")] = 2500.
+    assert p.request(q.instrument_id,q)=={"SCENARIO":2500.}
     q.datetime = "2026-12-07 21:01:00"
-    assert p.request(q.instrument_id,q)=={"BUY":2500.}
+    assert p.request(q.instrument_id,q)=={"SCENARIO":2500.}
     q.datetime = "2026-12-08 09:00:00"
     assert p.request(q.instrument_id,q)=={}
-    assert (first,"BUY") not in p.cache
+    assert (first,"SCENARIO") not in p.cache
     second = p.context(q,q.instrument_id)
-    p.cache[(second,"SELL")] = 2600.
-    assert p.request(q.instrument_id,q)=={"SELL":2600.}
+    p.cache[(second,"SCENARIO")] = 2600.
+    assert p.request(q.instrument_id,q)=={"SCENARIO":2600.}
     q.delivery_year=2037
     assert p.request(q.instrument_id,q)=={}
-    assert (second,"SELL") not in p.cache
+    assert (second,"SCENARIO") not in p.cache
 
 
 def test_trade_quote_identity_mismatch_never_drives_price_or_funding():
@@ -910,14 +947,14 @@ def test_trade_quote_identity_mismatch_never_drives_price_or_funding():
     wrong=NS(instrument_id="DCE.m2705",ins_class="FUTURE",ask_price1=2100.,
              bid_price1=2099.,last_price=2100.,price_tick=1.,
              pre_settlement=2000.,volume_multiple=10,expired=False)
-    t=client_v1.ticket(data,wrong,fields,{"BUY":3000.,"SELL":3000.})
+    t=client_v1.ticket(data,wrong,fields,{"SCENARIO":3000.})
     assert not t["buy"]["enabled"] and not t["sell"]["enabled"]
     assert t["buy"]["price"] is None and t["funding_text"]=="--"
     assert client_v1.step(wrong,dict(fields,delta="1")) is None
     draft,payload=client_v1.prepare(data,wrong,dict(fields,action="open_long",close_type=""))
     assert not draft["can_confirm"] and payload is None
     manual=dict(fields,price_mode="limit",limit_price="1900")
-    t=client_v1.ticket(data,wrong,manual,{"BUY":3000.,"SELL":3000.})
+    t=client_v1.ticket(data,wrong,manual,{"SCENARIO":3000.})
     assert t["buy"]["enabled"] and t["buy"]["price"]==1900.
     assert t["funding_text"]=="--" and t["quote_warning"]=="行情暂不可用"
 
@@ -967,3 +1004,32 @@ def test_quote_notice_distinguishes_scheduled_closure_from_staleness(monkeypatch
     draft,payload=client_v1.prepare(data,q,dict(fields,action="open_long",close_type=""))
     assert ticket["quote_warning"]=="当前非交易时间" and draft["notices"]==["当前非交易时间"]
     assert ticket["buy"]["enabled"] and draft["can_confirm"] and payload[5]==3426.
+
+
+def test_scenario_does_not_cache_invalidated_or_failed_trial():
+    from server.rebuild.live_cutover.margin_preview import MarginPreview
+    p=MarginPreview(lambda *a,**k:None)
+    q=NS(instrument_id="DCE.m2701",ins_class="FUTURE",expired=False,
+         pre_settlement=2000.,volume_multiple=10)
+    quotes={q.instrument_id:q}
+    class Trial:
+        def __init__(self,*args,**kwargs): pass
+        def __enter__(self): return self
+        def __exit__(self,*args): pass
+        def scenario_insert_order(self,*args):
+            q.pre_settlement=2100.
+            p.request(q.instrument_id,q)
+            return NS(status="FINISHED",volume_left=0)
+        def scenario_get_account(self): return NS(margin=2000.)
+    p.scenario_factory=Trial
+    p.request(q.instrument_id,q)
+    assert p.run_scenario(object(),object(),quotes)
+    assert not p.cache and p.scenario_key is None
+    class Failed(Trial):
+        def scenario_insert_order(self,*args):
+            return NS(status="FINISHED",volume_left=1)
+        def scenario_get_account(self):
+            raise AssertionError("failed trial must not publish margin")
+    p.scenario_factory=Failed
+    assert p.run_scenario(object(),object(),quotes)
+    assert not p.cache and p.scenario_key is None

@@ -212,17 +212,18 @@ def quote_is_option(q, symbol):
 
 def funding_projection(data, q, opt, n, buy_price, sell_price, margins):
     """Display-only gross opening estimates; never admission rules.
-    OTG one-lot futures margin is based on previous settlement (SDK 3.10.6).
-    Retain full precision rather than the SDK's two-decimal rate rounding.
+    Futures use the user-approved SDK TqScenario one-lot reference at
+    settlement; proportional price/quantity display follows the SDK model.
+    The result may use SDK simulated fallback and is never a broker guarantee.
     """
     available = finite(data["account"].get("available"))
     mult = positive(getattr(q,"volume_multiple",None))
     settle = positive(getattr(q,"pre_settlement",None))
-    broker_buy,broker_sell = positive(margins.get("BUY")),positive(margins.get("SELL"))
+    reference,broker_sell = positive(margins.get("SCENARIO")),positive(margins.get("SELL"))
     def scaled(raw, price):
         if raw is None or price is None or settle is None or mult is None:
             return None
-        # Same price-dependent formula as TqScenario, without direction loss.
+        # Price scaling of one official reference, not a separate margin-rate model.
         return positive(raw/settle*price)
     def total(per_lot):
         if per_lot is None or n is None:
@@ -254,7 +255,7 @@ def funding_projection(data, q, opt, n, buy_price, sell_price, margins):
             parts.append("卖参考 "+amount(sell_total))
         return (" / ".join(parts) if parts else "--",capacity(premium_per),"—",
                 None, {"premium":amount(buy_total),"sellReference":amount(sell_total)})
-    per_buy,per_sell = scaled(broker_buy,buy_price),scaled(broker_sell,sell_price)
+    per_buy,per_sell = scaled(reference,buy_price),scaled(reference,sell_price)
     buy_total,sell_total = total(per_buy),total(per_sell)
     if buy_total is None and sell_total is None:
         funding = "--"
