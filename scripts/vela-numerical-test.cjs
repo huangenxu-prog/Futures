@@ -70,7 +70,9 @@ const bars=Array.from({length:240},(_,i)=>{
       if(!(after[0]<before[0]&&after[1]>before[1]))throw new Error('Native immediate drag did not resize '+JSON.stringify({before,after}));
       const events=window.nativeEvents.slice(eventStart);
       if(events.some(e=>e.type==='swipe'))throw new Error('Native resize also paged contract');
-      if(await window.qihuiNativeSwipe(p.symbol,p.timeframe,x,y))throw new Error('Vela separator offered swipe ownership');
+      // The owner explicitly retired the custom swipe arbiter. Assert its
+      // absence rather than invoking an API that must no longer exist.
+      if(typeof window.qihuiNativeSwipe!=='undefined')throw new Error('Retired swipe arbiter was restored');
       const saved=events.filter(e=>e.type==='paneWeights').at(-1);
       if(JSON.stringify(saved?.weights)!==JSON.stringify(after))throw new Error('Native weights were not persisted');
       if(Math.abs(before.reduce((a,b)=>a+b,0)-after.reduce((a,b)=>a+b,0))>1e-6||chart!==owner)
@@ -82,8 +84,12 @@ const bars=Array.from({length:240},(_,i)=>{
       if(window.nativeEvents.slice(eventStart).some(e=>e.type==='swipe'))throw new Error('Reverse resize also paged contract');
       const dataY=box.top+(separator()-box.top)*.5;
       pointer('pointerdown',1,x,dataY);pointer('pointermove',1,x,dataY-65);pointer('pointerup',1,x,dataY-65);
-      if(!await window.qihuiNativeSwipe(p.symbol,p.timeframe,x,dataY))throw new Error('Real Vela data region failed native swipe ownership');
-      if(await window.qihuiNativeSwipe(p.symbol,p.timeframe,x,dataY))throw new Error('Native contact consumed twice');
+      // A native chart contact is not a pane resize and must not emit the
+      // removed bridge's synthetic contract-page event. Actual native app
+      // navigation is independently covered by the device UI regression.
+      if(weights().some((w,i)=>Math.abs(w-before[i])>1e-6))throw new Error('Data-region drag resized panes');
+      if(window.nativeEvents.slice(eventStart).some(e=>e.type==='swipe'))throw new Error('Chart contact emitted retired synthetic swipe');
+      if(chart!==owner||owner.market.symbol!=='TQ:'+p.symbol)throw new Error('Chart contact changed market ownership');
       const restoredY=separator();
       pointer('pointerdown',1,x,restoredY);await delay(380);pointer('pointermove',1,x+50,restoredY);
       pointer('pointerup',1,x+50,restoredY);

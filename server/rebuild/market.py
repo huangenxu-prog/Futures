@@ -539,9 +539,9 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                     if config.serial_history else convert)
                 send(store.mark,key,"await_serial")
                 serial = await api.get_kline_serial(key[0], duration_seconds=key[1], data_length=depths[key])
-                def refresh():
+                def refresh(ready):
                     nonlocal queued_closed
-                    if not api.is_serial_ready(serial):
+                    if not ready:
                         window.reset()
                         send(store.invalidate, key)
                         send(store.mark,key,"serial_not_ready")
@@ -565,10 +565,15 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                             send(archive_writer.submit, key, changed)
                         queued_closed = closed
                 async with api.register_update_notify(serial) as updates:
-                    refresh()
+                    refresh(api.is_serial_ready(serial))
                     async for _ in updates:
-                        if not window.rows or not api.is_serial_ready(serial) or api.is_changing(serial):
-                            refresh()
+                        # [SDK原生] TqSdk 3.10.6 is_serial_ready reads the SDK
+                        # serial's init flag. No await occurs before refresh;
+                        # reuse the same answer, without a second readiness read.
+                        # https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/api.py#L2371-L2397
+                        ready = api.is_serial_ready(serial)
+                        if not window.rows or not ready or api.is_changing(serial):
+                            refresh(ready)
             async def watch(key):
                 # One supervised task per key; exceptions cannot leave a
                 # permanently tracked but abandoned subscription.
