@@ -653,3 +653,12 @@ App 版本号 / 内部构建号：
 - 2026-12-13T03:44:43Z UTC | `5a91e8829b018d23b6d40652f4b0f9612e1fb320` | B05 read native Vela drawing state instead of duplicated edit owner
 - 2026-12-13T03:49:34Z UTC | `5b2707eb80a9a28bd866de3d6d1d47d9811cc7c2` | Remove redundant exception passthrough in SDK market subscriptions
 - 2026-12-13T03:52:24Z UTC | `565ad64e0fad85f4be820f506c036282070350cb` | Assign distinct IPA display versions and remove duplicate live snapshot flag
+
+
+## 67. 2026-12-13 K线订阅精简与后续重点核查
+
+- 用户要求继续精简并强制记录；授权分支 `rebuild/ipad-adaptive`；开始基准/回滚点 `de4422a2113b57c36497edbc482eb69c0a63eb86`；实际源码提交 `d540eda13df0ead7744d3a75757938612e7caaea`（提交时间 2026-12-13T04:06:14Z UTC，北京时间 UTC+8）。
+- 修改 server/rebuild/market.py：watch_once 内部 refresh 不含真正 await，改为普通函数，去除两处无必要 await；TqSdk 协程订阅、is_serial_ready、is_changing、数据转换、归档发送顺序和错误恢复不变。属于小幅衔接清理，不宣称肉眼级速度提升。
+- 已核查：requirements 锁定 TqSdk 3.10.6；现行行情使用 register_update_notify(serial) 和 is_changing(serial)；官方 API 文档支持对象级通知、就绪判断和交易状态（https://doc.shinnytech.com/tqsdk/latest/reference/tqsdk.api.html），但未核实锁定版通知与二次变化判断完全等价，不删除。ValidatedSerialWindow 和 Snapshots.last_time 尚有回归断言，不能把已授权删除报价时间覆盖直接扩大到 K线。预热生产容量与上限为 None，已有 ASGI/SDK 两层按键去重；客户端仍按16个合约批请求，非已证明重复订阅。SSE 已复用 LaunchDarkly 3.4.0 UTF8LineParser/EventParser，URLSession 持有网络；完整 EventSource 生命周期替换需核对重连与鉴权。交易状态公开 get_trading_status 已存在；当前交易时间仍本地时段推断，需锁定版和真实状态验证。保证金仍私有协议，未找到等价公开接口，不用不准确估算替代。read_archive 全仓引用扫描工具达到调用上限，未完成，不删除。
+- CI：Gateway Streaming Tests [49064903542](https://github.com/huangenxu-prog/Futures/actions/runs/49064903542)：in_progress；Architecture boundaries [49064903469](https://github.com/huangenxu-prog/Futures/actions/runs/49064903469)：completed / success。上一验收源码 565ad64e 的架构、网关、实盘契约三项成功记录见第66节；不能用其替代本轮验证。
+- 下一阶段优先：K线窗口/变化/预热和快照，后续 SSE、保证金/交易状态、委托反馈、旧协议、Vela 分页、UIKit 页面缓存及未授权功能逐行审计。累计完成见第66节和架构政策。本轮未触发 IPA、未部署、未真实交易，不改变既有 UI、交易语义、构建版本规则或 CI 门槛。

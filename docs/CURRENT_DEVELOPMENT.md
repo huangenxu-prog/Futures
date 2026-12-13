@@ -1,5 +1,10 @@
 # 期汇当前唯一开发基准与全局审计
 
+## 2026-12-13 最新研发增量（覆盖下方旧基准）
+
+- 当前唯一授权分支 `rebuild/ipad-adaptive`；源码基准 `d540eda13df0ead7744d3a75757938612e7caaea`；回滚点 `de4422a2113b57c36497edbc482eb69c0a63eb86`；Gateway Streaming Tests [49064903542](https://github.com/huangenxu-prog/Futures/actions/runs/49064903542)：in_progress；Architecture boundaries [49064903469](https://github.com/huangenxu-prog/Futures/actions/runs/49064903469)：completed / success。
+- 本轮仅 K 线订阅同步转换包装精简。详细证据、未完成事项及边界见 DEVELOPMENT_LOG.md 第67节。无 IPA 构建、生产部署或真实交易。
+
 ## 2026-12-13 当前有效基准（覆盖以下全部历史说明）
 
 - 唯一授权研发分支：`rebuild/ipad-adaptive`，每次开始先核对远程 HEAD；本轮源码基准及回滚点为 `565ad64e0fad85f4be820f506c036282070350cb`。文档提交不能当作已打包版本。
