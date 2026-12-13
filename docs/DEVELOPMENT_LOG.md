@@ -1370,3 +1370,12 @@ App 版本号 / 内部构建号：
 - 官方 IndicatorCache 按 descriptor.id 与 candle array 缓存：自定义公式 UUID + 完成帧 revision 作为原生描述符身份，避免同时启用两个公式或同一行情收到新异步输出时误用缓存；不改变用户公式 UUID 或持久化。新增真实官方缓存测试，提交292db7e1、72d86d3b。
 - 新增 PineComplexDrawing 只解析当前 PinePlotFrame 已有真实字段：动态 plot、渐变锚点与颜色、plotcandle OHLC、label 的 bar_index/真实时间、绝对价 shape、table 原始对象。复用 SDK 时间戳，不另算 BRT 或生成价格。提交 a1914113；真实1200根BRT回归 f421dd6f，核对原始 OHLC、渐变锚点、标签与时间。此为数据边界，不是 Canvas 绘制完成，非绝对标记/其他对象/attached autoscale/表格渲染仍需实现和验证。
 - CI 49113529588 / 49113657382 最近核验 in_progress；新增测试尚无通过结论。正式App、Vela、服务器、交易、设置、架构门禁不变，无 IPA 构建。仅 rebuild/native-chart-dual。当前回滚点45234025cd1487ac3cb1956c083776d9f34a2ba3。正式3.0分支不动。
+
+## 137. 2026-12-13 CandleKit 原版淘汰式验收与停止集成
+
+- 用户明确调整研发边界：只使用官方原版 CandleKit；允许必要格式转换，不允许为其底层缺口编写补偿、打补丁、fork 或长期维护绘制功能。Vela 已可用，用户反馈缩小异常，原因尚未独立复现或定位；该问题不构成必须采用第二引擎的理由。
+- 已核验上一轮 CI 49113529588 和 49113657382 均成功、各6项测试0失败。后者真实BRT测试输出：1200个着色K线样本、1183个渐变样本、13个标签、62个形状、1组动态绘图、1张表。上述结果证明Pine计算和输出数据可解析，不证明官方 CandleKit 能渲染，也不证明真机实时或手势通过。
+- 再次核验官方主分支仍为834f5618578757da9095c6ed11bb91e20476cb4e。IndicatorOutput.swift 原生模型只有固定颜色角色的线/点/柱/隐藏序列、普通填充及参考线；CandlestickChart.swift 公共接口无完整 Pine 绘图能力，不能表达 BRT 所需完整渐变及动态着色等组合。不能把静态线、普通填充或事件标记冒充完整BRT。SeriesChange.swift 原生在固定长度SDK窗口移除旧首根时判定 replaced，Viewport.apply 回到最新位置；上一轮通过的视口保持测试依赖期汇新增衔接，而非原版能力。该限制不等于已证明过去真机跳K的历史根因。
+- 按新授权撤销尚未用于App的两项补偿试验：删除 SDKChartSeries.swift（892affe2）、PineComplexDrawing.swift（93cd2ef8）；保留历史提交和实际CI证据，不回写或删除历史。测试调整为原版滚动窗口重置和原生追加前插诊断（32cf5d9f），保留真实Pine/BRT能力缺口测试（e21cd444）。诊断测试成功表示复现已知限制，不表示候选引擎验收成功。
+- 结论：当前锁定版本 CandleKit 不满足双引擎准入条件，停止集成；正式App仍为Vela单引擎，不新增设置切换，不改任何生产架构门禁、App、交易或服务器，不构建IPA。实验分支保留为证据，不合并。若上游未来正式实现所需接口再评估，不自行维护底层。Vela缩小问题另行以官方原版与现有接入对照复现，未经具体证据不修改。
+- 当前诊断源码93cd2ef8107d2a66e224e212488afb34446ced3b，原始3.0基准72698ce5e49a4874f7d1ba640730b863668372cf；仅 rebuild/native-chart-dual 分支。最新原版诊断 CI 已触发，待核验。
