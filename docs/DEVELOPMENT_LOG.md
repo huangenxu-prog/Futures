@@ -1396,3 +1396,11 @@ App 版本号 / 内部构建号：
 - 明确差异：原生MA仅SMA/EMA/WMA；HMA/DEMA/TEMA/RMA无等价官方构造，ADX只支持单周期且无独立阈值/DI配色，MACD柱颜色依赖图表涨跌色，Pivot日历日与中国期货夜盘交易日需核实，VPVR无独立多空颜色；不将近似值当作完整兼容。原始自定义公式保留，但BRT复杂输出及真实绘制尚未接入正式图表。禁止因试验不支持而删除现有偏好。
 - 新增 NativeStudySelectionTests（02e72d1f、625cac49）：真实现有设置模型无损读取、参数对应、EMA20/50、MACD8/21/5、ROC9、VPVR32/45%/65%/关闭POC、LINE1/BRT UUID与原源码参数不变、不同ADX周期和HMA明确缺口。CI复制当前App模型原文件（25e010bb）而非另建偏好模型；完整试验源码625cac4919ea44cc8bd22b8dfc77c18f2e306c07，CI49115979917 queued，待结果。中间提交可能缺少复制依赖，不作为验收对象。
 - 仅rebuild/native-chart-dual，回滚点7b5be9f0bebf6be5439bcf41344bd3e1355c7bc7。不改生产App、默认Vela、服务器、交易及原架构门禁；无IPA构建。正式设置切换、用户自定义Pine实际绘制、完整iOS/真机行情验收待完成。
+
+## 140. 2026-12-13 统一交付基准：Vela实证修复与CandleKit原生回归
+
+- 用户明确要求最终同一IPA集成CandleKit并修复Vela；Vela仍默认，保留当前3.0界面、配置、交易、行情服务。统一交付分支rebuild/native-chart-dual，不重写或合并历史分支，不改main/test。
+- Vela专项锁定原版3f2e31d42d96a87a064eacecf33cca4c881669ad / 0.11.2。rebuild/ipad-adaptive上源码fd44ca914a557eeaa684283ad43e959525854509，CI49116792283 job151088783216已成功：原版正常对照通过；400根历史前插后原生双指锚点预期400px、实测2000px，偏差1600px，准确复现；仅同步原生active pinch锚点后7个测试文件72项全部通过，原生构建成功。专项架构49116792266通过。该确定性复现符合用户偶发反馈，但不能证明所有真机跳转均已解决。
+- 将已验收补丁精确Git blob ea350f88517fb6a140e7fea453b11bc3c4a7ce5c纳入scripts/patch-vela-touch-series-anchor.py及prepare-vela.sh生产构建，保留原回归测试和修改声明，提交806482ad3b8d8596995eb2dd607d55c84b84a1d1。根据用户对该缺陷的明确授权，架构检查器仅批准这一个精确路径及内容摘要；篡改、其它新增/变更补丁和原退役手势/历史补丁仍拒绝。未恢复手势仲裁或修改历史策略。上游修复该缺陷时删除脚本、构建调用和对应精确例外。原现网版本未修改。
+- CandleKit前轮49114934891 Core7项、49115979917 Core8项均0失败，实际DirectChartFeed与共用指标偏好测试通过，原生iOS应用已成功编译及运行UI用例，但两次均在第20行末根价格文本断言失败。SwiftUI本地化插值可能显示3,227而非3227（未取得旧实际label，仍是待验证假设）；改用Text(verbatim:)并将断言强化为完整count=200 last=3227及实际label诊断，保持所有原视口断言不变。提交65bf83ac11a1033343dd67617a5cbcb71bbc2141同时将原Vela双浏览器回归及全架构门禁适用范围扩展至用户授权的统一分支，不删除任何测试。
+- 当前完整源码65bf83ac11a1033343dd67617a5cbcb71bbc2141。架构49118309358已成功；生产Vela数值回归49118309355、CandleKit原生重测49118309373运行中。未核验完成，不宣称已交付。剩余：CandleKit正式App宿主与设置切换、Pine复杂BRT输出、绘图交互和真机验收。未构建最终IPA、不部署服务器；回滚点e64afa9cfb37a48140d5270275ec21f0476a0348。
