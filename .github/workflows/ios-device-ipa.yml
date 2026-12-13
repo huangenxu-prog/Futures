@@ -8,6 +8,7 @@ on:
       - 'docs/ipa-build-requests/20261209-live-performance.txt'
       - 'docs/ipa-build-requests/20261212-calendar-preview.txt'
       - 'docs/ipa-build-requests/20261212-universal-device-preview.txt'
+      - 'docs/ipa-build-requests/final-universal-acceptance.txt'
   workflow_dispatch:
     inputs:
       acceptance_gateway:
@@ -22,20 +23,67 @@ concurrency:
 
 jobs:
   build-unsigned-ipa:
-    if: github.ref == 'refs/heads/rebuild/pinets-pilot' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.event.head_commit.message == 'Request authorized 2026-12-09 live performance IPA' || github.event.head_commit.message == 'Request authorized calendar preview IPA'))) || (github.ref == 'refs/heads/rebuild/ipad-adaptive' && github.event_name == 'push' && github.event.head_commit.message == 'Request universal device verification preview')
+    if: github.ref == 'refs/heads/rebuild/pinets-pilot' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.event.head_commit.message == 'Request authorized 2026-12-09 live performance IPA' || github.event.head_commit.message == 'Request authorized calendar preview IPA'))) || (github.ref == 'refs/heads/rebuild/ipad-adaptive' && github.event_name == 'push' && (github.event.head_commit.message == 'Request universal device verification preview' || github.event.head_commit.message == 'Request accepted universal device IPA'))
+    permissions:
+      contents: read
+      actions: read
     runs-on: macos-26
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Verify exact preview authorization
-        if: github.ref == 'refs/heads/rebuild/ipad-adaptive'
+        if: github.ref == 'refs/heads/rebuild/ipad-adaptive' && github.event.head_commit.message == 'Request universal device verification preview'
         run: |
           git fetch --no-tags --depth=2 origin "$GITHUB_SHA"
           test "$(git rev-parse HEAD^)" = "f257e9c07ba62022693e65291a04eaa3559a65c4"
           test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' '.github/workflows/ios-device-ipa.yml' 'docs/ipa-build-requests/20261212-universal-device-preview.txt' | sort)"
           grep -Fx 'source=f257e9c07ba62022693e65291a04eaa3559a65c4' 'docs/ipa-build-requests/20261212-universal-device-preview.txt'
           grep -Fx 'status=device-preview-not-final-acceptance' 'docs/ipa-build-requests/20261212-universal-device-preview.txt'
+
+      - name: Verify final universal IPA authorization and exact source acceptance
+        if: github.ref == 'refs/heads/rebuild/ipad-adaptive' && github.event.head_commit.message == 'Request accepted universal device IPA'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --no-tags --depth=3 origin "$GITHUB_SHA"
+          parent="$(git rev-parse HEAD^)"
+          test "$(git diff --name-only HEAD^ HEAD)" = 'docs/ipa-build-requests/final-universal-acceptance.txt'
+          test "$(git rev-list --parents -n 1 HEAD | wc -w | tr -d ' ')" = 2
+          source="$(sed -n 's/^source=//p' 'docs/ipa-build-requests/final-universal-acceptance.txt')"
+          [[ "$source" =~ ^[0-9a-f]{40}$ ]]
+          grep -Fx 'status=final-acceptance' 'docs/ipa-build-requests/final-universal-acceptance.txt'
+          if [ "$source" != "$parent" ]; then
+            # A single release-workflow-only preparation commit is allowed
+            # after the tested source; never allow changes to client or tests.
+            test "$source" = "$(git rev-parse HEAD^^)"
+            test "$(git diff --name-only "$source" "$parent")" = '.github/workflows/ios-device-ipa.yml'
+          fi
+          export ACCEPTED_SOURCE="$source"
+          python3 - <<'PY'
+          import json, os, urllib.parse, urllib.request
+          source = os.environ["ACCEPTED_SOURCE"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          branch = "rebuild/ipad-adaptive"
+          for workflow in ("adaptive-layout.yml", "detail-pager-ui.yml"):
+              query = urllib.parse.urlencode({"head_sha": source, "branch": branch, "per_page": 100})
+              url = f"https://api.github.com/repos/{repo}/actions/workflows/{workflow}/runs?{query}"
+              request = urllib.request.Request(url, headers={
+                  "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                  "Accept": "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+              })
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  runs = json.load(response)["workflow_runs"]
+              exact = [r for r in runs if r["head_sha"] == source and r["head_branch"] == branch]
+              if not exact:
+                  raise SystemExit(f"No exact-source acceptance for {workflow}")
+              latest = max(exact, key=lambda r: r["id"])
+              if latest["status"] != "completed" or latest["conclusion"] != "success":
+                  raise SystemExit(f"Acceptance not successful: {workflow} run {latest['id']}")
+              print(f"FINAL_ACCEPTANCE {workflow} source={source} run={latest['id']}")
+          PY
+          printf 'status=final-acceptance\nsource=%s\n' "$source" > "$RUNNER_TEMP/acceptance-source.txt"
 
       - name: Verify frozen client source baseline
         run: |
@@ -175,6 +223,9 @@ jobs:
           python3 scripts/check-vela-only.py "$APP_PATH"
           shasum -a 256 "$APP_PATH/ChartAssets/Vela/vela.global.min.js" | awk '{print $1}' > "$RUNNER_TEMP/vela-sha256.txt"
           printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/source-commit.txt"
+          if [ ! -f "$RUNNER_TEMP/acceptance-source.txt" ]; then
+            printf 'status=not-final-acceptance\n' > "$RUNNER_TEMP/acceptance-source.txt"
+          fi
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/Futures.app"
           # Xcode may omit arbitrary INFOPLIST_KEY_* keys. Set the key in
@@ -214,6 +265,7 @@ jobs:
           path: |
             ${{ runner.temp }}/Futures-*.ipa
             ${{ runner.temp }}/source-commit.txt
+            ${{ runner.temp }}/acceptance-source.txt
             ${{ runner.temp }}/gateway-origin.txt
             ${{ runner.temp }}/vela-sha256.txt
             ${{ runner.temp }}/ipa-sha256.txt
