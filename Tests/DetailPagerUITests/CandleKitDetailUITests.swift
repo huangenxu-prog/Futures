@@ -47,14 +47,14 @@ final class CandleKitDetailUITests: XCTestCase {
 
     func testNativeChartZoomPagingAndEdgeReturn() {
         let app = XCUIApplication()
-        app.launchArguments = ["-detail-pager-ui-test", "-qihui.chart.engine.v1", "candlekit"]
+        app.launchArguments = ["-detail-pager-ui-test", "-qihui.chart.engine.v1", "candlekit", "-candlekit-gesture-probe"]
         app.launch()
         app.buttons["全部品种"].tap()
         let cell = app.cells.element(boundBy: 0)
         XCTAssertTrue(cell.waitForExistence(timeout: 8))
         cell.coordinate(withNormalizedOffset: CGVector(dx: 0.19, dy: 0.5)).tap()
 
-        let chart = app.descendants(matching: .any).matching(identifier: "candlekit.detail.chart").firstMatch
+        let chart = app.descendants(matching: .any).matching(identifier: "candlekit.detail.plot.interior").firstMatch
         let probe = app.staticTexts["candlekit.detail.viewport"]
         let initial = app.buttons["detail.contract.DCE.m"]
         XCTAssertTrue(initial.waitForExistence(timeout: 12))
@@ -74,7 +74,8 @@ final class CandleKitDetailUITests: XCTestCase {
         guard let before = interval() else { return }
         chart.pinch(withScale: 2, velocity: 1)
         let zoomed = NSPredicate { _, _ in (interval() ?? before) < before }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: zoomed, object: nil)], timeout: 8), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: zoomed, object: nil)], timeout: 8),
+            .completed, "Native plot pinch failed to reduce visible history")
 
         drag(from: .init(dx: 0.32, dy: 0.67), to: .init(dx: 0.62, dy: 0.45))
         XCTAssertTrue(initial.isHittable)
@@ -82,7 +83,9 @@ final class CandleKitDetailUITests: XCTestCase {
         let next = app.buttons["detail.contract.CZCE.SR"]
         let nextReady = NSPredicate { _, _ in next.exists && next.isHittable }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: nextReady, object: nil)], timeout: 8), .completed)
-        drag(from: .init(dx: 0.50, dy: 0.30), to: .init(dx: 0.50, dy: 0.70))
+        // The official OHLC bar sits above the plot. Start both directions
+        // inside the rendered candle area, with >100pt vertical travel.
+        drag(from: .init(dx: 0.50, dy: 0.43), to: .init(dx: 0.50, dy: 0.75))
         let initialReady = NSPredicate { _, _ in initial.exists && initial.isHittable }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: initialReady, object: nil)], timeout: 8), .completed)
         app.swipeFromLeftEdge(y: 0.45)

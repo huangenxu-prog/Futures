@@ -6,6 +6,9 @@ import SwiftUI
 struct NativePineCanvasRenderer {
     let projection: NativePineVisualProjection
     let palette: [Color]
+    let displayScale: CGFloat
+    let bodyWidthRatio: CGFloat
+    let hollowUp: Bool
 
     private func color(_ value: String?) -> Color? {
         guard let value, let c = FormulaLineColor(hex: value) else { return nil }
@@ -36,27 +39,7 @@ struct NativePineCanvasRenderer {
                 }
             }
         }
-        // Paint script-provided OHLC only as an indicator overlay. Never
-        // mutate the native candle data or its trading/price semantics.
-        for candle in projection.paintedCandles where range.contains(candle.index) {
-            let px = x(candle.index), hi = y(candle.high), lo = y(candle.low)
-            let op = y(candle.open), cl = y(candle.close)
-            guard [px,hi,lo,op,cl].allSatisfy(\.isFinite) else { continue }
-            let width = max(1, spacing * 0.68)
-            if let wick = color(candle.wickColor) {
-                var path = Path()
-                path.move(to:CGPoint(x:px,y:hi)); path.addLine(to:CGPoint(x:px,y:lo))
-                context.stroke(path,with:.color(wick),lineWidth:1)
-            }
-            let body = Path(CGRect(x:px-width/2,y:min(op,cl),width:width,height:max(1,abs(op-cl))))
-            // Preserve Qihui's existing hollow rising / filled falling visual convention.
-            if candle.close < candle.open, let paint = color(candle.bodyColor) {
-                context.fill(body,with:.color(paint))
-            }
-            if let border = color(candle.borderColor) {
-                context.stroke(body,with:.color(border),lineWidth:1)
-            }
-        }
+        drawPaintedCandles(in: context, range: range, spacing: spacing, x: x, y: y)
         for level in projection.levels {
             let py = y(level.value)
             guard py.isFinite else { continue }
@@ -144,6 +127,52 @@ struct NativePineCanvasRenderer {
                 anchor: top ? .top : .bottom)
         }
         for table in projection.tables { drawTable(table, in: context, bounds: bounds) }
+    }
+
+    private func drawPaintedCandles(in context: GraphicsContext, range: Range<Int>,
+                                    spacing: CGFloat, x: (Int) -> CGFloat, y: (Double) -> CGFloat) {
+        guard !projection.paintedCandles.isEmpty else { return }
+        // Match the pinned CandleKit candle footprint at the existing canvas
+        // scale so a Pine recolor covers its original border and wick.
+        let scale = max(1, displayScale)
+        let wickPixels = max(1, scale.rounded())
+        var bodyPixels = max(wickPixels, (spacing * bodyWidthRatio * scale).rounded(.down))
+        if Int(bodyPixels - wickPixels).isMultiple(of: 2) == false { bodyPixels -= 1 }
+        let wickWidth = wickPixels / scale
+        let showsBodies = bodyPixels > wickPixels
+
+        func snap(_ coordinate: CGFloat) -> CGFloat { (coordinate * scale).rounded() / scale }
+        for candle in projection.paintedCandles where range.contains(candle.index) {
+            let center = x(candle.index), high = y(candle.high), low = y(candle.low)
+            let open = y(candle.open), close = y(candle.close)
+            guard [center, high, low, open, close].allSatisfy(\.isFinite) else { continue }
+            let left = ((center * scale).rounded() - bodyPixels / 2).rounded(.down) / scale
+            let body = CGRect(x: left, y: min(snap(open), snap(close)), width: bodyPixels / scale,
+                              height: max(abs(snap(open) - snap(close)), 1 / scale))
+            let wick = CGRect(x: left + (body.width - wickWidth) / 2, y: snap(high),
+                              width: wickWidth, height: max(snap(low) - snap(high), 1 / scale))
+            let hollow = hollowUp && candle.close >= candle.open && showsBodies
+            if let paint = color(candle.wickColor) {
+                if hollow {
+                    let top = CGRect(x: wick.minX, y: wick.minY, width: wick.width,
+                                     height: max(0, body.minY - wick.minY))
+                    let bottom = CGRect(x: wick.minX, y: body.maxY, width: wick.width,
+                                        height: max(0, wick.maxY - body.maxY))
+                    context.fill(Path(top), with: .color(paint))
+                    context.fill(Path(bottom), with: .color(paint))
+                } else {
+                    context.fill(Path(wick), with: .color(paint))
+                }
+            }
+            guard showsBodies else { continue }
+            if !hollow, let paint = color(candle.bodyColor) {
+                context.fill(Path(body), with: .color(paint))
+            }
+            if let paint = color(candle.borderColor) {
+                let outline = body.insetBy(dx: wickWidth / 2, dy: min(wickWidth / 2, body.height / 2))
+                context.stroke(Path(outline), with: .color(paint), lineWidth: wickWidth)
+            }
+        }
     }
 
     private func drawTable(_ table: PinePlotValue, in context: GraphicsContext, bounds: CGRect) {

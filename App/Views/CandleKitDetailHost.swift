@@ -25,6 +25,7 @@ struct CandleKitDetailHost: View {
     var externalDrawingCommand: VelaDrawingCommand?
     @Environment(\.scenePhase) private var scene
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var displayScale
     @StateObject private var native = SDKNativeFeed()
     @State private var chart = CandleChartState()
     @State private var localSettings = ChartDisplaySettings.load()
@@ -89,7 +90,9 @@ struct CandleKitDetailHost: View {
                 // Historical prepends change the chart's indices. Skip the
                 // old visual until Pine publishes the frame for the new window.
                 guard frame.firstTime == native.candles.first?.time, native.candles.count >= frame.count else { return nil }
-                let renderer = NativePineCanvasRenderer(projection: visual, palette: palette)
+                let renderer = NativePineCanvasRenderer(projection: visual, palette: palette,
+                    displayScale: displayScale, bodyWidthRatio: CandleChartStyle.standard.bodyWidthRatio,
+                    hollowUp: candleAppearance.hollow)
                 indicator.customDrawing = { context, range, bounds, spacing, x, y in
                     renderer.draw(context, range: range, bounds: bounds, spacing: spacing, x: x, y: y)
                 }
@@ -201,6 +204,18 @@ struct CandleKitDetailHost: View {
             .gesture(pagePan)
             .allowsHitTesting(active)
             .accessibilityIdentifier("candlekit.detail.chart")
+            #if DEBUG
+            .overlay {
+                if ProcessInfo.processInfo.arguments.contains("-candlekit-gesture-probe") {
+                    // XCTest targets the plot interior. The chart accessibility node
+                    // above is the official OHLC header and is outside the plot.
+                    Color.clear.frame(width: 156, height: 140)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityIdentifier("candlekit.detail.plot.interior")
+                        .allowsHitTesting(false)
+                }
+            }
+            #endif
     }
 
     private func handlePagePan(_ translation: CGPoint) {
