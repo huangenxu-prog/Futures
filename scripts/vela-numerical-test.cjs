@@ -23,6 +23,34 @@ const bars=Array.from({length:240},(_,i)=>{
     await page.evaluate(()=>{window.nativeEvents=[];window.webkit={messageHandlers:{qihuiVela:{postMessage:m=>window.nativeEvents.push(m)}}}});
     for(const file of ['vela.global.min.js','vela-pinets.global.min.js'])await page.addScriptTag({path:path.resolve('ChartAssets/Vela',file)});
     await page.addScriptTag({path:path.resolve('ChartAssets/Vela/bridge.js')});
+    // Compare the actual bridge predicate against the previous wire-key
+    // comparison for typed Swift VelaStudy payloads, including optional
+    // missing/null fields, different key order, reordered lists and edits.
+    const studyComparisons=await page.evaluate(fixtures=>{
+      const legacy=list=>JSON.stringify(list.map(s=>JSON.stringify([
+        s.id,s.title,s.source,s.placement,s.inputJSON??null,s.nativeType??null])));
+      const copy=list=>list.map(s=>({...s}));
+      const variants=[[],fixtures,copy(fixtures),[...fixtures].reverse(),fixtures.slice(1),
+        fixtures.map(s=>Object.fromEntries(Object.entries(s).reverse()))];
+      for(const field of ['id','title','source','placement','inputJSON','nativeType']){
+        for(let i=0;i<fixtures.length;i++){
+          const values=field==='inputJSON'||field==='nativeType'?[null,undefined,'','changed']:['','changed'];
+          for(const value of values){
+            const edited=copy(fixtures);
+            edited[i][field]=value;
+            variants.push(edited);
+          }
+        }
+      }
+      let count=0;
+      for(const a of variants)for(const b of variants){
+        if(sameStudyList(a,b)!==(legacy(a)===legacy(b)))throw new Error('Study comparison changed');
+        count++;
+      }
+      return count;
+    },studies);
+    assert.ok(studyComparisons>0);
+    console.log('REAL_VELA_STUDY_COMPARISON_OK',studyComparisons);
     const resizeProbe=await page.evaluate(async({bars,studies})=>{
       const macd=studies.find(s=>s.title==='MACD');
       if(!macd)throw new Error('MACD fixture missing');
