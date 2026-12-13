@@ -184,16 +184,22 @@ private struct DetailPager: UIViewControllerRepresentable {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-detail-pager-ui-test") { print("PAGE_TURN_DONE active=\(id)") }
             #endif
-            refresh()
-            keepNeighbors()
+            keepNeighbors(refreshRetained: true)
             DevicePerformanceCapture.shared.endSwipe(diagnosticTransition, kind: "transition")
         }
 
-        func keepNeighbors() {
-            guard let center = parent.pages.firstIndex(where: { $0.id == activeID }) else { return }
+        func keepNeighbors(refreshRetained: Bool = false) {
+            guard let center = parent.pages.firstIndex(where: { $0.id == activeID }) else {
+                if refreshRetained { refresh() }
+                return
+            }
             let neighbors = parent.pages[max(0, center - 1)...min(parent.pages.count - 1, center + 1)]
             let ids = Set(neighbors.map(\.id))
             hosts = hosts.filter { ids.contains($0.key) }
+            // The departing far neighbor is already inactive. Do not replace
+            // its SwiftUI root (and update its WebView) just before eviction.
+            // Refresh only retained controllers, then create any missing one.
+            if refreshRetained { refresh() }
             for item in neighbors { _ = host(for: item) }
         }
 
