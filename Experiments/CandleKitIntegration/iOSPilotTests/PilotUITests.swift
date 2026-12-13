@@ -17,7 +17,7 @@ final class PilotUITests: XCTestCase {
         let initial = readViewport()
         XCTAssertTrue(initial.contains(":"))
         app.buttons["pilot.tail"].tap()
-        XCTAssertTrue(count.label.contains("last=3227"))
+        XCTAssertEqual(count.label, "count=200 last=3227", "Actual feed probe: \(count.label)")
         XCTAssertEqual(readViewport(), initial)
         app.buttons["pilot.rollover"].tap()
         XCTAssertTrue(count.label.contains("count=201"))

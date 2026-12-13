@@ -1,7 +1,7 @@
 name: Vela numerical contract
 on:
   push:
-    branches: [rebuild/pinets-pilot, rebuild/ipad-adaptive]
+    branches: [rebuild/pinets-pilot, rebuild/ipad-adaptive, rebuild/native-chart-dual]
     paths:
       - 'docs/ipa-build-requests/20261209-live-performance.txt'
       - 'Experiments/VelaDemo/bridge-test.cjs'
@@ -14,13 +14,15 @@ on:
       - 'scripts/vela-numerical-test.cjs'
       - 'scripts/prepare-vela.sh'
       - 'scripts/patch-vela-adaptive-axis.py'
+      - 'scripts/patch-vela-touch-series-anchor.py'
+      - 'Experiments/VelaPinchFix/**'
       - 'scripts/patch-vela-directional-candles.py'
       - 'ChartAssets/Vela/**'
       - '.github/workflows/vela-numerical.yml'
   workflow_dispatch:
 jobs:
   numerical:
-    if: github.ref == 'refs/heads/rebuild/pinets-pilot' || github.ref == 'refs/heads/rebuild/ipad-adaptive'
+    if: github.ref == 'refs/heads/rebuild/pinets-pilot' || github.ref == 'refs/heads/rebuild/ipad-adaptive' || github.ref == 'refs/heads/rebuild/native-chart-dual'
     runs-on: macos-26
     timeout-minutes: 15
     strategy:

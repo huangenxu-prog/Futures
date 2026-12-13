@@ -60,7 +60,7 @@ private struct NativeFeedFixture: View {
                 .drawingTool($drawingTool)
                 .onReachOldestCandle { history() }
                 .frame(maxHeight: .infinity)
-            Text("count=\(native.candles.count) last=\(Int(native.candles.last?.close ?? 0))")
+            Text(verbatim: "count=\(native.candles.count) last=\(Int(native.candles.last?.close ?? 0))")
                 .accessibilityIdentifier("pilot.count")
             Text(viewportProbe).accessibilityIdentifier("pilot.viewport")
             HStack {
