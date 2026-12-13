@@ -1,5 +1,10 @@
 # 期汇当前唯一开发基准与全局审计
 
+## 2026-12-13 多模块整改最新基准（覆盖以下历史）
+
+- 分支 `rebuild/ipad-adaptive`；源码 `cd99a3042e5d3445b20c762ea59dfbd3837254cf`；本轮回滚点 `b7e32cb51111afe559dab14c4cb6c2f293ab3ff8`。取消16合约串行预热、48品种报价硬上限、详情主力报价本地时间覆盖。
+- 详细整改矩阵及实际测试状态见 [DEVELOPMENT_LOG.md 第68节](DEVELOPMENT_LOG.md)。尚未整体完成；不得以文档提交或前轮CI代替本轮验收。不构建 IPA、不部署、不真实交易。
+
 ## 2026-12-13 最新研发增量（覆盖下方旧基准）
 
 - 当前唯一授权分支 `rebuild/ipad-adaptive`；源码基准 `d540eda13df0ead7744d3a75757938612e7caaea`；回滚点 `de4422a2113b57c36497edbc482eb69c0a63eb86`；Gateway Streaming Tests [49064903542](https://github.com/huangenxu-prog/Futures/actions/runs/49064903542)：in_progress；Architecture boundaries [49064903469](https://github.com/huangenxu-prog/Futures/actions/runs/49064903469)：completed / success。

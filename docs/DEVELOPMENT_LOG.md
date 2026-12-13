@@ -662,3 +662,46 @@ App 版本号 / 内部构建号：
 - 已核查：requirements 锁定 TqSdk 3.10.6；现行行情使用 register_update_notify(serial) 和 is_changing(serial)；官方 API 文档支持对象级通知、就绪判断和交易状态（https://doc.shinnytech.com/tqsdk/latest/reference/tqsdk.api.html），但未核实锁定版通知与二次变化判断完全等价，不删除。ValidatedSerialWindow 和 Snapshots.last_time 尚有回归断言，不能把已授权删除报价时间覆盖直接扩大到 K线。预热生产容量与上限为 None，已有 ASGI/SDK 两层按键去重；客户端仍按16个合约批请求，非已证明重复订阅。SSE 已复用 LaunchDarkly 3.4.0 UTF8LineParser/EventParser，URLSession 持有网络；完整 EventSource 生命周期替换需核对重连与鉴权。交易状态公开 get_trading_status 已存在；当前交易时间仍本地时段推断，需锁定版和真实状态验证。保证金仍私有协议，未找到等价公开接口，不用不准确估算替代。read_archive 全仓引用扫描工具达到调用上限，未完成，不删除。
 - CI：Gateway Streaming Tests [49064903542](https://github.com/huangenxu-prog/Futures/actions/runs/49064903542)：in_progress；Architecture boundaries [49064903469](https://github.com/huangenxu-prog/Futures/actions/runs/49064903469)：completed / success。上一验收源码 565ad64e 的架构、网关、实盘契约三项成功记录见第66节；不能用其替代本轮验证。
 - 下一阶段优先：K线窗口/变化/预热和快照，后续 SSE、保证金/交易状态、委托反馈、旧协议、Vela 分页、UIKit 页面缓存及未授权功能逐行审计。累计完成见第66节和架构政策。本轮未触发 IPA、未部署、未真实交易，不改变既有 UI、交易语义、构建版本规则或 CI 门槛。
+
+
+## 68. 2026-12-13 多模块整改阶段报告（未整体核销）
+
+用户授权：剩余模块一并优化、整改完成后出详细报告；沿用不新增功能、不改认可界面、不构建 IPA、不部署、不真实交易的边界。北京时间 UTC+8；本轮开始/回滚基准 `b7e32cb51111afe559dab14c4cb6c2f293ab3ff8`。最新源码提交 `cd99a3042e5d3445b20c762ea59dfbd3837254cf`，提交时间 2026-12-13T04:10:28Z UTC。报告如实区分源码已改、已有成熟实现、待核实和待验收，不宣布全部完成。
+
+### 本轮实际改动
+
+| 提交 | 文件 | 实际改动 | 接管/理由 |
+|---|---|---|---|
+| `7c8f77513f0f3a506e81e20afb0836923224a8fb` | App/Models/MarketDataService.swift | 取消16合约串行预热批次、48品种报价硬上限 | 已有网关按键去重及不限量业务准入；单次请求保留去重、取消检查、认证及 HTTP 错误处理 |
+| 同上 | server/rebuild/test_market.py | 增加49品种报价及预热、重复预热不重复注册测试 | 验证网关契约，不代表真机或生产反代已验证长 URL |
+| `cd99a3042e5d3445b20c762ea59dfbd3837254cf` | App/Views/InstrumentDetailView.swift | 删除 followMainQuote 对主力报价时间字符串回退的本地拦截 | 网关的 scoped SSE 快照是当前主力报价来源；同一任务的 HTTP 恢复在 SSE 退出后执行。保留取消检查、合约范围、指定交割合约路径；后者还有并行 HTTP/SSE，不能混同 |
+
+### 剩余14个整改范围核查
+
+| 范围 | 当前源码及证据 | 处理结果 / 未决事项 |
+|---|---|---|
+| 01 K线窗口 | market.py ValidatedSerialWindow；test_market.py 锁定SDK单序列更新测试 | SDK 已负责滚动序列；适配器只转换有效字段并复用未变前缀。保留 M19 有效性及尾部增量，尚未证明更短替代在性能与数据契约等价 |
+| 02 K线变化 | register_update_notify(serial)、is_changing(serial) | 两者均 SDK 官方实现；3.10.6 中前者注册 DataFrame root channel，后者判断本次 diffs；不再视为自研算法。尚未证明删除二次判断性能更好且语义等价 |
+| 03 行情快照 | quotes.py QuoteBoard、market.py Snapshots、InstrumentDetailView.swift | 此前已移除网关报价时间覆盖及首页覆盖，本轮移除详情主力覆盖。K线跨窗口时间限制与指定合约并行 HTTP/SSE 时间判断仍有独立语义与回归，不盲删 |
+| 04 行情预热 | market.py Config.from_env、warmFavoriteHistory | 本轮已移除客户端固定16批次；生产 capacity/warm_limit 为 None，ASGI/SDK 均按键去重；保留用户认可的自选预热，真实长 URL、资源与生产版本仍待联调 |
+| 05 异常恢复 | market.py watch、collect、quotes.py RecoveryBackoff | SDK 内部网络重连与应用任务异常退出不同；现有任务监督在 SDK 任务终止后重订阅。无证据可全部交给 SDK；保留并待实际断线验收 |
+| 06 SSE | App/Models/SSELineBuffer.swift、MarketDataService.swift、App/ThirdParty/LDSSE | 已用 LaunchDarkly swift-eventsource 3.4.0 原版解析器；URLSession 管理连接、路由器分发各任务。完整 EventSource 替换尚需验证鉴权、取消、并发、重连和顺序 |
+| 07 交易时间 | live_cutover/client_v1.py outside_scheduled_session | SDK 3.10.6 get_trading_status 需要 tq_trading_status 权限，未确认本账户具备；当前只是提示，非拒单。不新增订阅、不擅删用户提示；后续按权限核实 |
+| 08 保证金查询 | live_cutover/margin_preview.py | SDK 3.10.6 _get_margin_rate 是私有同步函数，内部 wait_update、5秒截止、失败会降级 Quote.margin；与当前非阻塞原始预占用读取不等价。暂留现状，未找到公开等价接口 |
+| 09 保证金/可开量 | client_v1.py funding_projection、trade_gateway.py close_capacity | 客户端重复金额计算此前已删；服务端仍需数量/价格映射与展示；不得把估算当柜台保证。无官方等价证据，不修改真实交易 |
+| 10 委托反馈 | live_cutover/trade_gateway.py cached_orders、feedback_orders | 已读取 SDK 原生订单并调用 is_changing；独立回报是 HTTP/SSE 传输，不是另一订单引擎；缓存/反馈路径尚未全量审计 |
+| 11 旧兼容协议 | QuoteBoardPush.init、旧 staging 网关及部署路径 | 新旧协议并存尚需确认已安装客户端与生产入口，不能认定全无调用；留待确认后移除 |
+| 12 历史分页 | ChartAssets/Vela/bridge.js installHistoryPaging | Vela 拥有 backfill、range cache、merge、historyComplete；宿主触发左边缘扩深，尚未证实锁定版可完全自行触发；保留最小宿主调用 |
+| 13 相邻缓存 | InstrumentDetailView.swift DetailPager.Coordinator | 已使用 UIPageViewController/UIHostingController，dataSource=nil 的产品切换路径保留相邻 host；原生 dataSource 等价替代需验证已认可滑动、画线及缩放 |
+| 14 未授权功能 | AGENTS.md、architecture-policy.md、全仓逐文件清查 | 尚未完成所有菜单、隐藏入口、生产路由、历史脚本及功能授权证据审计，不能整体核销 |
+
+官方版本证据：[TqSdk 3.10.6 发布源码 4ca1760a9d5908d4ff4e55606ed98ad27be829a1](https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/api.py)，已实际读取 register_update_notify、is_changing、get_trading_status、_get_margin_rate。未登录真实账户验证权限，未执行生产网络/柜台或真机测试。源码能力不等同运行性能。
+
+### CI 与交付状态
+
+前轮 d540eda13df0ead7744d3a75757938612e7caaea 的 architecture 49064903469、gateway 49064903542 已实际确认成功。本轮读取到：
+- `7c8f77513f0f3a506e81e20afb0836923224a8fb`：Trade client compile-only [49065174068](https://github.com/huangenxu-prog/Futures/actions/runs/49065174068) queued；Four layout modes acceptance [49065173975](https://github.com/huangenxu-prog/Futures/actions/runs/49065173975) queued；Architecture boundaries [49065173989](https://github.com/huangenxu-prog/Futures/actions/runs/49065173989) completed / success；Detail pager UI regression [49065173987](https://github.com/huangenxu-prog/Futures/actions/runs/49065173987) completed / cancelled；Gateway Streaming Tests [49065173971](https://github.com/huangenxu-prog/Futures/actions/runs/49065173971) completed / success
+- `cd99a3042e5d3445b20c762ea59dfbd3837254cf`：Detail pager UI regression [49065260420](https://github.com/huangenxu-prog/Futures/actions/runs/49065260420) pending；Four layout modes acceptance [49065260413](https://github.com/huangenxu-prog/Futures/actions/runs/49065260413) queued；Architecture boundaries [49065260410](https://github.com/huangenxu-prog/Futures/actions/runs/49065260410) completed / success
+
+累计既有26项及第67节1项见第66、67节及 architecture-policy.md；本轮新增3项实际清理（16批次、48上限、详情主力时间覆盖），按该统计口径累计30项，不是完成率或已验收功能数量。客户端构建/测试可能排队；不将网关测试替代 Swift 编译或设备验收。本轮未构建 IPA、未部署、未进行真实交易；原版本号规则不变，未做性能量化。后续优先完成本轮 CI 与修复实际失败，然后处理 K线、SSE 生命周期、交易状态权限和历史兼容依赖；未完成范围继续保留记录。
+
