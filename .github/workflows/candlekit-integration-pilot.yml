@@ -27,7 +27,7 @@ jobs:
         run: |
           bash scripts/prepare-pinets.sh "$RUNNER_TEMP/pine-runtime"
           dest=Experiments/CandleKitIntegration/Sources/NativeBridge
-          for file in DirectChartFeed MarketBar PinePlotFrame PineFormulaRuntime PineChartSnapshot FormulaEngine MarketPricePrecision; do
+          for file in DirectChartFeed MarketBar PinePlotFrame PineFormulaRuntime PineChartSnapshot FormulaEngine MarketPricePrecision ChartDisplaySettings MovingAverageConfiguration IndicatorAppearance ThemeAppearancePreferences VelaStudy; do
             cp "App/Models/$file.swift" "$dest/"
           done
           echo "QIHUI_PINE_ASSETS=$RUNNER_TEMP/pine-runtime" >> "$GITHUB_ENV"
