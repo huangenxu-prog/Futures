@@ -857,3 +857,9 @@ App 版本号 / 内部构建号：
 - Galaxy live trade contract [49069393019](https://github.com/huangenxu-prog/Futures/actions/runs/49069393019) in_progress
 
 尚未通过的检查不记为成功。
+
+## 77. 2026-12-13 十字线显示层明确保留
+
+- 用户明确要求：“Vela好像十字线的手势用它，呈现数字，是你研发的，要保留”。唯一分支 `rebuild/ipad-adaptive`；本轮基准及回滚点 `b340c9164005bd24632ddfa362e59bbaa53eaa52`；业务源码仍为 `491e742d980c84c245c87b998e42a11527a8f3cc`。本轮仅登记授权，不改运行源码或界面。
+- 核实 ChartAssets/Vela/bridge.js 117–161、315、519–520 行：使用 Vela renderer.onCrosshairMove 原生事件和 event.ohlc，期汇 renderDetailOHLC 只负责开高低收和日期时间的显示、格式化、位置避让及配色；触点记录为 passive 监听，不接管十字线手势。detailPrice 仅处理特定数值标签尾零；保留。ChartAssets/Vela/index.html 14–19 行 qihui-ohlc 浮窗 pointer-events:none，不拦截输入。App/Views/VelaChartHost.swift 72、632 行转发选中时间；570–575 行使用 Vela 外部十字线桥接。以上为用户已认可显示能力，不属于应删除的专业算法或额外业务限制。
+- AGENTS.md 新增第14条；不得因架构精简删除此显示层或其必要衔接，也不恢复已禁止的自研手势仲裁。当前检查的是源码实现，不等于真机交互已经验收；第75–76节的图表缩放及导航回归仍须处理。未构建 IPA、未部署、未真实交易；本轮无业务源码变更，无新功能验收结论。
