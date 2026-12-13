@@ -1354,3 +1354,11 @@ App 版本号 / 内部构建号：
 
 - 上次 IPA 49109095083 job151064472529 实际 archive 失败，两处 highPriorityGesture 要求 Gesture 协议，UIGestureRecognizerRepresentable 不符合。用户明确要求重新构建。依据 Apple 官方 UIGestureRecognizerRepresentable 文档（https://developer.apple.com/documentation/swiftui/uigesturerecognizerrepresentable），仅将两页的挂载改为 .gesture()，保留原生 UIScreenEdgePanGestureRecognizer、启用条件及 dismiss 回调，不增加仲裁、改变布局或服务器。
 - 回滚点 c044afe2bf0785a8a6b51352f9ec059eaedc5baf；两处运行源码 cad1eb130fc174a7add22ca89d1e194a519f7204、cb26e98431cdeb13b3c2f723de4c3f1a68bde03d；基准清单 c6a58ae832482d1a24bc11cbe3b72df59424de81，架构49111541627通过；编译49111541596、四布局49111541622尚未完成。授权一次性预览入口0ba5f14e2223bf4a2e7c39c4f3a6e767c2c895d0，构建请求e4d8f1992ea933e004bca390a1de79ab0b29f97a，IPA 49111581829已排队。原正式验收门槛未变，未生成产物、未验证手势，未部署；三引擎讨论未实施。
+
+## 135. 2026-12-13 Vela 0.11.2 偶发缩小跳向历史：专项修复授权与验证
+
+- 用户2026-12-13 21:37明确反馈双指缩小偶发跳到很早历史，影响使用，明确允许针对该缺陷修复。隔离于CandleKit研发（rebuild/native-chart-dual），只在当前已交付Vela基准rebuild/ipad-adaptive上开展专项验证，不改服务端、交易、其他交互及UI，不构建IPA。
+- 锁定官方主分支与现有生产版本均为3f2e31d42d96a87a064eacecf33cca4c881669ad（Vela0.11.2）。官方NativeRenderer.ts setBars(preserveView)已经计算真实历史首端索引shift并修正wheel zoomAnchorLogical及hoverLogical，但InputController.ts beginPinch/applyPinch的pinchAnchorLogical未同步。历史异步前插恰好落在双指手势进行中时可能令实际时间锚点错位；这是已确认代码缺口与用户反馈的吻合机制，非已复现真机结论。参考官方test/native-prepend-anchor.test.ts、test/input-touch.test.ts。另有期汇自适应价轴等可能因素，未排除。
+- 独立验证源码fd44ca914a557eeaa684283ad43e959525854509：Experiments/VelaPinchFix/apply.py仅在锁定上游git SHA及版本匹配、精确源码锚点唯一时，在原生InputController增加active pinch逻辑索引同步方法，并在原生NativeRenderer现成shift分支调用；不改变手势捕获、数据、历史页、缩放范围、鼠标或绘图。该脚本未接入prepare-vela，未恢复退役补丁、未修改架构门禁。
+- 新增官方真实类的未挂载确定性测试：无历史变化对照、400根历史前插、100根首端裁剪、单纯末端追加。CI先确认原版正常对照通过、前插断言确实失败，再应用最小修复及运行新旧官方回归与build。Actions 49116792283、架构49116792266 最近核验in_progress；待实际结果，不能宣称已修复/已发布。通过后仍需严格记录临时补丁授权、版本、精确内容及上游修复后的删除条件，原有禁用手势仲裁/旧补丁门禁保留；iPhone真实双指缩小及历史加载联动待验。
+- 回滚点72698ce5e49a4874f7d1ba640730b863668372cf，当前安装候选3.572.1未改变，CandleKit分支未改。生产源码与构建资产不变。
