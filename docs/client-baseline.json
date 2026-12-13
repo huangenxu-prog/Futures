@@ -60,7 +60,7 @@
     "App/Views/ProfitCalendarView.swift": " Owner-approved profit calendar mockup 2026-12-11: daily profit entry, private read-only calendar, shared scoped edge return, no order logic changes. Build/device and server endpoint pending. Recorded totals include provisional snapshot values, explicitly labeled; official settlement precedence unchanged.; 2026-12-13 owner explicitly requires native iOS navigation and Vela chart input; remove custom edge fallback, navigation gesture overrides and chart swipe arbitration where present; retain business callbacks, persistence and layout; simulator regression pending.; Owner 2026-12-13 explicitly requires restoring native physical left-edge swipe return, without changing frozen header, chart dimensions, other gesture logic or gateway. Page-scoped UIKit recognizer via SwiftUI representable; no navigation delegate takeover. Simulator and device verification pending.",
     "App/Models/QihuiLayoutProfile.swift": "; 2026-12-12 owner-approved device and viewport display profile.",
     "App/Views/QihuiPageStack.swift": "; iPad-only scoped edge return; phone behavior retained; pending device regression.; 2026-12-13 owner explicitly requires native iOS navigation and Vela chart input; remove custom edge fallback, navigation gesture overrides and chart swipe arbitration where present; retain business callbacks, persistence and layout; simulator regression pending.",
-    "App/Views/CandleKitDetailHost.swift": "Official CandleKit detail host integration probe: existing DirectChartFeed, native chart state, common indicator settings and existing validated history request. No release selection until chart/indicator parity acceptance; no independent market source or custom gestures."
+    "App/Views/CandleKitDetailHost.swift": "Official CandleKit detail host integration probe: existing DirectChartFeed, native chart state, common indicator settings and existing validated history request. No release selection until chart/indicator parity acceptance; no independent market source or custom gestures.; 2026-12-13 owner requires consistent crosshair presentation and each engine owns its input. Mirror Vela compact OHLC panel from official CandleKit onCrosshairChange; apply Vela official line color #9aa0ad at 40% opacity and disable native dimming through public style; retain official cursor/axis/gesture behavior. Fixed upper-left until public position support; CI/visual pending."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "369bfab835a6f9c04ed99184ba19a15d52792dd4",
@@ -119,6 +119,6 @@
     "App/Models/ProfitCalendar.swift": "64590fe5dcd9d2fb656a8d44019f28de4b8ba6d4",
     "App/Views/ProfitCalendarView.swift": "7a96fb5c14fae83ce8a2b7cc371017d972ddbc70",
     "App/Models/QihuiLayoutProfile.swift": "0302c8980c195137cc2f9237441634238aa66718",
-    "App/Views/CandleKitDetailHost.swift": "7facf87a1245a9371094312414aafe6da4ccc70a"
+    "App/Views/CandleKitDetailHost.swift": "f70dc8731231dd1de28ade352650b2a2961c7463"
   }
 }
