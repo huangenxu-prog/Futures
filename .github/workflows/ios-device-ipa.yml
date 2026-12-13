@@ -13,6 +13,7 @@ on:
       - 'docs/ipa-build-requests/20261213-edge-return-preview.txt'
       - 'docs/ipa-build-requests/20261213-edge-return-compile-fix.txt'
       - 'docs/ipa-build-requests/20261213-dual-chart-trade-preview.txt'
+      - 'docs/ipa-build-requests/final-dual-chart-acceptance.txt'
   workflow_dispatch:
     inputs:
       acceptance_gateway:
@@ -27,7 +28,7 @@ concurrency:
 
 jobs:
   build-unsigned-ipa:
-    if: github.ref == 'refs/heads/rebuild/pinets-pilot' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.event.head_commit.message == 'Request authorized 2026-12-09 live performance IPA' || github.event.head_commit.message == 'Request authorized calendar preview IPA'))) || (github.ref == 'refs/heads/rebuild/ipad-adaptive' && github.event_name == 'push' && (github.event.head_commit.message == 'Request universal device verification preview' || github.event.head_commit.message == 'Request accepted universal device IPA' || github.event.head_commit.message == 'Request authorized 2026-12-13 device acceptance preview' || github.event.head_commit.message == 'Request authorized edge return device preview' || github.event.head_commit.message == 'Request authorized corrected edge return device preview')) || (github.ref == 'refs/heads/rebuild/native-chart-dual' && github.event_name == 'push' && github.event.head_commit.message == 'Request authorized dual-chart trade device preview')
+    if: github.ref == 'refs/heads/rebuild/pinets-pilot' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.event.head_commit.message == 'Request authorized 2026-12-09 live performance IPA' || github.event.head_commit.message == 'Request authorized calendar preview IPA'))) || (github.ref == 'refs/heads/rebuild/ipad-adaptive' && github.event_name == 'push' && (github.event.head_commit.message == 'Request universal device verification preview' || github.event.head_commit.message == 'Request accepted universal device IPA' || github.event.head_commit.message == 'Request authorized 2026-12-13 device acceptance preview' || github.event.head_commit.message == 'Request authorized edge return device preview' || github.event.head_commit.message == 'Request authorized corrected edge return device preview')) || (github.ref == 'refs/heads/rebuild/native-chart-dual' && github.event_name == 'push' && (github.event.head_commit.message == 'Request authorized dual-chart trade device preview' || github.event.head_commit.message == 'Request accepted dual-chart device IPA'))
     permissions:
       contents: read
       actions: read
@@ -128,7 +129,7 @@ jobs:
           printf 'status=final-acceptance\nsource=%s\n' "$source" > "$RUNNER_TEMP/acceptance-source.txt"
 
       - name: Verify one-shot dual-chart trade preview authorization
-        if: github.ref == 'refs/heads/rebuild/native-chart-dual'
+        if: github.ref == 'refs/heads/rebuild/native-chart-dual' && github.event.head_commit.message == 'Request authorized dual-chart trade device preview'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -142,6 +143,33 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.head_sha,.head_branch,.status,.conclusion] | @tsv' | grep -Fx "$(printf '%s\t%s\t%s\t%s' "$source" rebuild/native-chart-dual completed success)"
           done
           printf 'status=device-preview-not-final-acceptance\nsource=%s\ndefault-engine=Vela\nclassic-gestures=pending-final-regression\ntrade-reconnect=pending-live-device\n' "$source" > "$RUNNER_TEMP/acceptance-source.txt"
+
+      - name: Verify final dual-chart authorization and exact tested source
+        if: github.ref == 'refs/heads/rebuild/native-chart-dual' && github.event.head_commit.message == 'Request accepted dual-chart device IPA'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --no-tags --depth=3 origin "$GITHUB_SHA"
+          request=docs/ipa-build-requests/final-dual-chart-acceptance.txt
+          test "$(git diff --name-only HEAD^ HEAD)" = "$request"
+          source="$(sed -n 's/^source=//p' "$request")"
+          [[ "$source" =~ ^[0-9a-f]{40}$ ]]
+          grep -Fx 'status=final-acceptance' "$request"
+          parent="$(git rev-parse HEAD^)"
+          if [ "$source" != "$parent" ]; then
+            test "$source" = "$(git rev-parse HEAD^^)"
+            test "$(git diff --name-only "$source" "$parent")" = '.github/workflows/ios-device-ipa.yml'
+          fi
+          for workflow in architecture-boundaries.yml candlekit-integration-pilot.yml candlekit-detail-ui.yml detail-pager-ui.yml; do
+            run="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" \
+              -f head_sha="$source" -f branch=rebuild/native-chart-dual -f per_page=100 \
+              --jq '.workflow_runs | max_by(.id) | [.id, .head_sha, .head_branch, .status, .conclusion] | @tsv')"
+            IFS=$'\t' read -r id sha branch status conclusion <<< "$run"
+            [[ -n "$id" && "$sha" == "$source" && "$branch" == rebuild/native-chart-dual &&
+               "$status" == completed && "$conclusion" == success ]]
+            printf 'FINAL_ACCEPTANCE %s source=%s run=%s\n' "$workflow" "$source" "$id"
+          done
+          printf 'status=final-acceptance\nsource=%s\ndefault-engine=Vela\n' "$source" > "$RUNNER_TEMP/acceptance-source.txt"
 
       - name: Verify frozen client source baseline
         run: |
