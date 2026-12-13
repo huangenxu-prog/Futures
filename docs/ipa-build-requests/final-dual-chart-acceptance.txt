@@ -1,4 +1,4 @@
 status=final-acceptance
-source=ba8c756fbe133ac91a1dbcfecf1c23a637eb7a8c
+source=f82bd9950425d1b66339c75292ffbea80fd0858b
 authorization=Futures-3.0-final-dual-chart-handoff
 packaging=unsigned-device-ipa
