@@ -1,0 +1,4 @@
+source=6935e97c6b90408e5b3d7ff7b36d81d2a7dff62f
+status=device-preview-not-final-acceptance
+compile-tested-source=e6cfb9a0d47cef0b41ccbc324d17eae5ff252a81
+User explicitly authorized device IPA build for real-device acceptance. Architecture 49103555357 and compile 49103555345 passed. iPad actual five original cases passed; hidden destination native control remains failed. iPhone and detail regressions not complete. No final acceptance claim, no server deployment, no real trading. Frozen detail layout, existing app identity and gateway origin preserved. Build-only workflow preparation 37d34920f3198851a5979c6bbcdccbd46685af85. Final acceptance gate unchanged.
