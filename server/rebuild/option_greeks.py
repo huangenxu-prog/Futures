@@ -57,8 +57,10 @@ def worker(auth_path, request):
     underlying, side, codes = request["underlying"], request["side"], request["codes"]
     api = TqApi(account=TqSim(), auth=TqAuth(auth["username"], auth["password"]))
     try:
-        spot = api.get_quote(underlying)
-        quotes = api.get_quote_list(codes)
+        # [SDK原生] TqSdk 3.10.6 get_quote_list returns quote references in
+        # input order; request underlying and options in a single SDK batch.
+        # https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/api.py#L492-L543
+        spot, *quotes = api.get_quote_list([underlying, *codes])
         valid = {}
         if positive(spot.last_price) and spot.datetime:
             for code, quote in zip(codes, quotes):

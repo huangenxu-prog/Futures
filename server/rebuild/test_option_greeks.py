@@ -117,3 +117,49 @@ def test_greeks_no_arbitrary_contract_count_limit():
         assert set(result["rows"]) == set(codes)
         assert len(calls) == 1
     asyncio.run(check())
+
+
+@pytest.mark.parametrize("spot_ready", [True, False])
+def test_worker_uses_one_official_quote_batch(monkeypatch, tmp_path, spot_ready):
+    import time
+    import tqsdk
+    from types import SimpleNamespace
+    from option_greeks import worker, RATE
+    bad = ROOT + "P2100"
+    expired = ROOT + "P2200"
+    calls = []
+    class Frame:
+        def to_dict(self, mode):
+            assert mode == "records"
+            return [record()]
+    class SDK:
+        def __init__(self, **kwargs):
+            calls.append("open")
+        def get_quote_list(self, symbols):
+            calls.append(("quotes", symbols))
+            assert symbols == [ROOT, CODE, bad, expired]
+            valid = dict(underlying_symbol=ROOT, option_class="PUT",
+                         expired=False, datetime="fixture", last_price=20.,
+                         strike_price=2000., expire_datetime=time.time()+86400)
+            return [SimpleNamespace(last_price=2000. if spot_ready else float("nan"), datetime="fixture"),
+                    SimpleNamespace(**valid),
+                    SimpleNamespace(**dict(valid, underlying_symbol="CZCE.MA705", strike_price=2100.)),
+                    SimpleNamespace(**dict(valid, expired=True, strike_price=2200.))]
+        def query_option_greeks(self, symbols, r):
+            calls.append(("greeks", symbols, r))
+            assert symbols == [CODE] and r == RATE
+            return Frame()
+        def close(self):
+            calls.append("close")
+    monkeypatch.setattr(tqsdk, "TqApi", SDK)
+    monkeypatch.setattr(tqsdk, "TqAuth", lambda *args: None)
+    auth = tmp_path / "auth.json"
+    auth.write_text('{"username":"fixture","password":"fixture"}')
+    result = worker(auth, dict(underlying=ROOT, side="PUT", codes=[CODE, bad, expired]))
+    expected = ["open", ("quotes", [ROOT, CODE, bad, expired])]
+    if spot_ready:
+        expected.append(("greeks", [CODE], RATE))
+        assert result[CODE] == dict(delta=-.5, gamma=.001, theta=-1., vega=1., rho=-2.)
+    else:
+        assert result == {}
+    assert calls == expected + ["close"]
