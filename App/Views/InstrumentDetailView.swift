@@ -1325,7 +1325,7 @@ private struct DetailMarketOverview: View {
         }.navigationTitle(name + month + " · 行情概览")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.visible, for: .navigationBar)
-            .background(CalendarEdgeReturn { dismiss() })
+            .background(CalendarEdgeReturn(prioritizesPageEdge: UIDevice.current.userInterfaceIdiom == .phone) { dismiss() })
             .task(id: scene) {
                 guard scene == .active else { return }
                 while !Task.isCancelled {

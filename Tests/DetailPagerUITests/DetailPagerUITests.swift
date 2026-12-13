@@ -152,7 +152,16 @@ final class DetailPagerUITests: XCTestCase {
         // Let the outgoing hosting controller detach before swiping.
         RunLoop.current.run(until: Date().addingTimeInterval(0.8))
         drag(0.01,0.5,to:0.65,0.5)
-        XCTAssertTrue(overview.waitForNonExistence(timeout: 8))
+        let returned = overview.waitForNonExistence(timeout: 8)
+        if !returned {
+            let hierarchy = app.debugDescription
+            print("OVERVIEW_EDGE_FAILURE nav=\(app.navigationBars.allElementsBoundByIndex.map { $0.identifier }) overviewHittable=\(overview.isHittable) detailHittable=\(title.isHittable)")
+            let attachment = XCTAttachment(string: hierarchy)
+            attachment.name = "Overview edge-return failure hierarchy"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        XCTAssertTrue(returned, "Overview must dismiss on a physical edge swipe")
         requireDetailTitle("CZCE.SR")
         let favorite = app.buttons["detail.favorite"]
         let headerPeriod = app.buttons["选择周期"]
