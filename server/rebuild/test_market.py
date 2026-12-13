@@ -1763,3 +1763,45 @@ def test_sse_startup_waiter_only_for_cold_snapshot(tmp_path, monkeypatch, warm):
         assert len(calls) == (0 if warm else 1)
 
     asyncio.run(run())
+
+def test_offline_gateway_benchmark_contract(capsys):
+    """Keep the standalone ASGI benchmark executable with the pinned gateway stack.
+
+    Sample size and subprocess timeout belong only to this offline test.
+    CI timing is informational, never a latency pass/fail threshold.
+    """
+    import json
+    import math
+    import subprocess
+    import sys
+
+    root = Path(__file__).resolve().parents[2]
+    result = subprocess.run(
+        [sys.executable, str(root/"benchmarks/kline_gateway.py"), "--samples", "20"],
+        cwd=root, capture_output=True, text=True, timeout=90,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    records = [json.loads(line) for line in result.stdout.splitlines()
+               if line.startswith("{")]
+    assert records[0]["scope"] == "offline_synthetic"
+    measurements = records[1:]
+    periods = (60,180,300,600,900,1800,3600,7200,86400,604800)
+    expected = {(kind, period, None, None)
+                for kind in ("warm_http", "live_history") for period in periods}
+    expected |= {(kind, 900, count, delta)
+                 for kind in ("sse_first_frame", "sse_tail_update")
+                 for count in (200,1200) for delta in (False,True)}
+    assert len(measurements) == len(expected)
+    assert {(m["test"], m["period"], m.get("count"), m.get("delta"))
+            for m in measurements} == expected
+    for m in measurements:
+        assert m["n"] == 20
+        for key in ("p50_ms","p95_ms","cpu_ms","rss_kib","body_bytes"):
+            assert math.isfinite(m[key]) and m[key] >= 0
+        assert m["p95_ms"] >= m["p50_ms"]
+        assert m["body_bytes"] > 0
+    # Make the actual measured samples available in the existing CI log.
+    # No extra workflow, SDK connection, proxy, or production service.
+    with capsys.disabled():
+        print("\nOFFLINE_GATEWAY_BENCHMARK_BEGIN\n"+result.stdout+
+              "OFFLINE_GATEWAY_BENCHMARK_END", flush=True)
