@@ -1,0 +1,36 @@
+name: CandleKit official API integration pilot
+on:
+  push:
+    branches: [rebuild/native-chart-dual]
+    paths:
+      - 'Experiments/CandleKitIntegration/**'
+      - '.github/workflows/candlekit-integration-pilot.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  core-and-pine:
+    if: github.ref == 'refs/heads/rebuild/native-chart-dual'
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Keep current production source and architecture intact
+        run: |
+          python3 scripts/check-client-baseline.py
+          python3 scripts/check-architecture-boundaries.py --self-test
+          python3 scripts/check-vela-only.py
+      - name: Prepare existing verified PineTS runtime and shared contracts
+        run: |
+          bash scripts/prepare-pinets.sh "$RUNNER_TEMP/pine-runtime"
+          dest=Experiments/CandleKitIntegration/Sources/NativeBridge
+          for file in MarketBar PinePlotFrame PineFormulaRuntime PineChartSnapshot FormulaEngine MarketPricePrecision; do
+            cp "App/Models/$file.swift" "$dest/"
+          done
+          echo "QIHUI_PINE_ASSETS=$RUNNER_TEMP/pine-runtime" >> "$GITHUB_ENV"
+          echo "QIHUI_BRT_FIXTURE=$GITHUB_WORKSPACE/Experiments/PineTS/fixtures/uptrick-brt.pine" >> "$GITHUB_ENV"
+      - name: Verify direct SDK bar conversion and actual Pine outputs against official CandleKitCore
+        run: swift test --package-path Experiments/CandleKitIntegration
