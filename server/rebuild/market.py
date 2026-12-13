@@ -1192,7 +1192,16 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
                 raise HTTPException(503, "history_identity_unverified")
             delivery = meta["month"]
             try:
-                bars, status = await serial_history.page(key[0],period,delivery,before,count,depth)
+                # [项目设计] For Vela's existing SDK-maximum request, an exact
+                # live boundary tells us how many official rows precede the
+                # current tail. Include the boundary/forming row; no guessed
+                # trading hours or fixed minimum for this initial load.
+                # An incomplete result may still expand to the original limit.
+                if depth == MAX_DEPTH and end < len(rows) and rows[end]["time"] == before:
+                    initial_depth = len(rows) - end + count
+                    bars, status = await serial_history.page(key[0],period,delivery,before,count,depth,initial_depth)
+                else:
+                    bars, status = await serial_history.page(key[0],period,delivery,before,count,depth)
             except (ValueError, TypeError):
                 raise HTTPException(503, "serial_history_unverified")
             except sqlite3.Error:

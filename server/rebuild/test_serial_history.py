@@ -403,3 +403,33 @@ def test_explicit_delivery_mismatch_rejected_before_live_or_serial_page(tmp_path
             assert rejected.status_code == 503
             assert rejected.json()["detail"] == "history_identity_unverified"
         assert calls == []
+
+@pytest.mark.parametrize("lag", [0, 50])
+def test_vela_max_depth_uses_actual_live_boundary_then_expands_if_needed(tmp_path, monkeypatch, lag):
+    serial, times = tape(300, 10000)
+    calls = mock_sdk(monkeypatch, {300: serial})
+    app = create_app(config(tmp_path, [300]), start_feed=False)
+    with TestClient(app) as client:
+        live = serial if not lag else serial.iloc[:-lag]
+        setup_client(app, client, {300: live})
+        index = len(times) - lag - 1200
+        before = times[index]
+        response = get(client, 300, before, count=300, depth=10000)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert [b["time"] for b in body["bars"]] == times[index-300:index]
+        assert body["history_status"] == "page"
+        expected = [(SYMBOL, 300, 1500)]
+        if lag:
+            expected.append((SYMBOL, 300, 10000))
+        assert [c for c in calls if len(c) == 3] == expected
+        # An older boundary is outside the live window. It remains reachable
+        # under the original depth contract, not falsely reported as exhausted.
+        older = get(client, 300, times[index-300], count=300, depth=10000)
+        assert older.status_code == 200, older.text
+        assert [b["time"] for b in older.json()["bars"]] == times[index-600:index-300]
+        assert [c for c in calls if len(c) == 3] == [
+            (SYMBOL, 300, 1500), (SYMBOL, 300, 10000)]
+        end = get(client, 300, times[0], count=300, depth=10000)
+        assert end.json()["bars"] == []
+        assert end.json()["history_status"] == "rolling_window_limit"

@@ -217,12 +217,12 @@ class SerialHistory:
         finally:
             api.close()
 
-    async def page(self,symbol,period,month,before,count,depth):
+    async def page(self,symbol,period,month,before,count,depth,initial_depth=None):
         identity,_=identity_for(symbol,month)
         key=identity,period
         self.readers[key]=self.readers.get(key,0)+1
         try:
-            return await self._page(key,symbol,period,month,before,count,depth)
+            return await self._page(key,symbol,period,month,before,count,depth,initial_depth)
         finally:
             self.readers[key]-=1
             if not self.readers[key]:
@@ -234,10 +234,14 @@ class SerialHistory:
                     if current[0].done() or current[2].cancel():
                         self.pending.pop(key,None)
 
-    async def _page(self,key,symbol,period,month,before,count,depth):
+    async def _page(self,key,symbol,period,month,before,count,depth,initial_depth):
         # One SDK row is potentially forming and is excluded from storage.
         # Honor the requested page size as well as the requested history depth.
         requested=min(MAX_DEPTH,max(CHART_DEPTH,depth,count+1))
+        # [项目设计] A verified live boundary gives an exact first-load demand.
+        # Keep requested as the existing full-depth contract: a partial initial
+        # window is not proof of history exhaustion. See DEVELOPMENT_LOG §93.
+        target=requested if initial_depth is None else min(requested,max(initial_depth,count+1))
         found=await asyncio.to_thread(self.cache.read,key,before,count,requested)
         if found is not None:
             return found
@@ -246,10 +250,10 @@ class SerialHistory:
         # need a second load after the earlier one completes.
         while True:
             pending=self.pending.get(key)
-            if pending is None or (pending[0].done() and pending[1]<requested):
-                native=self.pool.submit(self.load,symbol,period,month,requested)
+            if pending is None or (pending[0].done() and pending[1]<target):
+                native=self.pool.submit(self.load,symbol,period,month,target)
                 future=asyncio.wrap_future(native)
-                pending=(future,requested,native)
+                pending=(future,target,native)
                 self.pending[key]=pending
                 def finished(done):
                     current=self.pending.get(key)
@@ -267,6 +271,10 @@ class SerialHistory:
             # our own. Do not open another SDK session for the same miss.
             if loaded_depth>=requested:
                 raise ValueError("history_boundary_outside_serial")
+            # The live snapshot may lag the SDK or the requested page may have
+            # moved outside it. Use the existing full-depth contract, not an
+            # invented history-end marker or a second data source.
+            target=requested
 
     async def close(self):
         # Running jobs own their SDK lifetime and close it in finally.
