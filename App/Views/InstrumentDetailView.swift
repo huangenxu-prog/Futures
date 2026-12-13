@@ -57,7 +57,7 @@ struct InstrumentDetailView: View {
         .padding(.top, immersive ? layout.detailTop : 0)
         .ignoresSafeArea(.container, edges: immersive && layout.detailExtendsBottom ? .bottom : [])
         .background((immersive ? ImmersivePalette.chart : (ThemePalette.storedMode == "light" ? backgroundStyle.raised : backgroundStyle.surface)).ignoresSafeArea())
-        .highPriorityGesture(QihuiPageEdgeBack(enabled: !showDetailDestination, onBack: { dismiss() }))
+        .gesture(QihuiPageEdgeBack(enabled: !showDetailDestination, onBack: { dismiss() }))
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(isPresented: $showDetailDestination) {
             if let detailDestination {
