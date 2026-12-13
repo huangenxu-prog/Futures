@@ -1,5 +1,10 @@
 # 期汇当前唯一开发基准与全局审计
 
+## 2026-12-13 精确合约报价以SDK快照为准（最新）
+
+- 分支 `rebuild/ipad-adaptive`；业务源码 `ed8a9d83e37ee27f404a86d9474ad8592bfb89b5`；回滚点 `c1ad974c0a2a3d1e56170a7547e4f52d73cef447`。删除精确报价本地时间比较覆盖，保留身份校验及SDK单生产者到达顺序；现有HTTP回归新增时间回退与错误身份断言。
+- 详见 DEVELOPMENT_LOG.md 第95节。第94节CI见日志，本轮待实际CI。K线与界面未改；不构建IPA、不部署、不真实交易。
+
 ## 2026-12-13 Vela原生成交量配置接管（最新）
 
 - 分支 `rebuild/ipad-adaptive`；业务源码 `054bf45d1cc52e804a9faf2ce4c9b44e7c5476e5`；回滚点 `21085f4315f5d0967e17d9a405115996c0192976`。采用Vela 0.11.2官方volume:false，删除bridge事后扫描/删除自动VOL和重复setInputs；用户原VOL选择、参数及Vela原生计算/绘制保留。
