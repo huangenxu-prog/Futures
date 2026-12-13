@@ -18,7 +18,7 @@ struct CandleKitPinePlotAdapter: Indicator {
     static let identifier = "qihui.pine.native"
     static let displayName = "Pine"
     static let category: IndicatorCategory = .other
-    var parameters: [IndicatorParameter] = []
+    var parameters: [IndicatorParameter]
     let shortLabel: String
     let pane: IndicatorPane
     struct Series: Sendable {
@@ -32,7 +32,16 @@ struct CandleKitPinePlotAdapter: Indicator {
     let levels: [IndicatorLevel]
     let unsupported: [String]
 
-    init(formula: FormulaDefinition, frame: PinePlotFrame) {
+    init(formula: FormulaDefinition, frame: PinePlotFrame, revision: UUID = UUID()) {
+        // CandleKit's own IndicatorCache keys results by descriptor identity.
+        // A new completed output needs a new revision even on identical bars.
+        // Keep the adapter instance stable between actual frame publications.
+        let identity = formula.id.uuidString
+        let version = revision.uuidString
+        parameters = [
+            .init(key: "formula", name: "Formula", kind: .choice(options: [identity]), value: .choice(identity)),
+            .init(key: "frame", name: "Frame", kind: .choice(options: [version]), value: .choice(version))
+        ]
         shortLabel = formula.name
         pane = formula.resolvedPlacement == .pane ? .separate() : .price
         var mapped = [Series]()
