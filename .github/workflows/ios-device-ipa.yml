@@ -9,6 +9,7 @@ on:
       - 'docs/ipa-build-requests/20261212-calendar-preview.txt'
       - 'docs/ipa-build-requests/20261212-universal-device-preview.txt'
       - 'docs/ipa-build-requests/final-universal-acceptance.txt'
+      - 'docs/ipa-build-requests/20261213-device-acceptance-preview.txt'
   workflow_dispatch:
     inputs:
       acceptance_gateway:
@@ -23,7 +24,7 @@ concurrency:
 
 jobs:
   build-unsigned-ipa:
-    if: github.ref == 'refs/heads/rebuild/pinets-pilot' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.event.head_commit.message == 'Request authorized 2026-12-09 live performance IPA' || github.event.head_commit.message == 'Request authorized calendar preview IPA'))) || (github.ref == 'refs/heads/rebuild/ipad-adaptive' && github.event_name == 'push' && (github.event.head_commit.message == 'Request universal device verification preview' || github.event.head_commit.message == 'Request accepted universal device IPA'))
+    if: github.ref == 'refs/heads/rebuild/pinets-pilot' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.event.head_commit.message == 'Request authorized 2026-12-09 live performance IPA' || github.event.head_commit.message == 'Request authorized calendar preview IPA'))) || (github.ref == 'refs/heads/rebuild/ipad-adaptive' && github.event_name == 'push' && (github.event.head_commit.message == 'Request universal device verification preview' || github.event.head_commit.message == 'Request accepted universal device IPA' || github.event.head_commit.message == 'Request authorized 2026-12-13 device acceptance preview'))
     permissions:
       contents: read
       actions: read
@@ -40,6 +41,20 @@ jobs:
           test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' '.github/workflows/ios-device-ipa.yml' 'docs/ipa-build-requests/20261212-universal-device-preview.txt' | sort)"
           grep -Fx 'source=f257e9c07ba62022693e65291a04eaa3559a65c4' 'docs/ipa-build-requests/20261212-universal-device-preview.txt'
           grep -Fx 'status=device-preview-not-final-acceptance' 'docs/ipa-build-requests/20261212-universal-device-preview.txt'
+
+      - name: Verify authorized 2026-12-13 device acceptance preview
+        if: github.ref == 'refs/heads/rebuild/ipad-adaptive' && github.event.head_commit.message == 'Request authorized 2026-12-13 device acceptance preview'
+        run: |
+          git fetch --no-tags --depth=4 origin "$GITHUB_SHA"
+          source=6935e97c6b90408e5b3d7ff7b36d81d2a7dff62f
+          tested=e6cfb9a0d47cef0b41ccbc324d17eae5ff252a81
+          test "$(git rev-parse HEAD^^)" = "$source"
+          test "$(git diff --name-only HEAD^ HEAD)" = 'docs/ipa-build-requests/20261213-device-acceptance-preview.txt'
+          test "$(git diff --name-only "$source" HEAD^)" = '.github/workflows/ios-device-ipa.yml'
+          test -z "$(git diff --name-only "$tested" "$source" -- App ChartAssets project.yml scripts .github/workflows Tests server)"
+          grep -Fx "source=$source" 'docs/ipa-build-requests/20261213-device-acceptance-preview.txt'
+          grep -Fx 'status=device-preview-not-final-acceptance' 'docs/ipa-build-requests/20261213-device-acceptance-preview.txt'
+          printf 'status=device-preview-not-final-acceptance\nsource=%s\ncompile-tested-source=%s\n' "$source" "$tested" > "$RUNNER_TEMP/acceptance-source.txt"
 
       - name: Verify final universal IPA authorization and exact source acceptance
         if: github.ref == 'refs/heads/rebuild/ipad-adaptive' && github.event.head_commit.message == 'Request accepted universal device IPA'
