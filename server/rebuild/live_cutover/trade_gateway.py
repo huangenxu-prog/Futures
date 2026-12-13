@@ -15,7 +15,6 @@ import re
 import os
 import secrets
 import signal
-import sqlite3
 import threading
 import time
 import traceback
@@ -375,57 +374,6 @@ def snapshot(account, positions, orders=None, fills=None, *, cached_orders=None)
             "fills": fill_rows,
             "simulation_orders": False}
 
-class OrderIntentLedger:
-    """Durable live order intents. Never replay an uncertain submission."""
-    def __init__(self, path):
-        self.path = path
-        fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-        try:
-            os.fchmod(fd, 0o600)
-        finally:
-            os.close(fd)
-        with sqlite3.connect(path) as db:
-            db.execute("CREATE TABLE IF NOT EXISTS intents (account TEXT NOT NULL, oid TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(account, oid))")
-
-    def lookup(self, account, oid):
-        with sqlite3.connect(self.path, timeout=5) as db:
-            row = db.execute("SELECT payload FROM intents WHERE account=? AND oid=?", (account, oid)).fetchone()
-            return tuple(json.loads(row[0])) if row else None
-
-    def reconcile_snapshot(self, account, rows):
-        # Missing historical records are not proof of rejection or cancellation.
-        observed = {row["id"]: row for row in rows}
-        result = {"confirmed": 0, "conflict": 0, "not_confirmed": 0}
-        with sqlite3.connect(self.path, timeout=5) as db:
-            for oid, encoded in db.execute("SELECT oid, payload FROM intents WHERE account=?", (account,)):
-                row = observed.get(oid)
-                if row is None:
-                    result["not_confirmed"] += 1
-                    continue
-                actual = [oid, row["symbol"], row["direction"], row["offset"], row["quantity"], row["price"]]
-                if actual != json.loads(encoded):
-                    result["conflict"] += 1
-                elif row["exchange_order_id"] or row["display_state"] in ("FILLED", "REJECTED"):
-                    result["confirmed"] += 1
-                else:
-                    result["not_confirmed"] += 1
-        return result
-
-    def reserve(self, account, payload):
-        oid = payload[0]
-        encoded = json.dumps(payload, separators=(",", ":"), allow_nan=False)
-        with sqlite3.connect(self.path, timeout=5) as db:
-            db.execute("PRAGMA synchronous=FULL")
-            cursor = db.execute("INSERT OR IGNORE INTO intents VALUES (?, ?, ?)", (account, oid, encoded))
-            if cursor.rowcount == 1:
-                return "new"
-            row = db.execute("SELECT payload FROM intents WHERE account=? AND oid=?", (account, oid)).fetchone()
-            return "same" if row and row[0] == encoded else "conflict"
-
-
-ORDER_LEDGER = None
-
-
 class Session:
     def __init__(self, username, password, broker_account, broker_password):
         self.token = secrets.token_urlsafe(32)
@@ -449,8 +397,6 @@ class Session:
         self.quote_tasks = {}
         self.drafts = {}
         self.margin_preview = MarginPreview(audit)
-        self.seen = {}
-        self.submitted = set()
         self.snapshot_monotonic = None
         self.sdk_update_monotonic = None
         self.last_access = time.monotonic()
@@ -558,7 +504,7 @@ class Session:
                         if self.read() is None:
                             result["status"] = 503
                             return
-                        result["status"] = self.submit_order(api, orders, payload, positions)
+                        result["status"] = self.submit_order(api, orders, payload)
                     elif action in ("ticket", "prepare", "price_step"):
                         data = self.read()
                         if data is None:
@@ -729,67 +675,31 @@ class Session:
             if sdk_loop is not None and not sdk_loop.is_closed():
                 sdk_loop.close()
 
-    def ledger_namespace(self):
+    def account_scope(self):
         identity = "TqAccount:Y银河期货:" + self.broker_account
         return hashlib.sha256(identity.encode("utf-8")).hexdigest()
 
-    def submit_order(self, api, orders, payload, positions=None):
-        # Owner thread only. Record intent before SDK submission; never replay
-        # an uncertain request, even if insert_order raised after transmission.
+    def submit_order(self, api, orders, payload):
+        # TqSdk's own order collection is the only order record. No independent
+        # intent persistence, pending map, reconciliation or automatic resend.
         if self.mode != "live":
             return 403
         oid, symbol, direction, offset, qty, price = payload
-        if oid in self.seen:
-            if self.seen[oid] != payload:
-                return 409
-            if oid in self.submitted:
-                return 200
-            if oid not in orders:
-                return 503
         if oid in orders:
-            # Only acknowledge an existing order if the durable intent matches
-            # and the SDK record contains matching identity and quantity.
-            prior = ORDER_LEDGER.lookup(self.ledger_namespace(), oid) if ORDER_LEDGER is not None else None
-            if prior != payload:
-                return 409
+            # Read an existing SDK order rather than calling insert_order again.
+            # The SDK's asynchronous initial Order may not yet contain a price.
             try:
                 row = order_row(oid, orders[oid])
             except (AttributeError, ValueError, TypeError, OverflowError):
                 return 503
+            if row["price"] is None:
+                return 503
             actual = (oid, row["symbol"], row["direction"], row["offset"], row["quantity"], row["price"])
-            if actual != payload:
-                audit("order_reconcile_conflict", id=oid)
-                return 409
-            if not row["exchange_order_id"] and row["display_state"] not in ("FILLED", "REJECTED"):
-                return 503
-            audit("order_reconciled", id=oid, state=row["display_state"])
-            return 200
-        if offset != "OPEN":
-            # Existing durable intents must remain uncertain, not be interpreted
-            # as rejected merely because the position has changed.
-            prior = ORDER_LEDGER.lookup(self.ledger_namespace(), oid) if ORDER_LEDGER is not None else None
-            if prior is not None:
-                return 503 if prior == payload else 409
-            capacity = close_capacity(positions, symbol, direction, offset)
-            if capacity is None or qty > capacity:
-                audit("close_capacity_warning", id=oid, quantity=qty, capacity=capacity)
-        if ORDER_LEDGER is not None:
-            namespace = self.ledger_namespace()
-            ledger_started = time.monotonic()
-            reservation = ORDER_LEDGER.reserve(namespace, payload)
-            audit("order_intent_reserved", id=oid, elapsed_ms=round((time.monotonic()-ledger_started)*1000,3))
-            if reservation == "conflict":
-                return 409
-            if reservation == "same":
-                # A prior process may have transmitted this order. Require
-                # reconciliation, even if the broker currently lists no order.
-                return 503
-        self.seen[oid] = payload
+            return 200 if actual == payload else 409
         sdk_started = time.monotonic()
         api.insert_order(symbol=symbol, direction=direction, offset=offset,
                          volume=qty, limit_price=price, order_id=oid)
         audit("sdk_insert_returned", id=oid, elapsed_ms=round((time.monotonic()-sdk_started)*1000,3))
-        self.submitted.add(oid)
         return 200
 
     def read_order_feedback(self):

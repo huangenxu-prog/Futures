@@ -1,7 +1,7 @@
 """Production Galaxy live HTTP adapter: FastAPI + Pydantic + official TqAccount session.
 
 The SDK is the sole account/order/position authority.
-The existing SQLite intent ledger and SDK command safety adapter are reused;
+The SDK order collection is authoritative;
 the old BaseHTTPRequestHandler is never started by this entrypoint.
 """
 import asyncio
@@ -78,7 +78,7 @@ def equal(a, b):
     return hmac.compare_digest(a.encode(), b.encode())
 
 
-def create_app(access, ledger_path, *, audit_path=None, profit_capture=False):
+def create_app(access, state_path, *, audit_path=None, profit_capture=False):
     if not isinstance(access, str) or len(access) < 32 or not access.isascii():
         raise ValueError("private trade access required")
     if sdk.TRADE_MODE != "live":
@@ -89,7 +89,7 @@ def create_app(access, ledger_path, *, audit_path=None, profit_capture=False):
             s = sdk.SESSION
             if s is None or s.closing or s.stop.is_set() or sdk.MAINTENANCE.is_set():
                 return None
-            scope = s.ledger_namespace()
+            scope = s.account_scope()
         data = s.read()
         with sdk.LOCK:
             if s is not sdk.SESSION or s.closing or s.stop.is_set():
@@ -104,14 +104,13 @@ def create_app(access, ledger_path, *, audit_path=None, profit_capture=False):
         sdk.LAST_LOGIN = 0.
         sdk.MAINTENANCE.clear()
         sdk.AUTO_RECOVERY_PAUSED.clear()
-        sdk.ORDER_LEDGER = sdk.OrderIntentLedger(ledger_path)
         if audit_path is not None:
             sdk.configure_audit(str(audit_path))
         capture_stop = threading.Event()
         capture_thread = None
         if profit_capture:
             from server.profit.snapshot_capture import run_capture
-            profit_path = Path(ledger_path).resolve().parent / "daily-profit.sqlite3"
+            profit_path = Path(state_path).resolve().parent / "daily-profit.sqlite3"
             capture_thread = threading.Thread(target=run_capture,
                 args=(capture_stop,profit_path,read_profit_snapshot),
                 name="qihui-profit-capture",daemon=True)
@@ -241,14 +240,14 @@ def create_app(access, ledger_path, *, audit_path=None, profit_capture=False):
         from datetime import datetime
         with sdk.LOCK:
             session = authenticated(authorization)
-            scope = session.ledger_namespace()
+            scope = session.account_scope()
         current_year = datetime.now(client_v1.TZ).year
         if not current_year - 30 <= year <= current_year:
             raise HTTPException(400)
         # Never hold the SDK admission lock across database IO. Do not open
         # another brokerage session or change the authenticated trade state.
         try:
-            profit_path = Path(ledger_path).resolve().parent / "daily-profit.sqlite3"
+            profit_path = Path(state_path).resolve().parent / "daily-profit.sqlite3"
             records = Ledger(profit_path).read(scope, f"{year:04d}-01-01", f"{year:04d}-12-31")
         except Exception:
             raise HTTPException(503, "profit_calendar_unavailable")
@@ -451,7 +450,7 @@ def create_app(access, ledger_path, *, audit_path=None, profit_capture=False):
                     direction=body.direction,offset=offset,quantity=quantity,price=price))
             except (ValueError,TypeError,OverflowError):
                 raise HTTPException(400)
-            # Existing SDK-owner queue and durable per-account intent ledger.
+            # Forward the confirmed instruction on the SDK owner thread.
             attempt = enqueue(session,"order",payload)
             session.last_access = time.monotonic()
         wait(attempt)
@@ -512,10 +511,8 @@ def create_app(access, ledger_path, *, audit_path=None, profit_capture=False):
 
 
 def app_factory():
-    # Keep the production ledger in the existing working directory.
-    # Refuse a missing database instead of silently creating an empty ledger.
+    # The existing environment variable locates the account state directory.
+    # The legacy intent DB itself is no longer read, written or required.
     path = Path(os.environ["QIHUI_LIVE_INTENT_DB"]).resolve()
-    if not path.is_file():
-        raise RuntimeError("live intent ledger is missing")
     return create_app(os.environ["QIHUI_TRADE_ACCESS_KEY"], path,
                       audit_path=path.parent/"live-trade-audit.jsonl", profit_capture=True)

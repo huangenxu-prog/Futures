@@ -51,9 +51,6 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
     monkeypatch.setattr(sdk,"MAINTENANCE",threading.Event())
     monkeypatch.setattr(sdk,"AUTO_RECOVERY_PAUSED",threading.Event())
     calls,orders,tasks=[],{},[]
-    def unexpected_full_scan(*args,**kwargs):
-        raise AssertionError("periodic full ledger reconciliation must not run on SDK thread")
-    monkeypatch.setattr(sdk.OrderIntentLedger,"reconcile_snapshot",unexpected_full_scan)
     q = NS(ask_price1=2001.,bid_price1=1999.,last_price=2000.,price_tick=1.,
            datetime=datetime.now(client_v1.TZ).strftime("%Y-%m-%d %H:%M:%S"),
            pre_settlement=1980.,open=1990.,volume_multiple=10,expired=False)
@@ -199,7 +196,7 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
         assert not sdk.SESSION.drafts
         assert not [x for x in calls if x[0]=="insert"]
         # Invalidation after HTTP admission but before SDK execution must
-        # not transmit or reserve an order intent.
+        # not transmit an order.
         invalidated = prepare(fields,"open_long")
         with monkeypatch.context() as patch:
             def invalid_owner_snapshot(self):
@@ -207,7 +204,7 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
             patch.setattr(sdk.Session,"read",invalid_owner_snapshot)
             assert confirm(invalidated).status_code==503
         assert not [x for x in calls if x[0]=="insert"]
-        assert sdk.ORDER_LEDGER.lookup(sdk.SESSION.ledger_namespace(),invalidated["order_id"]) is None
+        assert invalidated["order_id"] not in orders
         assert confirm(invalidated).status_code==503
         step=c.post(base+"price_step",headers=auth,json=dict(fields,delta="1"))
         assert float(step.json()["limit_price"])==2001
@@ -333,24 +330,34 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
         assert len(close_calls)==1 and close_calls[0]["offset"]=="CLOSETODAY" and close_calls[0]["direction"]=="SELL"
         assert c.post(base+"logout",headers=secondauth,json={}).status_code==200
         assert c.get(base+"snapshot",headers=secondauth).status_code==401
+    assert not (tmp_path/"live.sqlite3").exists(), "No local order-intent DB"
     assert calls[-1]==("close",)
     assert len([x for x in calls if x[0]=="connect"])==2
     assert len([x for x in calls if x[0]=="insert"])==6
 
-def test_live_intent_survives_worker_restart(monkeypatch,tmp_path):
-    ledger=sdk.OrderIntentLedger(tmp_path/"live.sqlite3")
-    monkeypatch.setattr(sdk,"ORDER_LEDGER",ledger)
-    payload=("a"*32,"DCE.m2701","BUY","OPEN",1,2000.)
+def test_live_order_uses_only_sdk_collection():
+    payload = ("a"*32,"DCE.m2701","BUY","OPEN",1,2000.)
     def session(account="fixture"):
-        s=object.__new__(sdk.Session)
-        s.mode="live";s.broker_account=account;s.seen={};s.submitted=set()
+        s = object.__new__(sdk.Session)
+        s.mode = "live"
+        s.broker_account = account
         return s
-    sent=[]
-    api=NS(insert_order=lambda **kw:sent.append(kw))
-    assert session().submit_order(api,{},payload)==200
-    assert session().submit_order(api,{},payload)==503
-    assert session("another").ledger_namespace()!=session().ledger_namespace()
+    sent, orders = [], {}
+    def insert_order(**kw):
+        sent.append(kw)
+        orders[kw["order_id"]] = NS(exchange_id="DCE", instrument_id="m2701",
+            direction="BUY", offset="OPEN", limit_price=2000., volume_orign=1,
+            volume_left=1, status="ALIVE", last_msg="", insert_date_time=1)
+    api = NS(insert_order=insert_order)
+    assert session().submit_order(api,orders,payload)==200
+    # New worker with broker-visible order: no duplicate call, no local ledger.
+    assert session().submit_order(api,orders,payload)==200
+    assert session().submit_order(api,orders,(*payload[:-1],2001.))==409
+    orders[payload[0]].limit_price=float("nan")
+    assert session().submit_order(api,orders,payload)==503
+    assert session("another").account_scope()!=session().account_scope()
     assert len(sent)==1
+
 
 def test_missing_fields_do_not_become_fake_values():
     d=dict(account=dict(risk_ratio=None),positions=[dict(symbol="DCE.m2701",long=1,short=1)],

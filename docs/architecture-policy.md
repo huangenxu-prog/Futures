@@ -27,7 +27,7 @@
 | 图表外观上游修改 | 两个现有 directional-candles / adaptive-axis 补丁 | 暂时锁定，不能新增、修改或恢复已删除补丁；用户认可视觉不变 |
 | 行情中间层 | ValidatedSerialWindow、ArchiveWriter、RecoveryBackoff、WakeQueue、main_warm_batch、VerifiedWindows、SerialHistory、ColdHistory | 复核真实用途，优先 TqSdk、SQLite |
 | SSE | SSEConnectionRouter、SSEFrameDecoder、TradeReconnectBackoff | 核查完整 EventSource 兼容性 |
-| 实盘交易 | OrderIntentLedger、ORDER_LEDGER、close_capacity、MarginPreview、_send_pack、funding_projection、futuresFundingPreview、optionFundingPreview、outside_scheduled_session、TradeFeedbackTracker | 使用 SDK 公共接口，核验实际语义后由用户决定；不擅改生产 |
+| 实盘交易 | close_capacity、MarginPreview、_send_pack、funding_projection、futuresFundingPreview、optionFundingPreview、outside_scheduled_session、TradeFeedbackTracker | 使用 SDK 公共接口，核验实际语义后由用户决定；不擅改生产 |
 
 债务清单来自当前仓库审查，部分只有条件使用或未发现正式调用。生产服务器实际部署尚未核验。存在某项代码不代表该项已确认故障。
 
@@ -59,3 +59,5 @@
 - B10（2026-12-13，用户授权执行）：删除期权页 Swift Canvas 蜡烛、坐标轴及 DragGesture；两个行情图复用现有 VelaSurface，使用官方 renderer.onClick / onCrosshairMove / setExternalCrosshair 做时间联动。无对应真实 K 线时不显示错误选中值；两图实际缺口、手势、外观与联动仍需设备验收。同步修复残余的旧 drawingInput 测试断言，不恢复旧仲裁消息。
 
 - D06 后续清理：客户端不再解码旧 funding_text，移除唯一无调用的 openingFundingText；服务端暂保留旧字段供已安装客户端使用。当前阶段只做源码清理，禁止主动触发 IPA 构建或生产部署。
+
+- D01/D02（2026-12-13，用户要求按最短 SDK 链路执行，并复核 12-07 已填决策清单 T17/T18/T19 均为取消）：删除 live_cutover 自研委托意图持久化、内存 seen/submitted 及对账；SDK 原生委托集合为唯一订单状态来源，既有订单仅按 SDK 字段读取，不重发。移除下单路径仅供日志的可平数量重复检查，显示仍保留。原生产环境变量仅定位盈亏日历/审计目录；不创建、不读取、不删除旧委托数据库。重要：SDK 未明确保证跨进程且委托尚未出现在 SDK 集合时的幂等性，取消自研账本后不具备该保障；客户端不得自动重发交易指令。历史发布脚本锁定旧提交，保持历史证据。未部署，须离线及未来生产验收。
