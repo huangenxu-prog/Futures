@@ -30,6 +30,7 @@ struct TradingChartFixture: View {
     }()
     @State private var report = "pending"
     @State private var initialized = false
+    @State private var narrow = false
     private let step = 900
     private let key = "synthetic:900"
 
@@ -71,9 +72,11 @@ struct TradingChartFixture: View {
                 .tradingChartTheme(theme)
                 .tradingChartTimeFormatter(formatter)
                 .tradingChartStrings(TradingChartStrings.localized(for: Locale(identifier: "zh-Hans")))
+                .padding(.horizontal, narrow ? 42 : 0)
                 .frame(maxHeight: .infinity)
             Text(verbatim: "count=\(model.series.count)").accessibilityIdentifier("tc.count")
             Text(verbatim: report).font(.caption2).accessibilityIdentifier("tc.report")
+            Button("Resize") { narrow.toggle() }.accessibilityIdentifier("tc.resize")
             HStack {
                 Button("Zoom") { model.zoom(by: 0.4, anchor: .liveEdge) }.accessibilityIdentifier("tc.zoom")
                 Button("Older") {
@@ -121,6 +124,6 @@ struct TradingChartFixture: View {
             visibleRange: window, currentPrice: nil, xDomainUpperBound: end,
             additionalRanges: [], configuration: model.configuration.viewport)
         let covered = domain.lowerBound <= low && domain.upperBound >= high
-        report = "slots=\(slots) reversible=\(reversible) covered=\(covered) n=\(visible.count) low=\(low) high=\(high)"
+        report = "slots=\(slots) reversible=\(reversible) covered=\(covered) n=\(visible.count) low=\(low) high=\(high) anchor=\(Int64(window.lowerBound.timeIntervalSince1970))"
     }
 }

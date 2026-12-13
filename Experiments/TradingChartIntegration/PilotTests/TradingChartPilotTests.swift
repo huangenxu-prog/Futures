@@ -7,7 +7,8 @@ final class TradingChartPilotTests: XCTestCase {
         let count = app.staticTexts["tc.count"]
         XCTAssertTrue(count.waitForExistence(timeout: 20))
         XCTAssertEqual(count.label, "count=240")
-        func check(_ stage: String) {
+        @discardableResult
+        func check(_ stage: String) -> String {
             Thread.sleep(forTimeInterval: 2)
             app.buttons["tc.probe"].tap()
             let value = app.staticTexts["tc.report"].label
@@ -16,12 +17,19 @@ final class TradingChartPilotTests: XCTestCase {
             screenshot.name = "\(stage)-\(value)"
             screenshot.lifetime = .keepAlways
             add(screenshot)
+            return value
         }
         check("initial")
         app.buttons["tc.zoom"].tap()
         check("zoomed")
         app.buttons["tc.older"].tap()
-        check("older")
+        let older = check("older")
+        app.buttons["tc.resize"].tap()
+        let narrow = check("resized-narrow")
+        XCTAssertEqual(older.components(separatedBy: "anchor=").last, narrow.components(separatedBy: "anchor=").last, "Historical anchor drifted on width change")
+        app.buttons["tc.resize"].tap()
+        let wide = check("resized-wide")
+        XCTAssertEqual(older.components(separatedBy: "anchor=").last, wide.components(separatedBy: "anchor=").last, "Historical anchor drifted after restoring width")
         app.buttons["tc.prepend"].tap()
         XCTAssertEqual(count.label, "count=300")
         check("prepended")
