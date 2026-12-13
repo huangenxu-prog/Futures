@@ -728,9 +728,10 @@ private final class SSEConnectionRouter: NSObject, URLSessionDataDelegate, @unch
         lock.lock(); defer { lock.unlock() }
         receivers[id] = receiver
     }
-    func remove(_ id: Int) {
+    @discardableResult
+    func remove(_ id: Int) -> (any SSETaskReceiver)? {
         lock.lock(); defer { lock.unlock() }
-        receivers.removeValue(forKey: id)
+        return receivers.removeValue(forKey: id)
     }
     private func receiver(_ id: Int) -> (any SSETaskReceiver)? {
         lock.lock(); defer { lock.unlock() }
@@ -756,9 +757,7 @@ private final class SSEConnectionRouter: NSObject, URLSessionDataDelegate, @unch
         receiver(dataTask.taskIdentifier)?.urlSession(session, dataTask: dataTask, didReceive: data)
     }
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        let target = receiver(task.taskIdentifier)
-        remove(task.taskIdentifier)
-        target?.urlSession(session, task: task, didCompleteWithError: error)
+        remove(task.taskIdentifier)?.urlSession(session, task: task, didCompleteWithError: error)
     }
     func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
         guard let tx = metrics.transactionMetrics.last else { return }
@@ -777,20 +776,15 @@ private final class SSEEventReceiver<T: Decodable & Sendable>: NSObject, SSETask
     private let label: String
     private let streamID: String
     private var parser = SSEFrameDecoder<T>()
+    #if DEBUG
     private var chunkSequence = 0
+    #endif
 
     init(continuation: AsyncThrowingStream<SSEDecodedFrame<T>, Error>.Continuation,
          label: String, streamID: String) {
         self.continuation = continuation
         self.label = label
         self.streamID = streamID
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask,
-                    willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest,
-                    completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(nil)
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask,
@@ -810,21 +804,27 @@ private final class SSEEventReceiver<T: Decodable & Sendable>: NSObject, SSETask
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         let epoch = Date().timeIntervalSince1970
         let uptime = ProcessInfo.processInfo.systemUptime
+        #if DEBUG
         chunkSequence += 1
         let chunkID = chunkSequence
         SSEReceiveTrace.record("chunk id=\(streamID) chunk=\(chunkID) epoch=\(String(format: "%.3f", epoch)) bytes=\(data.count)")
+        #endif
         do {
             try parser.append(data, epoch: epoch, uptime: uptime) { frame in
+                #if DEBUG
                 var details = ""
                 if let push = frame.value as? MarketDataService.CandlePush,
                    let bar = push.bar ?? push.bars?.last {
                     details = " symbol=\(push.symbol) candle=\(bar.time) close=\(bar.close) volume=\(bar.volume)"
                 }
                 SSEReceiveTrace.record("decoded id=\(streamID) chunk=\(chunkID) seq=\(frame.sequence) decode_ms=\(SSEReceiveTrace.ms(frame.decodedUptime - frame.uptime))" + details)
+                #endif
                 continuation.yield(frame)
             }
         } catch {
+            #if DEBUG
             SSEReceiveTrace.record("decode_error id=\(streamID) chunk=\(chunkID)")
+            #endif
             continuation.finish(throwing: error)
             dataTask.cancel()
         }
