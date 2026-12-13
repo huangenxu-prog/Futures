@@ -65,7 +65,7 @@ class MarginPreview:
                 pass
         return (symbol,option,settle,mult,delivery,quote_date)
 
-    def request(self, symbol, q, now=None):
+    def request(self, symbol, q):
         ctx = self.context(q,symbol)
         if not self.enabled:
             return {}

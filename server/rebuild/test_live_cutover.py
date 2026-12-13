@@ -462,25 +462,26 @@ def test_margin_preview_is_read_only_and_directional():
            _data={"trade":{"account-key":{"pre_insert_orders":{"account-key_user":response}}}},
            _send_pack=lambda pack:packets.append(pack.copy()),is_changing=lambda *args:False)
     account=object()
-    assert p.request("DCE.m2701",q,now=0)=={}
+    assert p.request("DCE.m2701",q)=={}
     p.step(api,account,now=0)
     assert packets[0]["aid"]=="pre_insert_order"
     assert packets[0]["direction"]=="BUY" and packets[0]["volume"]==1 and packets[0]["limit_price"]==0
     response.update(exchange_id="DCE",instrument_id="wrong",direction="BUY",pre_margin=3000)
     p.step(api,account,updated=True,now=.5)
-    assert p.request("DCE.m2701",q,now=.5)=={}
+    assert p.request("DCE.m2701",q)=={}
     response.update(instrument_id="m2701",pre_margin=2370.9)
     p.step(api,account,updated=True,now=1)
     assert packets[-2]["instrument_id"]==""
     assert packets[-1]["direction"]=="SELL"
-    assert p.request("DCE.m2701",q,now=1)=={"BUY":2370.9}
+    assert p.request("DCE.m2701",q)=={"BUY":2370.9}
     p.step(api,account,updated=True,now=1.1)
     response.update(direction="SELL",pre_margin=2500.)
     p.step(api,account,updated=True,now=1.2)
-    assert p.request("DCE.m2701",q,now=999)=={"BUY":2370.9,"SELL":2500.}
+    p.step(api,account,now=999)
+    assert p.request("DCE.m2701",q)=={"BUY":2370.9,"SELL":2500.}
     assert len(packets)==4
     q.pre_settlement=2001.
-    assert p.request(q.instrument_id,q,now=1000)=={}
+    assert p.request(q.instrument_id,q)=={}
     p.step(api,account,now=1000)
     p.step(api,account,now=1005.1)
     assert packets[-1]["direction"]=="SELL"
