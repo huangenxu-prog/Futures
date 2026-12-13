@@ -21,6 +21,7 @@ private struct NativeFeedFixture: View {
     @State private var drawingTool: DrawingTool?
     @State private var drawings: [Drawing] = []
     @State private var started = false
+    @State private var settings = ChartDisplaySettings.load()
     private let key = "SHFE.rb2701:300"
 
     private func bar(_ index: Int, close: Double? = nil) -> MarketBar {
@@ -31,12 +32,22 @@ private struct NativeFeedFixture: View {
     }
     private var snapshot: [MarketBar] { (end-199...end).map { bar($0) } }
 
+    private func swiftColor(_ hex: String) -> Color {
+        guard let color = FormulaLineColor(hex: hex) else { return .secondary }
+        return Color(red: color.red, green: color.green, blue: color.blue, opacity: color.opacity)
+    }
+    private var selection: NativeStudySelection {
+        NativeStudySelection(settings: settings, mode: "dark")
+    }
     var body: some View {
         VStack {
             Text("官方 CandleKit 实时接口验证")
             CandlestickChart(native.candles, state: chart)
                 .candleChartStyle(CandleChartStyle(upColor: .red, downColor: .green, hollowUpCandles: true))
-                .indicators([.ema(20), .macd()])
+                .indicators(selection.studies.map { study in
+                    ChartIndicator(study.indicator, colors: study.colors.map(swiftColor))
+                })
+                .volumeVisible(selection.volumeVisible)
                 .priceFractionDigits(0)
                 .drawings($drawings)
                 .drawingTool($drawingTool)
