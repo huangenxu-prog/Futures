@@ -79,6 +79,17 @@ def project_order(row):
              feedback_key=f"{r['id']}|{state}|{filled}|{canceled}|{msg}", feedback_text=feedback, feedback_notice=bool(prefix))
     return r
 
+def closable_capacity(p, side):
+    held, frozen = p[side], p.get("frozen_"+side)
+    # Contradictory frozen counts are unknown, not a confirmed zero.
+    capacity = (held-frozen if 0 <= frozen <= held else None) if frozen is not None else (0 if held==0 else None)
+    if p.get("split_close_capacity_supported") and held > 0:
+        today, his = p.get("close_"+side+"_today"), p.get("close_"+side+"_his")
+        if capacity is None or today is None or his is None or today+his != capacity:
+            return None
+    return capacity
+
+
 def project_snapshot(data):
     if data is None:
         return None
@@ -94,13 +105,8 @@ def project_snapshot(data):
     for p in data["positions"]:
         p = dict(p)
         for side, other in (("long","short"),("short","long")):
-            held, frozen = p[side], p.get("frozen_"+side)
-            # Contradictory frozen counts are unknown, not a confirmed zero.
-            capacity = (held-frozen if 0 <= frozen <= held else None) if frozen is not None else (0 if held==0 else None)
-            if p.get("split_close_capacity_supported") and held > 0:
-                today, his = p.get("close_"+side+"_today"), p.get("close_"+side+"_his")
-                if capacity is None or today is None or his is None or today+his != capacity:
-                    capacity = None
+            held = p[side]
+            capacity = closable_capacity(p, side)
             profit = p.get("float_profit_"+side)
             if profit is None and p[other]==0 and held>0:
                 profit = p.get("float_profit")
@@ -340,7 +346,7 @@ def prepare(data,q,fields):
             if capacity is None:
                 notices.append("分类可平量未知，以柜台回报为准")
         else:
-            capacity = p.get("closable_"+side)
+            capacity = closable_capacity(p, side) if p else None
             if fields["close_type"]:
                 valid = False
         if n is not None and capacity is not None and n>capacity:

@@ -238,12 +238,19 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
         opt=dict(fields,symbol="DCE.m2701-C-2000")
         assert "权利金" in ticket(opt)["funding_text"]
         assert confirm(prepare(opt,"open_short")).status_code==200
-        close=prepare(fields,"close_long")
+        with monkeypatch.context() as patch:
+            patch.setattr(client_v1, "project_snapshot", no_projection)
+            close=prepare(fields,"close_long")
+            excess=prepare(dict(fields,quantity="3"),"close_long")
+            assert excess["can_confirm"]
+            assert "可平2手，以柜台校验为准" in excess["notices"]
         assert close["close_type"] is None and close["can_confirm"]
         assert confirm(close).status_code==200
         split=dict(fields,symbol="SHFE.rb2701",quantity="2")
         assert ticket(split)["close_sides"]==["long","short"]
-        today=prepare(split,"close_long")
+        with monkeypatch.context() as patch:
+            patch.setattr(client_v1, "project_snapshot", no_projection)
+            today=prepare(split,"close_long")
         assert today["close_type"]=="today" and "平今" in today["action_text"]
         his=prepare(split,"close_long","his")
         assert his["close_type"]=="his" and his["id"]!=today["id"]

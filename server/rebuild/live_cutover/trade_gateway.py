@@ -503,7 +503,7 @@ class Session:
                                 result["status"] = 200 if price is not None else 409
                                 result["reply"] = {"limit_price":price}
                             else:
-                                public, order_payload = client_v1.prepare(client_v1.project_snapshot(data), quote, payload)
+                                public, order_payload = client_v1.prepare(data, quote, payload)
                                 if order_payload is not None:
                                     oid,symbol,direction,offset,n,price = order_payload
                                     order_payload = validate_order(dict(id=oid,symbol=symbol,direction=direction,offset=offset,quantity=n,price=price))
