@@ -991,3 +991,17 @@ App 版本号 / 内部构建号：
 
 - Architecture boundaries [49072954928](https://github.com/huangenxu-prog/Futures/actions/runs/49072954928) completed / success
 - Gateway Streaming Tests [49072954961](https://github.com/huangenxu-prog/Futures/actions/runs/49072954961) in_progress
+
+## 86. 2026-12-13 期权首次请求复用标的级通知
+
+- 用户继续授权实际研发；唯一分支 `rebuild/ipad-adaptive`，回滚点 `71b55fb66deccd905cbf0876b15b77fa088bbd5e`，业务源码 `076c8843d4d1edf5b43c27ea8eec3618d711cad4`，提交北京时间 2026-12-13 13:47:07.000 UTC+8。
+- 核查 options.py OptionBook/collect_chain、market.py option_chain/stream_option、现有期权并发与大链测试。原 HTTP 首次等待使用全局 options.event，而实时订阅已使用按标的隔离的 chain_stream/stream_events；每次任意期权链更新都会创建全局事件并唤醒所有等待标的。改为首次 HTTP 等待复用现有 chain_stream 引用计数及对应标的事件。删除全局 event、notify 及三个通知调用；不新增缓存、队列、等待限制或自研调度器。实际期权链订阅仍由 TqSdk get_quote_list/register_update_notify 负责。数据返回、原超时策略、错误状态、期权链无生产数量限制以及 SSE 通知保留。
+- 同一标的多个 HTTP/SSE 读者共享事件；成功、错误、取消后通过原 contextmanager 清理引用计数，不会因一个读者退出而移除其他读者的事件。保留 reset 唤醒全部在读标的的现有语义。没有扩大为重新设计 SDK 断线恢复。
+- test_market.py 新增三个并发 HTTP 请求（两读者同标的，第三读者另一标的）的真实 ASGI 路由测试，断言另一标的更新不会唤醒当前事件，取消单个读者后其他读者仍等待，失败后返回既有503并清理所有引用。保留600合约无截断、原期权SSE隔离及所有既有回归。CI尚需核实结果。
+- 前轮 f8be4b71 Architecture boundaries 49072954928 和 Gateway Streaming Tests 49072954961 均已核实 completed/success。Vela宿主 f0159d52 编译和架构已成功，四布局49072192972 最近运行中，详情49072192992 最近pending。旧2811cfa5详情49069865532最近运行中；iPhone边缘返回阻塞未解决。没有真机或免费SDK账户实时联调证据。
+- 未修改客户端、十字线数值显示、现有界面、固定参数、工作流及验收门槛；未构建IPA、未部署、未真实交易。本轮减少跨标的无效通知，但未测实际性能提升比例。全仓授权、剩余固定参数及Vela分页策略仍待核查。
+
+### 实际 CI
+
+- Gateway Streaming Tests [49073348598](https://github.com/huangenxu-prog/Futures/actions/runs/49073348598) in_progress
+- Architecture boundaries [49073348543](https://github.com/huangenxu-prog/Futures/actions/runs/49073348543) completed / success
