@@ -40,6 +40,7 @@ private struct NativeFeedFixture: View {
         NativeStudySelection(settings: settings, mode: "dark")
     }
     var body: some View {
+        let selection = self.selection
         VStack {
             Text("官方 CandleKit 实时接口验证")
             CandlestickChart(native.candles, state: chart)
@@ -48,6 +49,12 @@ private struct NativeFeedFixture: View {
                     ChartIndicator(study.indicator, colors: study.colors.map(swiftColor))
                 })
                 .volumeVisible(selection.volumeVisible)
+                .volumeProfile(selection.profile.map {
+                    VolumeProfileStyle(bucketCount: $0.bucketCount,
+                        maximumWidthShare: $0.maximumWidthShare,
+                        valueAreaShare: $0.valueAreaShare,
+                        showsPointOfControl: $0.showsPointOfControl)
+                })
                 .priceFractionDigits(0)
                 .drawings($drawings)
                 .drawingTool($drawingTool)
