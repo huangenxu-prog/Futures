@@ -22,6 +22,23 @@ struct ProfessionalChartHost: View {
     var externalDrawingCommand: VelaDrawingCommand? = nil
     var externalSettings: Binding<ChartDisplaySettings>? = nil
     var body:some View {
+        #if DEBUG
+        if !isReplay && ProcessInfo.processInfo.arguments.contains("-candlekit-detail-probe") {
+            CandleKitDetailHost(backgroundStyle: backgroundStyle, symbol: symbol, period: period,
+                bars: bars, feed: feed, feedKey: feedKey, priceTick: priceTick,
+                contractMultiplier: contractMultiplier,
+                showingIndicatorSettings: $showingIndicatorSettings,
+                selectedCandleTime: $selectedCandleTime, isInteractive: isInteractive,
+                historyActive: historyActive, immersive: immersiveControls != nil,
+                externalSettings: externalSettings)
+        } else {
+            vela
+        }
+        #else
+        vela
+        #endif
+    }
+    private var vela: some View {
         VelaChartHost(backgroundStyle:backgroundStyle,symbol:symbol,period:period,bars:bars,feed:feed,
             feedKey:feedKey,priceTick:priceTick,contractMultiplier:contractMultiplier,
             showingIndicatorSettings:$showingIndicatorSettings,selectedCandleTime:$selectedCandleTime,

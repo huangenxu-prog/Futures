@@ -8,6 +8,10 @@ settings:
   base:
     SWIFT_VERSION: "5.9"
     TARGETED_DEVICE_FAMILY: "1,2"
+packages:
+  CandleKit:
+    url: https://github.com/LalanaChami/CandleKit.git
+    revision: 834f5618578757da9095c6ed11bb91e20476cb4e
 targets:
   Futures:
     type: application
@@ -16,6 +20,14 @@ targets:
       - path: App
       - path: ChartAssets
         type: folder
+      - path: Experiments/CandleKitIntegration/Sources/NativeBridge/NativeBridge.swift
+      - path: Experiments/CandleKitIntegration/Sources/NativeBridge/SDKNativeFeed.swift
+      - path: Experiments/CandleKitIntegration/Sources/NativeBridge/NativeStudySelection.swift
+    dependencies:
+      - package: CandleKit
+        product: CandleKit
+      - package: CandleKit
+        product: CandleKitCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.huangenxu.futures
