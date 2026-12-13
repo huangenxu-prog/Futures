@@ -87,12 +87,11 @@ class MarginPreview:
                 self.wanted.pop(key)
         if ctx is None:
             return {}
-        directions = ("SELL",) if ctx[1] else ("SCENARIO",)
-        for direction in directions:
-            key = ctx,direction
-            if key not in self.cache and self.scenario_key != key and (self.pending is None or self.pending[:2] != key):
-                self.wanted[key] = None
-        return {d:self.cache[(ctx,d)] for d in directions if (ctx,d) in self.cache}
+        direction = "SELL" if ctx[1] else "SCENARIO"
+        key = ctx,direction
+        if key not in self.cache and self.scenario_key != key and (self.pending is None or self.pending[:2] != key):
+            self.wanted[key] = None
+        return {direction:self.cache[key]} if key in self.cache else {}
 
     def run_scenario(self, api, account, quotes):
         """Owner's synchronous boundary only; never inside an SDK coroutine."""
@@ -180,7 +179,14 @@ class MarginPreview:
                 self.finish(api,amount)
             else:
                 return
-        if stopping or not self.enabled:
+        if stopping:
+            return
+        if not self.enabled:
+            # A failed legacy option preview must not strand the independent
+            # public futures scenario behind work that can no longer run.
+            for key in list(self.wanted):
+                if key[0][1]:
+                    self.wanted.pop(key)
             return
         # Native protocol uses one account request ID; clean up then issue
         # the next missing direction immediately. No timer or cooldown.

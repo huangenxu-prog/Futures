@@ -1033,3 +1033,120 @@ def test_scenario_does_not_cache_invalidated_or_failed_trial():
     p.scenario_factory=Failed
     assert p.run_scenario(object(),object(),quotes)
     assert not p.cache and p.scenario_key is None
+
+
+def test_disabled_option_preview_does_not_block_public_futures_scenario():
+    from server.rebuild.live_cutover.margin_preview import MarginPreview
+    p = MarginPreview(lambda *a, **kw: None)
+    p.enabled = True
+    future = NS(instrument_id="DCE.m2701", ins_class="FUTURE", expired=False,
+                pre_settlement=2000., volume_multiple=10)
+    option = NS(instrument_id="DCE.m2701-C-2000", ins_class="OPTION", expired=False,
+                pre_settlement=20., volume_multiple=10)
+    calls = []
+    class Trial:
+        def __init__(self, *a, **kw): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def scenario_insert_order(self, *args):
+            calls.append(args)
+            return NS(status="FINISHED", volume_left=0)
+        def scenario_get_account(self): return NS(margin=2000.)
+    p.scenario_factory = Trial
+    p.request(option.instrument_id, option)
+    p.request(future.instrument_id, future)
+    assert len(p.wanted) == 2
+    # Legacy option capability may be disabled by its existing error path.
+    p.enabled = False
+    api, account = object(), object()
+    p.step(api, account)
+    assert p.run_scenario(api, account, {future.instrument_id:future})
+    assert calls == [(future.instrument_id,"BUY","OPEN",1,2000.)]
+    assert not p.wanted and p.request(option.instrument_id,option) == {}
+    assert p.request(future.instrument_id,future) == {"SCENARIO":2000.}
+
+
+def test_owner_reprojects_live_sdk_data_after_synchronous_scenario(monkeypatch,tmp_path):
+    from server.rebuild.live_cutover.margin_preview import MarginPreview
+    monkeypatch.setattr(sdk,"SESSION",None)
+    monkeypatch.setattr(sdk,"MAINTENANCE",threading.Event())
+    symbol="DCE.m2701"
+    q=NS(instrument_id=symbol,ins_class="FUTURE",expired=False,
+         datetime=datetime.now(client_v1.TZ).strftime("%Y-%m-%d %H:%M:%S"),
+         ask_price1=2001.,bid_price1=1999.,last_price=2000.,
+         pre_settlement=2000.,volume_multiple=10,price_tick=1.)
+    account=NS(balance=10000.,available=8000.,margin=2000.)
+    orders={}
+    calls=[]
+    class API:
+        def __init__(self, sdk_account, auth, loop):
+            self.loop=loop
+            self.owner=threading.get_ident()
+            calls.append("connect")
+        def get_account(self): return account
+        def get_position(self): return {}
+        def get_order(self): return orders
+        def get_trade(self): return {}
+        async def get_quote(self, code):
+            assert code==symbol
+            return q
+        def create_task(self, coro): return self.loop.create_task(coro)
+        def wait_update(self, deadline):
+            self.loop.run_until_complete(asyncio.sleep(.005))
+            return False  # No further outer SDK diff can trigger refresh.
+        def is_changing(self,*args): return False
+        def close(self): calls.append("close")
+    class Trial:
+        def __init__(self, api, *, account):
+            assert threading.get_ident()==api.owner
+            assert not api.loop.is_running()
+            self.api=api
+        def __enter__(self): return self
+        def __exit__(self,*args): pass
+        def scenario_insert_order(self, code,direction,offset,volume,price):
+            assert (code,direction,offset,volume,price)==(symbol,"BUY","OPEN",1,2000.)
+            calls.append("scenario")
+            # Simulate live SDK state merged by the synchronous SDK query.
+            account.balance=10500.
+            orders["existing"]=NS(exchange_id="DCE",instrument_id="m2701",
+                direction="BUY",offset="OPEN",limit_price=2000.,volume_orign=1,
+                volume_left=0,status="FINISHED",last_msg="全部成交",
+                insert_date_time=1,exchange_order_id="fixture")
+            return NS(status="FINISHED",volume_left=0)
+        def scenario_get_account(self): return NS(margin=2000.)
+    def configure(self,api,account):
+        self.scenario_factory=Trial
+        self.enabled=False
+    monkeypatch.setattr(MarginPreview,"configure",configure)
+    monkeypatch.setitem(sys.modules,"tqsdk",NS(TqApi=API,TqAccount=lambda *a:a,TqAuth=lambda *a:a))
+    key="x"*48
+    app=create_app(key,tmp_path/"live.sqlite3")
+    base="/v1/trade/"
+    headers={"X-Qihui-Access":key}
+    creds=dict(username="fixture-user",password="fixture-auth",broker_account="fixture",
+               broker_password="fixture-pass",mode="live")
+    fields=dict(symbol=symbol,price_mode="opponent",limit_price="",quantity="1",
+                holding_side="",change_basis="settlement")
+    with TestClient(app) as c:
+        login=c.post(base+"login",headers=headers,json=creds)
+        assert login.status_code==200,login.text
+        auth=dict(headers,Authorization="Bearer "+login.json()["token"])
+        assert login.json()["snapshot"]["account"]["balance"]==10000.
+        first=c.post(base+"ticket",headers=auth,json=fields)
+        assert first.status_code==200,first.text
+        deadline=time.monotonic()+3
+        while time.monotonic()<deadline:
+            response=c.get(base+"snapshot",headers=auth)
+            assert response.status_code==200,response.text
+            snap=response.json()["snapshot"]
+            if snap["account"]["balance"]==10500.:
+                break
+            time.sleep(.005)
+        else:
+            raise AssertionError("SDK state consumed by scenario was not reprojected")
+        assert snap["orders"][0]["id"]=="existing"
+        assert sdk.SESSION.read_order_feedback()[0]["id"]=="existing"
+        ticket=c.post(base+"ticket",headers=auth,json=fields).json()["ticket"]
+        assert ticket["futures_funding"]["margin"]=="2001.00"
+        assert calls==["connect","scenario"]
+    assert calls==["connect","scenario","close"]
