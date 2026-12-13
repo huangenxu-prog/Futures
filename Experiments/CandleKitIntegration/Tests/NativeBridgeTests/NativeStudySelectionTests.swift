@@ -6,13 +6,17 @@ import CandleKitCore
 final class NativeStudySelectionTests: XCTestCase {
     func testSharedConfigurationNativeParametersAndFormulaIdentity() throws {
         var settings = ChartDisplaySettings()
-        settings.enabled = [.macd, .rsi, .roc, .volume, .adx]
+        settings.enabled = [.macd, .rsi, .roc, .volume, .adx, .vpvr]
         settings.toolbarKinds = settings.enabled
         settings.macdFast = 8
         settings.macdSlow = 21
         settings.macdSignal = 5
         settings.rsi = 17
         settings.rocPeriod = 9
+        settings.vpvrRows = 32
+        settings.vpvrWidth = 45
+        settings.vpvrValueArea = 65
+        settings.vpvrShowPOC = false
         settings.adxDILength = 12
         settings.adxSmoothing = 14
         settings.additionalAverages = [
@@ -31,6 +35,11 @@ final class NativeStudySelectionTests: XCTestCase {
         XCTAssertEqual(settings, before)
         XCTAssertEqual(selection.formulas, [a, b])
         XCTAssertTrue(selection.volumeVisible)
+        let profile = try XCTUnwrap(selection.profile)
+        XCTAssertEqual(profile.bucketCount, 32)
+        XCTAssertEqual(profile.maximumWidthShare, 0.45)
+        XCTAssertEqual(profile.valueAreaShare, 0.65)
+        XCTAssertFalse(profile.showsPointOfControl)
         let ma = selection.studies.compactMap { $0.indicator as? MovingAverageIndicator }
         XCTAssertEqual(ma.map(\.period), [20, 50])
         let macd = try XCTUnwrap(selection.studies.first { $0.id == "macd" }?.indicator as? MACDIndicator)
