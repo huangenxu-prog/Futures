@@ -60,4 +60,55 @@ final class SDKNativeFeedTests: XCTestCase {
         XCTAssertEqual(next.candles.last?.time, Candle(sdkBar: bar(500)).time)
         print("CANDLEKIT_DIRECT_CHART_FEED_LIFECYCLE_OK")
     }
+
+    // Model the existing Vela subscription with its production feed contract,
+    // not a second renderer. A new owner must receive a complete baseline even
+    // when the most recent published frame was marked tail-only.
+    @MainActor
+    func testVelaNativeVelaFeedHandoff() async throws {
+        let feed = DirectChartFeed<[MarketBar]>()
+        let key = "rb:300"
+        let firstOwner = UUID()
+        let secondOwner = UUID()
+        let native = SDKNativeFeed()
+        let initial = (0..<200).map { bar($0) }
+        var velaFull = [[MarketBar]]()
+        var velaTail = [[MarketBar]]()
+
+        feed.publish(key: key, snapshot: initial)
+        feed.attach(key: key, owner: firstOwner, fallback: [],
+                    receiveTail: { velaTail.append($0) },
+                    receive: { velaFull.append($0) })
+        XCTAssertEqual(velaFull.count, 1)
+        var updated = initial
+        updated[199] = bar(199, close: 3250)
+        feed.publish(key: key, snapshot: updated, tailOnly: true)
+        XCTAssertEqual(velaTail.last?.last?.close, 3250)
+
+        native.attach(feed, key: key, fallback: initial)
+        feed.detach(owner: firstOwner)
+        XCTAssertEqual(native.candles, updated.map(Candle.init(sdkBar:)))
+        updated[199] = bar(199, close: 3260)
+        feed.publish(key: key, snapshot: updated, tailOnly: true)
+        XCTAssertEqual(native.candles.last?.close, 3260)
+        XCTAssertEqual(velaTail.count, 1)
+
+        velaFull.removeAll()
+        velaTail.removeAll()
+        feed.attach(key: key, owner: secondOwner, fallback: initial,
+                    receiveTail: { velaTail.append($0) },
+                    receive: { velaFull.append($0) })
+        native.detach()
+        XCTAssertEqual(velaFull.count, 1)
+        XCTAssertEqual(velaFull.last?.count, 200)
+        XCTAssertEqual(velaFull.last?.last?.close, 3260)
+        XCTAssertTrue(velaTail.isEmpty)
+
+        updated[199] = bar(199, close: 3270)
+        feed.publish(key: key, snapshot: updated, tailOnly: true)
+        XCTAssertEqual(velaTail.count, 1)
+        XCTAssertEqual(velaTail.last?.last?.close, 3270)
+        XCTAssertEqual(native.candles.last?.close, 3260)
+        feed.detach(owner: secondOwner)
+    }
 }
