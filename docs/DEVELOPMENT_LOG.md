@@ -978,3 +978,16 @@ App 版本号 / 内部构建号：
 
 - Gateway Streaming Tests [49072594200](https://github.com/huangenxu-prog/Futures/actions/runs/49072594200) in_progress
 - Architecture boundaries [49072594170](https://github.com/huangenxu-prog/Futures/actions/runs/49072594170) completed / success
+
+## 85. 2026-12-13 分时交易日边界查找精简
+
+- 用户继续授权实际研发；唯一分支 `rebuild/ipad-adaptive`，回滚点 `18d47d086e63bcee14ba5896ff4a3b1609227583`，业务源码 `f8be4b7100a7b17e5fff7ca6a878b5961b9be382`，提交北京时间 2026-12-13 13:42:21.000 UTC+8。
+- market.py intraday_session：此前每次分时SSE准备元数据时从末尾逐根扫描当前交易日。核实锁定 TqSdk 3.10.6 [官方源码](https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/datetime.py#L85)：交易日按时间顺序非递减（18点切换、周末映射至周一）。现行ValidatedSerialWindow 发布严格递增的K线时间，因此使用Python标准库 bisect_left 在官方交易日映射上直接定位首根本交易日K线，从线性扫描改为对数次查找。仍使用SDK原函数，未自研交易日历，未改变会话起点、完整性标志、行情、SSE频率或分页范围。无需新增缓存、状态或限制。
+- test_market.py 保留原有周五夜盘/周一日盘/下一夜盘/空窗口测试，新增单根K线、10000根合成分钟窗口与官方逐条计算对照、对数调用次数断言。合成时间序列仅用于算法验证，不代表实际交易所行情。性能复杂度改善可证实，实际设备及服务器耗时尚未测量。
+- 前轮3d04026e Architecture boundaries 49072594170、Gateway Streaming Tests 49072594200 均已核实 completed/success。f0159d52 客户端编译和架构通过，四布局49072192972最近运行中、详情49072192992 pending；2811cfa5详情49069865532最近运行中。旧iPhone原生导航对照失败尚未解决，不能视为已交付。
+- 本轮继续核查快照与期权通知机制，未取得足以删除剩余 tail_base、last_time 或等待事件的证据，暂保留；固定参数、小Q原始依据、全仓授权与交互回归仍待核实。保留用户认可的十字线显示层及界面；未构建IPA、未部署、未真实交易。
+
+### 实际 CI
+
+- Architecture boundaries [49072954928](https://github.com/huangenxu-prog/Futures/actions/runs/49072954928) completed / success
+- Gateway Streaming Tests [49072954961](https://github.com/huangenxu-prog/Futures/actions/runs/49072954961) in_progress
