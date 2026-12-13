@@ -152,7 +152,7 @@ class Catalog:
         previous=self.quotes.get(symbol)
         if row is None:
             self.quotes.pop(symbol,None)
-        elif row["code"] == symbol:
+        else:
             old = self.quotes.get(symbol)
             if not old or row["time"] >= old["time"]:
                 self.quotes[symbol] = row
@@ -224,8 +224,6 @@ async def refresh_catalog(api, catalog, send, on_products=None, refresh_event=No
                     await asyncio.wait_for(refresh_event.wait(), timeout=3600)
                 except asyncio.TimeoutError:
                     pass
-        except asyncio.CancelledError:
-            raise
         except Exception as exc:
             send(catalog.fail,type(exc).__name__)
             await asyncio.sleep(recovery.next_delay())
@@ -240,8 +238,6 @@ async def watch_exact(api,catalog,symbol,send):
                     send(catalog.quote,symbol,exact_row(symbol,quote))
                     await changes.recv()
                     recovery.reset()
-        except asyncio.CancelledError:
-            raise
         except Exception:
             send(catalog.quote,symbol,None)
             await asyncio.sleep(recovery.next_delay())
