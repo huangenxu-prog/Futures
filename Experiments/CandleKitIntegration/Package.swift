@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "QihuiCandleKitIntegration",
-    platforms: [.macOS(.v14), .iOS(.v18)],
+    platforms: [.macOS(.v14), .iOS("18.0")],
     dependencies: [
         .package(url: "https://github.com/LalanaChami/CandleKit.git",
                  revision: "834f5618578757da9095c6ed11bb91e20476cb4e")
