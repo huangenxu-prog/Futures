@@ -24,7 +24,7 @@
 ## 已有技术债（仅登记，不授权扩展）
 | 范围 | 当前代码对象 | 处理方向 |
 |---|---|---|
-| 残留 K 线窗口处理 | KlineCorrectionPolicy、KlineStreamWindow、KLineWindow | 复核调用，删除无用路径 |
+| 残留 K 线窗口处理 | KlineStreamWindow、KLineWindow | 复核调用，删除无用路径 |
 | 回测默认指标 | AdditionalMovingAverage.nativeValues、defaultSignals、auditedSignals、causalCheckpoints | 统一 PineTS；保留必要的验证语义 |
 | 图表应用层 | installHistoryPaging、installImmersiveDrawingPolicy、paneContact、restorePaneWeights | 核对官方事件、历史及绘图接口；最小衔接 |
 | 图表外观上游修改 | 两个现有 directional-candles / adaptive-axis 补丁 | 暂时锁定，不能新增、修改或恢复已删除补丁；用户认可视觉不变 |
@@ -49,3 +49,5 @@
 - A01（2026-12-13，明确同意彻底删除）：移除 NativeFuturesIndicatorMath / FuturesIndicatorMath、对应专用数值测试及 CI/基准调用。实时图表仍由 Vela / PineTS 实现；默认回测均线算法不属于本项，暂不修改。保留既有架构检查中的禁止恢复计数。功能验收以本次提交 CI 为准。
 
 - A02（2026-12-13，明确同意彻底删除）：移除未发现正式调用的 CompletedKlineCache 及专用测试；保留其余协议校验、窗口逻辑、Vela 数据层和服务端历史归档。架构 CI 禁止该已登记符号恢复。
+
+- A03（2026-12-13，用户明确同意）：删除未发现正式调用的 KlineCorrectionPolicy；保留 TqSdk 原生变化通知和 Vela 数据更新，保留正在使用的协议身份校验及其他待逐项决定的窗口逻辑。架构 CI 禁止恢复已登记的自研修正策略。
