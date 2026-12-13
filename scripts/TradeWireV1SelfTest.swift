@@ -79,16 +79,20 @@ import Foundation
         precondition(t.ticket?.close_sides == ["long","short"] && t.ticket?.preferred_close_side == nil)
         var fundingTicket = ticket
         fundingTicket["funding_text"] = "约多4252.00/空4250.00"
-        let preview = try decode(["ticket":fundingTicket]).ticket?.futuresFundingPreview(quantity:2, available:4923.54)
-        precondition(preview?.margin == "2126.00" && preview?.capacity == "2" && preview?.total == "4252.00")
+        let legacy = try decode(["ticket":fundingTicket]).ticket
+        precondition(legacy?.futures_funding == nil)
+        fundingTicket["futures_funding"] = ["margin":"2126.00","capacity":"约2","total":"4252.00"]
+        let preview = try decode(["ticket":fundingTicket]).ticket?.futures_funding
+        precondition(preview?.margin == "2126.00" && preview?.capacity == "约2" && preview?.total == "4252.00")
+        fundingTicket["futures_funding"] = null
         fundingTicket["funding_text"] = "约多--/空4250.00"
-        let incomplete = try decode(["ticket":fundingTicket]).ticket?.futuresFundingPreview(quantity:2, available:4923.54)
+        let incomplete = try decode(["ticket":fundingTicket]).ticket?.futures_funding
         precondition(incomplete == nil)
-        fundingTicket["funding_text"] = "权利金 1050.00 / 卖参考 33153.40"
-        let optionPreview = try decode(["ticket":fundingTicket]).ticket?.optionFundingPreview
+        fundingTicket["option_funding"] = ["premium":"1050.00","sellReference":"33153.40"]
+        let optionPreview = try decode(["ticket":fundingTicket]).ticket?.option_funding
         precondition(optionPreview?.premium == "1050.00" && optionPreview?.sellReference == "33153.40")
-        fundingTicket["funding_text"] = "权利金 1050.00"
-        let partialOption = try decode(["ticket":fundingTicket]).ticket?.optionFundingPreview
+        fundingTicket["option_funding"] = ["premium":"1050.00","sellReference":"--"]
+        let partialOption = try decode(["ticket":fundingTicket]).ticket?.option_funding
         precondition(partialOption?.sellReference == "--")
         let draft: [String:Any] = [
             "id":"fixture-confirm","order_id":"fixture-order","symbol":"SHFE.rb2701",

@@ -246,7 +246,8 @@ def funding_projection(data, q, symbol, opt, n, buy_price, sell_price, margins):
             parts.append("权利金 "+amount(buy_total))
         if sell_total is not None:
             parts.append("卖参考 "+amount(sell_total))
-        return (" / ".join(parts) if parts else "--",capacity(premium_per),"—")
+        return (" / ".join(parts) if parts else "--",capacity(premium_per),"—",
+                None, {"premium":amount(buy_total),"sellReference":amount(sell_total)})
     per_buy,per_sell = scaled(broker_buy,buy_price),scaled(broker_sell,sell_price)
     buy_total,sell_total = total(per_buy),total(per_sell)
     if buy_total is None and sell_total is None:
@@ -255,7 +256,13 @@ def funding_projection(data, q, symbol, opt, n, buy_price, sell_price, margins):
         funding = "约"+amount(buy_total)+"元"
     else:
         funding = "约多"+amount(buy_total)+"/空"+amount(sell_total)
-    return funding,capacity(per_buy),capacity(per_sell)
+    # The app displays the more expensive side, as before. Reuse the original
+    # unrounded SDK-derived estimates; never parse rounded display text.
+    preview = None
+    if per_buy is not None and per_sell is not None and buy_total is not None and sell_total is not None:
+        worst = max(per_buy,per_sell)
+        preview = {"margin":amount(worst),"capacity":capacity(worst),"total":amount(max(buy_total,sell_total))}
+    return funding,capacity(per_buy),capacity(per_sell),preview,None
 
 def ticket(data, q, fields, margins=None):
     symbol, mode = fields["symbol"],fields["price_mode"]
@@ -275,7 +282,7 @@ def ticket(data, q, fields, margins=None):
         return {"title":title,"price":price,"enabled":bool(valid and enabled and price is not None)}
     buy = button("BUY","加多" if preferred=="long" else "锁仓" if preferred=="short" else "买开" if opt else "买多")
     sell = button("SELL","加空" if preferred=="short" else "锁仓" if preferred=="long" else "卖开" if opt else "卖空")
-    funding,buy_capacity,sell_capacity = funding_projection(data,q,symbol,opt,n,buy["price"],sell["price"],margins or {})
+    funding,buy_capacity,sell_capacity,futures_funding,option_funding = funding_projection(data,q,symbol,opt,n,buy["price"],sell["price"],margins or {})
     ref = positive(getattr(q,"open" if fields["change_basis"]=="open" else "pre_settlement",None))
     last = positive(getattr(q,"last_price",None))
     change = finite(last-ref) if last is not None and ref is not None else None
@@ -289,7 +296,8 @@ def ticket(data, q, fields, margins=None):
     return {"symbol":symbol,"buy":buy,"sell":sell,
             "close_long":button("SELL","平多","long" in sides),"close_short":button("BUY","平空","short" in sides),
             "close_sides":sides,"preferred_close_side":preferred,"buy_capacity_text":buy_capacity,"sell_capacity_text":sell_capacity,
-            "funding_text":funding,"quote_warning":notices[0] if notices else None,
+            "funding_text":funding,"futures_funding":futures_funding,"option_funding":option_funding,
+            "quote_warning":notices[0] if notices else None,
             "notices":notices,"limit_notices":limit_notices,"can_step_price":positive(getattr(q,"price_tick",None)) is not None,
             "quote_change":change,"quote_change_text":f"{pct:+.2f}%" if pct is not None else "--"}
 

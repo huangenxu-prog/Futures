@@ -1297,15 +1297,14 @@ struct TradingCenterView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             if optionsMode {
                                 if selectedQuantity > 0 {
-                                    optionFundingLine("买", color: quickBuy, label: "权利金约", value: currentTicket?.optionFundingPreview.premium ?? "--", suffix: "元")
-                                    optionFundingLine("卖", color: quickSell, label: "保证金参考", value: currentTicket?.optionFundingPreview.sellReference ?? "--", suffix: "元")
+                                    optionFundingLine("买", color: quickBuy, label: "权利金约", value: currentTicket?.option_funding?.premium ?? "--", suffix: "元")
+                                    optionFundingLine("卖", color: quickSell, label: "保证金参考", value: currentTicket?.option_funding?.sellReference ?? "--", suffix: "元")
                                 } else {
                                     optionFundingLine("买", color: quickBuy, label: "可开仓约", value: currentTicket?.buy_capacity_text ?? "--", suffix: "手")
                                     optionFundingLine("卖", color: quickSell, label: "可开仓约", value: currentTicket?.sell_capacity_text ?? "--", suffix: "手")
                                 }
                             } else {
-                                let preview = currentTicket?.futuresFundingPreview(quantity: selectedQuantityText.isEmpty ? 1 : selectedQuantity,
-                                    available: session.snapshotUsable ? session.snapshot?.account.available : nil)
+                                let preview = currentTicket?.futures_funding
                                 fundingLine("可开仓约", preview?.capacity ?? "--", suffix: "手")
                                 fundingLine(selectedQuantity > 0 ? "保证金约" : "1手保证金约",
                                     selectedQuantity > 0 ? (preview?.total ?? "--") : (preview?.margin ?? "--"), suffix: "元")

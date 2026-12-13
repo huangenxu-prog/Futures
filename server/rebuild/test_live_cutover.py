@@ -516,6 +516,8 @@ def test_margin_projection_preserves_client_contract():
     f=dict(symbol="DCE.m2701",price_mode="opponent",limit_price="",quantity="2",holding_side="",change_basis="settlement")
     t=client_v1.ticket(data,q,f,{"BUY":2000.,"SELL":3000.})
     assert t["funding_text"]=="约多4002.00/空5997.00"
+    assert t["futures_funding"] is not None and t["futures_funding"]["total"]=="5997.00"
+    assert t["futures_funding"]["capacity"]==t["sell_capacity_text"]
     assert t["buy_capacity_text"]=="约1" and t["sell_capacity_text"]=="约1"
     # Estimates do not gate order admission.
     assert t["buy"]["enabled"] and t["sell"]["enabled"]
@@ -529,6 +531,8 @@ def test_margin_projection_preserves_client_contract():
     opt=dict(f,symbol=option.instrument_id)
     t=client_v1.ticket(data,option,opt,{"SELL":1200.})
     assert t["funding_text"]=="权利金 500.00 / 卖参考 2400.00"
+    assert t["option_funding"]=={"premium":"500.00","sellReference":"2400.00"}
+    assert t["futures_funding"] is None
     assert t["buy_capacity_text"]=="约16" and t["sell_capacity_text"]=="—"
 
 

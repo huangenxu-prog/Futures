@@ -125,41 +125,16 @@ struct CloudTicket: Decodable {
     let can_step_price: Bool
     let quote_change: Double?
     let quote_change_text: String
-    // Legacy gateway supplies a quantity-total display string; decode only the
-    // exact existing futures grammar. Conservative higher side, never admission.
-    func futuresFundingPreview(quantity: Int, available: Double?) -> (margin: String, capacity: String, total: String)? {
-        guard quantity > 0 else { return nil }
-        let values: [Double]
-        if funding_text.hasPrefix("约多") {
-            let parts = funding_text.dropFirst(2).components(separatedBy: "/空")
-            guard parts.count == 2, let buy = Double(parts[0]), let sell = Double(parts[1]) else { return nil }
-            values = [buy, sell]
-        } else if funding_text.hasPrefix("约"), funding_text.hasSuffix("元"),
-                  let value = Double(funding_text.dropFirst().dropLast()) {
-            values = [value]
-        } else { return nil }
-        guard values.allSatisfy({ $0.isFinite && $0 > 0 }), let total = values.max() else { return nil }
-        let perLot = total / Double(quantity)
-        guard perLot.isFinite, perLot > 0 else { return nil }
-        var capacity = "--"
-        if let available, available.isFinite {
-            let lots = floor(max(0, available) / perLot)
-            if lots.isFinite, lots >= 0, lots < Double(Int.max) { capacity = String(Int(lots)) }
-        }
-        return (String(format: "%.2f", perLot), capacity, String(format: "%.2f", total))
+    // Authoritative display-only estimates from the gateway. Old gateways
+    // may omit the fields; display unavailable instead of recalculating.
+    struct FuturesFunding: Decodable {
+        let margin, capacity, total: String
     }
-}
-extension CloudTicket {
-    // Display only: existing gateway explicitly labels sell margin as reference.
-    // Unknown/unsupported values stay unknown and never authorize a trade.
-    var optionFundingPreview: (premium: String, sellReference: String) {
-        func amount(_ prefix: String) -> String {
-            guard let part = funding_text.components(separatedBy: " / ").first(where: { $0.hasPrefix(prefix) }),
-                  let value = Double(part.dropFirst(prefix.count)), value.isFinite, value > 0 else { return "--" }
-            return String(format: "%.2f", value)
-        }
-        return (amount("权利金 "), amount("卖参考 "))
+    struct OptionFunding: Decodable {
+        let premium, sellReference: String
     }
+    let futures_funding: FuturesFunding?
+    let option_funding: OptionFunding?
 }
 struct CloudDraft: Decodable {
     struct CloseType: Decodable, Identifiable {
