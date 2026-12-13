@@ -2,6 +2,9 @@ import Foundation
 
 /// Request constants and response identity checks; no startup merge remains.
 enum KlineStartupMerge {
+    // [已证实·小Q 1.19.9] VIEW_WIDTH=200，初始图表请求，非历史总量上限。
+    // https://github.com/rongkai878/shinny-futures-ios/blob/f43809c8779d39ad92a458cc90713f5d55f44b2b/shinnyfutures/Model/CommonConstants.swift
+    // https://github.com/rongkai878/shinny-futures-ios/blob/f43809c8779d39ad92a458cc90713f5d55f44b2b/shinnyfutures/Controller/BaseChartViewController.swift#L92-L103
     static let initialCount = 200
 
     // Common wire-level validation, independent of the initial chart budget.

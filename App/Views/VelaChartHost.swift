@@ -172,6 +172,8 @@ struct VelaChartHost: View {
         // The upstream provider requests an exact exclusive boundary.
         // Do not merge into SwiftUI state or send a second full snapshot:
         // Vela's CachingDataFeed and orchestrator own the historical series.
+        // [待审计·非小Q依据] 固定depth=10000是当前滚动窗口可达性策略，
+        // 不等于每页需要10000根；验证按需替代不会误判历史结束或丢失旧边界。
         let page:[MarketBar]
         do {
             page=try await MarketDataService.fetchOlder(symbol:symbol,period:period,before:before,count:count,depth:10_000)

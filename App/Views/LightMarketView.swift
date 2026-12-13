@@ -201,8 +201,11 @@ struct LightMarketView: View {
         let ordered = (immersive ? immersiveSequence : instruments).map(\.id)
         // Ranking/sorting requires every candidate, not only visible rows.
         if scope == .rankings || sortBy != "默认" { return Array(Set(ordered)).sorted() }
-        // Follow the reference client's 24-row window from the first
-        // mounted row; include any additional mounted rows (large displays).
+        // [已证实·小Q 1.19.9] MAX_SUBSCRIBE_QUOTES=24，从首可见行起订阅24项。
+        // https://github.com/rongkai878/shinny-futures-ios/blob/f43809c8779d39ad92a458cc90713f5d55f44b2b/shinnyfutures/Model/CommonConstants.swift
+        // https://github.com/rongkai878/shinny-futures-ios/blob/f43809c8779d39ad92a458cc90713f5d55f44b2b/shinnyfutures/Controller/QuoteTableViewController.swift#L302-L343
+        // 期汇保留该优化并覆盖额外可见行；搜索/排序需全候选。24不是总量上限。
+        // 用户取消48品种硬上限，不得换数字恢复。
         let visible = Set(ordered).intersection(visibleQuoteIDs)
         let first = ordered.firstIndex(where: { visible.contains($0) }) ?? 0
         return Array(Set(ordered.dropFirst(first).prefix(24)).union(visible)).sorted()
@@ -540,7 +543,9 @@ struct LightMarketView: View {
     @MainActor private func runWarmTask() async {
         guard homeVisible, marketScenePhase == .active, !favoriteWarmKey.isEmpty else { return }
         // The gateway owns persistent SDK subscriptions and deduplication.
-        // Submit on the existing lifecycle/key change, not a periodic timer.
+        // [用户取消·2026-12-13] 900秒冷却和15分钟定时预热已删除。
+        // 现有生命周期/合约身份触发；服务端去重，不恢复16合约分批或新定时限制。
+        // 依据 docs/DEVELOPMENT_LOG.md §90。
         try? await MarketDataService.warmFavoriteHistory(favorites.ids.compactMap { quote(for: $0)?.code })
     }
 

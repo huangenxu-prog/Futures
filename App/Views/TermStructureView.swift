@@ -379,7 +379,9 @@ private struct ContractRankingView: View {
     }
     private var dateRange: ClosedRange<Date> {
         let now = calendar.startOfDay(for: Date())
-        // TqSdk 3.10.6 documents ranking data from 2020-07-20.
+        // [SDK官方范围] TqSdk 3.10.6 query_symbol_ranking 支持2020-07-20起。
+        // https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/api.py#L2756-L2848
+        // [用户取消] 原365/366天限制不得恢复；具体合约及免费账户覆盖由SDK决定。
         let first = calendar.date(from: DateComponents(year: 2020, month: 7, day: 20))!
         return first...(calendar.date(byAdding: .day, value: 1, to: now)?.addingTimeInterval(-1) ?? Date())
     }

@@ -112,6 +112,7 @@ enum MarketDataService {
 
     /// Submit the distinct watchlist contracts to the existing SDK gateway.
     /// The gateway owns subscription admission and deduplication.
+    // [用户取消] 16合约串行批次及900秒冷却不得恢复；一次提交全部自选。
     static func warmFavoriteHistory(_ symbols: [String]) async throws {
         let unique = Array(Set(symbols)).sorted()
         guard !unique.isEmpty else { return }
@@ -143,6 +144,7 @@ enum MarketDataService {
     }
 
     /// Fetches only actively viewed or favorited main-contract quotes.
+    // [用户取消] M09/M10 48品种限制无充分依据；不得截断完整请求集合。
     static func selectedProductQuotes(_ products: [String]) async throws -> [String: MainContract] {
         guard !products.isEmpty else { return [:] }
         let url = try baseURL().appendingPathComponent("v1/product-quotes")
@@ -644,6 +646,9 @@ enum MarketDataService {
         return page.bars
     }
 
+    // [SDK原生] 10000为TqSdk 3.10.6 get_kline_serial单次滚动序列上限。
+    // https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/api.py
+    // 非图表或真实SQLite归档总量上限；300/1100默认请求值仍待溯源。
     private static func historyPage(symbol:String,period:Int,before:Int64,
                                     count:Int,depth:Int) async throws -> KlineResponse {
         guard count>0,depth>0 else {throw MarketDataError.invalidResponse}
