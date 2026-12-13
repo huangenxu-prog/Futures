@@ -12,7 +12,11 @@ final class Favorites: ObservableObject {
     }
     func move(_ id: String, to index: Int) {
         guard let from = ids.firstIndex(of: id), ids.indices.contains(index), from != index else { return }
-        ids.remove(at: from)
-        ids.insert(id, at: index)
+        // Publish and persist only the final order. The native List must
+        // never observe a transient list missing the row being moved.
+        var reordered = ids
+        reordered.remove(at: from)
+        reordered.insert(id, at: index)
+        ids = reordered
     }
 }
