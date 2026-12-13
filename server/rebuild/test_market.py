@@ -1270,10 +1270,14 @@ def test_production_capacity_config_and_interactive_reserve(tmp_path, monkeypatc
         "QIHUI_REBUILD_PILOT_ARCHIVE": str(tmp_path/"dest"),
         "QIHUI_MARKET_MAX_LIVE_SERIES": "640",
         "QIHUI_MARKET_WARM_LIMIT": "128",
+        "QIHUI_REBUILD_HISTORY_AUTH_FILE": str(tmp_path/"legacy-paid-auth"),
+        "QIHUI_REBUILD_SERIAL_HISTORY": "0",
     }.items():
         monkeypatch.setenv(key,value)
     cfg = Config.from_env()
     assert cfg.capacity is None and cfg.warm_limit is None
+    assert cfg.history_auth is None and cfg.serial_history is True
+    assert cfg.auth == tmp_path/"auth"
     monkeypatch.setenv("QIHUI_MARKET_MAX_LIVE_SERIES","1")
     assert Config.from_env().capacity is None
     async def run():

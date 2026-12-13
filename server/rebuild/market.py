@@ -91,9 +91,9 @@ class Config:
                    capacity=capacity, warm_limit=warm_limit,
                    warm_all_main=os.environ.get("QIHUI_MARKET_WARM_ALL_MAIN") == "1",
                    pilot_archive=Path(os.environ["QIHUI_REBUILD_PILOT_ARCHIVE"]),
-                   history_auth=Path(os.environ["QIHUI_REBUILD_HISTORY_AUTH_FILE"])
-                   if os.environ.get("QIHUI_REBUILD_HISTORY_AUTH_FILE") else None,
-                   serial_history=os.environ.get("QIHUI_REBUILD_SERIAL_HISTORY") == "1",
+                   # Owner uses the free SDK: no paid historical-series credentials.
+                   # Use the existing verified rolling-serial history path in production.
+                   serial_history=True,
                    live_depth=int(os.environ.get("QIHUI_MARKET_LIVE_DEPTH", "1200")))
 
 def sdk_finite(value):
@@ -722,7 +722,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
         raise ValueError("serial history requires separate pilot archive")
     serial_history = (SerialHistory(config.auth, Path(str(config.pilot_archive)+".serial-v1.sqlite3"), convert)
                       if config.serial_history else None)
-    ranking = RankingService(config.history_auth or config.auth)
+    ranking = RankingService(config.auth)
     greeks = OptionGreeksService(config.auth, ranking.lock)
     store = Snapshots(config.keys)
     requests = WakeQueue()
