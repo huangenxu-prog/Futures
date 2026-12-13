@@ -840,3 +840,20 @@ App 版本号 / 内部构建号：
 - Galaxy live trade contract [49069018424](https://github.com/huangenxu-prog/Futures/actions/runs/49069018424) completed / success
 
 详情回归失败必须在正式交付前处理；当前不具备完整交付条件。
+
+## 76. 2026-12-13 无调用归档包装与重复数值校验清理；客户端编译复核
+
+- 用户要求继续优化并删除无效代码，唯一授权分支 `rebuild/ipad-adaptive`；回滚点 `e2ea737068985a1893a776a7292b519eeda80e8a`；业务源码 `491e742d980c84c245c87b998e42a11527a8f3cc`，提交时间 2026-12-13T05:00:06Z UTC（北京时间 UTC+8）。
+- market.py：read_archive 仅封装 Archive(path).read(...)，本文件只有定义。按当前准确 SHA 分四批实际读取32个相关文件（docs/ops 三个历史 market candidate；benchmarks/kline_gateway.py；server/benchmark_cold_kline.py、local_history.py、test_legacy_deployment_guard.py；server/rebuild 的 catalog/history/options/serial_history/quotes/generate_wire_fixtures、test_market/test_market_switches/test_serial_history/test_production_preflight/test_release_quality/test_market_kline_recovery/test_quote_delta；ops 的 accept_market/audit_live_alignment/audit_startup_latency/verify_staging/cutover_market/promote_authoritative/promote_capacity/promote_full_window/promote_observed_market/stage_observed/deploy.sh/production_preflight）。未发现调用或通配导入。三个历史候选文件只有其自身同名定义，原样保留。删除现行无调用包装，实际归档仍直接使用 Archive.read，数据库不动。此为相关文件核查，不声称104个脚本全量审计或外部调用均已核实。
+- margin_preview.py：positive() 通过 client_v1.finite() 已拒绝 bool，删除 step 中重复 isinstance 判断及临时 raw 变量。保留正值、响应身份、超时、错误和交易语义。不改变真实下单或金额。
+- 前轮1474708b：Architecture boundaries 49069018515、Galaxy live trade contract 49069018424、Gateway Streaming Tests 49069018481 均 completed/success；客户端冻结基准整改9b694cb8 的 Trade client compile-only 49068166217 已 completed/success，四布局49068166182 最近核实 in_progress。
+- 对第75节失败进一步复核：testRankingEntryIndependentOfMarketData 第550行实际为 rankingTab.waitForNonExistence，之前多头页已进入；不是已确认龙虎榜入口缺失。概览日志显示 navigation bar 标题“白糖2701 · 行情概览”、overviewHittable=true、detailHittable=false，失败发生在物理滑动后仍停留；pinch trace 显示两个 CANVAS pointer 接触，测试 scale=0.5 前后图表范围未改变，具体原因未定。查阅 LightMarketView、InstrumentDetailView、QihuiPageStack、FinancialCalendarView、TermStructureView、VelaChartHost 及对应测试，原生导航和自定义视觉约束存在待验证交互问题；尚不足以证明单一根因或安全修复。未恢复已禁止手势、未改变认可界面或测试标准。六项回归仍阻塞交付，需继续定位。
+- 本轮无 IPA、部署、真实下单或验收规则修改；仍待全仓授权、快照/SSE、历史分页、原生导航回归及固定参数来源审计。无实际性能提升数值。
+
+### 实际 CI
+
+- Architecture boundaries [49069392996](https://github.com/huangenxu-prog/Futures/actions/runs/49069392996) completed / success
+- Gateway Streaming Tests [49069393033](https://github.com/huangenxu-prog/Futures/actions/runs/49069393033) in_progress
+- Galaxy live trade contract [49069393019](https://github.com/huangenxu-prog/Futures/actions/runs/49069393019) in_progress
+
+尚未通过的检查不记为成功。
