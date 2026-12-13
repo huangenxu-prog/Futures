@@ -839,7 +839,7 @@ def test_margin_cache_invalidates_same_price_on_delivery_and_quote_date():
            pre_settlement=2500.,volume_multiple=10,delivery_year=2027,
            delivery_month=1,datetime="2026-12-07 21:00:00")
     first = p.context(q,q.instrument_id)
-    p.cache[(first,"BUY")] = (2500.,0.)
+    p.cache[(first,"BUY")] = 2500.
     assert p.request(q.instrument_id,q)=={"BUY":2500.}
     q.datetime = "2026-12-07 21:01:00"
     assert p.request(q.instrument_id,q)=={"BUY":2500.}
@@ -847,7 +847,7 @@ def test_margin_cache_invalidates_same_price_on_delivery_and_quote_date():
     assert p.request(q.instrument_id,q)=={}
     assert (first,"BUY") not in p.cache
     second = p.context(q,q.instrument_id)
-    p.cache[(second,"SELL")] = (2600.,1.)
+    p.cache[(second,"SELL")] = 2600.
     assert p.request(q.instrument_id,q)=={"SELL":2600.}
     q.delivery_year=2037
     assert p.request(q.instrument_id,q)=={}

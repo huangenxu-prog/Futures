@@ -84,7 +84,7 @@ class MarginPreview:
             key = ctx,direction
             if key not in self.cache and (self.pending is None or self.pending[:2] != key):
                 self.wanted[key] = None
-        return {d:self.cache[(ctx,d)][0] for d in directions if (ctx,d) in self.cache}
+        return {d:self.cache[(ctx,d)] for d in directions if (ctx,d) in self.cache}
 
     @staticmethod
     def row(api, pack):
@@ -96,7 +96,7 @@ class MarginPreview:
         return bool(row) and all(row.get(k)==pack[k] for k in
                     ("exchange_id","instrument_id","direction"))
 
-    def finish(self, api, amount, now):
+    def finish(self, api, amount):
         if self.pending is None:
             return
         ctx,direction,pack,_,_ = self.pending
@@ -111,7 +111,7 @@ class MarginPreview:
         if self.contexts.get(ctx[0]) != ctx:
             amount = None
         if amount is not None and self.enabled:
-            self.cache[(ctx,direction)] = (amount,now)
+            self.cache[(ctx,direction)] = amount
         self.audit("margin_preview_result",symbol=ctx[0],direction=direction,
                    source="otg_pre_margin",status="returned" if amount is not None else "unavailable",
                    per_lot=amount,option=ctx[1])
@@ -134,7 +134,7 @@ class MarginPreview:
             # Drain the previous native request before reusing its stable ID,
             # even when its settlement context has been invalidated.
             if stopping or amount is not None or now >= deadline:
-                self.finish(api,amount,now)
+                self.finish(api,amount)
             else:
                 return
         if stopping or not self.enabled:
@@ -164,5 +164,5 @@ class MarginPreview:
         except Exception as exc:
             self.audit("margin_preview_query_failed",symbol=symbol,direction=direction,error_type=type(exc).__name__)
             if self.pending is not None:
-                self.finish(api,None,now)
+                self.finish(api,None)
 

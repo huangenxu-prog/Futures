@@ -204,7 +204,7 @@ def quote_is_option(q, symbol):
         return True
     return bool(re.search(r"[0-9](?:[CP]|-[CP]-)[0-9]",symbol))
 
-def funding_projection(data, q, symbol, opt, n, buy_price, sell_price, margins):
+def funding_projection(data, q, opt, n, buy_price, sell_price, margins):
     """Display-only gross opening estimates; never admission rules.
     OTG one-lot futures margin is based on previous settlement (SDK 3.10.6).
     Retain full precision rather than the SDK's two-decimal rate rounding.
@@ -282,7 +282,7 @@ def ticket(data, q, fields, margins=None):
         return {"title":title,"price":price,"enabled":bool(valid and enabled and price is not None)}
     buy = button("BUY","加多" if preferred=="long" else "锁仓" if preferred=="short" else "买开" if opt else "买多")
     sell = button("SELL","加空" if preferred=="short" else "锁仓" if preferred=="long" else "卖开" if opt else "卖空")
-    funding,buy_capacity,sell_capacity,futures_funding,option_funding = funding_projection(data,q,symbol,opt,n,buy["price"],sell["price"],margins or {})
+    funding,buy_capacity,sell_capacity,futures_funding,option_funding = funding_projection(data,q,opt,n,buy["price"],sell["price"],margins or {})
     ref = positive(getattr(q,"open" if fields["change_basis"]=="open" else "pre_settlement",None))
     last = positive(getattr(q,"last_price",None))
     change = finite(last-ref) if last is not None and ref is not None else None

@@ -580,7 +580,7 @@ class Session:
                     self.margin_preview.step(api,sdk_account,updated=updated)
                 except Exception as exc:
                     self.margin_preview.enabled = False
-                    self.margin_preview.finish(api,None,time.monotonic())
+                    self.margin_preview.finish(api,None)
                     audit("margin_preview_disabled",error_type=type(exc).__name__)
                 phase = "build_snapshot"
                 snapshot_changed = data is None or (updated and any(api.is_changing(obj) for obj in (account, positions, orders, fills)))
