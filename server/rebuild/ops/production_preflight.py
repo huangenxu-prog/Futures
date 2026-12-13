@@ -11,7 +11,7 @@ import urllib.error
 
 UNITS=("qihui-rebuild-market.service","qihui-trade.service","qihui-live-readonly.service")
 MARKET_FILES=("market.py","quotes.py","catalog.py","options.py","history.py","cold_history.py",
-              "serial_history.py","backtest_http.py","backtest_worker.py","ohlc_backtest.py")
+              "serial_history.py","ranking.py","option_greeks.py")
 TRADE_FILES=("server/trade_gateway.py","server/rebuild/production_trade.py")
 LIVE_FILES=tuple("server/rebuild/live_cutover/"+name for name in
                  ("__init__.py","client_v1.py","margin_preview.py","trade_gateway.py","production_trade.py"))

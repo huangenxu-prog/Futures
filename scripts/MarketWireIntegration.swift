@@ -63,9 +63,6 @@ struct MarketWireIntegration {
         precondition(frame.symbol == live.symbol && frame.bars == bars && frame.bar == nil)
         precondition(frame.trading_day != nil && frame.session_start == bars[2].time && frame.session_complete == true)
         precondition(frame.averages == [nil,nil,2500.5,nil,nil,nil,nil,2501.5])
-        let backtest = try decode(FuturesBacktest.ReplayResponse.self, "backtest.json")
-        precondition(backtest.engine == "Backtrader" && abs(backtest.result.final-10056)<1e-7)
-        precondition(backtest.result.equity.count == 6 && backtest.result.trades.count == 1)
         print("SWIFT_SERVER_WIRE_INTEGRATION_OK")
     }
 }

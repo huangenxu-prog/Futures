@@ -12,7 +12,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: pip install -r server/rebuild/requirements.txt -r server/rebuild/requirements-backtest.txt pytest httpx
+      - run: pip install -r server/rebuild/requirements.txt pytest httpx
       - name: Verify canonical market
         run: python -m pytest -q server/rebuild/test_market_kline_recovery.py server/rebuild/test_market.py server/rebuild/test_market_switches.py server/rebuild/test_serial_history.py server/rebuild/test_release_quality.py
       - name: Verify production-derived candidate

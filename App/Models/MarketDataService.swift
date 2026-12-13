@@ -678,51 +678,6 @@ enum MarketDataService {
         return result
     }
 
-    /// Read-only backtest: seed with the gateway SDK snapshot, then page the archive.
-    /// The SDK depth is a per-query bound, not a total archive limit.
-    static func executeBacktest(_ payload: FuturesBacktest.ReplayRequest) async throws -> FuturesBacktest.ReplayResponse {
-        let url = try baseURL().appendingPathComponent("v1/backtest/run")
-        var request = authorizedRequest(url:url,timeoutInterval:135,cachePolicy:.reloadIgnoringLocalCacheData)
-        request.httpMethod = "POST"
-        request.setValue("application/json",forHTTPHeaderField:"Content-Type")
-        request.httpBody = try JSONEncoder().encode(payload)
-        let (data,response) = try await httpSession.data(for:request)
-        guard let http = response as? HTTPURLResponse else { throw MarketDataError.invalidResponse }
-        guard http.statusCode == 200 else {
-            if http.statusCode == 429 { throw FormulaFailure("回测服务繁忙，请稍后重试") }
-            throw FormulaFailure("Backtrader 回测失败（HTTP \(http.statusCode)）")
-        }
-        let value = try JSONDecoder().decode(FuturesBacktest.ReplayResponse.self,from:data)
-        guard value.engine == "Backtrader", value.result.equity.count == payload.bars.count-payload.startIndex,
-              value.result.trades.allSatisfy({ $0.entryIndex >= payload.startIndex && $0.exitIndex >= $0.entryIndex && $0.exitIndex < payload.bars.count && $0.plannedRisk > 0 }) else {
-            throw MarketDataError.invalidResponse
-        }
-        return value
-    }
-
-    static func backtestHistory(symbol: String, period: Int, count: Int) async throws -> [MarketBar] {
-        guard count>0 else {throw MarketDataError.invalidResponse}
-        let wanted = count
-        var history = try await fetch(symbol:symbol,period:period,count:min(10_000,wanted),requirePeriod:true)
-        guard zip(history,history.dropFirst()).allSatisfy({$0.0.time<$0.1.time}) else {
-            throw MarketDataError.invalidResponse
-        }
-        let depth = min(10_000, max(1200, wanted))
-        while history.count < wanted {
-            try Task.checkCancellation()
-            guard let before = history.first?.time else { throw MarketDataError.noData }
-            // Keep ordinary chart prefetch small; explicit backtests may ask
-            // for the whole remaining page within the native SDK boundary.
-            let page = try await historyPage(symbol:symbol,period:period,before:before,
-                count:min(10_000,wanted-history.count),depth:depth)
-            history.insert(contentsOf: page.bars, at: 0)
-            if page.history_status == "source_window_start" || page.history_status == "rolling_window_limit" {
-                break
-            }
-        }
-        return Array(history.suffix(wanted))
-    }
-
     static func fetch(symbol: String, period: Int, count: Int = 100, requirePeriod: Bool = false) async throws -> [MarketBar] {
         let url = try baseURL().appendingPathComponent("v1/klines")
         guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else {

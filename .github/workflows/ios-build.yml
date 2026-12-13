@@ -43,10 +43,6 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Verify Backtrader strategy contract
-        run: |
-          swiftc -O App/Models/FormulaEngine.swift App/Models/FuturesBacktest.swift scripts/StrategySelfTest.swift -o /tmp/strategy-test
-          /tmp/strategy-test
           swiftc App/Models/PaperTrading.swift scripts/PaperTradingSelfTest.swift -o /tmp/paper-trading-test
           /tmp/paper-trading-test
 

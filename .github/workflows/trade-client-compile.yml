@@ -13,8 +13,6 @@ on:
       - 'App/Views/FinancialCalendarView.swift'
       - 'scripts/ProfitCalendarSelfTest.swift'
       - 'scripts/TradeWireV1SelfTest.swift'
-      - 'App/Models/PineBacktestSignals.swift'
-      - 'App/Views/StrategyBacktestView.swift'
       - 'App/Views/FormulaEditorView.swift'
       - 'App/Models/KlineStartupMerge.swift'
       - 'App/Models/TermStructureHistory.swift'

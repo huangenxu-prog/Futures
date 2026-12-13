@@ -9,8 +9,7 @@
 |---|---|---|
 | 行情、交易、持仓、委托、成交、希腊值 | TqSdk | SDK 对象到 HTTP/SSE 转换、明确的业务操作 |
 | K 线渲染、内置指标、缩放、拖动、十字线、画线 | Vela | 参数、数据转换、官方事件接入、持久化 |
-| 自定义指标及策略信号 | PineTS | 脚本输入、输出映射 |
-| 回测撮合、手续费、滑点、盈亏 | Backtrader | 用户止损止盈规则及结果展示 |
+| 自定义指标 | PineTS | 脚本输入、输出映射 |
 | 导航、滚动、原生手势 | SwiftUI/UIKit | 原生识别后业务回调 |
 | HTTP、SSE | FastAPI、URLSession / EventSource | 鉴权、消息格式、必要连接衔接 |
 | 存储 | SQLite、UserDefaults | 数据模型和用户偏好 |
@@ -24,7 +23,6 @@
 ## 已有技术债（仅登记，不授权扩展）
 | 范围 | 当前代码对象 | 处理方向 |
 |---|---|---|
-| 回测默认指标 | AdditionalMovingAverage.nativeValues、defaultSignals、auditedSignals、causalCheckpoints | 统一 PineTS；保留必要的验证语义 |
 | 图表应用层 | installHistoryPaging、installImmersiveDrawingPolicy、paneContact、restorePaneWeights | 核对官方事件、历史及绘图接口；最小衔接 |
 | 图表外观上游修改 | 两个现有 directional-candles / adaptive-axis 补丁 | 暂时锁定，不能新增、修改或恢复已删除补丁；用户认可视觉不变 |
 | 行情中间层 | ValidatedSerialWindow、ArchiveWriter、RecoveryBackoff、WakeQueue、main_warm_batch、VerifiedWindows、SerialHistory、ColdHistory | 复核真实用途，优先 TqSdk、SQLite |
@@ -51,3 +49,5 @@
 - A03（2026-12-13，用户明确同意）：删除未发现正式调用的 KlineCorrectionPolicy；保留 TqSdk 原生变化通知和 Vela 数据更新，保留正在使用的协议身份校验及其他待逐项决定的窗口逻辑。架构 CI 禁止恢复已登记的自研修正策略。
 
 - A04–A07（2026-12-13，用户明确授权批量删除无调用或可直接接管的实现）：删除 KlineStreamWindow、仅复盘路径的 KLineWindow / ChartHistoryBudget 与未调用请求常量；复盘保留完整快照输入，Vela 负责数据窗口。删除旧首页、自选触摸控制、旧自选页、旧行组件、未调用的 StrategyCenterView 包装；保留 Favorites 模型原有语义、正式 LightMarketView 与回测页。删除未启用的逐笔平仓盈亏估算 ClosedProfitTracker / close_profit_points 及其废弃数据库创建、读写代码，不删除服务器历史数据库，不改正式委托账本或官方账户盈亏。保留现行协议校验及有效回归测试。
+
+- 2026-12-13 用户新决定：回测功能整体删除，不再替换回测计算引擎。删除 Swift 回测模块、回测 API 及 Backtrader/TqBacktest 专用运行代码、依赖和专用测试；实时 PineTS/Vela 指标、交易、历史行情和盈亏日历保留。历史部署记录不改写；生产服务未部署，旧发布清单不得用于新版本。

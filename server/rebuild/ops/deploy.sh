@@ -26,17 +26,14 @@ if [[ ! -f "$release/ready" ]]; then
   install -d -m 0755 "$release"
   git -C "$repo" archive "$sha" server/rebuild server/trade_gateway.py | tar -x -C "$release"
   python3 -m venv "$release/venv"
-  "$release/venv/bin/pip" install -r "$release/server/rebuild/requirements.txt" -r "$release/server/rebuild/requirements-backtest.txt"
+  "$release/venv/bin/pip" install -r "$release/server/rebuild/requirements.txt"
   "$release/venv/bin/pip" check
-  "$release/venv/bin/python" -c 'import fastapi, uvicorn, tqsdk, backtrader; assert backtrader.__version__ == "1.9.78.123"'
-  if [[ $service == market ]]; then
-    "$release/venv/bin/python" "$release/server/rebuild/ops/accept_backtest.py" --offline-worker "$release/server/rebuild/backtest_worker.py"
-  fi
+  "$release/venv/bin/python" -c 'import fastapi, uvicorn, tqsdk'
   install -m 0755 "$release/server/rebuild/ops/start-$service" "$release/start-$service"
   touch "$release/ready"
 fi
 # Recheck even an existing ready release before changing links.
-"$release/venv/bin/python" -c 'import backtrader; assert backtrader.__version__ == "1.9.78.123"'
+"$release/venv/bin/python" -c 'import fastapi, uvicorn, tqsdk'
 # Installation deliberately stages files only. Activation is a separate step.
 old=$(readlink "$root/current" || true)
 link() { ln -sfn "$1" "$root/$2.new"; mv -Tf "$root/$2.new" "$root/$2"; }

@@ -10,7 +10,6 @@ import pandas as pd
 from market import Config, create_app, convert, minute_averages
 from catalog import exact_row
 from options import option_row
-from ops.accept_backtest import fixture, validate
 
 async def generate(out):
     out.mkdir(parents=True, exist_ok=True)
@@ -78,10 +77,6 @@ async def generate(out):
         r=await save("intraday.sse","/v1/stream/klines",
                      {"symbol":alias,"period":60,"count":8,"intraday":"true"})
         assert r.headers["content-type"].startswith("text/event-stream")
-        r=await asyncio.wait_for(client.post("/v1/backtest/run",json=fixture()),timeout=30)
-        assert r.status_code==200,r.text
-        validate(r.json())
-        (out/"backtest.json").write_bytes(r.content)
     print("SERVER_WIRE_FIXTURES_OK")
 
 if __name__=="__main__":

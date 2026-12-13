@@ -162,7 +162,7 @@ struct LightMarketView: View {
     @State private var searchFailed = false
     @State private var detailSelection: DetailSelection?
     @AppStorage("qihui.change.basis.v1") private var changeBasis = "settlement"
-    @State private var showingStrategyCenter = false
+    @State private var showingSettings = false
     @State private var showingTradingCenter = false
     @State private var showingCalendar = false
     @State private var selectedCategory = "全部"
@@ -190,7 +190,7 @@ struct LightMarketView: View {
     }
 
     private var homeVisible: Bool {
-        detailSelection == nil && !showingTradingCenter && !showingStrategyCenter && !showingCalendar
+        detailSelection == nil && !showingTradingCenter && !showingSettings && !showingCalendar
     }
 
     private var favoriteWarmKey: String {
@@ -463,7 +463,7 @@ struct LightMarketView: View {
                         showingTradingCenter = true
                     }, openSettings: {
                         homeMorePresented = false
-                        showingStrategyCenter = true
+                        showingSettings = true
                     }, openCalendar: {
                         homeMorePresented = false
                         showingCalendar = true
@@ -545,7 +545,7 @@ struct LightMarketView: View {
             .navigationDestination(isPresented: $showingCalendar) {
                 FinancialCalendarView()
             }
-            .navigationDestination(isPresented: $showingStrategyCenter) {
+            .navigationDestination(isPresented: $showingSettings) {
                 QihuiSettingsView(instruments: catalog, favoriteIDs: favorites.ids, mainCodes: mergedMainCodes)
                     .environment(\.qihuiInPageStack, true)
             }
@@ -794,7 +794,7 @@ struct LightMarketView: View {
             .background(backgroundStyle.control, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(backgroundStyle.divider.opacity(0.7), lineWidth: 0.6))
             Button {
-                showingStrategyCenter = true
+                showingSettings = true
             } label: {
                 HStack(spacing:3) {
                     Image(systemName:"gearshape")

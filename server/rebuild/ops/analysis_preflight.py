@@ -8,7 +8,7 @@ from pathlib import Path
 UNIT = "qihui-rebuild-market.service"
 TRADE = "qihui-trade.service"
 MODULES = ("market.py", "options.py", "catalog.py", "quotes.py", "serial_history.py",
-           "ranking.py", "option_greeks.py", "backtest.py", "backtest_http.py")
+           "ranking.py", "option_greeks.py")
 
 def prop(unit, field):
     return subprocess.check_output(["systemctl","show",unit,"-p",field,"--value"],

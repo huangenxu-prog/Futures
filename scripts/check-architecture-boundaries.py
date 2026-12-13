@@ -14,6 +14,7 @@ FORBIDDEN = {
     "NAV-01": r"\b(?:CalendarEdgeReturn|QihuiPadEdgeReturn|qihuiPadEdgeReturn|DetailPageController|interactivePopGestureRecognizer|interactiveContentPopGestureRecognizer|UIScreenEdgePanGestureRecognizer)\b",
     "VELA-01": r"\b(?:VelaContractSwipeRecognizer|QihuiVelaWebView|qihuiNativeSwipe|qihui-input-region|swipeContact|drawingOwnsInput)\b",
     "VELA-02": r"patch-vela-(?:input-ownership|pinch-history-anchor)\.py",
+    "BACKTEST-01": r"\b(?:FuturesBacktest|PineBacktestSignals|StrategyBacktestView|register_backtest|executeBacktest|backtestHistory|nativeValues)\b|v1/backtest/run",
     "ENGINE-01": r"\b(?:QihuiChartEngine|QihuiNativeChartSurface|PineIndicatorScheduler|PineTradingChartAdapter|PineCandleKitAdapter|LuaFormulaRuntime|FormulaProgram|TALibMath)\b",
 }
 
@@ -47,6 +48,10 @@ RETIRED_PATHS = (
     "App/Views/MarketHomeView.swift", "App/Views/FavoriteNameTouch.swift",
     "App/Views/WatchlistView.swift", "App/Views/InstrumentRow.swift",
     "App/Views/StrategyCenterView.swift",
+    "App/Views/StrategyBacktestView.swift", "App/Models/FuturesBacktest.swift",
+    "App/Models/PineBacktestSignals.swift", "server/rebuild/backtest.py",
+    "server/rebuild/backtest_http.py", "server/rebuild/backtest_worker.py",
+    "server/rebuild/ohlc_backtest.py", "server/rebuild/requirements-backtest.txt",
 )
 PATCH_RE = re.compile(r"^scripts/patch-(?:vela|pinets)(?:[-_.]|$)", re.I)
 APPROVED_PATCHES = {

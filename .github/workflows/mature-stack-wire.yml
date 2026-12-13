@@ -6,13 +6,14 @@ on:
     paths: ['App/**','Vendor/**','server/rebuild/**','scripts/MarketWireIntegration.swift','scripts/TradeWireIntegration.swift','scripts/test-lua-formula.sh','scripts/build-talib-host.sh','.github/workflows/mature-stack-wire.yml']
 jobs:
   server-fixtures:
+    if: github.ref == 'refs/heads/rebuild/mature-stack'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: pip install -r server/rebuild/requirements.txt -r server/rebuild/requirements-backtest.txt httpx pytest
+      - run: pip install -r server/rebuild/requirements.txt httpx pytest
       - run: python server/rebuild/generate_wire_fixtures.py "$RUNNER_TEMP/wire"
       - run: QIHUI_WIRE_FIXTURE_DIR="$RUNNER_TEMP/wire" python -m pytest -q server/rebuild/test_production_trade.py
       - uses: actions/upload-artifact@v4
@@ -33,7 +34,7 @@ jobs:
       - run: bash scripts/test-lua-formula.sh --prepare-ios
       - name: Decode actual gateway responses with production Swift models
         run: |
-          swiftc -O -I Vendor/CTALib/Sources/CTALib/include -L "$RUNNER_TEMP/qihui-talib" -I Vendor/CLuaFormula/include -L "$RUNNER_TEMP/qihui-lua" -lqihuilua -lqihuitalib App/ThirdParty/LDSSE/*.swift App/Models/{MarketDataService,MarketBar,FuturesInstrument,PaperTrading,SSELineBuffer,SSEReceiveTrace,KlineStartupMerge,TALibMath,LuaFormulaRuntime,FormulaEngine,FormulaComposition,FuturesBacktest}.swift scripts/MarketWireIntegration.swift -o "$RUNNER_TEMP/wire-test"
+          swiftc -O -I Vendor/CTALib/Sources/CTALib/include -L "$RUNNER_TEMP/qihui-talib" -I Vendor/CLuaFormula/include -L "$RUNNER_TEMP/qihui-lua" -lqihuilua -lqihuitalib App/ThirdParty/LDSSE/*.swift App/Models/{MarketDataService,MarketBar,FuturesInstrument,PaperTrading,SSELineBuffer,SSEReceiveTrace,KlineStartupMerge,TALibMath,LuaFormulaRuntime,FormulaEngine,FormulaComposition}.swift scripts/MarketWireIntegration.swift -o "$RUNNER_TEMP/wire-test"
           "$RUNNER_TEMP/wire-test" "$RUNNER_TEMP/wire"
 
       - name: Verify actual trade replies with unmodified private Swift models
