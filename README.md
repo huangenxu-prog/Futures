@@ -1,17 +1,13 @@
 # 期汇 Futures
 
-个人使用的原生 iOS 期货行情、图表、指标、回测与交易客户端。
+个人使用的原生 iOS 期货行情、图表、指标与交易客户端。
 
 ## 当前开发入口
 
-- **唯一活动开发分支：`rebuild/pinets-pilot`**（[进入当前分支](https://github.com/huangenxu-prog/Futures/tree/rebuild/pinets-pilot)）。
-- [当前版本、分支与全局审计](https://github.com/huangenxu-prog/Futures/blob/rebuild/pinets-pilot/docs/CURRENT_DEVELOPMENT.md)。
-- [持续更新的开发日志](https://github.com/huangenxu-prog/Futures/blob/rebuild/pinets-pilot/docs/DEVELOPMENT_LOG.md)。
-- 最新已成功产品构建：2.410 / 509.1，[IPA 46795354668](https://github.com/huangenxu-prog/Futures/actions/runs/46795354668)，源码 `11ecf81b0290a50245ebc98a88363fd96c94c37e`。后续查看实际最新日志及 Actions；不使用旧分支重新构建。
-- main 为历史正式基准，旧 test 与其他实验分支冻结。不要将旧引擎或未验收交易实现整套合入。正式合并须通过回归与真机验收。
+- **唯一授权研发分支：`rebuild/ipad-adaptive`**（[当前分支](https://github.com/huangenxu-prog/Futures/tree/rebuild/ipad-adaptive)）。
+- [当前开发基准](docs/CURRENT_DEVELOPMENT.md)、[统一研发日志](docs/DEVELOPMENT_LOG.md)、[架构及用户授权](docs/architecture-policy.md)、[研发纪律](AGENTS.md)。每轮开发前核对实际远程 HEAD；历史分支与文档版本不作为新研发依据。
+- 现阶段仅做源码精简和必要验证，未经用户授权不构建 IPA、不部署、不真实交易。已安装版本、生产部署和仓库源码不得混同。
 
 ## 当前架构
 
-SwiftUI/UIKit，Vela/PineTS 单图表及公式引擎，Backtrader OHLC 回测，TqSdk 行情与模拟交易网关。服务器部署须核对真实运行指纹；实盘目前只读。账户密钥不得写入源码。
-
-历史 [Architecture](docs/ARCHITECTURE.md) 仅保留早期设计，不是当前交接指南。
+TqSdk 行情与交易、Vela 图表与内置指标、PineTS 自定义指标、SwiftUI/UIKit 原生交互。期汇只保留必要接口衔接和用户指定的功能。回测已删除；历史架构、构建及部署资料保留在研发记录中。账户密钥不得写入源码。

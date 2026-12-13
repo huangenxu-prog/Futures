@@ -1,5 +1,7 @@
 # 期汇 Futures 开发记录（持续更新）
 
+> **2026-12-13：当前开发分支及规则以第66节为准；此前规则仅为历史。**
+
 > **2026-12-02 更新：本文第59节及 [CURRENT_DEVELOPMENT.md](CURRENT_DEVELOPMENT.md) 优先于旧规则。** 现行唯一开发分支为 `rebuild/pinets-pilot`；main/test 等旧分支不得用于新的开发。原第1至58节是历史，不再作为现行分支指令。
 
 > 唯一开发记录入口。北京时间（UTC+8）。本文件记录实际提交、构建、验收、发布、服务器部署及未完成事项，不能将旧分支、构建成功或本地测试等同于生产部署。历史补录以 GitHub 证据和已有生产核验记录为准；未经重新核验的生产信息标记为历史记录。
@@ -595,3 +597,59 @@ App 版本号 / 内部构建号：
 - 用户批准纵向100pt、纵横位移比2.5、起始方向锁定，保护横向拖动与双指缩放。UIKit原生无阈值交互分页停用（dataSource=nil及内层pan禁用），保持 UIPageViewController 容器、相邻页缓存及 setViewControllers 动画。WKWebView 独占图表区域触摸，原生辅助识别器只负责非WebView区域；避免两条路径重复切页。JS在首次12px有效位移锁定方向，拒绝横/斜向起步、短滑、多指、取消、画线工具及最大横向偏移超限；纵向≥100且严格大于最大横向偏移2.5倍。原生起步判方向，记录最大横向位移。不得宣称未经真机验证的交互效果。变更不调整页面几何、交易、行情传输或依赖。
 - 用户追加要求仅删除本次内置SuperTrend：删除原生枚举、内置参数入口和study生成，旧版enabled/toolbarKinds采用已有rawValue过滤，丢弃仅两项内置色值。自定义Pine定义按UUID保留，不根据名称或source过滤、不清空公式设置、不换偏好存储key。新增同名SuperTrend自定义公式迁移测试，检查旧内置标识与自定义并存时只移除内置，自定义source/UUID/启用/toolbar/placement及参数模型保留。其他四项新增指标不动；上游Vela内置实现及PineTS ta.supertrend不删除。
 - 514构建失败于锁定Vela GitHub源码抓取：fatal could not read Username / expected flush after ref listing（非已证实Swift编译失败）。真实浏览器同样准备阶段失败。Gateway Streaming Tests #177 已通过（含新增5000根分页测试）；隔离V8适配完整桥接测试含5000根和本次手势事件测试通过，真实Node、Swift、浏览器及iOS模拟器待CI。上次独立Pivot渲染问题仍未解决。新提交不升级依赖，不用未补丁的npm bundle冒充生产构建，不改生产服务器。
+
+
+## 66. 2026-12-13 恢复统一研发记录及当前基准
+
+- 本节为补录，不抹去原第1–65节历史。当前唯一授权开发分支为 `rebuild/ipad-adaptive`；本节、[CURRENT_DEVELOPMENT.md](CURRENT_DEVELOPMENT.md)、[AGENTS.md](../AGENTS.md) 与 [architecture-policy.md](architecture-policy.md) 的最新决定优先于旧分支及功能描述。其他分支不修改、不合并。
+- 用户要求最大程度减少自研；TqSdk 行情/交易、Vela 图表/内置指标、PineTS 自定义指标；SwiftUI/UIKit 界面。回测已整体删除，禁止恢复；只保留必要衔接和用户明确指定的组件缺失能力。未经授权不构建、不部署、不真实交易。
+- 已核实源码基准 `565ad64e0fad85f4be820f506c036282070350cb`：架构检查 [49063732046](https://github.com/huangenxu-prog/Futures/actions/runs/49063732046)、行情网关 [49063732043](https://github.com/huangenxu-prog/Futures/actions/runs/49063732043)、实盘交易契约 [49063732047](https://github.com/huangenxu-prog/Futures/actions/runs/49063732047) 均成功。前一提交 `5b2707eb80a9a28bd866de3d6d1d47d9811cc7c2` 的架构 [49063489644](https://github.com/huangenxu-prog/Futures/actions/runs/49063489644) 与行情网关 [49063489677](https://github.com/huangenxu-prog/Futures/actions/runs/49063489677) 均成功。
+- 累计源码清理见架构决策文档 A01–A07、B05/B06/B10、D01/D02/D06、T20/C09 及回测残留、登录状态清理。新增 `5b2707eb` 删除订阅无效异常转发；`565ad64e` 删除重复 simulation_orders 赋值并使 IPA 包内显示版本不再固定 3.0，而按 3.<run_number>.<run_attempt> 编号；仍未实际构建验证该版本规则。
+- 待完成：行情窗口/预热/恢复/快照、SSE、保证金私有协议与估算、交易时间、委托反馈、旧协议、历史分页、相邻页面缓存以及未授权功能逐行核查。生产实际部署和真机尚未核验，不能以 CI 替代。当前仅文档补录，回滚基准为上述源码提交；不更改 UI、业务代码、检查器或工作流，不构建 IPA、不部署、不真实交易。
+- 12月7日至当前其他专项记录仍见 docs/ops、QUALITY_RELEASE_HANDOVER_20261207.md、日历专项文档；未逐一重新核验其部署和测试结果，不将其列为新验收。以下补录旧 pinets-pilot 基准至当前分支的45个 Git 提交（提交说明不等同测试通过；UTC 时间）。该范围不代表12月7日以来所有提交均已补录。
+
+- 2026-12-12T12:13:38Z UTC | `497f26b45d0310a98503ba4a6e6761c2f96ae9e2` | Require explicit trade login after disconnection or session expiry
+- 2026-12-12T12:15:27Z UTC | `c01b3ae128d8fca291364f171e05480891dc8071` | Enable universal device family and four display profiles
+- 2026-12-12T12:16:12Z UTC | `1764c68fcba325b3afa2afc262e1ce0ada2f88c6` | Adapt chart header and term chart height, scale iPad market rows
+- 2026-12-12T12:16:37Z UTC | `b92df8221e7e3e049fd27dfc3c7e9433ace157d4` | Keep landscape trade controls scrollable and preserve portrait layout
+- 2026-12-12T12:17:37Z UTC | `0388f2ae53759eb695d74ecdb88d24798c1f14f1` | Add adaptive iPhone and iPad simulator acceptance and preserve portrait regressions
+- 2026-12-12T12:26:25Z UTC | `3fbbe17aaa48140318853dbb65215e3e9cefb407` | Distinguish replaced trade sessions in HTTP and active SSE streams
+- 2026-12-12T12:27:27Z UTC | `1d4f86fd092c437e1776837f0f9679102542dab7` | Display explicit login replacement alert without automatic sign-in
+- 2026-12-12T14:05:00Z UTC | `d877ae42c0fb1188ed070f201281a079bd53c0f0` | Fix scoped analysis and calendar edge return; target actual chart in pinch regression
+- 2026-12-12T15:00:01Z UTC | `8fa6a01ee3caf52c395ea123c3ec54dc305cb507` | Compare baseline and adaptive gestures using identical simulator assertions
+- 2026-12-12T15:10:19Z UTC | `f257e9c07ba62022693e65291a04eaa3559a65c4` | Apply scoped edge return to pushed market overview
+- 2026-12-12T15:27:06Z UTC | `a969de3036e69f1d2deeaa17dd0eab236169f656` | Request universal device verification preview
+- 2026-12-12T16:06:56Z UTC | `09a7b82a843c3ac00e70f3764f3e66df2cacad74` | Preserve native pinch anchor across same-series history index shifts
+- 2026-12-12T16:10:27Z UTC | `37371dc609121cea090b77933ba7a9f8f73e7638` | Cover pushed iPad pages with scoped edge return and device regression
+- 2026-12-12T16:19:52Z UTC | `ed5f0283243affc4cad8adcaadb2525d777a007a` | Upgrade pinned Vela to 0.11.2 preserving chart appearance and history anchor correction
+- 2026-12-12T16:22:48Z UTC | `30a3bec80b52c9f6847a570530315a288d990a17` | Remove local pinch fix and use official Vela 0.11.2 gesture behavior
+- 2026-12-12T16:30:27Z UTC | `33d66132dfddac790c0ba81c5209ee78e5d581a6` | Move immersive market ranking and sort to scope menu
+- 2026-12-12T17:25:06Z UTC | `b9b0dc45007fdaf403a65f36b49e0ffed384ea3e` | Use established screen-relative edge swipe in adaptive navigation acceptance
+- 2026-12-12T17:45:49Z UTC | `94ccfdb75a2141603f8138eedd9e8ca0b0dd1e7f` | Reuse scoped native-priority edge fallback on pushed phone trade settings
+- 2026-12-12T18:10:08Z UTC | `1e63efceefeab7014109d9da969ada36c20db3fd` | Use native NavigationLink for phone trading settings; remove ineffective edge fallback
+- 2026-12-13T01:24:12Z UTC | `f5ab400cee6aa33a1bdad96c1fdf1c3cc5732e4f` | Capture failing native navigation state and back-button probe without relaxing swipe acceptance
+- 2026-12-13T01:36:58Z UTC | `fc1aeba56330998e8ca371eb4115b776bc67f4d6` | Prepare exact-source final universal IPA gate without requesting a build
+- 2026-12-13T01:38:25Z UTC | `fb2488dce50fc73b3caab709bbe08c654923b109` | Scope native screen-edge return priority to failing phone trade settings
+- 2026-12-13T01:41:44Z UTC | `4fb1f1351df28c9068fb19b4f5ba5b31fd0a1d7c` | Trace actual WebKit touch contacts and Vela input regions in pinch regression
+- 2026-12-13T01:43:48Z UTC | `abddff3ee05ccc7bcf8aae1e97392f611248dc74` | Reuse destination-scoped phone edge priority for market overview
+- 2026-12-13T02:05:40Z UTC | `c3219d373bd97f496ea6514ad8c918a6c3a97950` | Remove unsuccessful phone edge overrides and isolate native navigation control
+- 2026-12-13T02:13:51Z UTC | `a02a798d54b642cc8e9b0f1b601e92298cdeeea3` | Remove custom navigation and chart gesture arbitration; use native UIKit and Vela
+- 2026-12-13T02:14:30Z UTC | `c87ccf28eef278bef220d8a200703314899d7866` | Keep passive pane persistence release handling after native gesture cleanup
+- 2026-12-13T02:32:52Z UTC | `37a79f80b9d03244371d2fc3d75788377c946966` | Enforce native component architecture boundaries and monotonic technical debt in CI
+- 2026-12-13T02:39:12Z UTC | `ef5f5b9070fec5c74f7e86f24af8f64a1ac8860b` | A01 remove retired native indicator calculations and dedicated legacy tests
+- 2026-12-13T02:41:12Z UTC | `497449cdcec2d6f3d169fccb0e27fd99fb27a455` | A02 remove unused completed K-line cache and its dedicated tests
+- 2026-12-13T02:43:04Z UTC | `539b48b7f06383a4385511bd1dfc8dbb4326ab98` | A03 remove unused historical K-line correction policy
+- 2026-12-13T02:48:06Z UTC | `64c25cdea959c0c391ae0645c4e3fdebc6c9473d` | A04-A07 delete retired chart windows, unused views and inactive profit estimation
+- 2026-12-13T02:59:44Z UTC | `4d17bcc7b816d631d2d68e999501b3561be59eb3` | Remove entire backtest feature and native average engine at owner request
+- 2026-12-13T03:01:16Z UTC | `73483080f2aa9cb6eaf8556efdc4ffb47348ed14` | B06 persist pane heights using Vela native events without touch tracking
+- 2026-12-13T03:03:08Z UTC | `cd7bc39aecaf6e5aa0b4bfe93026809371e12612` | D06 render server funding fields without client arithmetic
+- 2026-12-13T03:07:37Z UTC | `6c62a140de15b68df698c1b79f61fdf16dec963a` | B10 replace option Canvas charts with Vela native linked crosshair
+- 2026-12-13T03:18:07Z UTC | `60a00e53b5ac66a3b0f211bf82180db88afc12cb` | Remove unused legacy funding text from client decoding and display
+- 2026-12-13T03:27:20Z UTC | `9aedaed0086e65130593e24bc73cd6180514b8d1` | D01 D02 honor owner decision to remove independent order intent ledger and memory state
+- 2026-12-13T03:30:42Z UTC | `94bb730a8daa81f71db7470156d0b4a70be0dc45` | Honor T20 native SDK cancellation and remove redundant client quote precedence
+- 2026-12-13T03:33:14Z UTC | `061d7bf02a4fcb97da59b73047245bd1b50f450a` | Remove overlooked historical TqBacktest replay and its isolated simulator
+- 2026-12-13T03:42:19Z UTC | `744f3dd8db6273b339dec1c4cd1ca53a3d3adbab` | Remove dead live gateway login flags and simulation-only status inference
+- 2026-12-13T03:44:03Z UTC | `1f601824886cdcd027b83e6aeb0eebe55543b4e1` | Publish authoritative SDK quotes without local timestamp override
+- 2026-12-13T03:44:43Z UTC | `5a91e8829b018d23b6d40652f4b0f9612e1fb320` | B05 read native Vela drawing state instead of duplicated edit owner
+- 2026-12-13T03:49:34Z UTC | `5b2707eb80a9a28bd866de3d6d1d47d9811cc7c2` | Remove redundant exception passthrough in SDK market subscriptions
+- 2026-12-13T03:52:24Z UTC | `565ad64e0fad85f4be820f506c036282070350cb` | Assign distinct IPA display versions and remove duplicate live snapshot flag

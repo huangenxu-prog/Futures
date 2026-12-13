@@ -1,5 +1,18 @@
 # 期汇当前唯一开发基准与全局审计
 
+## 2026-12-13 当前有效基准（覆盖以下全部历史说明）
+
+- 唯一授权研发分支：`rebuild/ipad-adaptive`，每次开始先核对远程 HEAD；本轮源码基准及回滚点为 `565ad64e0fad85f4be820f506c036282070350cb`。文档提交不能当作已打包版本。
+- 已核实源码基准 `565ad64e0fad85f4be820f506c036282070350cb`：架构检查 [49063732046](https://github.com/huangenxu-prog/Futures/actions/runs/49063732046)、行情网关 [49063732043](https://github.com/huangenxu-prog/Futures/actions/runs/49063732043)、实盘交易契约 [49063732047](https://github.com/huangenxu-prog/Futures/actions/runs/49063732047) 均成功。前一提交 `5b2707eb80a9a28bd866de3d6d1d47d9811cc7c2` 的架构 [49063489644](https://github.com/huangenxu-prog/Futures/actions/runs/49063489644) 与行情网关 [49063489677](https://github.com/huangenxu-prog/Futures/actions/runs/49063489677) 均成功。
+- 当前只做源码精简与必要回归：TqSdk / Vela / PineTS / SwiftUI/UIKit；回测整体删除，禁止恢复，不增加未经用户授权的功能、限制、补偿或备用实现。
+- 当前不构建 IPA、不部署、不真实交易。下一次明确获准构建时改变对外版本号，遵循 AGENTS.md；该打包规则尚未经实际 IPA 验证。
+- 总研发记录见 [DEVELOPMENT_LOG.md 第66节](DEVELOPMENT_LOG.md#66-2026-12-13-恢复统一研发记录及当前基准)，具体授权和清理范围见 [architecture-policy.md](architecture-policy.md)。
+
+---
+
+## 历史记录（保留原文，不作为现行开发指令）
+
+
 更新时间：2026-12-02（北京时间，10:32 之后；以本记录 Git 提交时间为准）。
 
 ## 当前基准（覆盖历史文档的分支指令）
