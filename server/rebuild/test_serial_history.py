@@ -385,3 +385,21 @@ def test_free_history_retries_failed_query_on_next_explicit_request(tmp_path,mon
         r=get(client,900,times[10],count=20)
         assert r.status_code==200 and [b["time"] for b in r.json()["bars"]]==times[:10]
         assert recovered.count(("open",))==recovered.count(("close",))==1
+
+def test_explicit_delivery_mismatch_rejected_before_live_or_serial_page(tmp_path, monkeypatch):
+    serial, times = tape(900, 30)
+    calls = mock_sdk(monkeypatch, {900: serial})
+    app = create_app(config(tmp_path, [900]), start_feed=False)
+    with TestClient(app) as client:
+        setup_client(app, client, {900: serial})
+        alias = "CZCE.MA" + MONTH
+        params = dict(symbol=alias, period=900, count=5)
+        valid = client.get("/v1/history", params=dict(params, before=times[-1]), headers=HEADERS)
+        assert valid.status_code == 200
+        assert [b["time"] for b in valid.json()["bars"]] == times[-6:-1]
+        client.portal.call(app.state.catalog.replace, {}, {SYMBOL: {"month": MONTH[:2] + "02"}})
+        for boundary in (times[-1], times[0]):
+            rejected = client.get("/v1/history", params=dict(params, before=boundary), headers=HEADERS)
+            assert rejected.status_code == 503
+            assert rejected.json()["detail"] == "history_identity_unverified"
+        assert calls == []

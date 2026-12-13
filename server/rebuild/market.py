@@ -1152,7 +1152,9 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
         key = key_for(symbol, period)
         # Reject a conflicting explicit delivery before even the live-page
         # fast path. A reused canonical code must not masquerade as its alias.
-        if serial_history and exact_future(key[0]) and key[0].startswith("CZCE.") and symbol != key[0]:
+        verified_future = serial_history is not None and exact_future(key[0])
+        reused_code = key[0].startswith("CZCE.")
+        if verified_future and reused_code and symbol != key[0]:
             meta = catalog.contracts.get(key[0])
             if meta is None or meta.get("month") != symbol[-4:]:
                 raise HTTPException(503, "history_identity_unverified")
@@ -1168,7 +1170,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
         # (their four-digit delivery codes do not recur every ten years).
         # Reused three-digit CZCE futures must use the verified identity
         # window instead, even if a legacy page appears full.
-        if serial_history and exact_future(key[0]) and not key[0].startswith("CZCE."):
+        if verified_future and not reused_code:
             try:
                 existing = await asyncio.to_thread(archive.read,key,count,before)
             except sqlite3.Error:
@@ -1176,13 +1178,11 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
             if len(existing)==count:
                 return payload(symbol,period,existing)
         # Never splice unverified legacy rows into a verified SDK window.
-        if serial_history and exact_future(key[0]):
+        if verified_future:
             meta = catalog.contracts.get(key[0])
             if not meta or not meta.get("month"):
                 raise HTTPException(503, "history_identity_unverified")
             delivery = meta["month"]
-            if key[0].startswith("CZCE.") and symbol != key[0] and symbol[-4:] != delivery:
-                raise HTTPException(503, "history_identity_unverified")
             try:
                 bars, status = await serial_history.page(key[0],period,delivery,before,count,depth)
             except (ValueError, TypeError):

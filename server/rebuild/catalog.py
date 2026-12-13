@@ -5,7 +5,6 @@ configured exact quote set is fixed; HTTP reads do not create subscriptions.
 No trading interface is exposed.
 """
 import asyncio
-import math
 import re
 from contextlib import contextmanager
 
