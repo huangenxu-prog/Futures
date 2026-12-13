@@ -772,3 +772,19 @@ App 版本号 / 内部构建号：
 - 核实 `7c8f77513f0f3a506e81e20afb0836923224a8fb` 已删除 M08 的16合约串行分批和 M09 的48品种硬上限；当前 MarketDataService.swift 仍保持删除状态。用户12月7日填妥的98项决策清单中 M08、M09 均为“取消”。49品种报价与预热回归所在 Gateway Streaming Tests 49065173971 已成功。不能因缺少性能实测而恢复用户取消的限制。
 - LightMarketView.swift 206–210 行的按需加载及24行窗口当前保留，源码注释表明参考客户端；尚未找到小Q原始版本、源码或原始行为证据，不能断言24精确源自小Q。其余固定参数需逐项溯源；区分参考实现、SDK原生要求、用户授权和额外无依据限制。
 - AGENTS.md 增第13条。已核实上一轮免费历史删除提交的架构与网关检查（49066653226、49066653205、49066693575、49066693553）均成功。客户端冻结基准仍存在此前两文件变更阻塞（49065174068、49065260413）；本轮不改验收门槛。完整小Q原始证据及其余参数审计未完成。
+
+## 72. 2026-12-13 清理废弃预热参数与客户端冻结清单阻塞
+
+- 用户要求继续优化并删除无效代码，沿用免费 SDK、保留小Q有依据优化及最少自研约束。唯一分支 `rebuild/ipad-adaptive`；回滚点 `f50fb471c14e606b763db49193da070787e1447a`；实际业务源码 `50cc5d048928862cb4eaa2db12a842de5aef6619`，批准变更清单提交 `9b694cb8354ae7680236c2e5eb3b136a8a448758`，后者时间 2026-12-13T04:45:03Z UTC（北京时间 UTC+8）。
+- server/rebuild/market.py：删除恒为 None 的 MAIN_WARM_BATCH、main_warm_batch 的废弃 batch 参数和相应数量拒绝分支（M03 已取消）。生产原本未启用该限制，故此次是死配置/逻辑清理，不能声称会额外提高速度。保留五周期、30m 优先、SDK 主力身份、去重、隔离测试使用的 capacity/limit；没有恢复 M08/M09。检查函数内及当前主要测试调用，未宣称全仓外部脚本均已穷尽。
+- server/rebuild/catalog.py：row 非空时 code 已在前置判断核实，删除重复 elif 身份条件；两处 asyncio.CancelledError 捕获后原样 raise 无附加行为，Python 当前 CancelledError 继承 BaseException，不被 except Exception 捕获，删除重复转发不改变取消语义。保留精确合约时间判断、交割身份、通知和重连；不能把主力报价的已授权简化自动扩大到尚有并行 HTTP/SSE 的指定合约路径。
+- 客户端验收阻塞：实际日志 49065174068 和 49065260413 显示 check-client-baseline.py 发现 MarketDataService.swift 与 InstrumentDetailView.swift 两个 blob 未登记；并非已证实 Swift 编译故障。读取两次原始源码提交的完整 diff：7c8f7751（M08/M09 已授权；49品种网关回归 49065173971 success）及 cd99a304（主力详情 C09，架构 49065260410 success），核对用户授权、保留逻辑及实际现有树，确认冻结清单仅这两个文件不匹配，没有缺失/新增文件或其他变更。
+- docs/client-baseline.json：仅登记上述两项已批准源码 blob 与具体批准原因，保留旧 verified_client_tree（不能提前冒称完成 CI）；精确检查更新后 56 个 App/Vendor 跟踪文件全部匹配。没有修改检查器、工作流、测试断言或其它哈希；由既有 CI 路径自动触发客户端测试，不主动构建 IPA。
+- 已核实第70节源码 8ad7546c 的架构 49066693575 与网关 49066693553 均 success。最新详细结果如下。其余待办：read_archive 全仓引用未穷尽，不删；剩余快照/SSE/历史分页/保证金及交易状态/授权清单和小Q原始依据需继续核查。新版 UI、客户端实际编译和实盘免费账户/性能尚未完整验收，未部署、未真实下单、未生成 IPA。
+
+### 实际 CI
+
+- `50cc5d048928862cb4eaa2db12a842de5aef6619`：Gateway Streaming Tests [49068138650](https://github.com/huangenxu-prog/Futures/actions/runs/49068138650) in_progress；Architecture boundaries [49068138705](https://github.com/huangenxu-prog/Futures/actions/runs/49068138705) completed / success
+- `9b694cb8354ae7680236c2e5eb3b136a8a448758`：Trade client compile-only [49068166217](https://github.com/huangenxu-prog/Futures/actions/runs/49068166217) queued；Architecture boundaries [49068166168](https://github.com/huangenxu-prog/Futures/actions/runs/49068166168) completed / success；Four layout modes acceptance [49068166182](https://github.com/huangenxu-prog/Futures/actions/runs/49068166182) in_progress
+
+文档与哈希匹配不代表编译、布局或设备验收通过；保留所有验收门槛。
