@@ -39,7 +39,7 @@ struct ProfitCalendarView: View {
         }
         .foregroundStyle(MarketPalette.ink)
         .background(MarketPalette.background.ignoresSafeArea())
-        .highPriorityGesture(QihuiPageEdgeBack(onBack: { dismiss() }))
+        .gesture(QihuiPageEdgeBack(onBack: { dismiss() }))
         .toolbar(.hidden, for: .navigationBar)
         .task(id: "\(year)/\(revision)") { await load() }
         .onChange(of: monthOffset) { _, _ in selected = nil }
