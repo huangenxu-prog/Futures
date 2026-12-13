@@ -45,6 +45,50 @@ final class CandleKitDetailUITests: XCTestCase {
         add(evidence)
     }
 
+    func testNativeChartZoomPagingAndEdgeReturn() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-detail-pager-ui-test", "-qihui.chart.engine.v1", "candlekit"]
+        app.launch()
+        app.buttons["全部品种"].tap()
+        let cell = app.cells.element(boundBy: 0)
+        XCTAssertTrue(cell.waitForExistence(timeout: 8))
+        cell.coordinate(withNormalizedOffset: CGVector(dx: 0.19, dy: 0.5)).tap()
+
+        let chart = app.descendants(matching: .any).matching(identifier: "candlekit.detail.chart").firstMatch
+        let probe = app.staticTexts["candlekit.detail.viewport"]
+        let initial = app.buttons["detail.contract.DCE.m"]
+        XCTAssertTrue(initial.waitForExistence(timeout: 12))
+        XCTAssertTrue(chart.waitForExistence(timeout: 12))
+        func interval() -> Int64? {
+            guard probe.exists, let dates = probe.label.split(separator: " ").last else { return nil }
+            let times = dates.split(separator: ":").compactMap { Int64($0) }
+            guard times.count == 2, times[1] > times[0] else { return nil }
+            return times[1] - times[0]
+        }
+        func drag(from: CGVector, to: CGVector) {
+            app.coordinate(withNormalizedOffset: from).press(forDuration: 0.02,
+                thenDragTo: app.coordinate(withNormalizedOffset: to), withVelocity: .fast, thenHoldForDuration: 0)
+        }
+        let ready = NSPredicate { _, _ in interval() != nil }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 12), .completed)
+        guard let before = interval() else { return }
+        chart.pinch(withScale: 2, velocity: 1)
+        let zoomed = NSPredicate { _, _ in (interval() ?? before) < before }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: zoomed, object: nil)], timeout: 8), .completed)
+
+        drag(from: .init(dx: 0.32, dy: 0.67), to: .init(dx: 0.62, dy: 0.45))
+        XCTAssertTrue(initial.isHittable)
+        drag(from: .init(dx: 0.50, dy: 0.79), to: .init(dx: 0.50, dy: 0.40))
+        let next = app.buttons["detail.contract.CZCE.SR"]
+        let nextReady = NSPredicate { _, _ in next.exists && next.isHittable }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: nextReady, object: nil)], timeout: 8), .completed)
+        drag(from: .init(dx: 0.50, dy: 0.30), to: .init(dx: 0.50, dy: 0.70))
+        let initialReady = NSPredicate { _, _ in initial.exists && initial.isHittable }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: initialReady, object: nil)], timeout: 8), .completed)
+        app.swipeFromLeftEdge(y: 0.45)
+        XCTAssertTrue(app.cells.element(boundBy: 0).waitForExistence(timeout: 8))
+    }
+
     func testDefaultDetailStillUsesVela() {
         let app = XCUIApplication()
         app.launchArguments = ["-detail-pager-ui-test"]

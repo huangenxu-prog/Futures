@@ -115,6 +115,14 @@ struct NativePineVisualProjection {
             }
             return value
         }
+        let fillTargetIDs = Set(frame.entries.flatMap(\.fillTargets))
+        var fillTargets: [String: [Int64: Double]] = [:]
+        for entry in frame.entries where fillTargetIDs.contains(entry.id) {
+            fillTargets[entry.id] = Dictionary(entry.points.compactMap { point in
+                point.value.number.map { (point.timestampMS, $0) }
+            }, uniquingKeysWith: { _, latest in latest })
+        }
+
         for entry in frame.entries {
             let points = entry.points
             if entry.isObjectCollection {
@@ -183,14 +191,29 @@ struct NativePineVisualProjection {
                 lines.append(Series(id: entry.id, title: entry.title, segments: segments,
                     width: entry.options["linewidth"]?.number ?? 1, dash: dash,
                     stepped: entry.style.hasPrefix("style_stepline")))
-            case "fill" where entry.options["gradient"]?.bool == true:
+            case "fill":
+                let targets = entry.fillTargets
+                let first = targets.first.flatMap { fillTargets[$0] }
+                let second = targets.dropFirst().first.flatMap { fillTargets[$0] }
+                let gradient = entry.options["gradient"]?.bool == true
+                if !targets.isEmpty && (first == nil || second == nil) {
+                    unsupported.insert("fill anchors: " + entry.title)
+                    continue
+                }
                 var strips: [GradientStrip] = []
                 var previous: GradientSample?
                 for p in points {
-                    guard let top = p.options["top_value"]?.number,
-                          let bottom = p.options["bottom_value"]?.number,
-                          let topColor = p.options["top_color"]?.text,
-                          let bottomColor = p.options["bottom_color"]?.text,
+                    let firstValue = first?[p.timestampMS]
+                    let secondValue = second?[p.timestampMS]
+                    if !targets.isEmpty && (firstValue == nil || secondValue == nil) {
+                        previous = nil
+                        continue
+                    }
+                    let solid = p.color ?? entry.options["color"]?.text
+                    guard let top = gradient ? p.options["top_value"]?.number : firstValue,
+                          let bottom = gradient ? p.options["bottom_value"]?.number : secondValue,
+                          let topColor = gradient ? p.options["top_color"]?.text : solid,
+                          let bottomColor = gradient ? p.options["bottom_color"]?.text : solid,
                           let i = index(p) else { previous = nil; continue }
                     let current = GradientSample(index: i, top: top, bottom: bottom,
                                                  topColor: topColor, bottomColor: bottomColor)

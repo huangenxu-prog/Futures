@@ -64,6 +64,34 @@ final class NativePineVisualProjectionTests: XCTestCase {
         XCTAssertTrue(projection.unsupported.isEmpty)
     }
 
+    func testFillRespectsHiddenAnchorsAndDoesNotPaintInactiveMode() throws {
+        let source = """
+        {"entries":[
+          {"id":"anchorA","payload":{"options":{"display":"none"},"data":[
+            {"time":1000,"value":20},{"time":2000,"value":21},{"time":3000,"value":null}]}},
+          {"id":"anchorB","payload":{"data":[
+            {"time":1000,"value":10},{"time":2000,"value":11},{"time":3000,"value":12}]}},
+          {"id":"fill","payload":{"options":{"style":"fill","plot1":"anchorA","plot2":"anchorB","color":"#FF0000"},"data":[
+            {"time":1000,"value":null},{"time":2000,"value":null,"options":{"color":"#00FF00"}},{"time":3000,"value":null}]}},
+          {"id":"char","payload":{"options":{"style":"char","location":"Bottom","char":"☀"},"data":[
+            {"time":1000,"value":false},{"time":2000,"value":true}]}},
+          {"id":"marker","payload":{"options":{"style":"shape","location":"Absolute","shape":"shape_label_down","text":"卖"},"data":[
+            {"time":2000,"value":23}]}}
+        ]}
+        """
+        let frame = try JSONDecoder().decode(PinePlotFrame.self, from: Data(source.utf8))
+        let projection = NativePineVisualProjection(frame: frame, timestampsMS: [1000, 2000, 3000])
+        XCTAssertEqual(projection.lines.map(\.id), ["anchorB"])
+        let strips = try XCTUnwrap(projection.gradients.first?.strips)
+        XCTAssertEqual(strips.count, 1)
+        XCTAssertEqual(strips.first?.last.top, 21)
+        XCTAssertEqual(strips.first?.last.bottom, 11)
+        XCTAssertEqual(strips.first?.last.topColor, "#00FF00")
+        XCTAssertEqual(projection.glyphs.map(\.index), [1])
+        XCTAssertEqual(projection.labels.map(\.text), ["卖"])
+        XCTAssertTrue(projection.unsupported.isEmpty)
+    }
+
     func testRealBRTVisualProjectionUsesUnchangedPineOutput() async throws {
         let env = ProcessInfo.processInfo.environment
         let directory = try XCTUnwrap(env["QIHUI_PINE_ASSETS"])
@@ -85,6 +113,10 @@ final class NativePineVisualProjectionTests: XCTestCase {
         let center = try XCTUnwrap(projection.lines.first { $0.title == "Band Center" })
         XCTAssertGreaterThan(center.segments.count, 1000)
         XCTAssertGreaterThan(Set(center.segments.compactMap { $0.last.color }).count, 1)
+        for title in ["Center Gradient", "Trail Gradient"] {
+            let disabled = try XCTUnwrap(projection.gradients.first { $0.title == title })
+            XCTAssertTrue(disabled.strips.isEmpty)
+        }
         for title in ["Bullish Outer Gradient", "Bearish Outer Gradient"] {
             let gradient = try XCTUnwrap(projection.gradients.first { $0.title == title })
             XCTAssertFalse(gradient.strips.isEmpty, title)
