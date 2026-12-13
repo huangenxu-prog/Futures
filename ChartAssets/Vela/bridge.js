@@ -536,9 +536,15 @@ element.addEventListener('pointerdown',e=>{
   paneContact={owner:chart,symbol:current.symbol,panes:orderedPanes(chart).map(p=>({...p}))};
 },{passive:true,capture:true});
 // Observe only the native pane interaction to persist its resulting weights.
-for(const kind of ['pointerup','pointercancel'])window.addEventListener(kind,e=>{
+// The canvas bubbles after Vela commits pane:changed; the window also sees
+// release outside the chart. Neither listener cancels or classifies input.
+function finishPaneContact(e){
   contacts.delete(e.pointerId);
   if(!contacts.size)paneContact=null;
-},{passive:true});
+}
+for(const kind of ['pointerup','pointercancel']){
+  element.addEventListener(kind,finishPaneContact,{passive:true});
+  window.addEventListener(kind,finishPaneContact,{passive:true});
+}
 window.addEventListener('blur',()=>{paneContact=null;contacts.clear()});
 window.addEventListener('unhandledrejection',e=>post('error',{message:String(e.reason)}));
