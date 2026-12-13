@@ -379,7 +379,9 @@ private struct ContractRankingView: View {
     }
     private var dateRange: ClosedRange<Date> {
         let now = calendar.startOfDay(for: Date())
-        return (calendar.date(byAdding: .day, value: -365, to: now) ?? now)...(calendar.date(byAdding: .day, value: 1, to: now)?.addingTimeInterval(-1) ?? Date())
+        // TqSdk 3.10.6 documents ranking data from 2020-07-20.
+        let first = calendar.date(from: DateComponents(year: 2020, month: 7, day: 20))!
+        return first...(calendar.date(byAdding: .day, value: 1, to: now)?.addingTimeInterval(-1) ?? Date())
     }
     private var visibleResult: MarketDataService.RankingResult? {
         guard let result, result.kind == kind,

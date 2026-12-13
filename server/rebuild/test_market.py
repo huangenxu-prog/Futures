@@ -1458,3 +1458,25 @@ def test_authoritative_gateway_accepts_more_than_legacy_client_batch_limits(tmp_
         assert {(s, p) for s in symbols for p in WARM_PERIODS} <= app.state.snapshots.keys
         assert client.get("/v1/cache/warm", params=warm).json()["accepted"] == 0
         assert len(app.state.snapshots.keys) == 1 + len(symbols)*len(WARM_PERIODS)
+
+def test_ranking_uses_official_date_range_not_one_year_limit(tmp_path, monkeypatch):
+    from datetime import date
+    from ranking import RankingService
+    calls=[]
+    async def get(self,symbol,kind,selected):
+        calls.append((symbol,kind,selected))
+        return {"symbol":symbol,"kind":kind,"date":None,"rows":[]}
+    monkeypatch.setattr(RankingService,"get",get)
+    app=create_app(Config((KEY,),ACCESS,Path("unused"),tmp_path/"unused"),start_feed=False)
+    with TestClient(app) as client:
+        client.portal.call(app.state.catalog.replace,{}, {KEY[0]:{"month":"2701"}})
+        for day in ("2020-07-20","2024-01-02"):
+            response=client.get("/v1/ranking",params={"symbol":KEY[0],"kind":"LONG","day":day},headers=HEADERS)
+            assert response.status_code==200
+            assert response.json()["rows"]==[]
+        assert calls==[(KEY[0],"LONG",date(2020,7,20)),(KEY[0],"LONG",date(2024,1,2))]
+        for day in ("2020-07-19","2099-01-01"):
+            response=client.get("/v1/ranking",params={"symbol":KEY[0],"kind":"LONG","day":day},headers=HEADERS)
+            assert response.status_code==400
+            assert response.json()["detail"]=="invalid_ranking_date"
+        assert len(calls)==2

@@ -32,7 +32,7 @@ from options import OptionBook, collect_chain, option_underlying
 from history import Archive
 from ranking import RankingService, FIELDS, parse_day, CHINA
 from option_greeks import OptionGreeksService
-from datetime import datetime, timedelta
+from datetime import date, datetime
 from serial_history import SerialHistory, current_live_bars, exact_future, MAX_DEPTH
 
 PERIODS = frozenset((60, 180, 300, 600, 900, 1800, 3600, 7200, 86400, 604800))
@@ -931,7 +931,8 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
         if kind not in FIELDS and kind != "SUMMARY":
             raise HTTPException(400, "invalid_ranking_kind")
         today = datetime.now(CHINA).date()
-        if selected is not None and not today - timedelta(days=366) <= selected <= today:
+        # Pinned TqSdk query_symbol_ranking documents coverage from 2020-07-20.
+        if selected is not None and not date(2020, 7, 20) <= selected <= today:
             raise HTTPException(400, "invalid_ranking_date")
         meta = catalog.contracts.get(canonical)
         if meta is None or not meta.get("month"):

@@ -169,8 +169,6 @@ struct LightMarketView: View {
     @State private var sortBy = "默认"
     @State private var homeMorePresented = false
     @State private var homeScopePresented = false
-    @State private var lastWarmedCodes = ""
-    @State private var lastWarmRequest = Date.distantPast
     private let categories = ["全部", "上期所", "大商所", "郑商所", "广期所", "能源中心", "中金所"]
 
     private func exchangeCode(for category: String) -> String? {
@@ -208,22 +206,6 @@ struct LightMarketView: View {
         let visible = Set(ordered).intersection(visibleQuoteIDs)
         let first = ordered.firstIndex(where: { visible.contains($0) }) ?? 0
         return Array(Set(ordered.dropFirst(first).prefix(24)).union(visible)).sorted()
-    }
-
-    @MainActor
-    private func warmFavoritesIfNeeded() async {
-        let codes = favorites.ids.compactMap { quote(for: $0)?.code }
-        guard !codes.isEmpty else { return }
-        let signature = Array(Set(codes)).sorted().joined(separator: "|")
-        let now = Date()
-        guard signature != lastWarmedCodes ||
-              now.timeIntervalSince(lastWarmRequest) >= 900 else { return }
-        // Best effort; retry failed requests without marking them successful.
-        do {
-            try await MarketDataService.warmFavoriteHistory(codes)
-            lastWarmedCodes = signature
-            lastWarmRequest = now
-        } catch { }
     }
 
     private func changePercentage(_ item: FuturesInstrument) -> Double? {
@@ -557,10 +539,9 @@ struct LightMarketView: View {
 
     @MainActor private func runWarmTask() async {
         guard homeVisible, marketScenePhase == .active, !favoriteWarmKey.isEmpty else { return }
-        while !Task.isCancelled {
-            await warmFavoritesIfNeeded()
-            do { try await Task.sleep(for: .seconds(900)) } catch { return }
-        }
+        // The gateway owns persistent SDK subscriptions and deduplication.
+        // Submit on the existing lifecycle/key change, not a periodic timer.
+        try? await MarketDataService.warmFavoriteHistory(favorites.ids.compactMap { quote(for: $0)?.code })
     }
 
     var body: some View {
