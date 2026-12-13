@@ -7,6 +7,8 @@ struct TradingChartPilotApp: App {
         WindowGroup {
             if ProcessInfo.processInfo.arguments.contains("-tradingchart-pine") {
                 TradingChartPineFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("-tradingchart-feed") {
+                TradingChartFeedFixture()
             } else {
                 TradingChartFixture()
             }
