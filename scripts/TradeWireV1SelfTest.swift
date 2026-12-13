@@ -81,6 +81,9 @@ import Foundation
         fundingTicket["funding_text"] = "约多4252.00/空4250.00"
         let legacy = try decode(["ticket":fundingTicket]).ticket
         precondition(legacy?.futures_funding == nil)
+        fundingTicket.removeValue(forKey: "funding_text")
+        let withoutLegacyText = try decode(["ticket":fundingTicket]).ticket
+        precondition(withoutLegacyText?.buy_capacity_text == "—" && withoutLegacyText?.futures_funding == nil)
         fundingTicket["futures_funding"] = ["margin":"2126.00","capacity":"约2","total":"4252.00"]
         let preview = try decode(["ticket":fundingTicket]).ticket?.futures_funding
         precondition(preview?.margin == "2126.00" && preview?.capacity == "约2" && preview?.total == "4252.00")

@@ -118,7 +118,7 @@ struct CloudTicket: Decodable {
     let buy, sell, close_long, close_short: Action
     let close_sides: [String]
     let preferred_close_side: String?
-    let buy_capacity_text, sell_capacity_text, funding_text: String
+    let buy_capacity_text, sell_capacity_text: String
     let quote_warning: String?
     let notices: [String]
     let limit_notices: [String]

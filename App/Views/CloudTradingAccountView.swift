@@ -1336,7 +1336,6 @@ struct TradingCenterView: View {
                 .foregroundStyle(MarketPalette.ink).monospacedDigit()
         }.lineLimit(1).minimumScaleFactor(0.65)
     }
-    private var openingFundingText: String { currentTicket?.funding_text ?? "--" }
     private func quoteColor(_ value: Double?) -> Color {
         guard let value, value.isFinite else { return MarketPalette.muted }
         guard let reference = quoteReference,
