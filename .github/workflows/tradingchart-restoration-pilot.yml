@@ -22,7 +22,7 @@ jobs:
         run: |
           mkdir -p Experiments/TradingChartIntegration/Shared
           dest=Experiments/TradingChartIntegration
-          for file in DirectChartFeed MarketBar PinePlotFrame PineFormulaRuntime PineChartSnapshot FormulaEngine MarketPricePrecision; do
+          for file in DirectChartFeed MarketBar PinePlotFrame PineFormulaRuntime PineChartSnapshot FormulaEngine MarketPricePrecision ChartDisplaySettings MovingAverageConfiguration IndicatorAppearance ThemeAppearancePreferences VelaStudy; do
             cp "App/Models/$file.swift" "$dest/Shared/"
           done
           bash scripts/prepare-pinets.sh "$dest/PineResources"

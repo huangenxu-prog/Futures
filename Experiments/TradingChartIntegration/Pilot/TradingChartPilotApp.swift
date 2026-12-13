@@ -84,7 +84,10 @@ struct TradingChartFixture: View {
                 .frame(maxHeight: .infinity)
             Text(verbatim: "count=\(model.series.count)").accessibilityIdentifier("tc.count")
             Text(verbatim: report).font(.caption2).accessibilityIdentifier("tc.report")
-            Button("Resize") { narrow.toggle() }.accessibilityIdentifier("tc.resize")
+            HStack {
+                Button("Resize") { narrow.toggle() }.accessibilityIdentifier("tc.resize")
+                Button("Studies") { inspectStudies() }.accessibilityIdentifier("tc.studies")
+            }
             HStack {
                 Button("Zoom") { model.zoom(by: 0.4, anchor: .liveEdge) }.accessibilityIdentifier("tc.zoom")
                 Button("Older") {
@@ -111,6 +114,44 @@ struct TradingChartFixture: View {
         }
         .onDisappear { feed.detach(owner: owner) }
     }
+
+    private func inspectStudies() {
+        // Explicit fixture; never load/save the user's preferences.
+        var settings = ChartDisplaySettings()
+        settings.toolbarKinds = [.boll, .macd, .rsi, .volume, .roc]
+        settings.enabled = settings.toolbarKinds
+        settings.macdFast = 8
+        settings.macdSlow = 21
+        settings.macdSignal = 5
+        settings.rsi = 9
+        settings.bollPeriod = 17
+        settings.bollMultiplier = 2.5
+        settings.toolbarAverages = [.ema, .hma]
+        settings.activeAverages = settings.toolbarAverages
+        settings.additionalAverages = [
+            AdditionalMovingAverage(type: .ema, period: 13),
+            AdditionalMovingAverage(type: .hma, period: 15)
+        ]
+        let custom = FormulaDefinition(name: "Fixture", source: "//@version=6", enabled: true, pine: true)
+        settings.formulas = [custom]
+        settings.toolbarFormulas = [custom.id]
+        let original = settings
+        let selection = TradingChartNativeStudies(settings: settings, mode: "dark")
+        model.indicators = selection.indicators
+        let ema = selection.indicators.compactMap { $0 as? EMA }.first
+        let macd = selection.indicators.compactMap { $0 as? MACD }.first
+        let rsi = selection.indicators.compactMap { $0 as? RSI }.first
+        let boll = selection.indicators.compactMap { $0 as? BollingerBands }.first
+        let exact = ema?.period == 13 && macd?.fast == 8 && macd?.slow == 21 &&
+            macd?.signal == 5 && rsi?.period == 9 && boll?.period == 17 && boll?.multiplier == 2.5
+        let calculated = selection.indicators.allSatisfy { indicator in
+            model.output(for: indicator.id)?.isEmpty == false
+        }
+        let preserved = settings == original && selection.formulas == [custom]
+        let filtered = selection.unsupported.contains("ROC") && selection.unsupported.contains("HMA")
+        report = "studies=\(selection.indicators.count) exact=\(exact) calculated=\(calculated) preserved=\(preserved) filtered=\(filtered)"
+    }
+
     private func inspect() {
         let all = model.series.candles ?? []
         let slots = zip(all, all.dropFirst()).allSatisfy { pair in

@@ -35,5 +35,8 @@ final class TradingChartPilotTests: XCTestCase {
         check("prepended")
         app.buttons["tc.latest"].tap()
         check("latest")
+        app.buttons["tc.studies"].tap()
+        let studies = app.staticTexts["tc.report"].label
+        XCTAssertTrue(studies.contains("studies=5 exact=true calculated=true preserved=true filtered=true"), studies)
     }
 }
