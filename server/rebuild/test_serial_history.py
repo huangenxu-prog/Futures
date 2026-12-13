@@ -434,3 +434,34 @@ def test_history_uses_actual_live_boundary_then_expands_if_needed(tmp_path, monk
         end = get(client, 300, times[-full_depth], count=300, depth=depth)
         assert end.json()["bars"] == []
         assert end.json()["history_status"] == "rolling_window_limit"
+
+
+@pytest.mark.parametrize("observed_end,requested,expected_status", [
+    (False, 5000, None),
+    (False, 1500, "rolling_window_limit"),
+    (True, 5000, "source_window_start"),
+])
+def test_verified_window_only_decodes_rows_used_in_response(tmp_path,monkeypatch,observed_end,requested,expected_status):
+    import serial_history
+    cache=VerifiedWindows(tmp_path/"window.db")
+    cache.initialize()
+    key=IDENTITY,900
+    bars=[dict(time=i) for i in range(1,1501)]
+    cache.save(key,bars,1500,observed_end)
+    original=json.loads
+    decoded=[]
+    def decode(body):
+        row=original(body)
+        decoded.append(row)
+        return row
+    monkeypatch.setattr(serial_history.json,"loads",decode)
+    # The first 299 completed candles cannot fill the requested 300 rows.
+    result=cache.read(key,300,300,requested)
+    if expected_status is None:
+        assert result is None and decoded==[]
+    else:
+        assert result==(bars[:299],expected_status)
+        assert decoded==bars[:299]
+    decoded.clear()
+    assert cache.read(key,301,300,requested)==(bars[:300],"page")
+    assert decoded==bars[:300]

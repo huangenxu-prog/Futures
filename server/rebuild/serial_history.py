@@ -168,16 +168,20 @@ class VerifiedWindows:
                 return None
             rows = conn.execute("SELECT body FROM serial_bars WHERE identity=? AND period=? "
                 "AND ts<? ORDER BY ts DESC LIMIT ?",(*key,before,count)).fetchall()
-            bars = [json.loads(row[0]) for row in reversed(rows)]
-            if len(bars)==count:
-                return bars,"page"
-            if observed_end:
-                return bars,"source_window_start"
-            if depth < requested:
+            # Decide from SQLite row count and verified window metadata before
+            # decoding JSON. An incomplete shallow cache will be replaced by
+            # a deeper SDK load; decoding its discarded rows is unnecessary.
+            if len(rows)==count:
+                status = "page"
+            elif observed_end:
+                status = "source_window_start"
+            elif depth < requested:
                 return None
-            # We have the requested rolling SDK depth; its earlier edge is
-            # bounded, not a claim that no earlier exchange data exists.
-            return bars,"rolling_window_limit"
+            else:
+                # The requested rolling SDK depth is bounded, not a claim
+                # that no earlier exchange data exists.
+                status = "rolling_window_limit"
+            return [json.loads(row[0]) for row in reversed(rows)],status
 
 class SerialHistory:
     def __init__(self, credentials, archive_path, convert):
