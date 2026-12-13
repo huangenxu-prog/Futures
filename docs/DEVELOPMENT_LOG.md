@@ -1040,3 +1040,20 @@ App 版本号 / 内部构建号：
 - 用户要求重新研究小Q并对比。期汇源码基准/回滚点 `42b9ba2de466b5a50cf567b9a7649699b9144164`；原官方仓库404，三个保留副本一致为2019-06-25 1.19.9 `f43809c8779d39ad92a458cc90713f5d55f44b2b`，README确认为快期小Q，GPL-3.0。详见 [专项证据报告](XIAOQ_REFERENCE_AUDIT_2026-12-13.md)。
 - 已从实际源码确认24行订阅窗口与初始200根，历史按左缘+100；滚动停止才订阅、重复列表去重、增量更新与可见页通知生命周期。期汇后期倍增、1200/5000与SDK10000不同来源；900待查，16/48不恢复。过去实际引用的具体SHA仍不能断言。
 - 仅研究文档，无业务源码修改、未构建IPA、未部署、未真实交易；不触发主动验收，不更改规则。交互问题继续暂缓；现有记录及门槛保留。
+
+## 90. 2026-12-13 用户取消无依据的限定：预热定时与龙虎榜一年限制
+
+- 用户明确：“没有依据的限定，取消！” 延续暂缓 A01–A06 交互修复的决定。唯一分支 `rebuild/ipad-adaptive`；回滚点 `44b62dd1400e08c1d1557d2ccad8d656e3cc025d`；业务源码 `0190b22d43a4b23eef4d4f8f8046ecc4912057a4`，提交北京时间 2026-12-13 14:10:42.000 UTC+8。
+- LightMarketView.swift 删除自选预热900秒冷却、循环睡眠及两份客户端时间/签名状态。复用已有 .task(id: warmTaskID) 的首页可见、前台及自选合约身份变化触发；服务端 register 依据 store.keys 去重，SDK collect 的 wanted 跨SDK重连保留，不因重复HTTP请求新开订阅。一次预热失败或服务器整个进程重启且首页始终不变时，不再靠900秒定时自动补预热；下一次已有生命周期/身份事件重新提交，直接图表请求仍按需注册。预热非数据获取的正确性前提，实际加载时延仍待验证。没有增加新轮询或备用机制。
+- market.py / TermStructureView.swift 删除滚动366/365天龙虎榜历史限制，改为锁定 [TqSdk 3.10.6 官方接口文档](https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/api.py#L2756-L2848) 的2020-07-20数据起始日期至中国当前日期。保留真实合约身份、官方返回的准确日期、空数据不伪造、未来日期拒绝。新旧客户端服务器要配套才能完整解除限制。不承诺任意合约或免费账户能查询所有历史日。新增真实ASGI路由测试（SDK loader替身），验证超过一年请求、官方起始日被接收，以及超出官方日期范围/未来日期拒绝。
+- 24行、首屏200已由小Q 1.19.9原始保留副本证实，保留。1200常驻为12-06历史审计已记录的资源设计，5000为既有历史加载目标，10000为SDK原生最大滚动长度；后两者是深度策略而非任意业务拒绝上限。当前Vela固定请求10000可能过度加载，但缩短后可能无法到达旧边界或误触历史结束，尚未取得等价方案，暂不盲改。辅助待处理4/2上限仍需要处理：存在共享锁与shield后续执行，直接删队列上限会导致已超时请求继续堆积；需核查取消生命周期及既有证据再移除无依据的数量拒绝。缓存期限、其他无依据固定参数继续审计。16/48/512已删除不恢复。
+- 更新两项客户端授权记录与实际blob，完整App/Vendor 56 文件哈希匹配；不改架构检查器、工作流、手势或视觉布局。前轮交易精简实际CI：Gateway Streaming Tests 49074258847 completed/success；Architecture boundaries 49074258867 completed/success；Galaxy live trade contract 49074258844 completed/success。
+- 本轮未构建IPA、未部署、未真实交易；不宣称所有无依据限制均已清除，未测真机性能；完整客户端交互验收仍按原门槛暂缓。
+
+### 实际 CI
+
+- Four layout modes acceptance [49075320374](https://github.com/huangenxu-prog/Futures/actions/runs/49075320374) in_progress
+- Trade client compile-only [49075320440](https://github.com/huangenxu-prog/Futures/actions/runs/49075320440) in_progress
+- Detail pager UI regression [49075320432](https://github.com/huangenxu-prog/Futures/actions/runs/49075320432) pending
+- Gateway Streaming Tests [49075320414](https://github.com/huangenxu-prog/Futures/actions/runs/49075320414) in_progress
+- Architecture boundaries [49075320391](https://github.com/huangenxu-prog/Futures/actions/runs/49075320391) completed / success
