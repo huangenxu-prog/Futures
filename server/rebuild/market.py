@@ -29,7 +29,6 @@ from quotes import finite
 from catalog import Catalog, refresh_catalog, watch_exact
 from options import OptionBook, collect_chain, option_underlying
 from history import Archive
-from cold_history import ColdHistory
 from ranking import RankingService, FIELDS, parse_day, CHINA
 from option_greeks import OptionGreeksService
 from datetime import datetime, timedelta
@@ -65,7 +64,6 @@ class Config:
     archive: Path
     capacity: int | None = None
     pilot_archive: Path | None = None
-    history_auth: Path | None = None
     warm_limit: int | None = None
     warm_all_main: bool = False
     serial_history: bool = False
@@ -717,7 +715,6 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
         warm_ceiling = min(max(0, config.capacity - 2), warm_ceiling if warm_ceiling is not None else config.capacity)
     archive = Archive(config.archive,config.pilot_archive)
     archive_writer = ArchiveWriter(archive)
-    cold = ColdHistory(config.history_auth, archive, convert) if config.history_auth else None
     if config.serial_history and config.pilot_archive is None:
         raise ValueError("serial history requires separate pilot archive")
     serial_history = (SerialHistory(config.auth, Path(str(config.pilot_archive)+".serial-v1.sqlite3"), convert)
@@ -768,8 +765,6 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
                 warmer.cancel()
                 await asyncio.gather(warmer, return_exceptions=True)
             stop.set()
-            if cold:
-                await cold.close()
             if serial_history:
                 await serial_history.close()
             if thread:
@@ -1202,25 +1197,12 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
             if current is None or current.get("month") != delivery:
                 raise HTTPException(503, "history_identity_unverified")
             return dict(payload(symbol,period,bars), history_status=status)
-        # Legacy and optional professional history paths remain unchanged
-        # for continuous series, options, and feature-off deployments.
-        # Never combine SDK rows with an archived page.
+        # Continuous series, options and isolated archive fixtures read only
+        # existing genuine history. Never combine SDK rows with an archived page.
         try:
             bars = await asyncio.to_thread(archive.read, key, count, before)
         except sqlite3.Error:
             raise HTTPException(503, "archive_unavailable")
-        if len(bars) < count and cold is not None:
-            code = key[0]
-            root = option_underlying(code)
-            verified = (code in catalog.contracts or
-                        (code.startswith("KQ.m@") and code[5:] in catalog.products) or
-                        (root and any(row["code"] == code for row in options.rows.get(root, ()))))
-            if not verified or before > time.time() + 1:
-                raise HTTPException(503, "history_boundary_unverified")
-            try:
-                bars = await cold.page(key, before, count, depth)
-            except Exception:
-                raise HTTPException(503, "official_history_unavailable")
         # Partial pages from an existing source are not proof of exhausted
         # exchange history. Return actual rows with an explicit status.
         if not bars:

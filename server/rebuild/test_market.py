@@ -1276,7 +1276,7 @@ def test_production_capacity_config_and_interactive_reserve(tmp_path, monkeypatc
         monkeypatch.setenv(key,value)
     cfg = Config.from_env()
     assert cfg.capacity is None and cfg.warm_limit is None
-    assert cfg.history_auth is None and cfg.serial_history is True
+    assert not hasattr(cfg, "history_auth") and cfg.serial_history is True
     assert cfg.auth == tmp_path/"auth"
     monkeypatch.setenv("QIHUI_MARKET_MAX_LIVE_SERIES","1")
     assert Config.from_env().capacity is None

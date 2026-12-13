@@ -290,52 +290,14 @@ def test_concurrent_same_depth_boundary_miss_is_loaded_once(tmp_path):
     asyncio.run(exercise())
 
 
-def test_cold_history_replaces_failed_sdk_session(tmp_path,monkeypatch):
-    from cold_history import ColdHistory
-    from types import SimpleNamespace
-    auth=tmp_path/"auth.json"
-    auth.write_text(json.dumps(dict(username="fixture",password="fixture")))
-    calls=[]
-    class SDK:
-        def __init__(self,**kwargs):
-            calls.append("open")
-            self.first=calls.count("open")==1
-        def get_kline_data_series(self,*args):
-            if self.first:
-                raise ConnectionError("fixture")
-            return [dict(time=90),dict(time=100)]
-        def close(self):
-            calls.append("close")
-    monkeypatch.setattr(tqsdk,"TqApi",SDK)
-    monkeypatch.setattr(tqsdk,"TqAuth",lambda *args:None)
-    archive=SimpleNamespace(read=lambda *args:[],save=lambda *args:None)
-    async def exercise():
-        history=ColdHistory(auth,archive,lambda x:x)
-        try:
-            with pytest.raises(ConnectionError):
-                await history.page((SYMBOL,300),100,1,5000)
-            assert await history.page((SYMBOL,300),100,1,5000)==[dict(time=90)]
-            assert calls==["open","close","open"]
-        finally:
-            await history.close()
-        assert calls==["open","close","open","close"]
-    asyncio.run(exercise())
-
-
-@pytest.mark.parametrize("kind",["serial","cold"])
-def test_cancel_queued_history_only_after_last_reader(tmp_path,kind):
+def test_cancel_queued_history_only_after_last_reader(tmp_path):
     import threading
     from concurrent.futures import ThreadPoolExecutor
     from serial_history import SerialHistory
-    from cold_history import ColdHistory
     async def exercise():
-        if kind=="serial":
-            history=SerialHistory(tmp_path/"unused",tmp_path/"windows",lambda x:x)
-            history.cache.initialize()
-            args=(SYMBOL,300,MONTH,2,1,5000)
-        else:
-            history=ColdHistory(tmp_path/"unused",None,lambda x:x)
-            args=((SYMBOL,300),2,1,5000)
+        history=SerialHistory(tmp_path/"unused",tmp_path/"windows",lambda x:x)
+        history.cache.initialize()
+        args=(SYMBOL,300,MONTH,2,1,5000)
         history.pool.shutdown()
         history.pool=ThreadPoolExecutor(max_workers=1)
         release=threading.Event()
@@ -369,3 +331,55 @@ def test_cancel_queued_history_only_after_last_reader(tmp_path,kind):
             await history.close()
         assert not calls
     asyncio.run(exercise())
+
+
+def test_free_history_http_disconnect_cancels_page_waiter(tmp_path,monkeypatch):
+    import httpx
+    from serial_history import SerialHistory
+    async def exercise():
+        entered=asyncio.Event()
+        cancelled=asyncio.Event()
+        async def page(*args):
+            entered.set()
+            try:
+                await asyncio.Future()
+            finally:
+                cancelled.set()
+        monkeypatch.setattr(SerialHistory,"page",page)
+        cfg=config(tmp_path,[900])
+        app=create_app(cfg,start_feed=False)
+        app.state.catalog.replace({}, {SYMBOL:{"month":MONTH}})
+        async def wrapped(scope,receive,send):
+            first=True
+            async def disconnect_after_page():
+                nonlocal first
+                if first:
+                    first=False
+                    return await receive()
+                await entered.wait()
+                return {"type":"http.disconnect"}
+            await app(scope,disconnect_after_page,send)
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=wrapped),
+                                         base_url="http://test",headers=HEADERS) as c:
+                r=await asyncio.wait_for(c.get("/v1/history",params=dict(
+                    symbol=SYMBOL,period=900,before=110,count=5)),2)
+                assert r.status_code==499 and r.json()["detail"]=="client_disconnected"
+                assert cancelled.is_set()
+    asyncio.run(exercise())
+
+
+def test_free_history_retries_failed_query_on_next_explicit_request(tmp_path,monkeypatch):
+    serial,times=tape(900,1200)
+    cfg=config(tmp_path,[900])
+    failed=mock_sdk(monkeypatch,{900:serial},fail=True)
+    app=create_app(cfg,start_feed=False)
+    with TestClient(app) as client:
+        setup_client(app,client,{900:serial})
+        # No complete live predecessor at the first row; use official rolling history.
+        assert get(client,900,times[10],count=20).status_code==503
+        assert failed.count(("open",))==failed.count(("close",))==1
+        recovered=mock_sdk(monkeypatch,{900:serial})
+        r=get(client,900,times[10],count=20)
+        assert r.status_code==200 and [b["time"] for b in r.json()["bars"]]==times[:10]
+        assert recovered.count(("open",))==recovered.count(("close",))==1
