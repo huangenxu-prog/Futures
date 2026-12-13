@@ -38,7 +38,7 @@ public struct TradingChartView: View {
         return model.indicators.compactMap { indicator in
             guard indicator.placement == .pane,
                   let output = input.outputs[indicator.id],
-                  !output.isEmpty
+                  !output.isEmpty || (indicator as? any TradingChartCustomVisualIndicator)?.hasCustomVisuals == true
             else { return nil }
             return PaneItem(indicator: indicator, output: output, state: model.paneState(for: indicator.id))
         }

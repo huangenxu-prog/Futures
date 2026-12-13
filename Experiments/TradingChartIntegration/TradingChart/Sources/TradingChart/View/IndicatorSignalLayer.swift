@@ -9,6 +9,7 @@ struct IndicatorSignalLayer: View {
     let visible: ClosedRange<Date>
     let domain: ClosedRange<Double>
     let candleWidth: CGFloat
+    var customVisuals: [any TradingChartCustomVisualIndicator] = []
     @Environment(\.tradingChartTheme) private var theme
 
     var body: some View {
@@ -18,6 +19,10 @@ struct IndicatorSignalLayer: View {
             let mapping = YMapping(domain:domain,height:size.height)
             func x(_ time: Date) -> CGFloat {
                 CGFloat(time.timeIntervalSince(visible.lowerBound)/span)*size.width
+            }
+            for custom in customVisuals where custom.hasCustomVisuals {
+                custom.drawCustomVisuals(in: context, size: size, visible: visible,
+                    foreground: false, x: x, y: { mapping.y(of: $0) }, palette: theme.indicatorPalette)
             }
             for output in outputs {
                 for series in output.segmentSeries {
@@ -59,6 +64,10 @@ struct IndicatorSignalLayer: View {
                     let text = Text(signal.text).font(.system(size:CGFloat(signal.fontSize),weight:.semibold)).foregroundColor(color)
                     context.draw(text,at:CGPoint(x:px,y:py),anchor:.center)
                 }
+            }
+            for custom in customVisuals where custom.hasCustomVisuals {
+                custom.drawCustomVisuals(in: context, size: size, visible: visible,
+                    foreground: true, x: x, y: { mapping.y(of: $0) }, palette: theme.indicatorPalette)
             }
         }
         .clipped()

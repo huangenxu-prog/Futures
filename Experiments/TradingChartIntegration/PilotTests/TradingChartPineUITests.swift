@@ -30,8 +30,9 @@ final class TradingChartPineUITests: XCTestCase {
         let brt = evaluate("tc.pine.brt")
         XCTAssertFalse(brt.contains("colors=0 ") || brt.contains("colors=1 "), brt)
         XCTAssertFalse(brt.contains("signals=0 "), brt)
-        XCTAssertTrue(brt.contains("fill / gradient rendering"), brt)
-        XCTAssertTrue(brt.contains("plotcandle / barcolor rendering"), brt)
-        XCTAssertTrue(brt.contains("table rendering"), brt)
+        XCTAssertTrue(brt.contains("tables=1 gradients=2 candles=1200 "), brt)
+        XCTAssertFalse(brt.contains("labels=0 "), brt)
+        XCTAssertFalse(brt.contains("markers=0 "), brt)
+        XCTAssertTrue(brt.hasSuffix("pending="), brt)
     }
 }

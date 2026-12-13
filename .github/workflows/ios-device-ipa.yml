@@ -60,7 +60,7 @@ jobs:
           # Any completed unsuccessful result closes the gate immediately.
           while :; do
             waiting=0
-            for workflow in architecture-boundaries.yml candlekit-integration-pilot.yml candlekit-detail-ui.yml detail-pager-ui.yml; do
+            for workflow in architecture-boundaries.yml tradingchart-restoration-pilot.yml tradingchart-detail-ui.yml detail-pager-ui.yml trade-client-compile.yml; do
               run="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" \
                 -f head_sha="$source" -f branch=rebuild/native-chart-dual -f per_page=100 \
                 --jq '.workflow_runs | max_by(.id) | [.id, .head_sha, .head_branch, .status, .conclusion] | @tsv')"
@@ -207,7 +207,7 @@ jobs:
         env:
           ACCEPTED_SOURCE: ${{ needs.accept-final-dual-chart.outputs.source }}
         run: |
-          printf 'status=final-acceptance\nsource=%s\ndefault-engine=Vela\n' "$ACCEPTED_SOURCE" > "$RUNNER_TEMP/acceptance-source.txt"
+          printf 'status=final-acceptance\nsource=%s\ndefault-engine=Vela\nsecond-engine=TradingChart\n' "$ACCEPTED_SOURCE" > "$RUNNER_TEMP/acceptance-source.txt"
 
       - name: Verify frozen client source baseline
         run: |

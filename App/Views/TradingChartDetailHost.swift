@@ -146,7 +146,7 @@ struct TradingChartDetailHost: View {
             if ProcessInfo.processInfo.arguments.contains("-tradingchart-formula-probe") {
                 Text(verbatim:"pine=\(model.indicators.filter { $0 is TradingChartPineOutput }.count)")
                     .font(.system(size:8)).accessibilityIdentifier("tradingchart.detail.pine")
-                Text(verbatim:frames.values.flatMap(\.unsupported).sorted().joined(separator:","))
+                Text(verbatim:frames.values.map { $0.visualCounts + " pending=" + $0.unsupported.joined(separator:",") }.sorted().joined(separator:";"))
                     .font(.system(size:8)).lineLimit(1).accessibilityIdentifier("tradingchart.detail.visual")
             }
             #endif

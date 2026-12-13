@@ -22,6 +22,7 @@ targets:
       - path: Experiments/TradingChartIntegration/Pilot/TradingSessionAxis.swift
       - path: Experiments/TradingChartIntegration/Pilot/NativePineVisualProjection.swift
       - path: Experiments/TradingChartIntegration/Pilot/TradingChartPineOutput.swift
+      - path: Experiments/TradingChartIntegration/Pilot/TradingChartPineExtraRenderer.swift
       - path: Experiments/TradingChartIntegration/Pilot/TradingChartNativeStudies.swift
       - path: Experiments/TradingChartIntegration/Pilot/TradingChartFeedBinding.swift
     dependencies:

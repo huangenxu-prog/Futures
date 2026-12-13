@@ -1,10 +1,11 @@
 import Foundation
+import SwiftUI
 import TradingChart
 
 /// Output-only adapter. The Pine VM always sees original exchange timestamps;
 /// only the already computed coordinates are translated to chart slots.
 /// Unsupported visuals stay in the original frame and are reported, not faked.
-struct TradingChartPineOutput: ChartIndicator {
+struct TradingChartPineOutput: TradingChartCustomVisualIndicator {
     let id: String
     let displayName: String
     let placement: IndicatorPlacement
@@ -13,6 +14,10 @@ struct TradingChartPineOutput: ChartIndicator {
     let unsupported: [String]
     let missingTimes: [Int64]
     private let mappedTimes: [Int64: Date]
+    private let dates: [Date]
+    private let projection: NativePineVisualProjection
+    private let paints: [Date: TradingChartCandlePaint]
+    var hasCustomVisuals: Bool { !projection.gradients.isEmpty || !projection.labels.isEmpty || !projection.markers.isEmpty || !projection.tables.isEmpty || !projection.glyphs.isEmpty || !projection.circles.isEmpty }
 
     init(formula: FormulaDefinition, frame: PinePlotFrame, rows: [MarketBar],
          axis: TradingSessionAxis, revision: UUID = UUID()) {
@@ -24,6 +29,8 @@ struct TradingChartPineOutput: ChartIndicator {
         let projected = NativePineVisualProjection(frame: frame,
             timestampsMS: rows.map { $0.time * 1000 },
             candleValues: rows.map { [$0.open, $0.high, $0.low, $0.close] })
+        projection = projected
+        dates = rows.compactMap { axis.chartTime(for: $0.time) }
         var unsupported = Set(projected.unsupported)
         var missing = Set(projected.unmatchedTimestamps)
         func time(_ index: Int) -> Date? {
@@ -92,26 +99,57 @@ struct TradingChartPineOutput: ChartIndicator {
         for (i, level) in projected.levels.enumerated() {
             result.levels.append(.init(id: "level.\(i)", value: level.value, color: color(level.color)))
         }
-        // Native signals can place text at the correct price. They do not
-        // reproduce TradingView label backgrounds, pointer shapes or exact sizes.
+        // Transparent native scale anchors: the existing native valueRange
+        // still controls price scaling; the exact visuals use supplied geometry.
+        let transparent = ChartColor(red:0,green:0,blue:0,opacity:0)
         for label in projected.labels {
             guard let date = time(label.index) else { continue }
-            result.signals.append(.init(time: date, value: label.value, text: label.text,
-                color: color(label.textColor ?? label.color)))
-            unsupported.insert("label exact visual styling")
+            result.signals.append(.init(time:date,value:label.value,text:label.text,color:transparent))
         }
         for marker in projected.markers {
             guard let date = time(marker.index) else { continue }
-            let glyph = (marker.shape ?? "").contains("xcross") ? "×" : "+"
-            result.signals.append(.init(time: date, value: marker.value, text: glyph, color: color(marker.color)))
-            unsupported.insert("marker exact visual styling")
+            result.signals.append(.init(time:date,value:marker.value,text:"",color:transparent))
+        }
+        for circle in projected.circles {
+            for point in circle.points {
+                guard let date = time(point.index) else { continue }
+                result.signals.append(.init(time:date,value:point.value,text:"",color:transparent))
+            }
         }
         result.signals.sort { $0.time < $1.time }
-        if projected.gradients.contains(where: { !$0.strips.isEmpty }) { unsupported.insert("fill / gradient rendering") }
-        if !projected.paintedCandles.isEmpty { unsupported.insert("plotcandle / barcolor rendering") }
-        if !projected.tables.isEmpty { unsupported.insert("table rendering") }
-        if !projected.glyphs.isEmpty { unsupported.insert("pane-relative glyphs") }
-        if projected.circles.contains(where: { !$0.points.isEmpty }) { unsupported.insert("circle plots") }
+        for gradient in projected.gradients where !gradient.strips.isEmpty {
+            var top: [Date:Double] = [:], bottom: [Date:Double] = [:]
+            for strip in gradient.strips {
+                for sample in [strip.first,strip.last] {
+                    guard let date = time(sample.index) else { continue }
+                    top[date] = max(sample.top,sample.bottom)
+                    bottom[date] = min(sample.top,sample.bottom)
+                    _ = color(sample.topColor); _ = color(sample.bottomColor)
+                }
+            }
+            result.bands.append(.init(id:gradient.id,
+                upper:top.map { .init(time:$0.key,value:$0.value) }.sorted { $0.time < $1.time },
+                lower:bottom.map { .init(time:$0.key,value:$0.value) }.sorted { $0.time < $1.time },
+                fill:transparent,fillOpacity:0))
+        }
+        // Recolor original candles using native Swift Charts marks, not
+        // a second candle layer. Refuse synthetic OHLC plotcandle variants.
+        var paintMap: [Date:TradingChartCandlePaint] = [:]
+        for painted in projected.paintedCandles {
+            guard placement == .overlay, rows.indices.contains(painted.index), let date = time(painted.index) else {
+                unsupported.insert("custom candle placement"); continue
+            }
+            let row = rows[painted.index]
+            guard row.open == painted.open, row.high == painted.high, row.low == painted.low, row.close == painted.close else {
+                unsupported.insert("synthetic plotcandle OHLC"); continue
+            }
+            let body = color(painted.bodyColor), wick = color(painted.wickColor), border = color(painted.borderColor)
+            if row.close <= row.open, let border, border != body {
+                unsupported.insert("separate solid candle border")
+            }
+            paintMap[date] = .init(body:body,wick:wick,border:border)
+        }
+        paints = paintMap
         self.unsupported = unsupported.sorted()
         self.missingTimes = missing.sorted()
         output = result
@@ -119,6 +157,20 @@ struct TradingChartPineOutput: ChartIndicator {
 
     func matches(axis: TradingSessionAxis) -> Bool {
         mappedTimes.allSatisfy { axis.chartTime(for: $0.key) == $0.value }
+    }
+
+    func candlePaint(for candle: Candle) -> TradingChartCandlePaint? {
+        paints[candle.time]
+    }
+    func drawCustomVisuals(in context: GraphicsContext, size: CGSize,
+        visible: ClosedRange<Date>, foreground: Bool,
+        x: (Date) -> CGFloat, y: (Double) -> CGFloat, palette: [Color]) {
+        guard dates.count == mappedTimes.count, missingTimes.isEmpty else { return }
+        TradingChartPineExtraRenderer(projection:projection,dates:dates,palette:palette)
+            .draw(context,size:size,visible:visible,foreground:foreground,dateX:x,y:y)
+    }
+    var visualCounts: String {
+        "tables=\(projection.tables.count) gradients=\(projection.gradients.filter { !$0.strips.isEmpty }.count) candles=\(paints.count) labels=\(projection.labels.count) markers=\(projection.markers.count)"
     }
 
     func calculate(_ input: IndicatorInput) -> IndicatorOutput {

@@ -5,6 +5,7 @@ on:
     paths:
       - 'Experiments/TradingChartIntegration/**'
       - '.github/workflows/tradingchart-restoration-pilot.yml'
+      - 'App/Models/**'
   workflow_dispatch:
 permissions:
   contents: read

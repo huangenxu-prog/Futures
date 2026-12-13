@@ -2,28 +2,28 @@ import Foundation
 
 /// Visual-only projection of an already-computed Pine frame onto candle indices.
 /// Retains the upstream payload; never infers a trend from price or recomputes signals.
-struct NativePineVisualProjection {
-    struct Point: Equatable {
+struct NativePineVisualProjection: Sendable {
+    struct Point: Equatable, Sendable {
         let index: Int
         let value: Double
         let color: String?
     }
-    struct Segment: Equatable {
+    struct Segment: Equatable, Sendable {
         let first: Point
         let last: Point
     }
-    struct GradientSample: Equatable {
+    struct GradientSample: Equatable, Sendable {
         let index: Int
         let top: Double
         let bottom: Double
         let topColor: String
         let bottomColor: String
     }
-    struct GradientStrip: Equatable {
+    struct GradientStrip: Equatable, Sendable {
         let first: GradientSample
         let last: GradientSample
     }
-    struct Series {
+    struct Series: Sendable {
         let id: String
         let title: String
         let segments: [Segment]
@@ -31,12 +31,12 @@ struct NativePineVisualProjection {
         let dash: [Double]
         let stepped: Bool
     }
-    struct GradientSeries {
+    struct GradientSeries: Sendable {
         let id: String
         let title: String
         let strips: [GradientStrip]
     }
-    struct AbsoluteMarker: Equatable {
+    struct AbsoluteMarker: Equatable, Sendable {
         let id: String
         let index: Int
         let value: Double
@@ -44,12 +44,12 @@ struct NativePineVisualProjection {
         let color: String?
     }
 
-    struct PaintedCandle: Equatable {
+    struct PaintedCandle: Equatable, Sendable {
         let index: Int
         let open, high, low, close: Double
         let bodyColor, wickColor, borderColor: String?
     }
-    struct Label: Equatable {
+    struct Label: Equatable, Sendable {
         let index: Int
         let value: Double
         let text: String
@@ -58,20 +58,20 @@ struct NativePineVisualProjection {
         let textColor: String?
         let size: String?
     }
-    struct Histogram {
+    struct Histogram: Sendable {
         let title: String
         let points: [Point]
         let baseline: Double
         let width: Double
     }
 
-    struct PositionedGlyph {
+    struct PositionedGlyph: Sendable {
         let index: Int
         let text: String
         let color: String?
         let location: String
     }
-    struct Level {
+    struct Level: Sendable {
         let value: Double
         let color: String?
     }

@@ -98,9 +98,10 @@ struct IndicatorPane: View {
                 .modifier(YTransform(model: model, state: state, plotHeight: plot.height))
                 .frame(width: plot.width, height: plot.height, alignment: .top)
                 .clipped()
-            if !output.sticks.isEmpty || !output.signals.isEmpty || !output.segmentSeries.isEmpty {
+            let custom = indicator as? any TradingChartCustomVisualIndicator
+            if !output.sticks.isEmpty || !output.signals.isEmpty || !output.segmentSeries.isEmpty || custom?.hasCustomVisuals == true {
                 IndicatorSignalLayer(outputs: [output], visible: model.visibleTimeRange,
-                                     domain: state.yTarget, candleWidth: layout.barWidth)
+                                     domain: state.yTarget, candleWidth: layout.barWidth, customVisuals: custom.map { [$0] } ?? [])
                     .frame(width: plot.width,height: plot.height)
             }
             ChartInputLayer(model: model)

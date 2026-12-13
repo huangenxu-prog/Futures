@@ -28,6 +28,7 @@ struct MainChartPane: View {
         var bodyHalfDuration: TimeInterval
         var overlayBands: [IndicatorBandItem]
         var overlayLines: [IndicatorLineItem]
+        var customVisuals: [any TradingChartCustomVisualIndicator]
         var series: ChartSeries
     }
 
@@ -76,6 +77,10 @@ struct MainChartPane: View {
             bodyHalfDuration: halfDuration.isFinite ? halfDuration : 0,
             overlayBands: overlays.flatMap { bandItems(of: $0.output, base: $0.base, range: renderRange) },
             overlayLines: overlays.flatMap { lineItems(of: $0.output, base: $0.base, range: renderRange) },
+            customVisuals: model.indicators.compactMap { indicator in
+                guard indicator.placement == .overlay, input.outputs[indicator.id] != nil else { return nil }
+                return indicator as? any TradingChartCustomVisualIndicator
+            },
             series: series
         )
     }
@@ -135,9 +140,9 @@ struct MainChartPane: View {
                 .frame(width: plot.width, height: plot.height, alignment: .top)
                 .clipped()
             let outputs = overlayOutputs(model.renderInput).map { $0.output }
-            if outputs.contains(where: { !$0.sticks.isEmpty || !$0.signals.isEmpty || !$0.segmentSeries.isEmpty }) {
+            if outputs.contains(where: { !$0.sticks.isEmpty || !$0.signals.isEmpty || !$0.segmentSeries.isEmpty }) || layout.customVisuals.contains(where: \.hasCustomVisuals) {
                 IndicatorSignalLayer(outputs: outputs, visible: model.visibleTimeRange,
-                                     domain: model.mainYTarget, candleWidth: layout.bodyWidth)
+                                     domain: model.mainYTarget, candleWidth: layout.bodyWidth, customVisuals: layout.customVisuals)
                     .frame(width: plot.width,height: plot.height)
             }
             ChartInputLayer(model: model, takesDrawingTouches: true)
@@ -252,6 +257,10 @@ struct MainChartPane: View {
         let up = theme.candleBullish ?? theme.bullish
         let down = theme.candleBearish ?? theme.bearish
         let color = doji && theme.showsNeutralDoji ? theme.dojiCandleColor : (candle.isBullish ? up : down)
+        let paint = layout.customVisuals.compactMap { $0.candlePaint(for: candle) }.last
+        let bodyColor = paint?.body.map(Color.init) ?? color
+        let wickColor = paint?.wick.map(Color.init) ?? bodyColor
+        let borderColor = paint?.border.map(Color.init) ?? bodyColor
         let body = ViewportMath.candleBodyRange(candle, yDomain: layout.bodySpanDomain)
         let half = layout.bodyHalfDuration
         let left = candle.time.addingTimeInterval(-half)
@@ -259,28 +268,28 @@ struct MainChartPane: View {
         let stroke = StrokeStyle(lineWidth: max(1, theme.wickWidth))
         if rising && theme.hollowRisingCandles && half > 0 {
             RuleMark(x: .value("Time", candle.time), yStart: .value("Low", candle.low), yEnd: .value("Open", body.lowerBound))
-                .lineStyle(stroke).foregroundStyle(color)
+                .lineStyle(stroke).foregroundStyle(wickColor)
             RuleMark(x: .value("Time", candle.time), yStart: .value("Close", body.upperBound), yEnd: .value("High", candle.high))
-                .lineStyle(stroke).foregroundStyle(color)
+                .lineStyle(stroke).foregroundStyle(wickColor)
             RuleMark(x: .value("Left", left), yStart: .value("Open", body.lowerBound), yEnd: .value("Close", body.upperBound))
-                .lineStyle(stroke).foregroundStyle(color)
+                .lineStyle(stroke).foregroundStyle(borderColor)
             RuleMark(x: .value("Right", right), yStart: .value("Open", body.lowerBound), yEnd: .value("Close", body.upperBound))
-                .lineStyle(stroke).foregroundStyle(color)
+                .lineStyle(stroke).foregroundStyle(borderColor)
             RuleMark(xStart: .value("Left", left), xEnd: .value("Right", right), y: .value("Open", body.lowerBound))
-                .lineStyle(stroke).foregroundStyle(color)
+                .lineStyle(stroke).foregroundStyle(borderColor)
             RuleMark(xStart: .value("Left", left), xEnd: .value("Right", right), y: .value("Close", body.upperBound))
-                .lineStyle(stroke).foregroundStyle(color)
+                .lineStyle(stroke).foregroundStyle(borderColor)
         } else {
             RuleMark(x: .value("Time", candle.time), yStart: .value("Low", candle.low), yEnd: .value("High", candle.high))
-                .lineStyle(StrokeStyle(lineWidth: theme.wickWidth)).foregroundStyle(color)
+                .lineStyle(StrokeStyle(lineWidth: theme.wickWidth)).foregroundStyle(wickColor)
             if doji && theme.showsNeutralDoji && half > 0 {
                 RuleMark(xStart: .value("Left", left), xEnd: .value("Right", right), y: .value("Open", candle.open))
-                    .lineStyle(stroke).foregroundStyle(color)
+                    .lineStyle(stroke).foregroundStyle(borderColor)
             } else {
                 RectangleMark(x: .value("Time", candle.time),
                               yStart: .value("Open", body.lowerBound), yEnd: .value("Close", body.upperBound),
                               width: .fixed(layout.bodyWidth))
-                    .foregroundStyle(color).cornerRadius(theme.candleCornerRadius)
+                    .foregroundStyle(bodyColor).cornerRadius(theme.candleCornerRadius)
             }
         }
     }

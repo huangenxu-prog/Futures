@@ -26,7 +26,7 @@ final class TradingChartDetailUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["vela.viewport"].exists)
     }
 
-    func testActualDetailReportsBRTVisualLimits() throws {
+    func testActualDetailDrawsBRT() throws {
         let app = XCUIApplication()
         let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "uptrick-brt", withExtension: "pine"))
         app.launchArguments = ["-detail-pager-ui-test", "-qihui.chart.engine.v1", "tradingchart", "-tradingchart-formula-probe"]
@@ -37,10 +37,11 @@ final class TradingChartDetailUITests: XCTestCase {
         XCTAssertTrue(cell.waitForExistence(timeout: 8))
         cell.coordinate(withNormalizedOffset: CGVector(dx: 0.19, dy: 0.5)).tap()
         let visual = app.staticTexts["tradingchart.detail.visual"]
-        let published = NSPredicate { _, _ in visual.exists && visual.label.contains("fill / gradient rendering") }
+        let published = NSPredicate { _, _ in visual.exists && visual.label.hasPrefix("tables=1 gradients=2 candles=") && visual.label.hasSuffix("pending=") }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: published, object: nil)], timeout: 30), .completed)
-        XCTAssertTrue(visual.label.contains("plotcandle / barcolor rendering"), visual.label)
-        XCTAssertTrue(visual.label.contains("table rendering"), visual.label)
+        XCTAssertFalse(visual.label.contains("candles=0 "), visual.label)
+        XCTAssertFalse(visual.label.contains("labels=0 "), visual.label)
+        XCTAssertFalse(visual.label.contains("markers=0 "), visual.label)
         let evidence = XCTAttachment(screenshot: app.screenshot())
         evidence.name = "TradingChart Actual App BRT"
         evidence.lifetime = .keepAlways

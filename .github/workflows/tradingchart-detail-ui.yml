@@ -8,6 +8,11 @@ on:
       - 'Experiments/TradingChartIntegration/**'
       - 'Tests/DetailPagerUITests/TradingChartDetailUITests.swift'
       - 'project.yml'
+      - 'App/Views/AppearanceSettingsView.swift'
+      - 'App/Views/IndicatorSettingsView.swift'
+      - 'App/Views/ImmersiveInterface.swift'
+      - 'App/Views/VelaChartHost.swift'
+      - 'App/Views/QihuiSettingsView.swift'
       - '.github/workflows/tradingchart-detail-ui.yml'
   workflow_dispatch:
 permissions:

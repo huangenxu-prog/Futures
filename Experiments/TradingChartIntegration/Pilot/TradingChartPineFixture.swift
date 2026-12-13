@@ -106,7 +106,7 @@ struct TradingChartPineFixture: View {
             let signals = rendered?.signals.count ?? 0
             let colors = Set(rendered?.segmentSeries.compactMap { $0.style.color } ?? []).count
             let pending = mapped.unsupported.joined(separator: ",")
-            status = "done exact=\(exact) realTime=\(realTime) missing=\(mapped.missingTimes.count) segments=\(segments) colors=\(colors) histExact=\(histogramExact) signals=\(signals) pending=\(pending)"
+            status = "done exact=\(exact) realTime=\(realTime) missing=\(mapped.missingTimes.count) segments=\(segments) colors=\(colors) histExact=\(histogramExact) signals=\(signals) \(mapped.visualCounts) pending=\(pending)"
         } catch { status = "error: " + error.localizedDescription }
     }
 }

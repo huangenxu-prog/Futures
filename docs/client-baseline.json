@@ -61,7 +61,7 @@
     "App/Models/QihuiLayoutProfile.swift": "; 2026-12-12 owner-approved device and viewport display profile.",
     "App/Views/QihuiPageStack.swift": "; iPad-only scoped edge return; phone behavior retained; pending device regression.; 2026-12-13 owner explicitly requires native iOS navigation and Vela chart input; remove custom edge fallback, navigation gesture overrides and chart swipe arbitration where present; retain business callbacks, persistence and layout; simulator regression pending.",
     "App/Views/CandleKitDetailHost.swift": "Official CandleKit detail host integration probe: existing DirectChartFeed, native chart state, common indicator settings and existing validated history request. No release selection until chart/indicator parity acceptance; no independent market source or custom gestures.; 2026-12-13 owner withdrew crosshair unification: retain CandleKit official default crosshair appearance and native header/readout, no custom OHLC panel or gesture handling; existing selected-bar callback and data integration retained.; 2026-12-13 owner: DEBUG dual chart selection preview and native capability filtering only; no unsupported built-in indicator implementation, shared settings preserved, Vela release default unchanged.; use existing PineFormulaRuntime and official Indicator conformance for supported custom plots only; view-scoped AsyncStream newest buffer avoids queued tick work, report unsupported complete formulas without drawing false signals. Offline fixture UI test verifies real runtime output enters chart. No new indicator math or renderer.",
-    "App/Views/TradingChartDetailHost.swift": "; Owner 2026-12-14: TradingChart replacement and previously approved solid falling candles. Compile/device acceptance pending."
+    "App/Views/TradingChartDetailHost.swift": "; Owner 2026-12-14: TradingChart replacement and previously approved solid falling candles. Compile/device acceptance pending.; Owner-approved BRT visual adapter acceptance probe (native geometry unchanged)."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "369bfab835a6f9c04ed99184ba19a15d52792dd4",
@@ -120,6 +120,6 @@
     "App/Models/ProfitCalendar.swift": "64590fe5dcd9d2fb656a8d44019f28de4b8ba6d4",
     "App/Views/ProfitCalendarView.swift": "7a96fb5c14fae83ce8a2b7cc371017d972ddbc70",
     "App/Models/QihuiLayoutProfile.swift": "0302c8980c195137cc2f9237441634238aa66718",
-    "App/Views/TradingChartDetailHost.swift": "5255fc54b6d42c555649461b4e3ba1a38eedd024"
+    "App/Views/TradingChartDetailHost.swift": "17d82fa536a3c448c2cecdc78d43bb2f936b1d07"
   }
 }
