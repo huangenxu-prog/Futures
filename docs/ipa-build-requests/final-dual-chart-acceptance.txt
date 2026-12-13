@@ -1,4 +1,6 @@
 status=final-acceptance
-source=f82bd9950425d1b66339c75292ffbea80fd0858b
-authorization=Futures-3.0-final-dual-chart-handoff
+source=65142f93ea292c45a1655651e475453f9080b0b1
+authorization=Futures-3.0-owner-TradingChart-replacement-IPA-handoff
 packaging=unsigned-device-ipa
+default-engine=Vela
+second-engine=TradingChart
