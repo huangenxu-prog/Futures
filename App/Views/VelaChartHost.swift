@@ -431,6 +431,7 @@ struct VelaSurface:UIViewRepresentable {
     var externalCrosshairTime:Int64? = nil
     func makeCoordinator()->Coordinator{Coordinator(self)}
     func makeUIView(context:Context)->WKWebView{
+        let creationStarted=DevicePerformanceCapture.shared.beginTiming()
         let c=WKWebViewConfiguration()
         c.websiteDataStore = .nonPersistent()
         c.userContentController.add(context.coordinator,name:"qihuiVela")
@@ -532,7 +533,9 @@ struct VelaSurface:UIViewRepresentable {
         view.backgroundColor = .clear
         context.coordinator.web=view
         context.coordinator.installContractSwipes(on: view)
+        DevicePerformanceCapture.shared.endTiming("vela_webview_create",creationStarted,detail:"symbol=\(payload.symbol) timeframe=\(payload.timeframe) interactive=\(interactive)")
         if let page=Bundle.main.url(forResource:"index",withExtension:"html",subdirectory:"ChartAssets/Vela"){
+            context.coordinator.documentLoadStarted=DevicePerformanceCapture.shared.beginTiming()
             view.loadFileURL(page,allowingReadAccessTo:page.deletingLastPathComponent())
         }else{DispatchQueue.main.async{onError("Vela 资源缺失")}}
         return view
@@ -554,6 +557,8 @@ struct VelaSurface:UIViewRepresentable {
         var parent:VelaSurface
         weak var web:WKWebView?
         var ready=false,closed=false
+        // Opt-in capture of the initial local document load; never gates readiness.
+        var documentLoadStarted:Double?
         // Last submitted transport snapshot, not an acknowledgement baseline.
         var sent:VelaPayload?
         private var pageEpoch=UUID()
@@ -625,6 +630,12 @@ struct VelaSurface:UIViewRepresentable {
         func flush(){
             guard ready,!closed,let web,sent?.matches(parent.payload) != true else{return}
             let snapshot=parent.payload
+            // Measure a first nonempty submission for a document/source, including
+            // encoding and WebKit acknowledgement, not GPU presentation.
+            let firstSubmission = !snapshot.bars.isEmpty && (sent?.bars.isEmpty != false ||
+                sent?.sourceKey != snapshot.sourceKey || sent?.symbol != snapshot.symbol ||
+                sent?.timeframe != snapshot.timeframe)
+            let firstApplyStarted=firstSubmission ? DevicePerformanceCapture.shared.beginTiming() : nil
             let tail=sent.flatMap { snapshot.tailUpdate(after:$0) }
             let data=tail == nil ? (try? JSONEncoder().encode(snapshot)) : (try? JSONEncoder().encode(tail!))
             guard let data else{parent.onError("行情图表数据编码失败");return}
@@ -654,6 +665,7 @@ struct VelaSurface:UIViewRepresentable {
                     if parent.payload.symbol==snapshot.symbol,parent.payload.timeframe==snapshot.timeframe,
                        parent.payload.sourceKey==snapshot.sourceKey,
                        let last=snapshot.bars.last {
+                        DevicePerformanceCapture.shared.endTiming("vela_first_nonempty_apply",firstApplyStarted,detail:"symbol=\(snapshot.symbol) timeframe=\(snapshot.timeframe) bars=\(snapshot.bars.count)")
                         parent.onApplied(last.time,(ProcessInfo.processInfo.systemUptime-started)*1000)
                     }
                 }
@@ -666,10 +678,14 @@ struct VelaSurface:UIViewRepresentable {
             guard !retried,!closed else{return}
             retried=true;ready=false;web?.reload()
         }
-        func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!){ready=true;flush()}
-        func webView(_ webView:WKWebView,didFail navigation:WKNavigation!,withError error:Error){parent.onError(error.localizedDescription)}
-        func webView(_ webView:WKWebView,didFailProvisionalNavigation navigation:WKNavigation!,withError error:Error){parent.onError(error.localizedDescription)}
-        func webViewWebContentProcessDidTerminate(_ webView:WKWebView){cancelHistory();pageEpoch=UUID();ready=false;sent=nil;retried=false;webView.reload()}
+        func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!){
+            DevicePerformanceCapture.shared.endTiming("vela_initial_document_load",documentLoadStarted,detail:"symbol=\(parent.payload.symbol) timeframe=\(parent.payload.timeframe)")
+            documentLoadStarted=nil
+            ready=true;flush()
+        }
+        func webView(_ webView:WKWebView,didFail navigation:WKNavigation!,withError error:Error){documentLoadStarted=nil;parent.onError(error.localizedDescription)}
+        func webView(_ webView:WKWebView,didFailProvisionalNavigation navigation:WKNavigation!,withError error:Error){documentLoadStarted=nil;parent.onError(error.localizedDescription)}
+        func webViewWebContentProcessDidTerminate(_ webView:WKWebView){documentLoadStarted=nil;cancelHistory();pageEpoch=UUID();ready=false;sent=nil;retried=false;webView.reload()}
         func webView(_ webView:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping(WKNavigationActionPolicy)->Void){
             if action.request.url?.isFileURL==true {decisionHandler(.allow);return}
             decisionHandler(.cancel)
