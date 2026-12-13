@@ -162,6 +162,15 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
         assert ticket(dict(fields,price_mode="latest"))["sell"]["price"]==2000
         assert ticket(dict(fields,price_mode="limit",limit_price="1950"))["buy"]["price"]==1950
         assert not ticket(dict(fields,quantity="1.2"))["buy"]["enabled"]
+        # The high-frequency ticket and price-step routes do not need any
+        # full account/order/fill display projection on the SDK owner.
+        def no_projection(_):
+            raise AssertionError("unnecessary full snapshot projection")
+        with monkeypatch.context() as patch:
+            patch.setattr(client_v1, "project_snapshot", no_projection)
+            assert ticket(fields) == t
+            step = c.post(base+"price_step", headers=auth, json=dict(fields,delta="1"))
+            assert step.status_code == 200 and float(step.json()["limit_price"]) == 2001.
         # The owner sees an invalidated snapshot between its first read and
         # the authoritative post-quote read. No stale ticket or draft escapes.
         original_read=sdk.Session.read
