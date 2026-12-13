@@ -293,7 +293,6 @@ function installHistoryPaging(owner,initial){
 }
 function resetMarketInput(){
   hideDetailOHLC();detailPointerX=null;
-  paneContact=null;contacts.clear();
   drawingEditOwner=null;
 }
 function visibleRange(p){
@@ -346,16 +345,21 @@ function activateMarket(p,restoreDrawings){
   chart.renderer.set('paneResize',p.paneResizeEnabled!==false);
   if(p.immersiveNavigation){
     const owner=chart,symbol=p.symbol;
+    let previous=orderedPanes(owner).map(p=>({...p}));
     onMarket(owner,'pane:changed',()=>{
-      if(chart!==owner||current?.symbol!==symbol||restoringPaneWeights||current.paneResizeEnabled===false)return;
-      const a=paneContact;
-      if(!a||a.owner!==owner||a.symbol!==symbol)return;
-      const panes=orderedPanes(owner),weights=panes.map(p=>p.heightWeight);
-      if(panes.length!==a.panes.length||panes.length<2||
-        panes.some((p,i)=>p.id!==a.panes[i].id||p.collapsed||p.maximized)||
+      if(chart!==owner||current?.symbol!==symbol)return;
+      const before=previous;
+      const panes=orderedPanes(owner).map(p=>({...p}));
+      previous=panes;
+      const weights=panes.map(p=>p.heightWeight);
+      // Persist official height changes only, not pane creation, collapse,
+      // reordering or our own restoration. Never observe input contacts.
+      if(restoringPaneWeights||current.paneResizeEnabled===false||
+        panes.length!==before.length||panes.length<2||
+        panes.some((p,i)=>p.id!==before[i].id||p.collapsed||p.maximized||
+          before[i].collapsed||before[i].maximized)||
         weights.some(w=>!Number.isFinite(w)||w<=0)||
-        weights.every((w,i)=>w===a.panes[i].heightWeight))return;
-      a.panes=panes;
+        weights.every((w,i)=>w===before[i].heightWeight))return;
       post('paneWeights',{symbol,weights});
     });
   }
@@ -473,7 +477,6 @@ async function apply(p){
     }
   }
   if((old.paneResizeEnabled!==false)!==(p.paneResizeEnabled!==false)){
-    paneContact=null;
     chart.renderer.set('paneResize',p.paneResizeEnabled!==false);
   }
   if(old.dark!==p.dark||old.hollow!==p.hollow||old.downHollow!==p.downHollow||old.up!==p.up||old.down!==p.down||old.background!==p.background||old.appearanceMode!==p.appearanceMode||old.compactDetail!==p.compactDetail)settings(p);
@@ -512,8 +515,7 @@ const element=document.getElementById('chart');
 for(const type of ['pointerdown','pointermove'])element.addEventListener(type,e=>{detailPointerX=e.clientX},{passive:true,capture:true});
 for(const type of ['touchstart','touchmove'])element.addEventListener(type,e=>{if(e.touches.length===1)detailPointerX=e.touches[0].clientX},{passive:true,capture:true});
 // Read-only pane persistence; no WebKit navigation or input arbitration.
-let paneContact=null,restoringPaneWeights=false;
-const contacts=new Set();
+let restoringPaneWeights=false;
 function orderedPanes(owner){return owner?.panes?.supported?owner.panes.list().slice().sort((a,b)=>a.order-b.order):[]}
 function restorePaneWeights(owner,weights,remaining=3){
   if(chart!==owner||!Array.isArray(weights)||weights.length<2||weights.some(x=>!Number.isFinite(x)||x<=0))return;
@@ -524,27 +526,4 @@ function restorePaneWeights(owner,weights,remaining=3){
     finally{restoringPaneWeights=false}
   }else if(remaining>0)requestAnimationFrame(()=>restorePaneWeights(owner,weights,remaining-1));
 }
-element.addEventListener('pointerdown',e=>{
-  if(!current?.immersiveNavigation)return;
-  if(e.pointerType==='touch'){
-    contacts.add(e.pointerId);
-    if(contacts.size!==1){paneContact=null;return}
-  }
-  if(e.target?.tagName!=='CANVAS'||e.target.style.touchAction!=='none')return;
-  if(e.pointerType!=='touch'&&e.pointerType!=='mouse')return;
-  if(drawingOwnsGesture(chart)){paneContact=null;return}
-  paneContact={owner:chart,symbol:current.symbol,panes:orderedPanes(chart).map(p=>({...p}))};
-},{passive:true,capture:true});
-// Observe only the native pane interaction to persist its resulting weights.
-// The canvas bubbles after Vela commits pane:changed; the window also sees
-// release outside the chart. Neither listener cancels or classifies input.
-function finishPaneContact(e){
-  contacts.delete(e.pointerId);
-  if(!contacts.size)paneContact=null;
-}
-for(const kind of ['pointerup','pointercancel']){
-  element.addEventListener(kind,finishPaneContact,{passive:true});
-  window.addEventListener(kind,finishPaneContact,{passive:true});
-}
-window.addEventListener('blur',()=>{paneContact=null;contacts.clear()});
 window.addEventListener('unhandledrejection',e=>post('error',{message:String(e.reason)}));

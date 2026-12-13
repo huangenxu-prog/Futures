@@ -51,3 +51,5 @@
 - A04–A07（2026-12-13，用户明确授权批量删除无调用或可直接接管的实现）：删除 KlineStreamWindow、仅复盘路径的 KLineWindow / ChartHistoryBudget 与未调用请求常量；复盘保留完整快照输入，Vela 负责数据窗口。删除旧首页、自选触摸控制、旧自选页、旧行组件、未调用的 StrategyCenterView 包装；保留 Favorites 模型原有语义、正式 LightMarketView 与回测页。删除未启用的逐笔平仓盈亏估算 ClosedProfitTracker / close_profit_points 及其废弃数据库创建、读写代码，不删除服务器历史数据库，不改正式委托账本或官方账户盈亏。保留现行协议校验及有效回归测试。
 
 - 2026-12-13 用户新决定：回测功能整体删除，不再替换回测计算引擎。删除 Swift 回测模块、回测 API 及 Backtrader/TqBacktest 专用运行代码、依赖和专用测试；实时 PineTS/Vela 指标、交易、历史行情和盈亏日历保留。历史部署记录不改写；生产服务未部署，旧发布清单不得用于新版本。
+
+- B06（2026-12-13，用户授权执行）：移除主副图触点跟踪，仅使用 Vela 官方 pane:changed 事件和 panes.list() 读取高度；保留用户偏好保存及恢复，排除结构变化和程序恢复。
