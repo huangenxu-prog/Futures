@@ -101,9 +101,7 @@ def create_app(access, state_path, *, audit_path=None, profit_capture=False):
         if sdk.SESSION is not None and sdk.SESSION.worker.is_alive():
             raise RuntimeError("another SDK session is active")
         sdk.SESSION = None
-        sdk.LAST_LOGIN = 0.
         sdk.MAINTENANCE.clear()
-        sdk.AUTO_RECOVERY_PAUSED.clear()
         if audit_path is not None:
             sdk.configure_audit(str(audit_path))
         capture_stop = threading.Event()
@@ -217,7 +215,6 @@ def create_app(access, state_path, *, audit_path=None, profit_capture=False):
                 s.drafts.clear()
                 s.notify_updates()
                 s.last_access = time.monotonic()
-                sdk.AUTO_RECOVERY_PAUSED.clear()
                 return {"token":s.token,"snapshot":data}
 
             with sdk.IDLE:
@@ -269,7 +266,6 @@ def create_app(access, state_path, *, audit_path=None, profit_capture=False):
             with sdk.LOCK:
                 s = authenticated(authorization)
                 s.closing = True
-                sdk.AUTO_RECOVERY_PAUSED.set()
             sdk.close_session(s)
         return {}
 

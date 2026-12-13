@@ -25,7 +25,6 @@ def test_mutations_precede_display_commands_without_reordering_mutations():
 def test_galaxy_live_api(monkeypatch,tmp_path):
     monkeypatch.setattr(sdk,"SESSION",None)
     monkeypatch.setattr(sdk,"MAINTENANCE",threading.Event())
-    monkeypatch.setattr(sdk,"AUTO_RECOVERY_PAUSED",threading.Event())
     calls,orders,tasks=[],{},[]
     q = NS(ask_price1=2001.,bid_price1=1999.,last_price=2000.,price_tick=1.,
            datetime=datetime.now(client_v1.TZ).strftime("%Y-%m-%d %H:%M:%S"),
@@ -240,7 +239,6 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
         assert len([x for x in calls if x[0]=="insert"])==4
         # Rotation of a session token invalidates its unconfirmed drafts.
         old_draft=prepare(fields,"open_long")
-        monkeypatch.setattr(sdk,"LAST_LOGIN",0.)
         # Hold an admitted command while re-login is waiting; token rotation
         # may not precede its completion or release the admission lock in between.
         session=sdk.SESSION
@@ -354,8 +352,7 @@ def test_missing_fields_do_not_become_fake_values():
 
 def test_live_order_state_contradictions_and_exchange_close_labels():
     def project(status, left, error=None, dead=None, online=True):
-        state = sdk.order_state(status, 3, left, "", error, "",
-                                is_dead=dead, is_online=online)
+        state = sdk.order_state(status, 3, left, "", error, is_dead=dead)
         return client_v1.project_order(dict(id="o", symbol="SHFE.rb2701", direction="SELL",
             offset="CLOSE", quantity=3, remaining=left, status=status,
             display_state=state, message="", is_error=error, is_dead=dead,
@@ -698,7 +695,6 @@ def test_native_trade_sse_wire_and_update_delivery(monkeypatch,tmp_path):
     s.matches=lambda *args:True
     s.ready=threading.Event(); s.ready.set()
     s.drafts={}
-    monkeypatch.setattr(sdk,"AUTO_RECOVERY_PAUSED",threading.Event())
     async def replaced_stream(kind):
         s.token="fixture-token-"+kind
         old_headers=dict(headers,Authorization="Bearer "+s.token)

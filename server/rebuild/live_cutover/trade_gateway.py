@@ -26,8 +26,6 @@ LOCK = threading.Lock()
 IDLE = threading.Condition(LOCK)
 MAINTENANCE = threading.Event()
 SESSION = None
-LAST_LOGIN = 0.0
-AUTO_RECOVERY_PAUSED = threading.Event()
 TRADE_MODE = "live"
 
 
@@ -129,8 +127,7 @@ def position_count(raw):
         return None
     return int(value)
 
-def order_state(status, quantity, remaining, message, is_error, exchange_order_id,
-                *, is_dead=None, is_online=None, simulation=False, time_condition=None):
+def order_state(status, quantity, remaining, message, is_error, *, is_dead=None):
     # SDK certainty flags are tri-state: None is not evidence of success.
     if quantity <= 0 or remaining < 0 or remaining > quantity:
         return "UNKNOWN"
@@ -155,15 +152,6 @@ def order_state(status, quantity, remaining, message, is_error, exchange_order_i
         return "FINISHED"
     if is_error is not True and any(x in message for x in
             ("已撤", "撤单成功", "撤单完成", "撤单已完成", "撤销成功", "已撤销", "部成部撤", "全部撤单")):
-        return "PARTIAL_CANCELED" if remaining < quantity else "CANCELED"
-    # TqKq may report an accepted day order with a canceled remainder as
-    # FINISHED without last_msg or certainty flags. Both observed orders
-    # were shown as canceled in the official client. This describes the
-    # canceled remainder, not proof of who initiated cancellation.
-    if (simulation and status == "FINISHED" and remaining > 0
-            and time_condition == "GFD" and isinstance(exchange_order_id, str)
-            and exchange_order_id.strip() and not message.strip()
-            and is_error is not True and is_online is not True):
         return "PARTIAL_CANCELED" if remaining < quantity else "CANCELED"
     return "FINISHED"
 
@@ -212,9 +200,7 @@ def order_row(oid, o):
             "is_error": is_error if isinstance(is_error, bool) else None,
             "is_dead": is_dead if isinstance(is_dead, bool) else None,
             "is_online": is_online if isinstance(is_online, bool) else None,
-            "display_state": order_state(str(o.status), quantity, remaining, message, is_error, exchange_order_id, is_dead=is_dead, is_online=is_online,
-                                         simulation=False,
-                                         time_condition=getattr(o, "time_condition", None))}
+            "display_state": order_state(str(o.status), quantity, remaining, message, is_error, is_dead=is_dead)}
 
 def fill_row(tid, t):
     quantity = position_count(t.volume)
