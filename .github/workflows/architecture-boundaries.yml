@@ -1,9 +1,9 @@
 name: Architecture boundaries
 on:
   push:
-    branches: [rebuild/ipad-adaptive, rebuild/native-chart-dual]
+    branches: [rebuild/ipad-adaptive, rebuild/native-chart-dual, rebuild/klinechart-preview]
   pull_request:
-    branches: [rebuild/ipad-adaptive, rebuild/native-chart-dual]
+    branches: [rebuild/ipad-adaptive, rebuild/native-chart-dual, rebuild/klinechart-preview]
   workflow_dispatch:
 permissions:
   contents: read

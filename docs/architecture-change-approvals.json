@@ -92,5 +92,20 @@
         "after": "100644 blob 4c52b42d583ef3b3d62b6f8d8154c9edeed42ed8"
       }
     }
+  },
+  {
+    "owner_request": "那就搞！暂停Lightweight Charts 。但是代码别删，万一哪天又要。但是，生产环境，我们用vela和KLineChart",
+    "scope": "冻结 Lightweight Charts，独立验证 KLineChart 10.1.1 官方加载器与 PineTS 原始 BRT 输出映射；仅实验，不切换现网或删除原引擎",
+    "basis": "官方 setDataLoader/registerIndicator API；BRT 计算使用锁定 PineTS，先验证实时报价、原始输出和普通曲线，不冒充完整 BRT 渐变验收",
+    "changes": {
+      "Experiments/KLineChartPreview/pilot.js": {
+        "before": null,
+        "after": "100644 blob 9305f4941e7a2089220475161d9a4a48cff07a4d"
+      },
+      "Experiments/KLineChartPreview/browser-test.cjs": {
+        "before": null,
+        "after": "100644 blob 4408a2e3b44af21ccd135b41878fd2c8a987670e"
+      }
+    }
   }
 ]
