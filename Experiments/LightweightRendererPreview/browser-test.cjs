@@ -12,10 +12,11 @@ const source=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf
     await page.addScriptTag({path:path.resolve(file)});
    await page.evaluate(({source})=>{
     const api=RendererPilot;
-    const rows=Array.from({length:400},(_,i)=>{
+    const history=Array.from({length:400},(_,i)=>{
       const open=3200+Math.sin(i/18)*70+i*.1,close=open+Math.sin(i/3)*8;
       return {time:1700000000+i*900,open,high:Math.max(open,close)+3,low:Math.min(open,close)-3,close,volume:100+i};
-    }).slice(200);
+    });
+    const rows=history.slice(200);
     const chart=api.createChart(document.getElementById('chart'),{width:430,height:820,
       localization:{locale:'zh-CN'},layout:{background:{color:'#151515'},textColor:'#ddd'},timeScale:{timeVisible:true}});
     const main=chart.addSeries(api.CandlestickSeries,{upColor:'#ef5350',downColor:'#26a69a'});
@@ -44,6 +45,36 @@ const source=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf
       const rendered=performance.now();
       chart.timeScale().fitContent();
       await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+      // Fresh independent full Pine execution over a copy of the authoritative
+      // test bars; never use the mapped indicator as its own reference.
+      const referenceBars=bars.map(b=>({...b}));
+      const referenceProvider={async getMarketData(){return referenceBars;},
+        async getSymbolInfo(){return {tickerid:'TEST',mintick:.1,timezone:'Asia/Shanghai',type:'futures',currency:'CNY'};}};
+      const reference=await new PineTSLib.PineTS(referenceProvider,'TEST','15',referenceBars.length)
+        .run(new PineTSLib.Indicator(source),undefined,undefined,{sourceMode:'nativePine'});
+      const names=['Center Line','Trail Outer','Band Center','Bearish Upper Band','Bullish Lower Band',
+        'Entry Price','TP1 Level','TP2 Level','TP3 Level','TP4 Level','TP5 Level',
+        'Bayesian Trend Score','Structural Strength','Trend State','Targets Hit'];
+      const same=(a,b)=>a===b||(Number.isNaN(a)&&Number.isNaN(b))||
+        (Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<1e-8);
+      let checked=0;
+      for(const name of names){
+        const ref=reference.plots[name]?.data;
+        const mappedSeries=result.plots[name];
+        if(!Array.isArray(ref)||!ref.length||mappedSeries?.length!==rows.length)
+          throw Error('Missing BRT reference or mapped series '+name);
+        const byTime=new Map(ref.map(p=>[p.time,p.value]));
+        for(let i=0;i<rows.length;i++){
+          const t=rows[i].time,v=byTime.get(t*1000),expected=Number.isFinite(v)?v:NaN;
+          if(mappedSeries[i].time!==t||!same(expected,mappedSeries[i].value))
+            throw Error('BRT reference mismatch '+name+' row '+i+' expected '+expected+' got '+mappedSeries[i].value);
+          checked++;
+        }
+      }
+      const mainData=main.data();
+      if(mainData.length!==rows.length||mainData.some((b,i)=>b.time!==rows[i].time||
+        ['open','high','low','close'].some(k=>b[k]!==rows[i][k])))
+        throw Error('Native main series history/price mismatch');
       const band=result.plots['Band Center'].filter(x=>Number.isFinite(x.value));
       const actual=renderer.series().find(s=>s.options().title==='Band Center')?.data()??[];
       if(!band.length||actual.length!==band.length||actual.some((x,i)=>x.time!==band[i].time||x.value!==band[i].value))throw Error('Rendered Band Center numeric mismatch');
@@ -56,14 +87,21 @@ const source=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf
       if(!labels.length||!labels.some(t=>renderEvidence.texts.includes(t)))throw Error('Actual BRT label paint absent');
       if(!result.markers.length||!result.fills.some(f=>f.gradient?.topValue.some(Number.isFinite))||!renderEvidence.gradients)throw Error('BRT markers or gradient not exercised');
       return {stage,bars:rows.length,band:band.length,candles:candle.length,labels:labels.length,markers:result.markers.length,tables:result.tables.length,
-        gradients:renderEvidence.gradients,series:renderer.series().length,
+        gradients:renderEvidence.gradients,series:renderer.series().length,referencePoints:checked,referenceSeries:names.length,
         pineMs:calculated-a,mapMs:mapped-calculated,renderSubmitMs:rendered-mapped};
     }
-    window.pilot={render,rows,main};
+    window.pilot={render,rows,main,history};
    },{source});
-   for(const stage of ['initial','forming-1','forming-2','rollover']){
+   for(const stage of ['initial','forming-1','forming-2','rollover','history-prepend']){
     if(stage!=='initial')await page.evaluate(stage=>{
-      const {rows,main}=pilot,prev=rows.at(-1);
+      const {rows,main,history}=pilot,prev=rows.at(-1);
+      if(stage==='history-prepend'){
+        rows.unshift(...history.slice(0,200));
+        // Official Lightweight Charts history replacement API, no custom
+        // production paging/merge policy in this isolated test.
+        main.setData(rows);
+        return;
+      }
       const close=prev.close+(stage==='forming-2'?-2:1),bar={...prev,close,high:Math.max(prev.high,close),low:Math.min(prev.low,close)};
       if(stage==='rollover'){bar.time+=900;bar.open=prev.close;bar.volume=1;rows.push(bar);}
       else rows[rows.length-1]=bar;
@@ -71,7 +109,10 @@ const source=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf
     },stage);
     try{
       const result=await page.evaluate(stage=>pilot.render(stage),stage);
+      assert.equal(result.bars,stage==='history-prepend'?401:stage==='rollover'?201:200);
+      assert.equal(result.referencePoints,result.bars*15);
       console.log('REAL_RENDERER_BRT_OK',name,JSON.stringify(result));
+      console.log('BRT_FULL_REFERENCE_PARITY_OK',name,stage,result.referencePoints);
       fs.writeFileSync('artifacts/'+name+'-'+stage+'.json',JSON.stringify(result,null,2));
     }finally{
       const raw=await page.evaluate(()=>window.rawOutput??null);

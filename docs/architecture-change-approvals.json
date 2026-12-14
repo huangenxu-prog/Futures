@@ -204,5 +204,16 @@
         "after": "100644 blob d61aeaa038ba0c798a9f8af962b3243ffc2ba491"
       }
     }
+  },
+  {
+    "owner_request": "继续",
+    "scope": "延续Lightweight Renderer独立实验，仅补充官方setData历史前插与15项BRT映射逐点独立全量对照，不改适配器、上游、正式App或门禁",
+    "basis": "CI 49334432830 双浏览器200/201根实际渲染通过，但只有Band Center实际数值校验，未覆盖401根历史前插。使用新PineTS实例作为测试参考，保留原可视化验收；不宣称原生自动分页或视口锚点已验收。",
+    "changes": {
+      "Experiments/LightweightRendererPreview/browser-test.cjs": {
+        "before": "100644 blob d61aeaa038ba0c798a9f8af962b3243ffc2ba491",
+        "after": "100644 blob b05733e609894823bbad632f2a04f0f1569a3af5"
+      }
+    }
   }
 ]
