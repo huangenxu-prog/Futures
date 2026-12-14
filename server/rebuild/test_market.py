@@ -331,12 +331,12 @@ def test_snapshot_isolation():
         store.fail(OTHER, "TestError")
         assert KEY in store.rows and OTHER not in store.rows
         store.publish(KEY, (bar(90),))
-        assert KEY not in store.rows
-        store.publish(KEY, (bar(100),))
+        assert store.rows[KEY] == (bar(90),)
         store.reset()
         assert not store.rows
-        # Only the last timestamp, not another copy of the old window, survives.
-        assert store.last_time == {KEY: 100}
+        store.publish(KEY, (bar(80),))
+        assert store.rows[KEY] == (bar(80),)
+        assert not hasattr(store, "last_time")
         assert not hasattr(store, "latest")
     asyncio.run(run())
 
@@ -427,6 +427,7 @@ def test_native_sse_wire_format(tmp_path):
         windows.append(windows[0][:-1] + (dict(windows[0][-1], close=3.),))
         windows.append(windows[1][1:] + (bar(21),))
         windows.append(windows[2][:-2] + (dict(windows[2][-2], close=4.), windows[2][-1]))
+        windows.append(tuple(bar(n) for n in range(1, 11)))
         sent = 0
         async def wrapped(scope, receive, send):
             async def observe(message):
@@ -451,8 +452,6 @@ def test_native_sse_wire_format(tmp_path):
             if delta:
                 expected[1] = dict(symbol=KEY[0],period=KEY[1],bar=windows[1][-1])
             assert frames == expected
-    # Separate subscriptions: an invalidated cache retains last_time by design,
-    # so replaying old bars in the same cache must not be used as a fixture.
     asyncio.run(run(False))
     asyncio.run(run(True))
 

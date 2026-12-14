@@ -35,7 +35,6 @@ from option_greeks import OptionGreeksService
 from datetime import date, datetime
 from serial_history import SerialHistory, current_live_bars, exact_future, CHART_DEPTH, MAX_DEPTH
 
-PERIODS = frozenset((60, 180, 300, 600, 900, 1800, 3600, 7200, 86400, 604800))
 SYMBOL = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+[0-9]{3,4}")
 
 LIVE_STARTUP_WAIT = 18.0  # within the frozen client's 25s HTTP timeout
@@ -82,7 +81,7 @@ class Config:
         access = os.environ["QIHUI_MARKET_ACCESS_KEY"]
         # Production admission follows verified business demand; old resource caps are retired.
         capacity = warm_limit = None
-        if not keys or any(p not in PERIODS for _, p in keys):
+        if not keys or any(p <= 0 or (p > 86400 and p % 86400) for _, p in keys):
             raise ValueError("invalid configured series")
         if len(access) < 32 or not access.isascii():
             raise ValueError("invalid access configuration")
@@ -381,7 +380,6 @@ class Snapshots:
         self.keys = set(keys)
         self.rows = {}
         self.tail_base = {}
-        self.last_time = {}
         self.averages = {}
         self.events = {key: asyncio.Event() for key in keys}
         self.errors = {}
@@ -415,9 +413,6 @@ class Snapshots:
             self.timings.observe("sdk_convert", convert_seconds)
         if queued_at is not None:
             self.timings.observe("sdk_to_asgi", time.monotonic() - queued_at)
-        previous = self.last_time.get(key)
-        if previous is not None and bars and bars[-1]["time"] < previous:
-            bars = ()
         if not bars:
             self.invalidate(key)
             return
@@ -426,7 +421,6 @@ class Snapshots:
             return
         self.tail_base[key] = previous_rows if tail_only else None
         self.rows[key] = bars
-        self.last_time[key] = bars[-1]["time"]
         self.errors.pop(key, None)
         pending = self.pending_since.pop(key, None)
         if pending is not None:

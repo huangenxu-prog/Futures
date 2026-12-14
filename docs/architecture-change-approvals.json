@@ -40,5 +40,20 @@
         "after": "100644 blob d2d0893cbab783500b80df849197808ea74e2160"
       }
     }
+  },
+  {
+    "owner_request": "删除！除了必要的格式转换！在行情传递上，彻底删除你的业务逻辑！！！！！",
+    "scope": "移除行情服务器时间回退拦截及配置周期额外白名单；修订对应回归，不部署",
+    "basis": "SDK 权威快照按到达顺序传递，周期沿用现有 SDK 参数语义，不另立白名单",
+    "changes": {
+      "server/rebuild/market.py": {
+        "before": "100644 blob f9d2b0fc25232806134edd2938f4a90103f47a38",
+        "after": "100644 blob 912ce7165f51de310f9cd8301a2a41746f9728d7"
+      },
+      "server/rebuild/test_market.py": {
+        "before": "100644 blob e2c072cc2b1e959d6e36f3d2f4655819dd76c30d",
+        "after": "100644 blob 46d2e12ab50ce54f1223e19770cd9e9fce2cca24"
+      }
+    }
   }
 ]
