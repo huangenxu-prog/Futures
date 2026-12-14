@@ -46,6 +46,7 @@ struct OfficialLightweightSurface: UIViewRepresentable {
         private var ready=false,closed=false,dragging=false,pinching=false,exhausted=false
         private var interacting:Bool {dragging || pinching}
         private var interactionResume:Task<Void,Never>?
+        private var deferHeavyWork:Bool {interacting || interactionResume != nil}
         private var range:LogicalRange?
         private var epoch=UUID()
         private var tailFlushTask:Task<Void,Never>?
@@ -383,7 +384,7 @@ struct OfficialLightweightSurface: UIViewRepresentable {
             scheduleStudyFlush()
         }
         private func scheduleStudyFlush() {
-            guard !closed,parent.interactive,!interacting,studyFlushTask==nil,!pendingStudyResults.isEmpty else{return}
+            guard !closed,parent.interactive,!deferHeavyWork,studyFlushTask==nil,!pendingStudyResults.isEmpty else{return}
             let token=epoch
             studyFlushTask=Task { @MainActor [weak self] in
                 do {try await Task.sleep(for:.milliseconds(50))}catch{return}
@@ -391,7 +392,7 @@ struct OfficialLightweightSurface: UIViewRepresentable {
                 studyFlushTask=nil
                 // The gesture may have started during the coalescing window.
                 // Keep valid results until the last finger leaves the chart.
-                guard !closed,parent.interactive,!interacting else{return}
+                guard !closed,parent.interactive,!deferHeavyWork else{return}
                 let batch=pendingStudyResults
                 pendingStudyResults.removeAll()
                 var dirty=Set<String>()
@@ -404,14 +405,14 @@ struct OfficialLightweightSurface: UIViewRepresentable {
         }
         private func scheduleStudies() {
             pendingFormula=true
-            guard !interacting,formulaTask==nil,!closed,parent.interactive,!rows.isEmpty else{return}
+            guard !deferHeavyWork,formulaTask==nil,!closed,parent.interactive,!rows.isEmpty else{return}
             let token=epoch
             formulaTask=Task { @MainActor [weak self] in
                 guard let self else{return}
-                defer {if epoch==token {formulaTask=nil;if pendingFormula && !interacting {scheduleStudies()}}}
+                defer {if epoch==token {formulaTask=nil;if pendingFormula && !deferHeavyWork {scheduleStudies()}}}
                 // Initial load/contract change is not a high-frequency tick.
                 if !initialStudies {do {try await Task.sleep(for:.milliseconds(50))}catch{return}}
-                while pendingFormula && !Task.isCancelled && epoch==token && !interacting && parent.interactive {
+                while pendingFormula && !Task.isCancelled && epoch==token && !deferHeavyWork && parent.interactive {
                     pendingFormula=false
                     let payload=parent.payload,snapshot=rows,version=dataVersion,structure=structureVersion
                     await LightweightPreviewStudies.evaluate(payload,rows:snapshot,epoch:token,revision:version) { [weak self] result in
@@ -529,7 +530,7 @@ struct OfficialLightweightSurface: UIViewRepresentable {
                     if older.isEmpty {exhausted=true;return}
                     // Official time-scale API: preserve the viewport using
                     // logical index shift, not repeated get/set time ranges.
-                    while interacting && !Task.isCancelled {try await Task.sleep(for:.milliseconds(60))}
+                    while deferHeavyWork && !Task.isCancelled {try await Task.sleep(for:.milliseconds(60))}
                     guard !Task.isCancelled,epoch==token,historyRun==run,parent.interactive,parent.payload.historyLimit>0,rows.first?.time==first else{return}
                     // Live rollover can consume capacity while the page is in flight.
                     let inserted=Array(older.suffix(max(0,8964-rows.count)))
