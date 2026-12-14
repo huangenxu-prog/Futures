@@ -2,7 +2,7 @@ name: Lightweight Pine session parity
 on:
   push:
     branches: [rebuild/lightweight-preview]
-    paths: ['Experiments/PineTS/lightweight-session-*','App/Models/LightweightPineWorker.swift','App/Models/LightweightPreviewStudies.swift','scripts/prepare-pinets.sh','.github/workflows/lightweight-pine-sessions.yml']
+    paths: ['Experiments/PineTS/lightweight-session-*','App/Models/LightweightPineWorker.swift','App/Models/LightweightPreviewStudies.swift','App/Views/OfficialLightweightSurface.swift','scripts/prepare-pinets.sh','.github/workflows/lightweight-pine-sessions.yml']
 permissions:
   contents: read
 jobs:
@@ -28,3 +28,33 @@ jobs:
         run: |
           swiftc -swift-version 5 -O App/Models/PineFormulaRuntime.swift App/Models/PinePlotFrame.swift App/Models/LightweightPineWorker.swift Experiments/PineTS/lightweight-session-test.swift -framework JavaScriptCore -o "$RUNNER_TEMP/lightweight-jsc"
           "$RUNNER_TEMP/lightweight-jsc" "$RUNNER_TEMP/PineRuntime"
+  simulator:
+    needs: parity
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare exact resources and source baseline
+        run: |
+          python3 scripts/check-client-baseline.py
+          python3 scripts/check-chart-engines.py
+          bash scripts/prepare-vela.sh
+          bash scripts/prepare-pinets.sh
+          swift scripts/generate-app-icon.swift
+          brew install xcodegen
+          xcodegen generate
+      - name: Actual detail route simulator regression (no IPA)
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for k,ds in sorted(json.load(sys.stdin)["devices"].items(),reverse=True) if "iOS" in k for d in ds if "iPhone" in d["name"]))')
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          xcodebuild test -project Futures.xcodeproj -scheme Futures -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO -only-testing:DetailPagerUITests/LightweightPreviewUITests -resultBundlePath "$RUNNER_TEMP/lightweight.xcresult"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lightweight-optimization-xcresult
+          path: ${{ runner.temp }}/lightweight.xcresult
+          retention-days: 7
