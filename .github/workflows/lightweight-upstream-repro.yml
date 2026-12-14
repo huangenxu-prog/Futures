@@ -1,0 +1,21 @@
+name: PineTS pinned upstream rollback reproducer
+on:
+  push:
+    branches: [rebuild/lightweight-preview]
+    paths: ['Experiments/PineTS/upstream-array-rollback-repro.cjs','.github/workflows/lightweight-upstream-repro.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify unchanged official release
+        run: bash scripts/prepare-pinets.sh "$RUNNER_TEMP/PineRuntime"
+      - name: Reproduce without Qihui session or wire adapter
+        run: node Experiments/PineTS/upstream-array-rollback-repro.cjs "$RUNNER_TEMP/PineRuntime/pinets.js"
