@@ -85,6 +85,23 @@ async function main(){
     const corrected=changed(tiny,'1',.1);
     const result=await submit(corrected,[array]);await compare(corrected,[array],result);
     assert.equal(result.results[0].model.series[0].data.at(-1).value,0);
+    // Real Pine output exercises fill anchors, gap-free gradients, and
+    // absolute-price markers. Values are compared to independent execution.
+    const visual={id:'visual',cacheable:false,placement:'overlay',source:src([
+      'a=plot(close+0.4,title="Upper")','b=plot(close-0.4,title="Lower")',
+      'fill(a,b,close+0.4,close-0.4,color.new(color.red,30),color.new(color.blue,80),title="Gradient")',
+      'plotshape(close,title="Cross",style=shape.xcross,location=location.absolute,color=color.yellow)'
+    ].join('\n'))};
+    const visualMarket={...market,epoch:'visual',bars:bars.slice(0,120)};
+    const vr=await submit(visualMarket,[visual]);await compare(visualMarket,[visual],vr);
+    const model=vr.results[0].model;
+    assert.equal(model.fills.length,1,JSON.stringify(model.unsupported));
+    assert.equal(model.fills[0].samples.length,120);
+    assert.equal(model.markers.length,120);
+    assert.equal(model.markers.at(-1).value,visualMarket.bars.at(-1).close);
+    await page.waitForFunction(()=>{const v=qihuiWebProbe.state().visuals;return v.paintedFills>0&&v.paintedMarkers>0;});
+    console.log('LW_WEB_ADVANCED_VISUAL_OK',JSON.stringify(await page.evaluate(()=>qihuiWebProbe.state().visuals)));
+    await page.screenshot({path:path.join(root,kind+'-advanced-visual.png')});
     assert.deepEqual(pageErrors,[],'No uncaught chart or Worker errors');
     console.log('LW_WEB_CLOSED_LOOP_OK',JSON.stringify({browser:kind,fullMarketBytes:first.marketBytes,tailMarketBytes:tail.marketBytes,viewportBefore:before,viewportAfter:after,stats:tail.done.stats}));
     await page.screenshot({path:path.join(root,kind+'-closed-loop.png')});

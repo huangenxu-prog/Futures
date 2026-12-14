@@ -9,6 +9,8 @@
     handleScroll:true,handleScale:true
   });
   const candles=chart.addSeries(lw.CandlestickSeries,{upColor:'#e53935',downColor:'#00a86b',wickUpColor:'#e53935',wickDownColor:'#00a86b'});
+  const fills=new QihuiVisualPrimitive('fills'),markers=new QihuiVisualPrimitive('markers');
+  candles.attachPrimitive(fills);candles.attachPrimitive(markers);
   const worker=new Worker('./worker.js'),handles=new Map(),models=new Map();
   let current=null,ack=null,serial=0,active=null,queued=null,frameRequest=0;
   let completions=[],rendered=0,stale=0;
@@ -16,7 +18,7 @@
   const sameBar=(a,b)=>a&&b&&['openTime','closeTime','open','high','low','close','volume'].every(k=>a[k]===b[k]);
   function clearStudies(){
     for(const s of handles.values())chart.removeSeries(s.api);
-    handles.clear();models.clear();
+    handles.clear();models.clear();fills.setModels([]);markers.setModels([]);
   }
   function commit(){
     frameRequest=0;
@@ -55,11 +57,15 @@
       for(const [key,s] of handles)if(s.id===id&&!alive.has(key)){chart.removeSeries(s.api);handles.delete(key);}
     }
     // Exact formula-candle match before applying its visual colors.
-    const colors=new Map();
+    const colors=new Map(),visibleFills=[],visibleMarkers=[];
     for(const job of current.studies){
       const item=models.get(job.id);
       if(item?.epoch!==current.market.epoch||item?.revision!==current.market.revision)continue;
       for(const p of item.model?.paints||[])colors.set(p.time,p);
+      if(job.placement!=='pane'){
+        visibleFills.push(...(item.model?.fills||[]));
+        visibleMarkers.push(...(item.model?.markers||[]));
+      }
     }
     // Only repaint candles when the accepted formula output actually changed.
     const nextPaints=current.market.bars.map(b=>{
@@ -69,7 +75,11 @@
       return {...row,...(color?{color}:{}),...(borderColor?{borderColor}:{}),...(wickColor?{wickColor}:{})};
     });
     if(dirty.length&&JSON.stringify(nextPaints)!==JSON.stringify(candles.data()))candles.setData(nextPaints);
-    if(dirty.length)rendered++;
+    if(dirty.length){
+      fills.setModels(visibleFills);
+      markers.setModels(visibleMarkers.sort((a,b)=>a.time-b.time));
+      rendered++;
+    }
     const done=completions;completions=[];for(const resolve of done)resolve();
   }
   function requestRender(){if(!frameRequest)frameRequest=requestAnimationFrame(commit);}
@@ -130,7 +140,7 @@
     },
     viewport:()=>chart.timeScale().getVisibleLogicalRange(),
     setViewport:r=>chart.timeScale().setVisibleLogicalRange(r),
-    state:()=>({candleCount:candles.data().length,series:[...handles.values()].map(s=>({id:s.id,points:s.api.data()})),
+    state:()=>({visuals:{fills:fills.models.length,markers:markers.models.length,paintedFills:fills.painted,paintedMarkers:markers.painted},candleCount:candles.data().length,series:[...handles.values()].map(s=>({id:s.id,points:s.api.data()})),
       models:[...models.values()].map(x=>({id:x.studyId,revision:x.revision,unsupported:x.model?.unsupported,error:x.error})),rendered,stale}),
     destroy:()=>{worker.terminate();chart.remove();}
   };

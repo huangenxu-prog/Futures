@@ -35,5 +35,5 @@ jobs:
         if: always()
         with:
           name: Lightweight-web-${{ matrix.browser }}
-          path: ${{ runner.temp }}/lw-web/*-closed-loop.png
+          path: ${{ runner.temp }}/lw-web/*.png
           if-no-files-found: ignore
