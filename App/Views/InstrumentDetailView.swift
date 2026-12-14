@@ -57,7 +57,24 @@ struct InstrumentDetailView: View {
         .padding(.top, immersive ? layout.detailTop : 0)
         .ignoresSafeArea(.container, edges: immersive && layout.detailExtendsBottom ? .bottom : [])
         .background((immersive ? ImmersivePalette.chart : (ThemePalette.storedMode == "light" ? backgroundStyle.raised : backgroundStyle.surface)).ignoresSafeArea())
-        .gesture(QihuiPageEdgeBack(enabled: !showDetailDestination, onBack: { dismiss() }))
+        // Reserve only the lower-left thumb area for returning. No full-height
+        // edge recognizer competes with the chart's horizontal drag.
+        .overlay(alignment: .bottomLeading) {
+            if !showDetailDestination {
+                Color.clear
+                    .frame(width: 25, height: 150)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 24, coordinateSpace: .local)
+                        .onEnded { value in
+                            let delta = value.translation
+                            if delta.width >= 35 && delta.width >= 1.6 * abs(delta.height) {
+                                dismiss()
+                            }
+                        })
+                    .accessibilityHidden(true)
+                    .padding(.bottom, 16)
+            }
+        }
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(isPresented: $showDetailDestination) {
             if let detailDestination {

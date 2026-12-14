@@ -712,10 +712,9 @@ struct VelaSurface:UIViewRepresentable {
             guard parent.renderer == "lightweight", let pan = contractPan,
                   gestureRecognizer === pan, let view = pan.view else { return true }
             let velocity = pan.velocity(in: view)
-            let location = pan.location(in: view)
-            // Leave the left edge to the existing page-local back gesture, and
-            // horizontal pans/pinches to the official chart. Do not replace navigation.
-            return location.x > 24 && abs(velocity.y) >= 2 * abs(velocity.x) && abs(velocity.y) > 0 && !candidateTracking
+            // The detail host reserves only its lower-left overlay for back.
+            // All remaining chart space accepts ordinary vertical paging.
+            return abs(velocity.y) >= 2 * abs(velocity.x) && abs(velocity.y) > 0 && !candidateTracking
         }
         private var candidateTracking = false
         @objc private func contractPanned(_ recognizer: UIPanGestureRecognizer) {

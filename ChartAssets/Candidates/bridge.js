@@ -123,7 +123,7 @@ function create(p){
       // Long press tracks; release restores browsing without another tap.
       crosshair:{mode:0,vertLine:{labelVisible:false}},trackingMode:{exitMode:0},
       // The existing native host owns vertical contract paging; the chart retains horizontal pan and pinch.
-      handleScroll:{vertTouchDrag:false,horzTouchDrag:true}});
+      handleScroll:{vertTouchDrag:false,horzTouchDrag:true},kineticScroll:{touch:false,mouse:false}});
     main=chart.addSeries(api.CandlestickSeries,{priceFormat:{type:'custom',minMove:finite(p.tick)&&p.tick>0?p.tick:0.01,formatter:compactPrice},lastValueVisible:true,priceLineVisible:true});
     main.setData(rows.map(lwBar));refreshLastPriceColor();
     chart.subscribeCrosshairMove(s=>{

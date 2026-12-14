@@ -311,5 +311,24 @@
         "after": "100644 blob 32643bf090cce9fe2a1edd1aa194089cc38cc83a"
       }
     }
+  },
+  {
+    "owner_request": "或者，你给我一个区域，让我右滑返回。顶部去点一下，也真的麻烦；哥，一般左手握手机啊；可以，",
+    "scope": "详情页左下角透明25×150pt返回区域替换全高左缘返回；Lightweight取消惯性滚动及不必要的整条左缘换合约排除；保留顶部返回、原生长按十字线、双指缩放，其余页面不变",
+    "basis": "用户确认左手单手操作的限定区域。使用局部SwiftUI DragGesture，不新增全局代理、全屏手势或可见控件。初始阈值右移35pt且横向占优1.6倍，底部留16pt，区域内触控归返回区，其他图表触控不被覆盖。Lightweight官方kineticScroll禁用惯性。实际命中及冲突待真机验证。",
+    "changes": {
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob 55bc72581d33f4336b10fb30cdefbd74017cf159",
+        "after": "100644 blob d8a70d100aafb44baf0fc12d61a8aed98515018f"
+      },
+      "App/Views/VelaChartHost.swift": {
+        "before": "100644 blob 90d75d3feac9a1fd6b79e3f2d2462a099db8c827",
+        "after": "100644 blob 7db7ae31286e2ebff7b5a7b857d92ff1bd7490b8"
+      },
+      "ChartAssets/Candidates/bridge.js": {
+        "before": "100644 blob 32643bf090cce9fe2a1edd1aa194089cc38cc83a",
+        "after": "100644 blob 1b965cafa071b3c6687540fc5821af5424578dcd"
+      }
+    }
   }
 ]
