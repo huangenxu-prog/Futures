@@ -1,4 +1,4 @@
 status=device-preview-not-final-acceptance
-source=6fdfd7c84cdd9f9eac93f6b131f485069e154eaf
+source=e313d4447e60bf84eca97fe603db2c4147bd19b0
 engine=LightweightChartsIOS 5.2.0
 packaging=unsigned-device-ipa
