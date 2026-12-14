@@ -10,10 +10,13 @@
     const entries=new Map(frame.entries.map(e=>[e.id,e.payload]));
     const anchors=new Map();
     function anchor(id){
-      if(!anchors.has(id))anchors.set(id,new Map((entries.get(id)?.data||[]).filter(x=>finite(x.value)).map(x=>[x.time,x.value])));
+      if(!anchors.has(id)){
+        const p=entries.get(id),rows=p?.data||[],v=rows.find(x=>finite(x.value))?.value;
+        anchors.set(id,new Map(p?.options?.style==='hline'&&finite(v)?bars.map(b=>[b.openTime,v]):rows.filter(x=>finite(x.value)).map(x=>[x.time,x.value])));
+      }
       return anchors.get(id);
     }
-    const styles=new Set(['style_line','style_linebr','style_stepline','style_steplinebr','style_histogram','style_columns']);
+    const styles=new Set(['style_line','style_linebr','style_stepline','style_steplinebr','style_histogram','style_columns','style_circles']);
     const opt=(p,k)=>p?.options?.[k];
     for(const e of frame.entries){
       const p=e.payload,options=p.options||{},style=options.style||'style_line';
@@ -50,7 +53,13 @@
       if(typeof options.display==='string'&&options.display!=='all'&&!options.display.includes('pane'))continue;
       const points=p.data||[];
       if(points.some(x=>(opt(x,'offset')??options.offset??0)!==0)){unsupported.add('offset:'+e.id);continue;}
-      if(styles.has(style)){
+      if(style==='hline'){
+        const value=points.find(x=>finite(x.value))?.value;
+        if(!finite(value)){unsupported.add('hline value:'+e.id);continue;}
+        const data=bars.map(b=>({time:b.openTime/1000,value}));
+        anchors.set(e.id,new Map(bars.map(b=>[b.openTime,value])));
+        series.push({id:e.id,style:'style_line',title:p.title||e.id,color:color(options.color),width:finite(options.linewidth)?options.linewidth:1,base:0,lineStyle:options.linestyle,data});
+      }else if(styles.has(style)){
         const byTime=new Map();
         for(const x of points){
           const time=times.get(x.time);
@@ -136,7 +145,7 @@
     // JSON boundary. Canonicalize only absent optional presentation keys.
     // No numeric normalization, tolerance, rounding or data-point omission.
     const present=o=>Object.fromEntries(Object.entries(o).filter(([,v])=>v!==undefined));
-    return present({series:series.map(present),paints:paints.map(present),fills,markers,labels:labels.sort((a,b)=>a.time-b.time),tables,unsupported:[...unsupported].sort(),title:frame.metadata?.title,overlay:frame.metadata?.overlay===true});
+    return present({series:series.map(present),paints:paints.map(present),fills,markers:markers.sort((a,b)=>a.time-b.time),labels:labels.sort((a,b)=>a.time-b.time),tables,unsupported:[...unsupported].sort(),title:frame.metadata?.title,overlay:frame.metadata?.overlay===true});
   }
   root.QihuiProject=project;
 })(globalThis);

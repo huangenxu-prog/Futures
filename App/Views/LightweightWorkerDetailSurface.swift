@@ -68,6 +68,10 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
         private var sentHistoryVersion: UInt64 = 0
         private var drawingRestoreEpoch: UUID?
         private var sentPaging: Bool?
+        private var documentGeneration = UUID()
+        private var recoveryAttempts = 0
+        private var lastDrawingCommandID: UUID?
+        private var marketIdentity: (key: String?, symbol: String, timeframe: String)?
         init(_ parent: LightweightWorkerDetailSurface) { self.parent = parent }
 
         private struct Job: Encodable {
@@ -82,6 +86,7 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
             let downHollow: Bool?
             let appearanceMode: String?
             let paneWeights: [Double]?
+            let paneResizeEnabled: Bool
         }
         // A presentation-only snapshot contains real opening timestamps and
         // OHLCV, never fabricated Pine metadata or close-time boundaries.
@@ -130,18 +135,29 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
             parent.onError(error.localizedDescription)
         }
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            recoverDocument("Lightweight WebContent 进程已终止")
+        }
+        private func recoverDocument(_ reason: String) {
+            guard !closed else { return }
             ready = false; sending = false; sent = nil; drawingRestoreEpoch = nil; sentPaging = nil
-            parent.onError("Lightweight WebContent 进程已终止")
+            documentGeneration = UUID(); epoch = UUID(); revision = 0
+            cancelHistory()
+            parent.onError(reason)
+            guard recoveryAttempts < 2, let web,
+                  let page = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "ChartAssets/PineRuntime/LightweightWorker") else { return }
+            recoveryAttempts += 1
+            web.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
         }
         func flush() {
             guard !closed, ready, !sending, let web else { return }
             let p = parent.payload
             if !parent.interactive || p.historyLimit == 0 { cancelHistory() }
-            if let old = sent, old.sourceKey != p.sourceKey || old.symbol != p.symbol || old.timeframe != p.timeframe {
+            if let old = marketIdentity, old.key != p.sourceKey || old.symbol != p.symbol || old.timeframe != p.timeframe {
                 cancelHistory(); historyRows = []; submittedRows = []; exhausted = false
                 historyVersion = 0; sentHistoryVersion = 0
                 epoch = UUID(); revision = 0; sent = nil
             }
+            marketIdentity = (p.sourceKey, p.symbol, p.timeframe)
             guard !p.bars.isEmpty, sent?.matches(p) != true || historyVersion != sentHistoryVersion || sentPaging != (parent.interactive && parent.contractPaging) else { return }
             // History is strictly earlier than the live authoritative window.
             // Live corrections win; retain the existing 8964 candle cap.
@@ -183,20 +199,21 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
                 }
                 let envelope = Envelope(market: chartMarket, studies: jobs,
                     theme: .init(dark: p.dark, hollow: p.hollow, up: p.up, down: p.down, background: p.background, tick: p.tick,
-                        downHollow: p.downHollow, appearanceMode: p.appearanceMode, paneWeights: p.paneWeights), warnings: warnings,
+                        downHollow: p.downHollow, appearanceMode: p.appearanceMode, paneWeights: p.paneWeights, paneResizeEnabled: p.paneResizeEnabled), warnings: warnings,
                     drawingPersistence: p.drawingPersistence, drawingDocument: drawingRestoreEpoch == epoch ? nil : VelaDrawingStore.load(p.symbol),
-                    drawingCommand: p.drawingCommand, drawingSymbol: p.symbol,
+                    drawingCommand: p.drawingCommand?.id == lastDrawingCommandID ? nil : p.drawingCommand, drawingSymbol: p.symbol,
                     contractPaging: parent.interactive && parent.contractPaging)
                 let json = try JSONEncoder().encode(envelope)
                 guard let object = try JSONSerialization.jsonObject(with: json) as? [String: Any] else { throw PineRuntimeFailure(message: "图表数据编码失败") }
                 sending = true; sent = p; submittedRows = rows; sentHistoryVersion = historyVersion
                 sentPaging = parent.interactive && parent.contractPaging
-                let submittedEpoch = epoch
+                let submittedEpoch = epoch, generation = documentGeneration
+                if let command = envelope.drawingCommand { lastDrawingCommandID = command.id }
                 // No full indicator output crosses the Swift/JS boundary.
                 // This short call only acknowledges authoritative input.
                 web.callAsyncJavaScript("return window.qihuiNativeSubmit(envelope)", arguments: ["envelope": object],
                     in: nil, in: .page) { [weak self] result in
-                    guard let self, !closed else { return }
+                    guard let self, !closed, documentGeneration == generation else { return }
                     sending = false
                     if case let .failure(error) = result {
                         parent.onError(error.localizedDescription); sent = nil; return
@@ -248,7 +265,7 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
         }
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             guard !closed, let b = message.body as? [String: Any], let type = b["type"] as? String else { return }
-            if type != "error", (b["epoch"] as? String) != epoch.uuidString { return }
+            if (b["epoch"] as? String) != epoch.uuidString { return }
             switch type {
             case "applied":
                 guard let t = b["time"] as? NSNumber,
@@ -278,11 +295,19 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
                 guard parent.payload.drawingPersistence, let symbol = b["symbol"] as? String,
                       symbol == parent.payload.symbol, let document = b["document"] as? String else { return }
                 VelaDrawingStore.save(document, symbol: symbol)
+            case "paneWeights":
+                guard parent.interactive, parent.payload.immersiveNavigation, parent.payload.paneResizeEnabled,
+                      sent?.sourceKey == parent.payload.sourceKey,
+                      let weights = b["weights"] as? [Double] else { return }
+                VelaPanePreferences.save(weights, studies: parent.payload.studies)
+            case "workerFatal":
+                recoverDocument(b["message"] as? String ?? "Lightweight Worker 异常")
             case "studies":
                 guard b["revision"] as? String == String(revision) else { return }
                 let warning = b["warning"] as? String ?? ""
                 let count = (b["count"] as? NSNumber)?.intValue ?? 0
                 let rows = (b["rows"] as? NSNumber)?.intValue ?? 0
+                if warning.isEmpty { recoveryAttempts = 0 }
                 parent.onError(warning.isEmpty ? nil : warning)
                 parent.onInputProbe("rows=\(rows) lightweight studies=\(count) painted=0 pending=\(warning)")
                 NSLog("LW_ROUTE_WORKER_STUDIES rows=%d studies=%d", rows, count)

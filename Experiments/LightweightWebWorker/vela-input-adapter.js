@@ -77,7 +77,7 @@
       getViewport:viewport,pxPerBar:()=>viewport().barSpacing,
       xToLogical(x){const v=viewport();return count()-1+v.rightOffset-(width()-x)/v.barSpacing;}
     };
-    let priceDrag=null,paneDrag=null,focus=null;
+    let priceDrag=null,paneDrag=null,focus=null,resizeEnabled=true,weightsChanged=null;
     function panes(){return chart.panes();}
     const supportsFocus=()=>panes().every(p=>typeof p.setVisible==='function'&&typeof p.visible==='function');
     function paneAt(y){
@@ -91,7 +91,7 @@
       return null;
     }
     function separator(y){
-      if(focus)return -1;
+      if(focus||!resizeEnabled)return -1;
       let top=0;const ps=panes();for(let i=0;i<ps.length-1;i++){top+=ps[i].getHeight();if(Math.abs(y-top)<=4)return i;}return -1;
     }
     function restoreFocus(){
@@ -157,8 +157,8 @@
       paneSeparatorAt:y=>separator(y)>=0,
       beginPaneResize(y){const i=separator(y),ps=panes();paneDrag=i<0?null:{a:ps[i],b:ps[i+1],h:ps[i].getHeight(),sum:ps[i].getHeight()+ps[i+1].getHeight(),weight:ps[i].getStretchFactor()+ps[i+1].getStretchFactor()};},
       paneResizeBy(dy){if(!paneDrag)return;const {a,b,h,sum,weight}=paneDrag,n=Math.max(30,Math.min(sum-30,h+dy));if(sum<=60)return;const first=weight*n/sum;a.setStretchFactor(first);b.setStretchFactor(weight-first);},
-      endPaneResize(){paneDrag=null;},
-      resetPaneSize(y){const i=separator(y),ps=panes();if(i>=0){const h=(ps[i].getStretchFactor()+ps[i+1].getStretchFactor())/2;ps[i].setStretchFactor(h);ps[i+1].setStretchFactor(h);}},
+      endPaneResize(){if(paneDrag&&!focus)weightsChanged?.(panes().map(p=>p.getStretchFactor()));paneDrag=null;},
+      resetPaneSize(y){const i=separator(y),ps=panes();if(i>=0){const h=(ps[i].getStretchFactor()+ps[i+1].getStretchFactor())/2;ps[i].setStretchFactor(h);ps[i+1].setStretchFactor(h);weightsChanged?.(ps.map(p=>p.getStretchFactor()));}},
       dataDblClick(x,y){stopMotion();cancelPending();toggleFocus(y);},
       resetView(){stopMotion();cancelPending();scale.fitContent();}
     });
@@ -170,6 +170,8 @@
       nativePaneFocus:supportsFocus(),focusedPane:focus?.pane??null,price:chart.priceScale('right',0).getVisibleRange()}),
       coordinate:i=>scale.logicalToCoordinate(i),
       restorePaneFocus:restoreFocus,
+      setPaneResizeEnabled(value){resizeEnabled=value;if(!value)paneDrag=null;},
+      onPaneWeights(cb){weightsChanged=cb;},
       reset(){restoreFocus();input.detach();stopMotion();cancelPending();priceDrag=paneDrag=null;chart.clearCrosshairPosition();crosshair=false;crosshairPane=null;input.attach(surface);},
       destroy(){disposed=true;input.detach();stopMotion();cancelPending();surface.remove();}};
   };

@@ -11,7 +11,7 @@
       if(r&&typeof r.from==='number'&&typeof r.to==='number'&&r.from<r.to)post('viewport',{from:r.from*1000,to:r.to*1000,logicalFrom:logical?.from??null});
     });
   };
-  api.installNativeCallbacks({viewport,crosshair(time){
+  api.installNativeCallbacks({viewport,paneWeights(weights){post('paneWeights',{weights});},crosshair(time){
     // Keep the header path light; clear on release immediately.
     const now=performance.now();
     if(time===lastTime)return;
@@ -46,7 +46,7 @@
   };
   api.onDrawingDocument(doc=>{if(persist&&drawingSymbol){post('drawings',{symbol:drawingSymbol,document:JSON.stringify(doc)});requestAnimationFrame(drawingProbe);}});
   window.qihuiNativeSubmit=({market,studies,theme,warnings,drawingPersistence,drawingDocument,drawingCommand,drawingSymbol:owner,contractPaging})=>{
-    if(epoch!==market.epoch){pagePress=null;contacts.clear();}
+    if(epoch!==market.epoch){pagePress=null;contacts.clear();lastTime=null;lastEmit=0;persist=false;}
     epoch=market.epoch;revision=market.revision;paging=contractPaging===true;
     api.applyAppearance(theme);
     const identity=epoch,version=revision;
@@ -78,7 +78,7 @@
       }
       if(result.done.kind!=='done')errors.push(result.done.error||'Worker 执行失败');
       post('studies',{rows:market.bars.length,count:result.results.filter(x=>x.kind==='model').length,warning:errors.join('；')});
-    }).catch(e=>post('error',{message:String(e)}));
+    }).catch(e=>{if(epoch===identity&&revision===version)post(api.queueState().terminalError?'workerFatal':'error',{message:String(e)});});
     return true;
   };
 })();

@@ -890,7 +890,7 @@ enum VelaDrawingStore {
 }
 
 
-private enum VelaPanePreferences {
+enum VelaPanePreferences {
     private static func key(_ studies: [VelaStudy]) -> String {
         "qihui.vela.pane.weights.v1." + studies.filter { $0.placement == "pane" }.map(\.id).joined(separator: "|")
     }

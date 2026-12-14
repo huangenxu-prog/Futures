@@ -1448,3 +1448,9 @@ App 版本号 / 内部构建号：
 
 - 唯一分支 rebuild/lightweight-preview，基准 0435b4d4c3cc7f8747f2c88487e8653fcea0d1f8。5.4 49240557481 Chromium/WebKit 双回归通过；5.2 Chromium失败不再修复。保留 Git 历史及 3.584.1 已生成 IPA 为回滚参考。移除 App/Views/OfficialLightweightSurface.swift、XcodeGen Swift Package 5.2依赖、旧5.2两项专属 UI 验收及其浏览器矩阵。既有5.4 Worker真实详情、四画线、双指、公式及最大化回归保留。
 - Lightweight现有选择直接走5.4 WKWebView宿主，Vela默认和业务/行情/交易/服务器保持不变。构建提供官方5.4离线资源；架构门禁禁止旧Swift封装重新进入源码/包。无需多Chart实例。月线指标不验收。尚未完成本次删除后的CI与IPA构建，不将源码修改等同于真机验收。
+
+## 148. 2026-12-14 Lightweight 5.4 专项审查整改 A01–A08/B04
+
+- 唯一分支 rebuild/lightweight-preview，基准 395c92c88e13ed37ca901ef134128d22710060b8。5.2删除后 5.4 双浏览器49241450704通过；此前iOS 49239479597普通指标手势、主副图双向隐藏/恢复通过，BRT首屏READY超时仍未确定根因；不得冒称真机验收完成。
+- A01 每个独立副图研究分配官方pane，实际getPane/paneIndex/moveTo维护顺序；A02 attached成交量独立隐藏数值轴及底部20%边距；A03 UTC秒原样保留，上海UTC+8显示格式；A05 标记按时间排序；A06/A07 接入既有沉浸式比例持久化及窗格高度开关；A08 增加hline及style_circles已知绘制类型，不宣称完整Pine视觉支持。
+- A04/B04 Worker终止/图表进程退出时重建离线文档，连续失败最多2次，成功无警告的指标回执恢复预算；新epoch隔离旧回调，历史身份独立于发送状态，防止切换合约串数据；不重放已提交画线命令。保留公式、原始行情、Vela默认、业务及服务器，未主动重构B01/B02。新增浏览器独立pane、删除窗格、独立volume轴、时区和实际Pine绘图回归；JS语法及最小投影样本通过，真实浏览器、iOS及异常恢复验收待CI；未构建新版IPA。月线不验收。

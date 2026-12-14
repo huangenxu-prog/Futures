@@ -2,12 +2,15 @@
 // There is no Swift indicator serialization or native callback in this experiment.
 (()=>{
   const lw=LightweightCharts;
+  const shanghai=t=>new Date(t*1000+8*3600000).toISOString();
+  const formatTime=t=>typeof t==='number'?shanghai(t).slice(0,16).replace('T',' '):`${t.year}-${String(t.month).padStart(2,'0')}-${String(t.day).padStart(2,'0')}`;
+  const formatTick=(t,type)=>{const s=formatTime(t);return type===0?s.slice(0,4):type===1?s.slice(0,7):type===2?s.slice(5,10):s.slice(11,16);};
   const chart=lw.createChart(document.getElementById('chart'),{
     autoSize:true,layout:{background:{type:'solid',color:'#14161a'},textColor:'#b6bac4'},
-    localization:{locale:'zh-CN'},
+    localization:{locale:'zh-CN',timeFormatter:formatTime},
     grid:{vertLines:{visible:false,color:'#25272b'},horzLines:{visible:true,color:'#25272b'}},
     rightPriceScale:{borderVisible:false,alignLabels:true,minimumWidth:0,tickMarkDensity:3.5,scaleMargins:{top:0.08,bottom:0.08}},
-    timeScale:{timeVisible:true,secondsVisible:false,borderVisible:false,rightOffset:1},
+    timeScale:{timeVisible:true,secondsVisible:false,borderVisible:false,rightOffset:1,tickMarkFormatter:formatTick},
     handleScroll:true,handleScale:true
   });
   const candles=chart.addSeries(lw.CandlestickSeries,{upColor:'#e53935',downColor:'#00a86b',wickUpColor:'#e53935',wickDownColor:'#00a86b'});
@@ -35,6 +38,21 @@
   let renderedCandles=[],candleSets=0,candleUpdates=0,visualsDirty=false;
   let theme=null,latestPriceLine=null,latestPriceKey=null,paneLayoutCount=0;
   const paneVisuals=new Map();
+  const paneOf=api=>api.getPane().paneIndex();
+  const placementOf=id=>current.studies.find(s=>s.id===id)?.placement;
+  function studyPane(id){
+    if(placementOf(id)!=='pane')return 0;
+    const existing=[...handles.values()].find(s=>s.id===id&&s.placement==='pane');
+    return existing?paneOf(existing.api):chart.panes().length;
+  }
+  function orderStudyPanes(){
+    let index=1;
+    for(const job of current.studies.filter(s=>s.placement==='pane')){
+      const anchor=[...handles.values()].find(s=>s.id===job.id);
+      if(anchor&&paneOf(anchor.api)!==index){interaction?.restorePaneFocus();anchor.api.getPane().moveTo(index);}
+      if(anchor)index++;
+    }
+  }
   // Same theme tokens as the compact Vela host; official axis retains its
   // measured dynamic width and tick placement. No fixed gutter or overlay axis.
   const mixSurface=(hex,toward,amount)=>/^#[0-9a-f]{6}$/i.test(hex)?
@@ -56,7 +74,7 @@
       const item=models.get(job.id);
       if(!compatible(item,current)||!item.model)continue;
       // Each pane visual uses an actual series on that pane's price scale.
-      const anchor=[...handles.values()].find(s=>s.id===job.id&&s.pane===1)?.api;
+      const anchor=[...handles.values()].find(s=>s.id===job.id&&s.placement==='pane')?.api;
       if(anchor)wanted.set(job.id,{anchor,model:item.model});
     }
     for(const [id,entry] of paneVisuals){
@@ -71,7 +89,7 @@
         for(const v of Object.values(visuals))anchor.attachPrimitive(v);
         entry={anchor,visuals};paneVisuals.set(id,entry);
       }
-      for(const [k,v] of Object.entries(entry.visuals))v.setModels(model[k]||[]);
+      for(const [k,v] of Object.entries(entry.visuals))v.setModels(k==='markers'?[...(model[k]||[])].sort((a,b)=>a.time-b.time):model[k]||[]);
     }
   }
   function syncPaneLayout(){
@@ -116,12 +134,12 @@
       if(!item.dirty)continue;
       item.dirty=false;dirty.push(id);
       const alive=new Set();
-      const pane=current.studies.find(s=>s.id===id)?.placement==='pane'?1:0;
+      const placement=placementOf(id)||'overlay';
       for(const line of item.model?.series||[]){
         const key=JSON.stringify([id,line.id]);alive.add(key);
         const hist=line.style==='style_histogram'||line.style==='style_columns';
         let s=handles.get(key);
-        if(s&&(s.style!==line.style||s.pane!==pane||s.base!==line.base)){interaction?.restorePaneFocus();chart.removeSeries(s.api);handles.delete(key);s=null;}
+        if(s&&(s.style!==line.style||s.placement!==placement||s.base!==line.base)){interaction?.restorePaneFocus();chart.removeSeries(s.api);handles.delete(key);s=null;}
         if(!s){
           interaction?.restorePaneFocus();
           const options=hist?{base:line.base,color:line.color||'#b0b0b0',priceLineVisible:false,lastValueVisible:false}:{
@@ -130,8 +148,11 @@
             lineStyle:line.lineStyle?.includes('dash')?lw.LineStyle.Dashed:line.lineStyle?.includes('dot')?lw.LineStyle.Dotted:lw.LineStyle.Solid,
             priceLineVisible:false,lastValueVisible:false
           };
-          const api=chart.addSeries(hist?lw.HistogramSeries:lw.LineSeries,options,pane);
-          s={api,style:line.style,pane,base:line.base,id,points:[]};handles.set(key,s);
+          if(placement==='attached'){options.priceScaleId='attached:'+id;options.priceFormat={type:'volume'};}
+          if(line.style==='style_circles'){options.lineVisible=false;options.pointMarkersVisible=true;options.pointMarkersRadius=Math.max(1,Math.min(4,line.width));}
+          const api=chart.addSeries(hist?lw.HistogramSeries:lw.LineSeries,options,studyPane(id));
+          if(placement==='attached')api.priceScale().applyOptions({scaleMargins:{top:0.8,bottom:0},visible:false});
+          s={api,style:line.style,placement,base:line.base,id,points:[]};handles.set(key,s);
         }
         const old=s.points,n=old.length,next=line.data;
         const eq=(a,b)=>a&&b&&a.time===b.time&&a.value===b.value&&a.color===b.color;
@@ -171,7 +192,7 @@
       labels.setModels(visibleLabels.sort((a,b)=>a.time-b.time));tables.setModels(visibleTables);
       rendered++;
     }
-    syncPaneVisuals();syncPaneLayout();
+    orderStudyPanes();syncPaneVisuals();syncPaneLayout();
     visualsDirty=false;
     }
     const done=completions;completions=[];
@@ -186,6 +207,7 @@
     if(active)active.reject(terminalError);if(queued)queued.reject(terminalError);
     for(const {job} of completions)job.reject(terminalError);
     completions=[];active=queued=null;ack=null;modelBaselines.clear();
+    worker.terminate();
   }
   function requestRender(){if(!frameRequest&&!terminalError)frameRequest=requestAnimationFrame(()=>{
     try{commit();}catch(e){failAll(e);}
@@ -326,6 +348,7 @@
     applyAppearance(next){
       if(QihuiModelDelta.equal(theme,next))return;
       theme=next;
+      interaction?.setPaneResizeEnabled(next.paneResizeEnabled!==false);
       const toward=theme.dark?255:0,wenhua=theme.appearanceMode==='wenhua',light=theme.appearanceMode==='light';
       const grid=wenhua?'#431616':light?'#d0d0d0':mixSurface(theme.background,toward,theme.dark?0.035:0.06);
       const border=mixSurface(theme.background,toward,theme.dark?0.025:0.045);
@@ -346,9 +369,11 @@
     installNativeCallbacks(callbacks){
       chart.timeScale().subscribeVisibleTimeRangeChange(r=>{if(r)callbacks.viewport(r);});
       chart.subscribeCrosshairMove(e=>callbacks.crosshair(typeof e.time==='number'?e.time:null));
+      interaction?.onPaneWeights(callbacks.paneWeights);
     },
     appearanceProbe:()=>({grid:chart.options().grid,layout:chart.options().layout,right:chart.options().rightPriceScale,
       priceFormat:candles.options().priceFormat,latest:latestPriceLine?.options(),axisWidth:chart.priceScale('right',0).width(),
+      timeSample:formatTime(1700000000),studyAxes:[...handles.values()].map(s=>({id:s.id,pane:paneOf(s.api),scale:s.api.options().priceScaleId})),
       panes:chart.panes().map(p=>({height:p.getHeight(),weight:p.getStretchFactor()})),
       subpaneVisuals:[...paneVisuals.values()].map(e=>Object.fromEntries(Object.entries(e.visuals).map(([k,v])=>[k,{models:v.models.length,painted:v.painted}])))}),
     visibleTimeRange:()=>chart.timeScale().getVisibleRange(),

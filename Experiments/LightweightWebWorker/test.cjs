@@ -223,6 +223,28 @@ async function main(){
     assert.equal(correctedMarkers.results[0].model.markers.length,2,'False forming-bar signal must disappear');
     await page.waitForFunction(()=>qihuiWebProbe.appearanceProbe().subpaneVisuals.some(v=>v.markers.painted===2&&v.labels.painted===2));
     console.log('LW_MACD_GLYPH_LABEL_OK',JSON.stringify({browser:kind,markers:markerModel.markers.length,labels:markerModel.labels.length,afterCorrection:correctedMarkers.results[0].model.markers.length}));
+    // Independent pane axes and attached volume: never allow volume to alter price scale.
+    const axisStudies=[
+      {id:'pane-a',placement:'pane',cacheable:false,source:src('plot(close,title="A")')},
+      {id:'pane-b',placement:'pane',cacheable:false,source:src('plot(close*1000,title="B")')},
+      {id:'vol',placement:'attached',cacheable:false,source:src('plot(volume,title="V",style=plot.style_columns)')},
+      {id:'level',placement:'overlay',cacheable:false,source:src('hline(0,title="Zero")\nplot(close,title="Dots",style=plot.style_circles)')}
+    ];
+    const axisMarket={...styled,epoch:'isolated-axes'};
+    const axisResult=await submit(axisMarket,axisStudies);await compare(axisMarket,axisStudies,axisResult);
+    const axes=await page.evaluate(()=>qihuiWebProbe.appearanceProbe());
+    assert.equal(axes.panes.length,3);
+    assert.equal(axes.studyAxes.find(s=>s.id==='pane-a').pane,1);
+    assert.equal(axes.studyAxes.find(s=>s.id==='pane-b').pane,2);
+    assert.equal(axes.studyAxes.find(s=>s.id==='vol').pane,0);
+    assert.equal(axes.studyAxes.find(s=>s.id==='vol').scale,'attached:vol');
+    assert.equal(axes.timeSample,'2023-11-15 06:13');
+    assert.deepEqual(axisResult.results.find(s=>s.studyId==='level').model.unsupported,[]);
+    await submit({...axisMarket,revision:'removed'},axisStudies.filter(s=>s.id!=='pane-a'));
+    const reduced=await page.evaluate(()=>qihuiWebProbe.appearanceProbe());
+    assert.equal(reduced.panes.length,2);
+    assert.equal(reduced.studyAxes.find(s=>s.id==='pane-b').pane,1);
+    console.log('LW_ISOLATED_AXES_OK',JSON.stringify({browser:kind,axes:axes.studyAxes,reduced:reduced.studyAxes}));
     // Full unmodified BRT through the ordinary 5s session Worker, including
     // the official chart and primitives. Independent reference retains exact
     // values; no approximate signals or diagnostic timeout override here.
