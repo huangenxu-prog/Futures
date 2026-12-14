@@ -184,6 +184,7 @@ async function main(){
     const sceneStudy={id:'scene',placement:'pane',cacheable:false,source:src([
       'plot(close,title="Pane")','plot(close,title="Forced",force_overlay=true)',
       'plotshape(bar_index == 117,style=shape.triangleup,location=location.abovebar)',
+      'plotchar(bar_index == 118 ? close : na,title="Absolute",char="A",location=location.absolute)',
       'if barstate.islast',
       '    a=line.new(100,99,115,101,style=line.style_dashed,extend=extend.right,force_overlay=true)',
       '    b=line.new(100,100,115,102,force_overlay=true)',
@@ -201,6 +202,8 @@ async function main(){
       assert.deepEqual(projected.drawings.map(d=>d.kind).sort(),['boxes','linefills','lines','lines','polylines']);
       assert.equal(projected.drawings.find(d=>d.kind==='boxes').object.bottom,m.bars.at(-1).close);
       assert.equal(projected.markers[0].style,'triangleup');
+      assert.equal(projected.markers[1].y,m.bars[118].close);
+      assert.equal(projected.markers[1].yloc,'price');
       assert.equal(projected.series.filter(v=>v.overlay).length,1);
       await page.waitForFunction(()=>qihuiWebProbe.state().visuals.objects===3&&
         qihuiWebProbe.appearanceProbe().subpaneVisuals.some(v=>v.drawings.models===2));

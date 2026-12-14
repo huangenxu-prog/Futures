@@ -2,7 +2,6 @@
 // time/price geometry, all gestures, axis scales and ordinary data rendering.
 (()=>{
   const lower=(a,x)=>{let l=0,r=a.length;while(l<r){const m=(l+r)>>>1;if(a[m].time<x)l=m+1;else r=m;}return l;};
-  const fontSize=size=>typeof size==='number'&&Number.isFinite(size)?Math.max(7,Math.min(36,size)):({tiny:9,small:11,normal:12,large:15,huge:18,auto:12}[String(size)]||12);
   class Primitive {
     constructor(kind){this.kind=kind;this.models=[];this.painted=0;this.requestUpdate=null;
       const owner=this;
@@ -18,7 +17,7 @@
         const set={lines:[],boxes:[],polylines:[],linefills:[],labels:[]};
         for(const m of models){
           if(m.kind)set[m.kind].push(m.object);
-          else if(m.shape!=='glyph')set.labels.push(m);
+          else set.labels.push(m);
         }
         this.scene=new QihuiVelaInteraction.DrawingSceneRenderer({
           timeToLogical:()=>{throw Error('Unresolved Pine time');},barAt:i=>bars[i]??null,
@@ -103,19 +102,12 @@
           }
         }else{
           this.scene?.render(c,mediaSize.width,mediaSize.height,i=>scale.logicalToCoordinate(i),y);
-          if(this.kind==='drawings'){painted=this.models.length;c.restore();return;}
-          const a=this.models,l=Math.max(0,lower(a,range.from)),r=Math.min(a.length,lower(a,range.to)+1);
-          for(let i=l;i<r;i++){
-            const m=a[i],px=x(m.time);
-            if(this.kind==='markers'&&m.shape==='glyph'){
-              if(!valid(px)||px<0||px>mediaSize.width)continue;
-              const size=fontSize(m.size),pad=4;
-              if(mediaSize.height<size+2*pad)continue;
-              c.font=size+'px sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillStyle=m.color;
-              c.fillText(m.text,px,m.location==='top'?pad+size/2:mediaSize.height-pad-size/2);
-              painted++;continue;
-            }
-            if(valid(px)&&px>=0&&px<=mediaSize.width)painted++;
+          // Count submissions in the visible logical range for diagnostics.
+          // Off-history labels also use logical coordinates, never undefined times.
+          if(this.kind==='drawings')painted=this.models.length;
+          else{
+            const visible=scale.getVisibleLogicalRange();
+            if(visible)for(const m of this.models)if(m.x>=visible.from&&m.x<=visible.to)painted++;
           }
         }
         c.restore();

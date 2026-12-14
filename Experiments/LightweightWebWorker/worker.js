@@ -38,6 +38,12 @@ self.onmessage=({data:m})=>{
           const raw=await qihuiLWEvaluate(study,true);
           const calculated=performance.now();
           const model=QihuiProject(raw,snapshot.bars);
+          if(study.placement==='pane'&&!model.series.some(s=>!s.overlay)&&
+              ['markers','labels','tables','drawings','fills'].some(k=>model[k].some(v=>!v.overlay))){
+            // No price-bearing pane: do not manufacture a series or draw at
+            // the main instrument's price. Expose the actual support boundary.
+            model.unsupported.push('pane without series anchor');
+          }
           // Compact, structured-clone visual output only. Never send the
           // original multi-megabyte frame through the browser main thread.
           const projected=performance.now();

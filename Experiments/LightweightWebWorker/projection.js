@@ -47,7 +47,7 @@
             if(!nodes.every(resolve)){unsupported.add('unmapped time:'+e.id);continue;}
             const object=JSON.parse(JSON.stringify(item));
             const overlay=item.overlay||e.id.endsWith('_overlay__');
-            if(kind==='labels')labels.push({...object,overlay,value:item.y,time:bars[item.x]?.openTime/1000});
+            if(kind==='labels')labels.push({...object,overlay,value:item.y,...(bars[item.x]?{time:bars[item.x].openTime/1000}:{})});
             else drawings.push({kind,object,overlay});
           }
 
@@ -123,16 +123,18 @@
         // Gaps remain gaps. Never invent a price or interpolate across missing bars.
         fills.push({overlay:options.force_overlay===true,id:e.id,samples:samples.sort((a,b)=>a.index-b.index)});
       }else if(style==='char'){
-        // Match the existing native projection: only Pine's own true/nonzero
-        // signals produce glyphs. Top/bottom are pane positions, not prices.
         for(const x of points){
-          if(!(x.value===true||(finite(x.value)&&x.value!==0)))continue;
+          const location=String(opt(x,'location')??options.location??'abovebar').toLowerCase().replace(/^location[._]/,'');
+          const absolute=location==='absolute';
+          // Zero is a valid absolute price, but a false conditional signal.
+          if(absolute?!finite(x.value):!(x.value===true||finite(x.value)&&x.value!==0))continue;
           const time=times.get(x.time),text=opt(x,'char')??options.char;
-          if(time===undefined||typeof text!=='string'||!text)continue;
-          const location=String(opt(x,'location')??options.location??'').toLowerCase();
-          if(!['top','bottom'].includes(location)){unsupported.add('char location:'+e.id);continue;}
+          if(time===undefined||typeof text!=='string'||!text){unsupported.add('char data:'+e.id);continue;}
+          if(!['top','bottom','abovebar','belowbar','absolute'].includes(location)){unsupported.add('char location:'+e.id);continue;}
+          const ink=color(opt(x,'color')??options.color)||'#ffffff';
           markers.push({overlay:options.force_overlay===true,id:e.id,time,shape:'glyph',text,location,
-            color:color(opt(x,'color')??options.color)||'#ffffff',size:opt(x,'size')??options.size??'normal'});
+            x:index.get(x.time),xloc:'bar_index',y:absolute?x.value:0,yloc:absolute?'price':location,
+            style:'none',textColor:ink,color:ink,size:opt(x,'size')??options.size??'normal'});
         }
       }else if(style==='shape'){
         for(const x of points){
