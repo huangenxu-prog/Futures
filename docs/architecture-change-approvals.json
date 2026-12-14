@@ -133,5 +133,20 @@
         "after": "100644 blob cc502e2780b7de00ec6b8ab36483ac506d3f8613"
       }
     }
+  },
+  {
+    "owner_request": "请你删除！清理完毕！再认真核查！然后，务必保证，绝对没有你的垃圾代码了！然后构建！然后，告诉我命令，我更新服务端！",
+    "scope": "删除 Vela 完整行情帧的自研重叠比较与字段相等筛选，直接将每个 SDK bar 交给官方订阅；权威源时间回退使用官方 setMarket 重载而非丢弃；加强回归",
+    "basis": "锁定 Vela 0.11.2 EngineOrchestrator.onBar/applyBar/reviseClosedBar 原生处理形成根、闭合修正及新根。完整帧转换为官方逐根 callback 是接口适配。未改内核、显示价格、服务器部署或交易。",
+    "changes": {
+      "ChartAssets/Vela/bridge.js": {
+        "before": "100644 blob 9e14c7aafe22c478650f82affa6e430a2ca5f473",
+        "after": "100644 blob 15cf53a5403412ee49f78acdf620a590b8eb4ada"
+      },
+      "Experiments/VelaDemo/bridge-test.cjs": {
+        "before": "100644 blob 8dc3d064b404b5849942c72fcd78ca0cd898465d",
+        "after": "100644 blob aee4ed0cc5a17cd782e5c2a74abc6a2dd5685fc7"
+      }
+    }
   }
 ]

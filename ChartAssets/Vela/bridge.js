@@ -33,8 +33,6 @@ function ensurePine(owner){
   pineOwners.add(owner);return true;
 }
 const tf=x=>({D:'1D',W:'1W',M:'1M','1d':'1D','1w':'1W','1h':'60','2h':'120'}[x]||(/^\d+m$/.test(x)?String(x).slice(0,-1):String(x)));
-const equal=(a,b)=>a&&b&&a.time===b.time&&a.open===b.open&&a.high===b.high&&a.low===b.low&&a.close===b.close&&a.volume===b.volume&&
-  a.openInterest===b.openInterest&&a.closeInterest===b.closeInterest;
 function belongs(ticker,timeframe){return current && ticker===current.symbol && tf(timeframe)===tf(current.timeframe)}
 function requestOlder(before,count){
   return new Promise((resolve,reject)=>{
@@ -438,7 +436,10 @@ function apply(p){
   current=p;
   if(!p.bars.length)return;
   if(!chart)return build(p);
-  if(changed||!old.bars.length||metadataChanged){
+  // An authoritative older full frame is a source reset, not a rejected
+  // tick. Only Vela's official market reload can replace the canonical series.
+  const sourceReset=old?.bars.at(-1)?.time>p.bars.at(-1)?.time;
+  if(changed||!old.bars.length||metadataChanged||sourceReset){
     const sameMountOptions=(mounted.drawingToolbar!==false)===(p.drawingToolbar!==false)&&
       !!mounted.compactDetail===!!p.compactDetail;
     const symbol='TQ:'+p.symbol;
@@ -471,18 +472,10 @@ function apply(p){
     chart.destroy();chart=null;chartMarket=null;
     return build(p,range,drawings);
   }
-  // Compatibility for complete frames from the source, including reconnect
-  // and rollover. Both windows are strictly time-ordered. Follow their overlap
-  // in one pass and give Vela only corrections and newly opened candles.
-  const oldTail=old.bars.at(-1)?.time??-Infinity;
-  let previous=0;
-  for(const bar of p.bars){
-    while(previous<old.bars.length&&old.bars[previous].time<bar.time)previous++;
-    const prior=old.bars[previous];
-    if(bar.time>oldTail||(prior?.time===bar.time&&!equal(prior,bar))){
-      for(const callback of subscribers)callback(bar);
-    }
-  }
+  // The upstream provider accepts individual bars. Translate a full wire
+  // frame to those callbacks without classifying or filtering its contents.
+  // Vela alone owns same/closed/new bar reconciliation.
+  for(const bar of p.bars)for(const callback of subscribers)callback(bar);
   if((old.paneResizeEnabled!==false)!==(p.paneResizeEnabled!==false)){
     chart.renderer.set('paneResize',p.paneResizeEnabled!==false);
   }
