@@ -1,5 +1,10 @@
 # 期汇当前唯一开发基准与全局审计
 
+## Lightweight 2026-12-14 · Work 接管 · cf896c1aa22040228a9010e1ded78f840567ea33
+
+用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
+渐变按左端着色并复用 CanvasGradient，补齐 5.4.0 NOTICE。JS、Shell 语法和客户端基线通过。接管前 Actions 49266284089/49266284013 成功，全局架构检查已有 DEBT-01 交易重连及 NAV-01 详情导航失败，未改检查或交易。待接入绘图对象、分层、浏览器回归、手势性能验收及 IPA，真机未验。
+
 ## 151. 2026-12-14 WebKit 兼容性及窗格恢复验收收口
 
 - 基准 dcc32ee0d74455ff80ea70e7a413461ea2a60714；49244922441 Chromium全通过，真实DPR=3/容器变化、Worker错误注入/重载、3000根/4画线恢复均有日志。WebKit原先50px分隔线拖动已实测617→667、154→104；125px水平拖动误差约0，双指锚点漂移约0；BRT同引擎完全一致，跨引擎最大绝对差1.42e-14。WebKit剩余失败在新增CSS检测，直接读取style.userSelect为undefined，改用标准及-webkit-前缀computed property，仍要求none，不跳过断言。
