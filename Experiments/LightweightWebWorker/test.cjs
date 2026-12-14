@@ -1,0 +1,91 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),http=require('node:http'),vm=require('node:vm');
+const {chromium,webkit}=require('playwright');
+const root=process.argv[2],kind=process.argv[3]||'chromium';
+const read=p=>fs.readFileSync(path.join(root,p),'utf8');
+const bars=Array.from({length:3000},(_,i)=>{
+  const open=100+Math.sin(i/3),openTime=1700000000000+i*60000;
+  return {open,high:open+2,low:open-2,close:open,volume:i,openTime,closeTime:openTime+60000};
+});
+const metadata={mintick:1,minmove:1,pricescale:1,pointvalue:10,mincontract:null,timezone:'Asia/Shanghai',type:'futures',currency:'CNY',prefix:'SHFE',ticker:'rb',description:'rb'};
+const src=x=>'//@version=6\nindicator("Fixture")\n'+x;
+const jobs=[{id:'ema',source:src('plot(ta.ema(close,20),title="EMA")'),cacheable:true,placement:'overlay'},
+{id:'roc',source:src('plot(ta.roc(close,12),title="ROC")'),cacheable:true,placement:'pane'}];
+const market={epoch:'first',revision:'0',symbol:'SHFE:rb',timeframe:'1',symbolInfo:metadata,bars};
+const changed=(m,revision,price)=>({...m,revision,bars:m.bars.map((b,i)=>i===m.bars.length-1?{...b,close:b.open+price,volume:b.volume+1}:b)});
+async function reference(m,study){
+  // Independent official full execution. No incremental state or renderer.
+  const ctx=vm.createContext({console});
+  for(const file of ['PineRuntime/offline-runtime.js','PineRuntime/pinets.js','projection.js'])vm.runInContext(read(file),ctx);
+  const ind=new ctx.PineTSLib.Indicator(study.source);
+  if(study.inputJSON)for(const [k,v] of Object.entries(JSON.parse(study.inputJSON)))ind.input[k]=v;
+  const engine=new ctx.PineTSLib.PineTS({async getMarketData(){return m.bars;},async getSymbolInfo(){return {...m.symbolInfo,tickerid:m.symbol};}},m.symbol,m.timeframe,m.bars.length);
+  engine.setExecutionTimeout(5000);engine.setMaxLoops(500000);
+  const result=await engine.run(ind,undefined,undefined,{sourceMode:'nativePine'});
+  return JSON.parse(JSON.stringify(ctx.QihuiProject({entries:Object.entries(result.plots).map(([id,payload])=>({id,payload})),metadata:{title:result.indicator.title,overlay:result.indicator.overlay===true}},m.bars)));
+}
+const mime={'.html':'text/html','.js':'application/javascript'};
+const server=http.createServer((req,res)=>{
+  const pathname=new URL(req.url,'http://localhost').pathname;
+  const p=path.resolve(root,'.'+(pathname==='/'?'/index.html':pathname));
+  if(!p.startsWith(path.resolve(root)+path.sep)||!fs.existsSync(p)||!fs.statSync(p).isFile()){res.writeHead(404);res.end();return;}
+  res.setHeader('Content-Type',mime[path.extname(p)]||'application/octet-stream');res.end(fs.readFileSync(p));
+});
+async function main(){
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const browser=await ({chromium,webkit}[kind]).launch({headless:true});
+  try{
+    const page=await browser.newPage({viewport:{width:393,height:800}});
+    page.on('pageerror',e=>console.log('PAGE_ERROR',String(e)));
+    await page.goto('http://127.0.0.1:'+server.address().port);
+    await page.waitForFunction(()=>!!window.qihuiWebProbe);
+    const submit=(m,s)=>page.evaluate(({m,s})=>qihuiWebProbe.submit(m,s),{m,s});
+    async function compare(m,studies,result){
+      assert.equal(result.done.kind,'done',JSON.stringify(result.done));
+      for(const study of studies){
+        const item=result.results.find(x=>x.studyId===study.id);
+        assert.equal(item?.kind,'model',JSON.stringify(item));
+        const expected=await reference(m,study);
+        assert.deepEqual(item.model,expected,study.id+' visual projection parity');
+        console.log('LW_WEB_MODEL',JSON.stringify({browser:kind,study:study.id,bars:m.bars.length,revision:m.revision,computeMs:item.computeMs,projectMs:item.projectMs,modelBytes:JSON.stringify(item.model).length,unsupported:item.model.unsupported}));
+      }
+    }
+    let first=await submit(market,jobs);
+    assert.equal(first.transport,'full');await compare(market,jobs,first);
+    let next=changed(market,'1',0.1);
+    // Start a real calculation, while the renderer remains independently usable.
+    await page.evaluate(({m,s})=>{window.pendingProbe=qihuiWebProbe.submit(m,s);},{m:next,s:jobs});
+    const before=await page.evaluate(()=>qihuiWebProbe.viewport());
+    await page.evaluate(()=>qihuiWebProbe.setViewport({from:2800,to:2850}));
+    await page.waitForFunction(()=>qihuiWebProbe.viewport()?.from<2850);
+    const after=await page.evaluate(()=>qihuiWebProbe.viewport());
+    assert.ok(after.from<before.from,'actual viewport must move during worker job');
+    const tail=await page.evaluate(()=>pendingProbe);
+    assert.equal(tail.transport,'tail');assert.ok(tail.marketBytes<first.marketBytes/100);
+    await compare(next,jobs,tail);
+    const state=await page.evaluate(()=>qihuiWebProbe.state());
+    assert.equal(state.candleCount,3000);
+    assert.equal(state.series.length,2);
+    for(const s of state.series){
+      const expected=tail.results.find(x=>x.studyId===s.id).model.series[0].data.filter(x=>'value'in x).at(-1);
+      assert.equal(s.points.filter(x=>'value'in x).at(-1).value,expected.value);
+    }
+    // A rapid stream must preserve the newest authoritative revision.
+    const batch=await page.evaluate(async({m,s})=>{
+      const make=(r,v)=>({...m,revision:r,bars:m.bars.map((b,i)=>i===m.bars.length-1?{...b,close:b.open+v}:b)});
+      return Promise.all([qihuiWebProbe.submit(make('2',.2),s),qihuiWebProbe.submit(make('3',.3),s),qihuiWebProbe.submit(make('4',.4),s)]);
+    },{m:next,s:jobs});
+    assert.ok(batch[0].superseded&&batch[1].superseded);
+    assert.equal(batch[2].done.revision,'4');
+    // Actual custom script with known mutable-array defect, but through safe
+    // full-replay policy and direct visual projection (not native rollback).
+    const array={id:'array',cacheable:false,placement:'overlay',source:src('var array<float> state=array.new_float(1,0.0)\nif bar_index == 31 and close <= open\n    array.set(state,0,1.0)\nplot(array.get(state,0),title="State")')};
+    const tiny={...market,epoch:'array',bars:bars.slice(0,32)};
+    const initial=await submit(tiny,[array]);await compare(tiny,[array],initial);
+    const corrected=changed(tiny,'1',.1);
+    const result=await submit(corrected,[array]);await compare(corrected,[array],result);
+    assert.equal(result.results[0].model.series[0].data.at(-1).value,0);
+    console.log('LW_WEB_CLOSED_LOOP_OK',JSON.stringify({browser:kind,fullMarketBytes:first.marketBytes,tailMarketBytes:tail.marketBytes,viewportBefore:before,viewportAfter:after,stats:tail.done.stats}));
+    await page.screenshot({path:path.join(root,kind+'-closed-loop.png')});
+  }finally{await browser.close();server.close();}
+}
+main().catch(e=>{console.error(e);server.close();process.exitCode=1});

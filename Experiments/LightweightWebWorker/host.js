@@ -1,0 +1,134 @@
+// Browser main thread: the official chart owns all gestures and viewport state.
+// There is no Swift indicator serialization or native callback in this experiment.
+(()=>{
+  const lw=LightweightCharts;
+  const chart=lw.createChart(document.getElementById('chart'),{
+    autoSize:true,layout:{background:{type:'solid',color:'#14161a'},textColor:'#b6bac4'},
+    timeScale:{timeVisible:true,secondsVisible:false},
+    handleScroll:true,handleScale:true
+  });
+  const candles=chart.addSeries(lw.CandlestickSeries,{upColor:'#e53935',downColor:'#00a86b',wickUpColor:'#e53935',wickDownColor:'#00a86b'});
+  const worker=new Worker('./worker.js'),handles=new Map(),models=new Map();
+  let current=null,ack=null,serial=0,active=null,queued=null,frameRequest=0;
+  let completions=[],rendered=0,stale=0;
+  const candle=b=>({time:b.openTime/1000,open:b.open,high:b.high,low:b.low,close:b.close});
+  const sameBar=(a,b)=>a&&b&&['openTime','closeTime','open','high','low','close','volume'].every(k=>a[k]===b[k]);
+  function clearStudies(){
+    for(const s of handles.values())chart.removeSeries(s.api);
+    handles.clear();models.clear();
+  }
+  function commit(){
+    frameRequest=0;
+    if(!current)return;
+    const dirty=[];
+    for(const [id,item] of models){
+      if(item.epoch!==current.market.epoch||item.revision!==current.market.revision)continue;
+      if(!item.dirty)continue;
+      item.dirty=false;dirty.push(id);
+      const alive=new Set();
+      const pane=current.studies.find(s=>s.id===id)?.placement==='pane'?1:0;
+      for(const line of item.model?.series||[]){
+        const key=JSON.stringify([id,line.id]);alive.add(key);
+        const hist=line.style==='style_histogram'||line.style==='style_columns';
+        let s=handles.get(key);
+        if(s&&(s.style!==line.style||s.pane!==pane||s.base!==line.base)){chart.removeSeries(s.api);handles.delete(key);s=null;}
+        if(!s){
+          const options=hist?{base:line.base,color:line.color||'#b0b0b0'}:{
+            color:line.color||'#b0b0b0',lineWidth:Math.max(1,Math.min(4,Math.round(line.width))),
+            lineType:line.style.includes('stepline')?lw.LineType.WithSteps:lw.LineType.Simple,
+            lineStyle:line.lineStyle?.includes('dash')?lw.LineStyle.Dashed:line.lineStyle?.includes('dot')?lw.LineStyle.Dotted:lw.LineStyle.Solid,
+            priceLineVisible:false,lastValueVisible:false
+          };
+          const api=chart.addSeries(hist?lw.HistogramSeries:lw.LineSeries,options,pane);
+          s={api,style:line.style,pane,base:line.base,id,points:[]};handles.set(key,s);
+        }
+        const old=s.points,n=old.length,next=line.data;
+        const eq=(a,b)=>a&&b&&a.time===b.time&&a.value===b.value&&a.color===b.color;
+        if(n&&next.length>=n&&old.slice(0,-1).every((p,i)=>eq(p,next[i]))&&next[n-1]?.time===old[n-1].time){
+          for(const p of next.slice(n-1))if(!eq(p,old[n-1]))s.api.update(p);
+        }else if(n!==next.length||!old.every((p,i)=>eq(p,next[i])))s.api.setData(next);
+        s.points=next;
+      }
+      for(const [key,s] of handles)if(s.id===id&&!alive.has(key)){chart.removeSeries(s.api);handles.delete(key);}
+    }
+    // Exact formula-candle match before applying its visual colors.
+    const colors=new Map();
+    for(const job of current.studies){
+      const item=models.get(job.id);
+      if(item?.epoch!==current.market.epoch||item?.revision!==current.market.revision)continue;
+      for(const p of item.model?.paints||[])colors.set(p.time,p);
+    }
+    // Only repaint candles when the accepted formula output actually changed.
+    const nextPaints=current.market.bars.map(b=>{
+      const row=candle(b),p=colors.get(row.time);
+      if(!p||('open'in p&&['open','high','low','close'].some(k=>p[k]!==row[k])))return row;
+      const {color,borderColor,wickColor}=p;
+      return {...row,...(color?{color}:{}),...(borderColor?{borderColor}:{}),...(wickColor?{wickColor}:{})};
+    });
+    if(dirty.length&&JSON.stringify(nextPaints)!==JSON.stringify(candles.data()))candles.setData(nextPaints);
+    if(dirty.length)rendered++;
+    const done=completions;completions=[];for(const resolve of done)resolve();
+  }
+  function requestRender(){if(!frameRequest)frameRequest=requestAnimationFrame(commit);}
+  function send(){
+    if(active||!queued)return;
+    const job=queued;queued=null;active=job;
+    const m=job.market,a=ack;
+    const same=a&&a.epoch===m.epoch&&a.symbol===m.symbol&&a.timeframe===m.timeframe&&
+      JSON.stringify(a.symbolInfo)===JSON.stringify(m.symbolInfo);
+    const n=a?.bars.length||0;
+    const tail=same&&n&&m.bars.length>=n&&a.bars[n-1].openTime===m.bars[n-1].openTime&&
+      a.bars.slice(0,-1).every((b,i)=>sameBar(b,m.bars[i]));
+    const msg=tail?{kind:'tail',id:job.id,epoch:m.epoch,base:a.revision,revision:m.revision,bars:m.bars.slice(n-1),studies:job.studies}:
+      {kind:'full',id:job.id,market:m,studies:job.studies};
+    job.transport=msg.kind;job.marketBytes=JSON.stringify(msg.kind==='tail'?msg.bars:m.bars).length;
+    worker.postMessage(msg);
+  }
+  worker.onmessage=({data:m})=>{
+    const job=active;
+    if(!job||m.id!==job.id){stale++;return;}
+    if(m.kind==='installed'){ack=job.market;return;}
+    if(m.kind==='model'||m.kind==='studyError'){
+      job.results.push(m);
+      if(current?.id!==job.id||m.epoch!==current.market.epoch||m.revision!==current.market.revision){stale++;return;}
+      models.set(m.studyId,{...m,dirty:true});requestRender();
+      return;
+    }
+    if(m.kind==='done'||m.kind==='failed'){
+      if(m.kind==='failed')ack=null;
+      active=null;
+      if(current?.id===job.id){completions.push(()=>job.resolve({transport:job.transport,marketBytes:job.marketBytes,results:job.results,done:m,rendered,stale}));requestRender();}
+      else job.resolve({superseded:true,done:m});
+      send();
+    }
+  };
+  worker.onerror=e=>{
+    if(active)active.reject(Error(e.message));if(queued)queued.reject(Error(e.message));active=queued=null;ack=null;
+  };
+  window.qihuiWebProbe={
+    submit(market,studies){
+      // Clone on entry: caller's later tick must not mutate an in-flight job.
+      market=structuredClone(market);studies=structuredClone(studies);
+      const before=current?.market;
+      const newIdentity=!before||before.epoch!==market.epoch||before.symbol!==market.symbol||before.timeframe!==market.timeframe;
+      if(newIdentity)clearStudies();
+      const enabled=new Set(studies.map(s=>s.id));
+      for(const [id] of models)if(!enabled.has(id))models.delete(id);
+      for(const [key,s] of handles)if(!enabled.has(s.id)){chart.removeSeries(s.api);handles.delete(key);}
+      const n=before?.bars.length||0;
+      if(!newIdentity&&n&&market.bars.length>=n&&before.bars[n-1].openTime===market.bars[n-1].openTime&&before.bars.slice(0,-1).every((b,i)=>sameBar(b,market.bars[i]))){
+        for(const b of market.bars.slice(n-1))candles.update(candle(b));
+      }else candles.setData(market.bars.map(candle));
+      if(newIdentity)chart.timeScale().setVisibleLogicalRange({from:Math.max(0,market.bars.length-52),to:market.bars.length+1});
+      return new Promise((resolve,reject)=>{
+        if(queued)queued.resolve({superseded:true});
+        current={id:++serial,market,studies,resolve,reject,results:[]};queued=current;send();
+      });
+    },
+    viewport:()=>chart.timeScale().getVisibleLogicalRange(),
+    setViewport:r=>chart.timeScale().setVisibleLogicalRange(r),
+    state:()=>({candleCount:candles.data().length,series:[...handles.values()].map(s=>({id:s.id,points:s.api.data()})),
+      models:[...models.values()].map(x=>({id:x.studyId,revision:x.revision,unsupported:x.model?.unsupported,error:x.error})),rendered,stale}),
+    destroy:()=>{worker.terminate();chart.remove();}
+  };
+})();
