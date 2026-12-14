@@ -18,6 +18,10 @@ jobs:
           fetch-depth: 0
       - name: Verify architecture regression detector
         run: python3 scripts/check-architecture-boundaries.py --self-test
+      - name: Enforce owner-approved runtime change scope
+        run: |
+          python3 scripts/check-owner-change-scope.py --self-test
+          python3 scripts/check-owner-change-scope.py
       - name: Enforce native-component boundaries
         env:
           BEFORE: ${{ github.event.before || github.event.pull_request.base.sha || '' }}

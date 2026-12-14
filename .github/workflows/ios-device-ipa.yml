@@ -224,6 +224,7 @@ jobs:
 
       - name: Verify frozen client source baseline
         run: |
+          python3 scripts/check-owner-change-scope.py
           python3 scripts/check-client-baseline.py
           python3 scripts/check-vela-only.py
 
