@@ -43,6 +43,9 @@
     surface.addEventListener('wheel',setPitchUnit,{capture:true,passive:true});
     function rangeFor(v){
       const w=width(),pitch=Math.max(floorPitch(),Math.min(v.barSpacing,1000,w/2));
+      // A06: at full-history zoom the midpoint may otherwise leave most bars
+      // outside the viewport. Fit exact logical endpoints, without decimation.
+      if(count()>1&&pitch<=w/count())return {from:0,to:count()-1};
       const right=count()-1+v.rightOffset;
       // The actual public conversion is remeasured after each committed frame.
       // Lightweight's rightmost logical center is half a bar plus 1px from
