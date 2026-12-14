@@ -1503,3 +1503,8 @@ Vela 间距倍率适配与 Lightweight 公开 minBarSpacing 选项已推送。Ch
 
 用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
 已提交 docs/ops/20261214-lightweight-vela-validation.md 和内存复现实验。执行代码 7d5703ad，49272986622 双浏览器通过。最终矩阵再次确认 15 项可计算且更新、前补、极值和分窗通过，DEMA/TEMA 明确失败，未改公式。浏览器七指标首次 P95 62 ms，移除后主堆 7.94/8.03 MB，未证明无泄漏。待 iOS 模拟器、预览 IPA、校验与真机。
+
+## Lightweight 2026-12-14 · Work 接管 · 91742f867be76dfa891fc6d55e99abf70881ecf3
+
+用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
+设备预览请求已推送，远端父提交 91709e44efc0986058ea557e159e21686305a445 与本地一致，客户端基线和引擎检查通过。上次 3.585.1 来源 901b664c，仅作对照。当前排队 Actions 49273459588，先运行详情页和画线 UI 测试再归档。渲染代码 7d5703ad 双浏览器通过。下一步跟踪 49272986514 和 49272986487，下载新产物校验包内版本、资源及 SHA256，按专项报告列出限制，等待真机。
