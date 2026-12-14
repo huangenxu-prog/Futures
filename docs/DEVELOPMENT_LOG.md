@@ -1467,3 +1467,5 @@ App 版本号 / 内部构建号：
 - 用户明确仅保留 Vela + Lightweight，KLineChart 独立分支保留并停止出包。Lightweight 取消纵向网格，横网格 dark 白7% / light 黑6%，官方 Normal 十字线及 OnTouchEnd 移动追踪退出；无主图K线数据时回传空选中。用户尚未确认具体触控行为，作为首轮修改；真实设备验收待定。Vela核心资源、行情和交易服务端未改。
 
 - 截图指定Lightweight视觉细节：右轴11px/去尾零，隐藏时间轴、指标名与价格标签、图角Logo（TradingView链接迁入常规设置，许可证不删），保留原生crosshair选中标记；按真实时间戳显示OHLC、上海日期时间及可见主图指标值，BRT只显示有效基线。复制Vela现有信息框CSS，Vela资源/公式/交易不修改。待编译及真机验收。
+
+- 用户明确个人自用，撤销新增的图表技术来源设置项，恢复原设置布局；Lightweight图角Logo仍隐藏，上游源码署名及LICENSE/NOTICE保留。对外分发前需遵循上游署名要求。其余代码不变。

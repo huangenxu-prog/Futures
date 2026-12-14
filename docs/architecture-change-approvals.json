@@ -274,5 +274,16 @@
         "after": "100644 blob 06b5808a8b98537de70fb9cdd0ecb6816a128e70"
       }
     }
+  },
+  {
+    "owner_request": "左下角 T 标识，你代码里保留就好啦，不要在设置里多此一举了，没有意义，就我一个人用。",
+    "scope": "仅移除新增图表技术来源设置项，恢复原有设置布局；图角Logo仍隐藏，源码及许可证署名保留",
+    "basis": "用户明确要求个人自用不显示额外设置项；撤销上一轮设置入口，不删除上游LICENSE/NOTICE，不改变其他图表、Vela、行情或交易。若对外分发需满足上游署名要求。",
+    "changes": {
+      "App/Views/QihuiSettingsView.swift": {
+        "before": "100644 blob 06b5808a8b98537de70fb9cdd0ecb6816a128e70",
+        "after": "100644 blob feb36b14f69b5931e2bf97e1a099e8579c2ba9b3"
+      }
+    }
   }
 ]
