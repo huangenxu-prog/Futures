@@ -16,6 +16,7 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
     let onApplied: (Int64, Double) -> Void
     let onViewport: (Int64, Int64) -> Void
     let onInputProbe: (String) -> Void
+    let onDrawingProbe: (String) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIView(context: Context) -> WKWebView {
@@ -227,6 +228,10 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
                       let dx = b["dx"] as? NSNumber, let dy = b["dy"] as? NSNumber,
                       let direction = ContractPageSwipe.direction(CGPoint(x: dx.doubleValue, y: dy.doubleValue)) else { return }
                 parent.onSwipe(direction)
+            case "drawingProbe":
+                guard ProcessInfo.processInfo.arguments.contains("-lightweight-drawing-probe"),
+                      let value = b["value"] as? String else { return }
+                parent.onDrawingProbe(value)
             case "drawings":
                 guard parent.payload.drawingPersistence, let symbol = b["symbol"] as? String,
                       symbol == parent.payload.symbol, let document = b["document"] as? String else { return }

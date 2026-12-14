@@ -48,7 +48,7 @@ jobs:
           udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for k,ds in sorted(json.load(sys.stdin)["devices"].items(),reverse=True) if "iOS" in k for d in ds if "iPhone" in d["name"]))')
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
-          xcodebuild test -project Futures.xcodeproj -scheme Futures -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO -only-testing:DetailPagerUITests/LightweightPreviewUITests/testActualDetailWorkerPort -resultBundlePath "$RUNNER_TEMP/worker-detail.xcresult"
+          xcodebuild test -project Futures.xcodeproj -scheme Futures -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO -only-testing:DetailPagerUITests/LightweightPreviewUITests/testActualDetailWorkerPort -only-testing:DetailPagerUITests/LightweightPreviewUITests/testActualDetailWorkerFourDrawingsAndRestore -resultBundlePath "$RUNNER_TEMP/worker-detail.xcresult"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

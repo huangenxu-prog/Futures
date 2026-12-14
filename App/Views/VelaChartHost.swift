@@ -46,6 +46,7 @@ struct VelaChartHost: View {
     @State private var error:String?
     @State private var testViewport=""
     @State private var testInputProbe=""
+    @State private var testDrawingProbe=""
     @State private var drawingCommand:VelaDrawingCommand?
     @State private var confirmClearDrawings=false
     private var viewportProbe:Bool {
@@ -103,7 +104,8 @@ struct VelaChartHost: View {
                             contractPaging:onVerticalSwipe != nil && !isReplay,
                             onApplied:{_,_ in if appliedKey != feedKey {appliedKey=feedKey}},
                             onViewport:{from,to in testViewport="\(from),\(to)"},
-                            onInputProbe:{testInputProbe=$0})
+                            onInputProbe:{testInputProbe=$0},
+                            onDrawingProbe:{testDrawingProbe=$0})
                     } else {
                         officialLightweight
                     }
@@ -152,7 +154,7 @@ struct VelaChartHost: View {
                     .lineLimit(1)
                     .frame(height:12)
                     .accessibilityIdentifier("vela.viewport")
-                    .accessibilityValue(testInputProbe)
+                    .accessibilityValue(testInputProbe + (testDrawingProbe.isEmpty ? "" : " drawings=" + testDrawingProbe))
             }
             #endif
             if let error {Text(error).font(.caption2).foregroundStyle(MarketPalette.muted).lineLimit(2)}
@@ -900,8 +902,8 @@ enum VelaColor {
 
 
 /// Store Vela's own versioned JSON, by exchange-qualified contract (not period).
-/// The preview and replay surfaces never write to the user's drawing document.
-private enum VelaDrawingStore {
+/// Replay surfaces never write to the user's drawing document. Both interactive engines share it.
+enum VelaDrawingStore {
     static let prefix="qihui.vela.drawings.v1."
     static func load(_ symbol:String)->String? {
         UserDefaults.standard.string(forKey:prefix+symbol)

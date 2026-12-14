@@ -37,7 +37,14 @@
     if(type==='pointerup'&&start?.id===e.pointerId&&start.epoch===epoch&&paging&&!contacts.size)
       post('swipe',{dx:e.clientX-start.x,dy:e.clientY-start.y});
   },true);
-  api.onDrawingDocument(doc=>{if(persist&&drawingSymbol)post('drawings',{symbol:drawingSymbol,document:JSON.stringify(doc)});});
+  const drawingProbe=()=>{
+    const s=api.drawingState();
+    // Read-only test evidence: report actual persisted model types and anchors,
+    // not a separately maintained test drawing count.
+    const docs=s.document.drawings.filter(d=>['hline','trendline','box','polyline'].includes(d.type)&&d.paneId==='price');
+    post('drawingProbe',{value:'tool='+String(s.tool)+';types='+docs.map(d=>d.type+':'+d.anchors.length).sort().join(',')});
+  };
+  api.onDrawingDocument(doc=>{if(persist&&drawingSymbol){post('drawings',{symbol:drawingSymbol,document:JSON.stringify(doc)});requestAnimationFrame(drawingProbe);}});
   window.qihuiNativeSubmit=({market,studies,theme,warnings,drawingPersistence,drawingDocument,drawingCommand,drawingSymbol:owner,contractPaging})=>{
     if(epoch!==market.epoch){pagePress=null;contacts.clear();}
     epoch=market.epoch;revision=market.revision;paging=contractPaging===true;
@@ -52,10 +59,12 @@
       if(persist&&drawingDocument){
         try{api.loadDrawings(JSON.parse(drawingDocument));}catch(e){persist=false;post('error',{message:'画线恢复失败：'+String(e)});}
       }
+      requestAnimationFrame(drawingProbe);
     }
     if(persist&&drawingCommand&&drawingCommand.id!==lastCommand){
       lastCommand=drawingCommand.id;
       if(!api.drawingCommand(drawingCommand.action))post('error',{message:'此画线工具未启用'});
+      requestAnimationFrame(drawingProbe);
     }
     post('applied',{time:market.bars.at(-1).openTime/1000});
     viewport();
