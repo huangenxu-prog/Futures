@@ -1,0 +1,36 @@
+name: PineTS isolated BRT event parity
+on:
+  push:
+    branches: [rebuild/lightweight-preview]
+    paths:
+      - 'Experiments/PineTS/isolation/events.cjs'
+      - 'Experiments/PineTS/isolation/isolation.js'
+      - '.github/workflows/pinets-isolation-events.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  events:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare exact stock browser runtime in scratch
+        run: |
+          root="$RUNNER_TEMP/pine-events"
+          mkdir -p "$root/PineRuntime"
+          bash scripts/prepare-pinets.sh "$root/PineRuntime"
+          cp Experiments/LightweightWebWorker/{vela-objects,projection}.js "$root/"
+          cp Experiments/PineTS/fixtures/uptrick-brt.pine "$root/"
+      - name: Check native candidate against independent full-history references
+        run: |
+          set -o pipefail
+          node Experiments/PineTS/isolation/events.cjs "$RUNNER_TEMP/pine-events" | tee "$RUNNER_TEMP/pine-events.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pinets-isolation-event-evidence
+          path: ${{ runner.temp }}/pine-events.log
