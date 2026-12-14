@@ -1,0 +1,6 @@
+source=10345201ae5a2439b9c0ed109195c59e7767898f
+status=device-preview-not-final-acceptance
+default-engine=Vela
+comparison-engines=KLineChart,Lightweight
+owner-request=哈哈哈，2套都很赞啊！你都集成进去先。这样感觉不出来
+server-deployment=unchanged
