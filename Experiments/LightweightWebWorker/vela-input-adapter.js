@@ -11,9 +11,10 @@
     // Opt-in experiment: no competing Lightweight input recognizers.
     chart.applyOptions({handleScroll:false,handleScale:false});
     let velocity=0,zoom=null,anchor=null,requests=0,applied=0,crosshair=false;
-    let pending=null,raf=0,disposed=false;
+    let pending=null,raf=0,settleRAF=0,disposed=false;
     const width=()=>scale.width();
     const count=barCount; // authoritative length, O(1); never materialize all chart rows during gestures
+    function cancelPending(){pending=null;if(raf)cancelAnimationFrame(raf);if(settleRAF)cancelAnimationFrame(settleRAF);raf=settleRAF=0;}
     function viewport(){
       if(pending)return pending;
       const r=scale.getVisibleLogicalRange(),w=width();
@@ -41,8 +42,19 @@
       if(!Number.isFinite(r.from)||!Number.isFinite(r.to)||r.to<=r.from)return;
       pending=v;requests++;
       if(!raf)raf=requestAnimationFrame(()=>{
-        raf=0;const next=pending;pending=null;
-        if(next&&!disposed){scale.setVisibleLogicalRange(rangeFor(next));applied++;}
+        raf=0;const next=pending;
+        if(!next||disposed)return;
+        // setVisibleLogicalRange queues an official chart invalidation, rather
+        // than synchronously updating public logicalToCoordinate. Retain the
+        // intended viewport until the renderer has consumed its frame.
+        scale.setVisibleLogicalRange(rangeFor(next));applied++;
+        if(settleRAF)cancelAnimationFrame(settleRAF);
+        settleRAF=requestAnimationFrame(()=>{
+          settleRAF=requestAnimationFrame(()=>{
+            settleRAF=0;
+            if(!disposed&&pending===next&&!raf)pending=null;
+          });
+        });
       });
     }
     const animator=new Animator(dt=>{
@@ -100,7 +112,7 @@
       endPaneResize(){paneDrag=null;},
       resetPaneSize(y){const i=separator(y),ps=panes();if(i>=0){const h=(ps[i].getHeight()+ps[i+1].getHeight())/2;ps[i].setHeight(h);ps[i+1].setHeight(h);}},
       dataDblClick(x,y){const ps=panes(),p=paneAt(y);if(!p||ps.length<2)return;if(savedHeights?.length===ps.length){ps.forEach((q,i)=>q.setHeight(savedHeights[i]));savedHeights=null;}else{savedHeights=ps.map(q=>q.getHeight());const sum=savedHeights.reduce((a,b)=>a+b,0);ps.forEach((q,i)=>q.setHeight(i===p.i?sum-(ps.length-1)*30:30));}},
-      resetView(){stopMotion();pending=null;scale.fitContent();}
+      resetView(){stopMotion();cancelPending();scale.fitContent();}
     });
     // Drawings, axis menus and non-price-pane crosshair require further ports.
     input.drawings=false;
@@ -108,7 +120,7 @@
     return {state:()=>({requests,applied,crosshair,viewport:viewport(),animation:animator.active,pending:!!pending,
       width:width(),height:coords.height,panes:panes().map(p=>p.getHeight()),price:chart.priceScale('right',0).getVisibleRange()}),
       coordinate:i=>scale.logicalToCoordinate(i),
-      reset(){stopMotion();pending=null;if(raf){cancelAnimationFrame(raf);raf=0;}chart.clearCrosshairPosition();crosshair=false;},
-      destroy(){disposed=true;input.detach();stopMotion();if(raf)cancelAnimationFrame(raf);surface.remove();}};
+      reset(){stopMotion();cancelPending();chart.clearCrosshairPosition();crosshair=false;},
+      destroy(){disposed=true;input.detach();stopMotion();cancelPending();surface.remove();}};
   };
 })();

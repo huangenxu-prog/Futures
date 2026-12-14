@@ -110,12 +110,20 @@ async function main(){
     await page.goto('http://127.0.0.1:'+server.address().port+'/?interaction=vela');
     await page.waitForFunction(()=>!!window.qihuiWebProbe);
     await submit(market,jobs);
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     const initialView=await page.evaluate(()=>qihuiWebProbe.viewport());
+    const trackingBar=Math.floor((initialView.from+initialView.to)/2);
+    const trackingBefore=await page.evaluate(i=>qihuiWebProbe.interactionCoordinate(i),trackingBar);
+    const beforeInput=await page.evaluate(()=>qihuiWebProbe.interaction());
     await page.mouse.move(100,160);await page.mouse.down();await page.mouse.move(225,160,{steps:12});await page.mouse.up();
     await page.waitForFunction(()=>!qihuiWebProbe.interaction()?.pending);
     const panDelta=await page.evaluate(from=>from-qihuiWebProbe.viewport().from,initialView.from);
     const pxPitch=await page.evaluate(()=>qihuiWebProbe.interaction().viewport.barSpacing);
-    assert.ok(Math.abs(panDelta*pxPitch-125)<4,'A completed 125px drag must track the pointer, not merely move one bar');
+    const trackingAfter=await page.evaluate(i=>qihuiWebProbe.interactionCoordinate(i),trackingBar);
+    const afterInput=await page.evaluate(()=>qihuiWebProbe.interaction());
+    const displacement=trackingAfter-trackingBefore;
+    console.log('LW_VELA_DRAG_GEOMETRY',JSON.stringify({browser:kind,beforeInput,afterInput,panDelta,pxPitch,trackingBefore,trackingAfter,displacement}));
+    assert.ok(Math.abs(displacement-125)<4,'A completed 125px drag must track the actual rendered candle, not merely move one bar');
     const panned=await page.evaluate(()=>qihuiWebProbe.viewport());
     const fixedBar=Math.round((panned.from+panned.to)/2);
     const anchorBefore=await page.evaluate(i=>qihuiWebProbe.interactionCoordinate(i),fixedBar);
@@ -130,6 +138,7 @@ async function main(){
     await page.waitForFunction(()=>!qihuiWebProbe.interaction()?.pending);
     const zoomed=await page.evaluate(()=>qihuiWebProbe.viewport());
     const anchorAfter=await page.evaluate(i=>qihuiWebProbe.interactionCoordinate(i),fixedBar);
+    console.log('LW_VELA_PINCH_GEOMETRY',JSON.stringify({browser:kind,panned,zoomed,fixedBar,anchorBefore,anchorAfter,drift:Math.abs(anchorAfter-anchorBefore)}));
     assert.ok(Math.abs(anchorAfter-anchorBefore)<3,'Pinch must preserve midpoint anchor within 3 CSS pixels');
     // Long-press is routed through the original Vela state machine.
     await page.evaluate(()=>{
