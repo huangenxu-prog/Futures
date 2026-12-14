@@ -56,13 +56,21 @@ struct VelaChartHost: View {
         #endif
     }
     private var timeframe:String {period==86400 ? "1D":period==604800 ? "1W":period==2592000 ? "1M":String(period/60)}
-    private var market:PineChartSnapshot {.init(symbol:symbol,period:period,tick:priceTick,multiplier:contractMultiplier,bars:window)}
+    // Live transport attaches directly to the WebView coordinator. Replay and
+    // the existing synthetic menu stress fixture retain their separate path.
+    private var directLive:Bool {
+        #if DEBUG
+        if viewportProbe && ProcessInfo.processInfo.arguments.contains("-menu-scroll-probe") { return false }
+        #endif
+        return !isReplay
+    }
+    private var market:PineChartSnapshot {.init(symbol:symbol,period:period,tick:priceTick,multiplier:contractMultiplier,bars:directLive ? bars : window)}
     private var payload:VelaPayload {
         let dark=scheme == .dark
         let mode=ThemeAppearancePreferences.resolve(ThemePalette.storedMode,light:!dark)
         let allowHistory = !isReplay && isInteractive && historyActive && scene == .active
         let studies=settings.velaStudies(for:mode)
-        return .init(symbol:symbol,timeframe:timeframe,bars:sourceKey==feedKey ? window : [],studies:studies,
+        return .init(symbol:symbol,timeframe:timeframe,bars:directLive ? bars : (sourceKey==feedKey ? window : []),studies:studies,
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:candleAppearance.hollow,
             up:VelaColor.css(candleAppearance.up,dark:dark),
             down:VelaColor.css(candleAppearance.down,dark:dark),
@@ -80,7 +88,8 @@ struct VelaChartHost: View {
                         if isReplay {onReplayApplied?(newest,ms)}
                     }
                 },onViewport:{from,to in testViewport="\(from),\(to)"},
-                onInputProbe:{testInputProbe=$0},contractPaging:onVerticalSwipe != nil && !isReplay)
+                onInputProbe:{testInputProbe=$0},contractPaging:onVerticalSwipe != nil && !isReplay,
+                sourceFeed:directLive ? feed : nil, sourceActive:directLive && isInteractive && scene == .active)
                 .frame(maxHeight:.infinity)
                 .opacity(appliedKey==feedKey ? 1 : 0)
                 .allowsHitTesting(appliedKey==feedKey)
@@ -119,16 +128,21 @@ struct VelaChartHost: View {
                     .accessibilityIdentifier("classic.detail.toolbar")
             }
         }.background(chartBackground)
-        .onAppear { if isInteractive || isReplay {attach()} else {accept(bars)} }
+         .onAppear {
+            guard !directLive else { return }
+            if isInteractive || isReplay {attach()} else {accept(bars)}
+        }
         .onChange(of:feedKey){_,_ in
+            guard !directLive else { return }
             if isInteractive || isReplay {attach()}
             else {accept(bars)}
         }
         .onChange(of:isInteractive){_,active in
-            if active {settings=ChartDisplaySettings.load();attach()}
-            else {feed.detach(owner:owner)}
+            if active {settings=ChartDisplaySettings.load();if !directLive {attach()}}
+            else if !directLive {feed.detach(owner:owner)}
         }
         .onChange(of:scene){_,phase in
+            guard !directLive else { return }
             if phase == .active && (isInteractive || isReplay){attach()}
             else{feed.detach(owner:owner)}
         }
@@ -467,6 +481,8 @@ struct VelaSurface:UIViewRepresentable {
     var onInputProbe:((String)->Void)? = nil
     var externalCrosshairTime:Int64? = nil
     var contractPaging:Bool = false
+    var sourceFeed:DirectChartFeed<[MarketBar]>? = nil
+    var sourceActive:Bool = false
     func makeCoordinator()->Coordinator{Coordinator(self)}
     func makeUIView(context:Context)->WKWebView{
         let creationStarted=DevicePerformanceCapture.shared.beginTiming()
@@ -570,6 +586,7 @@ struct VelaSurface:UIViewRepresentable {
         view.isOpaque=false
         view.backgroundColor = .clear
         context.coordinator.web=view
+        context.coordinator.updateSource()
         context.coordinator.installContractSwipes(on: view)
         DevicePerformanceCapture.shared.endTiming("vela_webview_create",creationStarted,detail:"symbol=\(payload.symbol) timeframe=\(payload.timeframe) interactive=\(interactive)")
         if let page=Bundle.main.url(forResource:"index",withExtension:"html",subdirectory:"ChartAssets/Vela"){
@@ -580,12 +597,14 @@ struct VelaSurface:UIViewRepresentable {
     }
     func updateUIView(_ view:WKWebView,context:Context){
         context.coordinator.updateParent(self)
+        context.coordinator.updateSource()
         context.coordinator.updateContractSwipes()
         context.coordinator.flush()
         context.coordinator.updateLinkedCrosshair()
     }
     static func dismantleUIView(_ view:WKWebView,coordinator:Coordinator){
         coordinator.closed=true
+        coordinator.detachSource()
         coordinator.cancelHistory()
         coordinator.removeContractSwipes()
         view.configuration.userContentController.removeScriptMessageHandler(forName:"qihuiVela")
@@ -602,6 +621,43 @@ struct VelaSurface:UIViewRepresentable {
         private var pageEpoch=UUID()
         private var retried=false
         private var linkedCrosshairSent:Int64? = nil
+        // Keep only the existing authoritative transport window for initial
+        // install/recovery. Vela owns the chart history and live-bar merging.
+        private let sourceOwner=UUID()
+        private var attachedFeed:DirectChartFeed<[MarketBar]>?
+        private var attachedKey:String?
+        private var sourceRows:[MarketBar]?
+        private var sourceRowsKey:String?
+        private var sourceFrame=UUID()
+
+        func detachSource(){
+            attachedFeed?.detach(owner:sourceOwner)
+            attachedFeed=nil;attachedKey=nil
+        }
+        func updateSource(){
+            guard !closed,parent.sourceActive,let feed=parent.sourceFeed,
+                  let key=parent.payload.sourceKey else {detachSource();return}
+            if attachedFeed === feed,attachedKey == key {return}
+            detachSource()
+            attachedFeed=feed;attachedKey=key
+            feed.attach(key:key,owner:sourceOwner,fallback:parent.payload.bars,
+                receiveTail:{[weak self] rows in self?.receiveSource(rows,key:key,tail:true)},
+                receive:{[weak self] rows in self?.receiveSource(rows,key:key,tail:false)})
+        }
+        private func receiveSource(_ rows:[MarketBar],key:String,tail:Bool){
+            guard !closed,attachedKey==key,parent.payload.sourceKey==key else{return}
+            if !tail || sourceRowsKey != key || sourceRows?.last?.time != rows.last?.time {sourceFrame=UUID()}
+            sourceRows=rows;sourceRowsKey=key
+            // No SwiftUI state write, debounce, or next render pass.
+            flush()
+        }
+        private var sourcePayload:VelaPayload {
+            var p=parent.payload
+            if parent.sourceFeed != nil, sourceRowsKey==p.sourceKey,let rows=sourceRows {
+                p.bars=rows;p.sourceRevision=sourceFrame
+            }
+            return p
+        }
         // Own only the native tasks currently serving this WebView. Swift
         // cancellation propagates to URLSession.data(for:); Vela still owns
         // pagination and its historical cache.
@@ -661,8 +717,9 @@ struct VelaSurface:UIViewRepresentable {
             web.callAsyncJavaScript("return await window.qihuiExternalCrosshair(time);",arguments:["time":time],in:nil,in:.page,completionHandler:nil)
         }
         func flush(){
-            guard ready,!closed,let web,sent?.matches(parent.payload) != true else{return}
-            let snapshot=parent.payload
+            guard ready,!closed,let web else{return}
+            let snapshot=sourcePayload
+            guard sent?.matches(snapshot) != true else{return}
             // Measure a first nonempty submission for a document/source, including
             // encoding and WebKit acknowledgement, not GPU presentation.
             let firstSubmission = !snapshot.bars.isEmpty && (sent?.bars.isEmpty != false ||
