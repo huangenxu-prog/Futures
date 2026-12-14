@@ -70,5 +70,16 @@
         "after": "100644 blob 9d6ca19d469f5e34e244e7db8238ec8ded4ae415"
       }
     }
+  },
+  {
+    "owner_request": "删除！除了必要的格式转换！在行情传递上，彻底删除你的业务逻辑！！！！！",
+    "scope": "删除实时SSE重复OHLC窗口规则及已无调用的跨报价源选择函数",
+    "basis": "仅保留SDK权威行情的帧形状和合约身份；历史归档查询校验另属既有存储路径",
+    "changes": {
+      "App/Models/MarketDataService.swift": {
+        "before": "100644 blob 754d6e2f309cf9e5f1ed65b740a1260afe0e4637",
+        "after": "100644 blob aa09179d7d733815d058e2ca2737e4aafe779275"
+      }
+    }
   }
 ]

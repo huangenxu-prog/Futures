@@ -274,20 +274,6 @@ enum MarketDataService {
         let time: String?
         var id: String { code }
 
-        /// A pinned delivery may use a complete board snapshot only for the
-        /// very same identity. Never combine its price with another snapshot's basis.
-        func preferredMainDisplay(_ main: MainContract?, basis: String) -> MainContract? {
-            guard let main, main.code == code, main.month == month,
-                  let stamp = main.time, !stamp.isEmpty,
-                  let value = main.last, value.isFinite else { return nil }
-            if let time, !time.isEmpty {
-                guard stamp >= time else { return nil }
-                if stamp == time, last?.isFinite == true,
-                   change(basis: basis) != nil || main.change(basis: basis) == nil { return nil }
-            }
-            return main
-        }
-
         var change: Double? {
             change(basis: "settlement")
         }
@@ -626,10 +612,10 @@ enum MarketDataService {
         }, validate: { (event: CandlePush) in
             guard KlineStartupMerge.matchesResponse(symbol: event.symbol, period: event.period,
                 requestedSymbol: symbol, requestedPeriod: period, requirePeriod: true) else { return false }
-            if let bars = event.bars, event.bar == nil {
-                return KlineStartupMerge.validHTTPWindow(bars, count: count)
-            }
-            if let bar = event.bar, event.bars == nil { return KlineStartupMerge.validBar(bar) }
+            // SDK gateway owns candle data. Check only wire shape and identity,
+            // not OHLC relationships or an independent window policy.
+            if let bars = event.bars, event.bar == nil { return !bars.isEmpty }
+            if event.bar != nil, event.bars == nil { return true }
             return false
         }, onEvent: onEvent)
     }
