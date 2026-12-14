@@ -29,13 +29,37 @@ final class LightweightPineWorker: @unchecked Sendable {
     private var context: JSContext?
     init(assetDirectory: URL?=nil) {self.assetDirectory=assetDirectory}
 
-    func evaluate(_ market: Market, studies: [Study]) async throws -> [Outcome] {
-        try Task.checkCancellation()
-        let values: [Outcome] = try await withCheckedThrowingContinuation { continuation in
+    private final class Cancellation: @unchecked Sendable {
+        private let lock=NSLock()
+        private var value=false
+        func cancel(){lock.lock();value=true;lock.unlock()}
+        var cancelled:Bool {lock.lock();defer{lock.unlock()};return value}
+    }
+
+    // Emit individual results on the single serial worker. Cancellation
+    // stops queued work between studies, not a running synchronous JS call.
+    func stream(_ market:Market,studies:[Study]) -> AsyncThrowingStream<Outcome,Error> {
+        let cancellation=Cancellation()
+        return AsyncThrowingStream { continuation in
+            continuation.onTermination={_ in cancellation.cancel()}
             queue.async {
-                do {continuation.resume(returning:try autoreleasepool {try self.run(market,studies:studies)})}
-                catch {continuation.resume(throwing:error)}
+                do {
+                    try autoreleasepool {
+                        try self.run(market,studies:studies,cancellation:cancellation) {
+                            continuation.yield($0)
+                        }
+                    }
+                    continuation.finish()
+                } catch {continuation.finish(throwing:error)}
             }
+        }
+    }
+    func evaluate(_ market:Market,studies:[Study]) async throws -> [Outcome] {
+        try Task.checkCancellation()
+        var values:[Outcome]=[]
+        for try await output in stream(market,studies:studies) {
+            try Task.checkCancellation()
+            values.append(output)
         }
         try Task.checkCancellation()
         return values
@@ -67,25 +91,24 @@ final class LightweightPineWorker: @unchecked Sendable {
         js.evaluateScript("qihuiLWInstall(JSON.parse(qihuiLWMarketJSON))")
         if let failure {throw PineRuntimeFailure(message:failure)}
     }
-    private func run(_ market:Market,studies:[Study]) throws -> [Outcome] {
-        let js=try runtime()
-        do {try install(market,into:js)}
-        catch {context=nil;throw error}
-        var results:[Outcome]=[]
+    private func run(_ market:Market,studies:[Study],cancellation:Cancellation,emit:(Outcome)->Void) throws {
+        var installed:JSContext?
         for study in studies {
-            do {results.append(.init(id:study.id,frame:try execute(study,in:js),error:nil))}
-            catch {
-                results.append(.init(id:study.id,frame:nil,error:error.localizedDescription))
-                // A timed out/uncaught JS callback can still be in flight;
-                // never submit another study into a poisoned context.
-                if context == nil {
-                    let remaining=studies.dropFirst(results.count)
-                    if !remaining.isEmpty {results += try run(market,studies:Array(remaining))}
-                    break
-                }
+            guard !cancellation.cancelled else{throw CancellationError()}
+            let js:JSContext
+            if let installed,context === installed {js=installed}
+            else {
+                js=try runtime()
+                do {try install(market,into:js)}
+                catch {context=nil;throw error}
+                installed=js
             }
+            let outcome:Outcome
+            do {outcome = .init(id:study.id,frame:try execute(study,in:js),error:nil)}
+            catch {outcome = .init(id:study.id,frame:nil,error:error.localizedDescription)}
+            guard !cancellation.cancelled else{throw CancellationError()}
+            emit(outcome)
         }
-        return results
     }
     private func execute(_ study:Study,in js:JSContext) throws -> PinePlotFrame {
         var completion:Result<String,Error>?

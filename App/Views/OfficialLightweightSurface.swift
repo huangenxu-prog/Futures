@@ -46,7 +46,15 @@ struct OfficialLightweightSurface: UIViewRepresentable {
         private var tailFlushTask:Task<Void,Never>?
         private var dataVersion:UInt64=0
         private var structureVersion:UInt64=0
-        private var lastStudyVersion:UInt64?
+        private struct PendingStudy {
+            let result:LightweightPreviewStudies.Result
+            let version,structure:UInt64
+        }
+        private var studyResults:[String:LightweightPreviewStudies.Result]=[:]
+        private var studyVersions:[String:UInt64]=[:]
+        private var pendingStudyResults:[String:PendingStudy]=[:]
+        private var studyFlushTask:Task<Void,Never>?
+        private var paneAssignments:[String:Int]=[:]
         private var historyTask:Task<Void,Never>?
         private var historyRun:UUID?
         private var formulaTask:Task<Void,Never>?
@@ -136,13 +144,23 @@ struct OfficialLightweightSurface: UIViewRepresentable {
             if !next.interactive {dragging=false}
             if old.sourceKey != next.payload.sourceKey || old.symbol != next.payload.symbol || old.timeframe != next.payload.timeframe || (!old.bars.isEmpty && next.payload.bars.isEmpty) {
                 epoch=UUID();cancelTailFlush();cancelHistory();formulaTask?.cancel();formulaTask=nil
-                dataVersion=0;structureVersion=0;lastStudyVersion=nil
+                dataVersion=0;structureVersion=0;resetStudyResults()
                 rows=[];sent=nil;range=nil;paints=[:];exhausted=false;pendingFormula=false;initialStudies=true
                 auditTask?.cancel();auditTask=nil;lastAudit = -Double.infinity
                 clearStudies();candles?.setData(data:[CandlestickData]())
             }
             if !next.interactive || next.payload.historyLimit==0 {cancelHistory()}
-            if old.studies != next.payload.studies {initialStudies=true;structureVersion &+= 1}
+            if old.studies != next.payload.studies {
+                initialStudies=true;structureVersion &+= 1
+                // Preserve unchanged indicator execution caches in the worker;
+                // remove obsolete visual results on the next scheduled apply.
+                let unchanged=Set(next.payload.studies.filter{old.studies.contains($0)}.map(\.id))
+                studyResults=studyResults.filter{unchanged.contains($0.key)}
+                studyVersions=studyVersions.filter{unchanged.contains($0.key)}
+                pendingStudyResults.removeAll()
+                cancelStudyFlush()
+                if ready,!closed {applyStudies(orderedStudyResults(),dirty:[])}
+            }
             requestFlush()
             // A preloaded neighbor may already have submitted identical bars.
             // Activation must resume its pending studies even when flush is a no-op.
@@ -263,6 +281,41 @@ struct OfficialLightweightSurface: UIViewRepresentable {
             if let chart {for s in lines.values {chart.removeSeries(seriesApi:s)};for s in histograms.values {chart.removeSeries(seriesApi:s)}}
             lines=[:];histograms=[:];lineData=[:];histogramData=[:]
         }
+        private func cancelStudyFlush() {
+            studyFlushTask?.cancel();studyFlushTask=nil
+        }
+        private func resetStudyResults() {
+            cancelStudyFlush();pendingStudyResults.removeAll()
+            studyResults.removeAll();studyVersions.removeAll();paneAssignments.removeAll()
+        }
+        private func orderedStudyResults()->[LightweightPreviewStudies.Result] {
+            parent.payload.studies.compactMap{studyResults[$0.id]}
+        }
+        private func enqueueStudy(_ result:LightweightPreviewStudies.Result,token:UUID,version:UInt64,structure:UInt64,payload:VelaPayload) {
+            guard !closed,epoch==token,parent.interactive,!dragging,structure==structureVersion,
+                  payload.studies==parent.payload.studies,payload.tick==parent.payload.tick,
+                  payload.multiplier==parent.payload.multiplier,version<=dataVersion,
+                  version >= (studyVersions[result.id] ?? 0),
+                  version >= (pendingStudyResults[result.id]?.version ?? 0) else{return}
+            pendingStudyResults[result.id] = .init(result:result,version:version,structure:structure)
+            guard studyFlushTask==nil else{return}
+            studyFlushTask=Task { @MainActor [weak self] in
+                do {try await Task.sleep(for:.milliseconds(50))}catch{return}
+                guard let self,!Task.isCancelled,epoch==token else{return}
+                studyFlushTask=nil
+                guard !closed,parent.interactive,!dragging else {
+                    pendingStudyResults.removeAll();pendingFormula=true;return
+                }
+                let batch=pendingStudyResults
+                pendingStudyResults.removeAll()
+                var dirty=Set<String>()
+                for (id,item) in batch where item.structure==structureVersion && item.version >= (studyVersions[id] ?? 0) {
+                    guard parent.payload.studies.contains(where:{$0.id==id}) else{continue}
+                    studyVersions[id]=item.version;studyResults[id]=item.result;dirty.insert(id)
+                }
+                if !dirty.isEmpty {applyStudies(orderedStudyResults(),dirty:dirty)}
+            }
+        }
         private func scheduleStudies() {
             pendingFormula=true
             guard !dragging,formulaTask==nil,!closed,parent.interactive,!rows.isEmpty else{return}
@@ -275,39 +328,51 @@ struct OfficialLightweightSurface: UIViewRepresentable {
                 while pendingFormula && !Task.isCancelled && epoch==token && !dragging && parent.interactive {
                     pendingFormula=false
                     let payload=parent.payload,snapshot=rows,version=dataVersion,structure=structureVersion
-                    let results=await LightweightPreviewStudies.evaluate(payload,rows:snapshot,epoch:token,revision:version)
+                    await LightweightPreviewStudies.evaluate(payload,rows:snapshot,epoch:token,revision:version) { [weak self] result in
+                        await self?.enqueueStudy(result,token:token,version:version,structure:structure,payload:payload)
+                    }
                     guard !Task.isCancelled,epoch==token else{return}
                     if !parent.interactive {pendingFormula=true;return}
                     // Reject old structural frames, parameter changes and any
                     // result older than the latest indicator batch. For a
                     // continuously forming candle allow monotonic results;
                     // requiring exact equality would starve slow Pine studies.
-                    if dragging || structure != structureVersion || payload.studies != parent.payload.studies || payload.tick != parent.payload.tick || payload.multiplier != parent.payload.multiplier || (lastStudyVersion.map{version<$0} ?? false) {
+                    if dragging || structure != structureVersion || payload.studies != parent.payload.studies || payload.tick != parent.payload.tick || payload.multiplier != parent.payload.multiplier {
                         pendingFormula=true;continue
                     }
-                    applyStudies(results)
-                    lastStudyVersion=version
                     initialStudies=false
                     if version != dataVersion {pendingFormula=true}
                     if pendingFormula {do{try await Task.sleep(for:.milliseconds(50))}catch{return}}
                 }
             }
         }
-        private func applyStudies(_ results:[LightweightPreviewStudies.Result]) {
+        private func applyStudies(_ results:[LightweightPreviewStudies.Result],dirty:Set<String>) {
             guard let chart,let candles else{return}
+            // Preserve the configured order even when a fast later study
+            // arrives first. Recreate series only if pane topology changes.
+            var assignments:[String:Int]=[:],nextPane=1
+            for r in results where r.projection != nil {
+                assignments[r.id]=r.placement=="pane" ? nextPane:0
+                if r.placement=="pane" {nextPane+=1}
+            }
+            let topologyChanged=paneAssignments.contains { id,index in
+                assignments[id].map{$0 != index} ?? false
+            }
+            if topologyChanged {clearStudies()}
+            paneAssignments=assignments
+            let changed=topologyChanged ? Set(results.map(\.id)):dirty
             var liveLines=Set<String>(),liveHist=Set<String>(),newPaints:[Int64:NativePineVisualProjection.PaintedCandle]=[:],warnings:[String]=[]
-            var pane=1
             for r in results {
                 guard let p=r.projection else{warnings.append(r.title+": "+(r.error ?? "无结果"));continue}
                 if !p.unsupported.isEmpty || !p.gradients.isEmpty || !p.labels.isEmpty || !p.tables.isEmpty || !p.markers.isEmpty || !p.glyphs.isEmpty || !p.levels.isEmpty || !p.circles.isEmpty {
                     warnings.append(r.title+": 部分高级绘图待适配")
                 }
-                let pi=r.placement=="pane" ? pane:0
-                if pi>0 {pane+=1}
+                let pi=assignments[r.id] ?? 0
                 let scaleID=r.placement=="attached" ? "": "right"
                 for l in p.lines {
                     let key=r.id+"."+l.id
                     liveLines.insert(key)
+                    if !changed.contains(r.id),lines[key] != nil {continue}
                     let series=lines[key] ?? chart.addLineSeries(options:.init(lastValueVisible:false,priceScaleId:scaleID,priceLineVisible:false,crosshairMarkerVisible:false),paneIndex:pi)
                     lines[key]=series
                     var points:[Int:NativePineVisualProjection.Point]=[:]
@@ -324,6 +389,7 @@ struct OfficialLightweightSurface: UIViewRepresentable {
                 for (index,h) in p.histograms.enumerated() {
                     let key=r.id+".hist."+String(index)
                     liveHist.insert(key)
+                    if !changed.contains(r.id),histograms[key] != nil {continue}
                     let series=histograms[key] ?? chart.addHistogramSeries(options:.init(lastValueVisible:false,priceScaleId:scaleID,priceLineVisible:false),paneIndex:pi)
                     histograms[key]=series
                     let data=h.points.compactMap{ point -> HistogramData? in
@@ -412,7 +478,7 @@ struct OfficialLightweightSurface: UIViewRepresentable {
             }
         }
         func stop() {
-            closed=true;epoch=UUID();cancelTailFlush();cancelHistory();formulaTask?.cancel();crosshairTask?.cancel();auditTask?.cancel()
+            closed=true;epoch=UUID();resetStudyResults();cancelTailFlush();cancelHistory();formulaTask?.cancel();crosshairTask?.cancel();auditTask?.cancel()
             if let pan {chart?.removeGestureRecognizer(pan)}
             chart?.errorDelegate=nil
             scale?.delegate=nil;scale=nil

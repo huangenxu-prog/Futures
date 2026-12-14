@@ -3,15 +3,16 @@ import Foundation
 /// Preview formulas run on the same pinned PineTS worker; no indicator
 /// arithmetic in the rendering adapter. Unsupported built-ins are explicit.
 enum LightweightPreviewStudies {
-    struct Result: Encodable {
+    struct Result: Encodable, Sendable {
         let id, title, placement: String
         var times: [Int64] = []
         var projection: NativePineVisualProjection?
         var error: String?
     }
 
-    static func evaluate(_ payload: VelaPayload, rows: [MarketBar], epoch:UUID, revision:UInt64) async -> [Result] {
-        guard !rows.isEmpty else { return [] }
+    static func evaluate(_ payload:VelaPayload,rows:[MarketBar],epoch:UUID,revision:UInt64,
+                         onResult:@Sendable (Result) async -> Void) async {
+        guard !rows.isEmpty,!Task.isCancelled else{return}
         let period:Int
         switch payload.timeframe {
         case "1D": period=86400
@@ -22,38 +23,46 @@ enum LightweightPreviewStudies {
         let market=PineChartSnapshot(symbol:payload.symbol,period:period,tick:payload.tick,multiplier:payload.multiplier,bars:rows)
         let times=rows.map(\.time),timestampsMS=times.map{$0*1000}
         let values=rows.map{[$0.open,$0.high,$0.low,$0.close]}
-        var result:[Result]=[]
-        var jobs:[LightweightPineWorker.Study]=[]
+        var pending:[String:Result]=[:]
+        var fast:[LightweightPineWorker.Study]=[],slow:[LightweightPineWorker.Study]=[]
         for study in payload.studies {
+            guard !Task.isCancelled else{return}
             var item=Result(id:study.id,title:study.title,placement:study.nativeType == "volume" ? "attached" : study.placement)
             if let source=study.nativeType == nil ? study.source : nativeSource(study) {
-                // Generated built-ins are deterministic for a fixed OHLCV snapshot.
-                // Custom Pine may depend on wall time or realtime state: no result-cache hit.
-                jobs.append(.init(id:study.id,source:source,inputJSON:study.nativeType == nil ? study.inputJSON:nil,cacheable:study.nativeType != nil))
-            } else {item.error="体验版暂未适配 "+study.title}
-            result.append(item)
+                let job=LightweightPineWorker.Study(id:study.id,source:source,inputJSON:study.nativeType == nil ? study.inputJSON:nil,cacheable:study.nativeType != nil)
+                // A finite batch always runs all enabled studies. Native
+                // formulas get first chance to render; custom scripts follow.
+                if study.nativeType != nil {fast.append(job)} else {slow.append(job)}
+                pending[item.id]=item
+            } else {
+                item.error="体验版暂未适配 "+study.title
+                await onResult(item)
+            }
         }
-        guard let first=jobs.first,!Task.isCancelled else{return result}
+        let jobs=fast+slow
+        guard let first=jobs.first,!Task.isCancelled else{return}
         do {
-            // Prepare symbol metadata, timestamps and aligned OHLCV only once.
             let formula=FormulaDefinition(name:first.id,source:first.source,overlay:false,enabled:true,parameters:first.inputJSON,pine:true)
             let request=try market.request(for:formula)
             let input=LightweightPineWorker.Market(request,epoch:epoch,revision:revision)
-            let outputs=try await LightweightPineWorker.shared.evaluate(input,studies:jobs)
-            try Task.checkCancellation()
-            for output in outputs {
-                guard let i=result.firstIndex(where:{$0.id==output.id}) else{continue}
-                result[i].error=output.error
+            for try await output in LightweightPineWorker.shared.stream(input,studies:jobs) {
+                try Task.checkCancellation()
+                guard var item=pending.removeValue(forKey:output.id) else{continue}
+                item.error=output.error
                 if let frame=output.frame {
-                    result[i].times=times
-                    result[i].projection=NativePineVisualProjection(frame:frame,timestampsMS:timestampsMS,candleValues:values)
+                    item.times=times
+                    item.projection=NativePineVisualProjection(frame:frame,timestampsMS:timestampsMS,candleValues:values)
                 }
+                await onResult(item)
             }
-        } catch is CancellationError {return []}
+        } catch is CancellationError {return}
         catch {
-            for i in result.indices where result[i].error==nil {result[i].error=error.localizedDescription}
+            for var item in pending.values {
+                guard !Task.isCancelled else{return}
+                item.error=error.localizedDescription
+                await onResult(item)
+            }
         }
-        return result
     }
 
     private static func nativeSource(_ study:VelaStudy)->String? {
