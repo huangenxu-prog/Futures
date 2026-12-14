@@ -62,7 +62,44 @@ import Darwin
                 }
               }
             }
-            return JSON.stringify(copy);
+            return copy;
+          }
+          function differences(a,b,path='
+          }
+          install();
+          let start=Date.now();
+          const initial=await qihuiLWEvaluate(study);
+          probeLog(JSON.stringify({stage:'cold',bars:probeCount,ms:Date.now()-start,bytes:initial.length,stats:qihuiLWStats()}));
+          let last=bars.at(-1);
+          bars[bars.length-1]={...last,close:last.open+0.1,volume:last.volume+1};
+          snapshot.revision='1';install();start=Date.now();
+          const tail=await qihuiLWEvaluate(study);
+          const stats=qihuiLWStats();
+          probeLog(JSON.stringify({stage:'tail',bars:probeCount,ms:Date.now()-start,bytes:tail.length,stats}));
+          if(stats.tail!==1||stats.full!==1)throw Error('Expected exact native tail, not fallback');
+          snapshot.epoch='independent';install();start=Date.now();
+          const independent=await qihuiLWEvaluate(study);
+          const diff=differences(canonical(tail),canonical(independent));
+          const parity=diff.length===0;
+          if(!parity)probeLog('LW_BRT_DIFF '+JSON.stringify(diff));
+          probeLog(JSON.stringify({stage:'independent',bars:probeCount,ms:Date.now()-start,parity}));
+          if(!parity)throw Error('Full-history BRT parity mismatch');
+          probeDone('LW_BRT_COLD_AND_TAIL_PARITY_OK');
+        })().catch(e=>probeFail(String(e)));
+        """)
+        let deadline=Date().addingTimeInterval(100)
+        while !finished && Date()<deadline {RunLoop.current.run(until:Date().addingTimeInterval(0.01))}
+        if !passed {exit(1)}
+    }
+}
+,out=[]){
+            if(out.length>=8||a===b)return out;
+            if(a===null||b===null||typeof a!=='object'||typeof b!=='object'){
+              out.push({path,a,b});return out;
+            }
+            const keys=[...new Set([...Object.keys(a),...Object.keys(b)])].sort();
+            for(const k of keys){differences(a[k],b[k],path+'.'+k,out);if(out.length>=8)break;}
+            return out;
           }
           install();
           let start=Date.now();

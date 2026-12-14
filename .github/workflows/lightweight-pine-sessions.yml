@@ -2,7 +2,7 @@ name: Lightweight Pine session parity
 on:
   push:
     branches: [rebuild/lightweight-preview]
-    paths: ['Experiments/PineTS/lightweight-session-runtime.js','Experiments/PineTS/lightweight-session-test.cjs','Experiments/PineTS/lightweight-session-test.swift','App/Models/LightweightPineWorker.swift','App/Models/LightweightPreviewStudies.swift','App/Views/OfficialLightweightSurface.swift','scripts/prepare-pinets.sh','.github/workflows/lightweight-pine-sessions.yml']
+    paths: ['Experiments/PineTS/lightweight-session-runtime.js','Experiments/PineTS/lightweight-session-test.cjs','Experiments/PineTS/lightweight-session-test.swift','Experiments/PineTS/lightweight-wire-delta.js','Experiments/PineTS/lightweight-wire-test.cjs','App/Models/LightweightPineWorker.swift','App/Models/LightweightPreviewStudies.swift','App/Views/OfficialLightweightSurface.swift','scripts/prepare-pinets.sh','.github/workflows/lightweight-pine-sessions.yml']
 permissions:
   contents: read
 jobs:
@@ -20,6 +20,8 @@ jobs:
         run: node Experiments/PineTS/live-test.cjs "$RUNNER_TEMP/PineRuntime/pinets.js"
       - name: Verify independent multi-study cache and incremental parity
         run: node Experiments/PineTS/lightweight-session-test.cjs "$RUNNER_TEMP/PineRuntime/pinets.js"
+      - name: Verify lossless wire-delta reconstruction (prototype)
+        run: node Experiments/PineTS/lightweight-wire-test.cjs "$RUNNER_TEMP/PineRuntime/pinets.js"
       - name: Typecheck Apple JavaScriptCore worker
         if: always()
         run: swiftc -swift-version 5 -typecheck App/Models/PineFormulaRuntime.swift App/Models/PinePlotFrame.swift App/Models/LightweightPineWorker.swift
