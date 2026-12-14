@@ -1528,3 +1528,8 @@ Vela 间距倍率适配与 Lightweight 公开 minBarSpacing 选项已推送。Ch
 
 用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
 afd018ed 的独立 WKWebView 49272594292 通过。7d5703ad 的额外详情任务 49272986514 排队取消，原样保留，未计通过。IPA 重试任务 151612259818 包含相同两项详情 XCTest 及 Release 归档，等待实际结果后核验。7d5703ad WKWebView 49272986487 执行中。真机未验。
+
+## Lightweight 2026-12-14 · Work 接管 · bc7e3b88d18b9449e8527f6017ebac09caabea07
+
+用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
+7d5703ad 独立探针 49272986487 首轮 1/2 失败。151595765825 日志为 BRT 3000 根 PineRuntimeError: Script execution deadline exceeded，发生在投影之前。对照 afd018ed 实测约 2961 ms，固定 5000 ms 未改。同提交同样本重试；保留间歇超时风险，未通过调大预算或减少历史规避。IPA 49273459588 待调度，真机未验。
