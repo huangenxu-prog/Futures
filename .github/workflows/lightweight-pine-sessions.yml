@@ -1,0 +1,24 @@
+name: Lightweight Pine session parity
+on:
+  push:
+    branches: [rebuild/lightweight-preview]
+    paths: ['Experiments/PineTS/lightweight-session-*','App/Models/LightweightPineWorker.swift','App/Models/LightweightPreviewStudies.swift','scripts/prepare-pinets.sh','.github/workflows/lightweight-pine-sessions.yml']
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact official bundle
+        run: bash scripts/prepare-pinets.sh "$RUNNER_TEMP/PineRuntime"
+      - name: Check existing single-study contract
+        run: node Experiments/PineTS/live-test.cjs "$RUNNER_TEMP/PineRuntime/pinets.js"
+      - name: Verify independent multi-study cache and incremental parity
+        run: node Experiments/PineTS/lightweight-session-test.cjs "$RUNNER_TEMP/PineRuntime/pinets.js"
+      - name: Typecheck Apple JavaScriptCore worker
+        run: swiftc -swift-version 5 -typecheck App/Models/PineFormulaRuntime.swift App/Models/PinePlotFrame.swift App/Models/LightweightPineWorker.swift

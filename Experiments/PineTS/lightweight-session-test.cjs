@@ -1,0 +1,62 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs'), vm=require('node:vm'), path=require('node:path');
+const bundle=fs.readFileSync(process.argv[2],'utf8');
+const read=name=>fs.readFileSync(path.join(__dirname,name),'utf8');
+function worker(multi=false) {
+  const ctx=vm.createContext({console});
+  vm.runInContext(read('offline-runtime.js'),ctx);
+  vm.runInContext(bundle,ctx);
+  if(multi)vm.runInContext(read('lightweight-session-runtime.js'),ctx);
+  return ctx;
+}
+const epoch='initial';
+const bars=Array.from({length:1200},(_,i)=>{
+  const open=100+Math.sin(i/3),openTime=1700000000000+i*60000;
+  return {open,high:open+2,low:open-2,close:open,volume:i,openTime,closeTime:openTime+60000};
+});
+const metadata={mintick:1,minmove:1,pricescale:1,timezone:'Asia/Shanghai',type:'futures',currency:'CNY',prefix:'SHFE',ticker:'rb',description:'rb'};
+const source=expr=>'//@version=6\nindicator("Parity")\n'+expr;
+const studies=[
+  {id:'EMA',source:source('plot(ta.ema(close,20),"EMA")'),cacheable:true},
+  {id:'MACD',source:source('[m,s,h]=ta.macd(close,12,26,9)\nplot(m,"DIFF")\nplot(s,"DEA")\nplot(h,"MACD")'),cacheable:true},
+  {id:'ROC',source:source('plot(ta.roc(close,12),"ROC")'),cacheable:true},
+  {id:'BRT',source:read('fixtures/uptrick-brt.pine'),cacheable:false}
+];
+async function main(){
+  const multi=worker(true);
+  let market={epoch,revision:'0',symbol:'SHFE:rb',timeframe:'1',symbolInfo:metadata,bars};
+  async function compare(label, subset=studies){
+    multi.qihuiLWInstall(structuredClone(market));
+    for(const study of subset){
+      const actual=JSON.parse(await multi.qihuiLWEvaluate(study));
+      const cold=worker();
+      const plots=await cold.qihuiRunPine(structuredClone({...market,source:study.source,inputJSON:study.inputJSON}));
+      const expected=JSON.parse(JSON.stringify({entries:Object.entries(plots).map(([id,payload])=>({id,payload})),metadata:cold.qihuiPineMetadata()}));
+      assert.deepEqual(actual,expected,label+' '+study.id);
+    }
+    console.log(label,JSON.stringify(multi.qihuiLWStats()));
+  }
+  await compare('initial');
+  const before=multi.qihuiLWStats();
+  await compare('same revision',studies.slice(0,3));
+  assert.equal(multi.qihuiLWStats().hits-before.hits,3);
+  for(let i=1;i<=3;i++){
+    bars[bars.length-1]={...bars.at(-1),close:bars.at(-1).open+i/10};
+    market.revision=String(i);
+    await compare('tail '+i);
+  }
+  assert.ok(multi.qihuiLWStats().tail>=9,'native tail reuse across alternating studies');
+  const t=bars.at(-1).openTime+60000;
+  bars.push({...bars.at(-1),openTime:t,closeTime:t+60000});
+  market.revision='4';await compare('append');
+  bars[15]={...bars[15],close:bars[15].open+1};
+  market.revision='5';await compare('historical correction');
+  const valid=multi.qihuiLWStats().sessions;
+  await assert.rejects(multi.qihuiLWEvaluate({id:'bad',source:'invalid',cacheable:false}));
+  assert.equal(multi.qihuiLWStats().sessions,valid);
+  market={...market,epoch:'new',revision:'0'};
+  await compare('new epoch',studies.slice(0,1));
+  assert.equal(multi.qihuiLWStats().sessions,1);
+  console.log('LIGHTWEIGHT_MULTI_SESSION_PARITY_OK');
+}
+main().catch(e=>{console.error(e);process.exitCode=1;});

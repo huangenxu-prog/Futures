@@ -10,38 +10,48 @@ enum LightweightPreviewStudies {
         var error: String?
     }
 
-    static func evaluate(_ payload: VelaPayload, rows: [MarketBar]) async -> [Result] {
+    static func evaluate(_ payload: VelaPayload, rows: [MarketBar], epoch:UUID, revision:UInt64) async -> [Result] {
         guard !rows.isEmpty else { return [] }
-        let period: Int
+        let period:Int
         switch payload.timeframe {
         case "1D": period=86400
         case "1W": period=604800
         case "1M": period=2592000
         default: period=(Int(payload.timeframe) ?? 0)*60
         }
-        let market=PineChartSnapshot(symbol:payload.symbol,period:period,tick:payload.tick,
-            multiplier:payload.multiplier,bars:rows)
+        let market=PineChartSnapshot(symbol:payload.symbol,period:period,tick:payload.tick,multiplier:payload.multiplier,bars:rows)
+        let times=rows.map(\.time),timestampsMS=times.map{$0*1000}
+        let values=rows.map{[$0.open,$0.high,$0.low,$0.close]}
         var result:[Result]=[]
+        var jobs:[LightweightPineWorker.Study]=[]
         for study in payload.studies {
-            guard !Task.isCancelled else { return [] }
             var item=Result(id:study.id,title:study.title,placement:study.nativeType == "volume" ? "attached" : study.placement)
-            do {
-                let source:String
-                if study.nativeType != nil {
-                    guard let generated = nativeSource(study) else {
-                        throw PineRuntimeFailure(message:"体验版暂未适配 "+study.title)
-                    }
-                    source=generated
-                } else { source=study.source }
-                let formula=FormulaDefinition(name:study.title,source:source,overlay:study.placement != "pane",
-                    enabled:true,parameters:study.nativeType == nil ? study.inputJSON : nil,pine:true)
-                let frame=try await PineFormulaRuntime.shared.evaluate(market.request(for:formula))
-                item.times=rows.map(\.time)
-                item.projection=NativePineVisualProjection(frame:frame,timestampsMS:rows.map{$0.time*1000},
-                    candleValues:rows.map{[$0.open,$0.high,$0.low,$0.close]})
-            } catch is CancellationError { return [] }
-            catch { item.error=error.localizedDescription }
+            if let source=study.nativeType == nil ? study.source : nativeSource(study) {
+                // Generated built-ins are deterministic for a fixed OHLCV snapshot.
+                // Custom Pine may depend on wall time or realtime state: no result-cache hit.
+                jobs.append(.init(id:study.id,source:source,inputJSON:study.nativeType == nil ? study.inputJSON:nil,cacheable:study.nativeType != nil))
+            } else {item.error="体验版暂未适配 "+study.title}
             result.append(item)
+        }
+        guard let first=jobs.first,!Task.isCancelled else{return result}
+        do {
+            // Prepare symbol metadata, timestamps and aligned OHLCV only once.
+            let formula=FormulaDefinition(name:first.id,source:first.source,overlay:false,enabled:true,parameters:first.inputJSON,pine:true)
+            let request=try market.request(for:formula)
+            let input=LightweightPineWorker.Market(request,epoch:epoch,revision:revision)
+            let outputs=try await LightweightPineWorker.shared.evaluate(input,studies:jobs)
+            try Task.checkCancellation()
+            for output in outputs {
+                guard let i=result.firstIndex(where:{$0.id==output.id}) else{continue}
+                result[i].error=output.error
+                if let frame=output.frame {
+                    result[i].times=times
+                    result[i].projection=NativePineVisualProjection(frame:frame,timestampsMS:timestampsMS,candleValues:values)
+                }
+            }
+        } catch is CancellationError {return []}
+        catch {
+            for i in result.indices where result[i].error==nil {result[i].error=error.localizedDescription}
         }
         return result
     }

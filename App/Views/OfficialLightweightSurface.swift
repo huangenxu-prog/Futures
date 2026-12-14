@@ -275,7 +275,7 @@ struct OfficialLightweightSurface: UIViewRepresentable {
                 while pendingFormula && !Task.isCancelled && epoch==token && !dragging && parent.interactive {
                     pendingFormula=false
                     let payload=parent.payload,snapshot=rows,version=dataVersion,structure=structureVersion
-                    let results=await LightweightPreviewStudies.evaluate(payload,rows:snapshot)
+                    let results=await LightweightPreviewStudies.evaluate(payload,rows:snapshot,epoch:token,revision:version)
                     guard !Task.isCancelled,epoch==token else{return}
                     if !parent.interactive {pendingFormula=true;return}
                     // Reject old structural frames, parameter changes and any
