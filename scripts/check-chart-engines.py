@@ -38,6 +38,8 @@ def check(root, app=None):
                 assert (root / "ChartAssets/Candidates" / name).read_bytes() == (assets / "Candidates" / name).read_bytes(), f"Candidate asset mismatch: {name}"
         assert {p.name for p in assets.iterdir()} <= approved, "Unexpected chart assets"
         for path in app.rglob("*"):
+            if path == assets / "Candidates/klinechart.html" and "Candidates" in approved:
+                continue  # exact authorized entry; all retired names elsewhere remain forbidden
             assert not re.search(r"CandleKit|KLineChart|klinecharts", path.name, re.I), f"Retired packaged asset: {path}"
 
 

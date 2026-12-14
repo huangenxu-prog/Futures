@@ -217,5 +217,16 @@
         "after": "100644 blob ae55bfbdb18ba76d4c1f3cb492d130cf3fc23b0f"
       }
     }
+  },
+  {
+    "owner_request": "你都集成进去先。这样感觉不出来",
+    "scope": "三引擎集成候选的空行情清屏、精确价格位数及原生指标映射；更新仅三项已批准客户端哈希及精确资源门禁，不移除原检查",
+    "basis": "首次集成审查发现空窗口应销毁旧图表，0.25等tick不能用ceil(-log10)推导小数位数，且正式包门禁需仅允许已授权的Candidates/klinechart.html。其余旧资源继续拒绝。",
+    "changes": {
+      "ChartAssets/Candidates/bridge.js": {
+        "before": "100644 blob ae55bfbdb18ba76d4c1f3cb492d130cf3fc23b0f",
+        "after": "100644 blob 356baeb5e6f0a0f9c895f70170de02db4fc4ee24"
+      }
+    }
   }
 ]

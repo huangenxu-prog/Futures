@@ -67,7 +67,8 @@ function create(p){
       subscribeBar({callback}){live=callback;},unsubscribeBar(){live=null;}
     });
     chart.subscribeAction('onCrosshairChange',s=>crosshair(s?.kLineData?.timestamp));
-    chart.setSymbol({ticker:p.symbol,pricePrecision:Math.max(0,Math.min(8,Math.ceil(-Math.log10(p.tick||1)))),volumePrecision:0});
+    const tickText=String(p.tick||1),digits=tickText.includes('e-')?Number(tickText.split('e-')[1]):(tickText.split('.')[1]?.length??0);
+    chart.setSymbol({ticker:p.symbol,pricePrecision:Math.max(0,Math.min(8,digits)),volumePrecision:0});
     chart.setPeriod(period(p));
   }else{
     const api=RendererPilot;
@@ -102,9 +103,8 @@ function style(p){
 }
 function klNative(study){
   const v=options(study),t=study.nativeType;let spec;
-  if(t==='moving-average')spec={name:({SMA:'MA',EMA:'EMA',TEMA:'TRIX'})[v.maType],params:[v.length]};
-  // Do not substitute TRIX for TEMA or other mathematically different studies.
-  if(t==='moving-average'&&v.maType==='TEMA')spec=null;
+  if(t==='moving-average')spec={name:({SMA:'MA',EMA:'EMA'})[v.maType],params:[v.length]};
+  // Unavailable native studies are reported, never substituted.
   if(t==='macd')spec={name:'MACD',params:[v.fastLength,v.slowLength,v.signalLength]};
   if(t==='bollinger-bands')spec={name:'BOLL',params:[v.length,v.mult]};
   if(t==='rsi')spec={name:'RSI',params:[v.length]};
@@ -247,7 +247,8 @@ window.qihuiUpdate=async p=>{
   const changed=key!==chartKey||!chart||(engine==='lightweight'&&JSON.stringify(previous?.studies)!==JSON.stringify(p.studies));
   payload=p;
   const next=p.bars??[];
-  if(changed){dispose();chartKey=key;rows=next.slice();if(!rows.length)return true;create(p);}
+  if(!next.length){dispose();chartKey=key;rows=[];return true;}
+  if(changed){dispose();chartKey=key;rows=next.slice();create(p);}
   else{
     const first=next[0]?.time;
     const merged=finite(first)?[...rows.filter(b=>b.time<first),...next]:[];
