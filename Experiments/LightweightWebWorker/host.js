@@ -24,7 +24,11 @@
   const handles=new Map(),models=new Map(),modelBaselines=new Map();
   let current=null,ack=null,serial=0,active=null,queued=null,frameRequest=0;
   let completions=[],rendered=0,stale=0,terminalError=null;
-  let sentJobs=0,completedJobs=0,coalescedJobs=0,peakOutstanding=0;
+  let sentJobs=0,completedJobs=0,coalescedJobs=0,peakOutstanding=0,structure=0,monotonicAccepted=0;
+  // Only same-structure forming-bar updates may publish an older completed
+  // result. Structural changes, study changes and contract changes fence it.
+  const compatible=(item,job)=>item&&job&&item.structure===job.structure&&item.epoch===job.market.epoch&&item.jobId<=job.id;
+  const accepted=(item,job)=>compatible(item,job)&&item.jobId>=(models.get(item.studyId)?.jobId??0);
   let renderedCandles=[],candleSets=0,candleUpdates=0,visualsDirty=false;
   const candle=b=>({time:b.openTime/1000,open:b.open,high:b.high,low:b.low,close:b.close});
   const sameBar=(a,b)=>a&&b&&['openTime','closeTime','open','high','low','close','volume'].every(k=>a[k]===b[k]);
@@ -48,7 +52,7 @@
     if(!current)return;
     const dirty=[];
     for(const [id,item] of models){
-      if(item.epoch!==current.market.epoch||item.revision!==current.market.revision)continue;
+      if(!compatible(item,current))continue;
       if(!item.dirty)continue;
       item.dirty=false;dirty.push(id);
       const alive=new Set();
@@ -84,7 +88,7 @@
     const colors=new Map(),visibleFills=[],visibleMarkers=[],visibleLabels=[],visibleTables=[];
     for(const job of current.studies){
       const item=models.get(job.id);
-      if(item?.epoch!==current.market.epoch||item?.revision!==current.market.revision)continue;
+      if(!compatible(item,current))continue;
       for(const p of item.model?.paints||[])colors.set(p.time,p);
       if(job.placement!=='pane'){
         visibleFills.push(...(item.model?.fills||[]));
@@ -161,8 +165,15 @@
         }
       }
       job.results.push(m);
-      if(current?.id!==job.id||m.epoch!==current.market.epoch||m.revision!==current.market.revision){stale++;return;}
-      models.set(m.studyId,{...m,dirty:true});requestRender();
+      const candidate={...m,structure:job.structure,jobId:job.id,dirty:true};
+      if(m.epoch!==job.market.epoch||m.revision!==job.market.revision||!accepted(candidate,current)){stale++;return;}
+      // A stale error must never replace an already successful model. The
+      // current job still reports its error explicitly to the caller.
+      if(current.id!==job.id){
+        if(m.kind!=='model'){stale++;return;}
+        monotonicAccepted++;
+      }
+      models.set(m.studyId,candidate);requestRender();
       return;
     }
     if(m.kind==='done'||m.kind==='failed'){
@@ -182,12 +193,22 @@
       market=structuredClone(market);studies=structuredClone(studies);
       const before=current?.market;
       const newIdentity=!before||before.epoch!==market.epoch||before.symbol!==market.symbol||before.timeframe!==market.timeframe;
+      const n=before?.bars.length||0;
+      // Same length, exact historical prefix, same last bar timestamp,
+      // metadata and study parameters. No relaxation for rollover, history,
+      // input/source changes, symbol metadata or corrected historical data.
+      const sameStructure=!newIdentity&&n===market.bars.length&&n>0&&
+        before.bars[n-1].openTime===market.bars[n-1].openTime&&
+        before.bars[n-1].closeTime===market.bars[n-1].closeTime&&
+        before.bars.slice(0,-1).every((b,i)=>sameBar(b,market.bars[i]))&&
+        JSON.stringify(before.symbolInfo)===JSON.stringify(market.symbolInfo)&&
+        JSON.stringify(current.studies)===JSON.stringify(studies);
+      if(!sameStructure)structure++;
       if(newIdentity){interaction?.reset();clearStudies();}
       candleCount=market.bars.length;
       const enabled=new Set(studies.map(s=>s.id));
       for(const [id] of models)if(!enabled.has(id)){models.delete(id);visualsDirty=true;}
       for(const [key,s] of handles)if(!enabled.has(s.id)){chart.removeSeries(s.api);handles.delete(key);}
-      const n=before?.bars.length||0;
       const onlyTail=!newIdentity&&n&&market.bars.length>=n&&before.bars[n-1].openTime===market.bars[n-1].openTime&&before.bars.slice(0,-1).every((b,i)=>sameBar(b,market.bars[i]));
       if(onlyTail){
         // Retain the accepted historical paints until new exact output
@@ -203,12 +224,12 @@
       if(newIdentity)chart.timeScale().setVisibleLogicalRange({from:Math.max(0,market.bars.length-52),to:market.bars.length+1});
       return new Promise((resolve,reject)=>{
         if(queued){queued.resolve({superseded:true});coalescedJobs++;}
-        current={id:++serial,market,studies,resolve,reject,results:[]};queued=current;
+        current={id:++serial,structure,market,studies,resolve,reject,results:[]};queued=current;
         peakOutstanding=Math.max(peakOutstanding,Number(!!active)+Number(!!queued));
         send();
       });
     },
-    queueState:()=>({sentJobs,completedJobs,coalescedJobs,peakOutstanding,active:active?.market.revision??null,queued:queued?.market.revision??null,current:current?.market.revision??null,terminalError:terminalError?.message??null}),
+    queueState:()=>({sentJobs,completedJobs,coalescedJobs,peakOutstanding,monotonicAccepted,structure,active:active?.market.revision??null,queued:queued?.market.revision??null,current:current?.market.revision??null,terminalError:terminalError?.message??null}),
     viewport:()=>chart.timeScale().getVisibleLogicalRange(),
     setViewport:r=>chart.timeScale().setVisibleLogicalRange(r),
     interaction:()=>interaction?.state(),
@@ -216,7 +237,7 @@
     summary:()=>({candleCount,studyCount:new Set([...handles.values()].map(s=>s.id)).size,
       visuals:{fills:fills.models.length,labels:labels.models.length,tables:tables.models.length,paintedFills:fills.painted,paintedLabels:labels.painted,paintedCells:tables.painted},errors:[...models.values()].filter(x=>x.error).map(x=>x.error)}),
     state:()=>({visuals:{fills:fills.models.length,markers:markers.models.length,paintedFills:fills.painted,paintedMarkers:markers.painted,labels:labels.models.length,tables:tables.models.length,paintedLabels:labels.painted,paintedCells:tables.painted},candleCount:candleCount,candleSets,candleUpdates,series:[...handles.values()].map(s=>({id:s.id,points:s.api.data()})),
-      models:[...models.values()].map(x=>({id:x.studyId,revision:x.revision,unsupported:x.model?.unsupported,error:x.error})),rendered,stale}),
+      models:[...models.values()].map(x=>({id:x.studyId,revision:x.revision,jobId:x.jobId,structure:x.structure,lagging:x.jobId!==current?.id,unsupported:x.model?.unsupported,error:x.error})),rendered,stale}),
     destroy:()=>{failAll(Error('Chart disposed'));interaction?.destroy();worker.terminate();chart.remove();}
   };
 })();

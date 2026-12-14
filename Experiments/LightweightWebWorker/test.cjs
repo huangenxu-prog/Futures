@@ -187,7 +187,7 @@ async function main(){
         const state=api.queueState(),view=api.viewport();
         return {last:results.at(-1),superseded:results.filter(x=>x.superseded).length,
           sent:state.sentJobs-initial.sentJobs,completed:state.completedJobs-initial.completedJobs,peakOutstanding:state.peakOutstanding,
-          current:state.current,active:state.active,queued:state.queued,frames,maxGap,view,elapsed:performance.now()-start,
+          current:state.current,active:state.active,queued:state.queued,monotonicAccepted:state.monotonicAccepted-initial.monotonicAccepted,frames,maxGap,view,elapsed:performance.now()-start,
           renderedModels:api.state().models};
       }finally{cancelAnimationFrame(raf);}
     },{market:tickMarket,study:brt});
@@ -195,12 +195,27 @@ async function main(){
     assert.ok(stress.superseded>0&&stress.sent<20,'Slow studies must coalesce, not accumulate 20 jobs');
     assert.equal(stress.completed,stress.sent);assert.equal(stress.active,null);assert.equal(stress.queued,null);
     assert.equal(stress.last.done.revision,'burst-20');assert.equal(stress.current,'burst-20');
-    assert.ok(stress.renderedModels.every(x=>x.revision==='burst-20'&&!x.error));
+    assert.ok(stress.renderedModels.every(x=>x.revision==='burst-20'&&!x.lagging&&!x.error));
     assert.ok(stress.frames>0&&stress.view.from<2850);
     const finalMarket={...tickMarket,revision:'burst-20',bars:tickMarket.bars.map((b,i)=>i===tickMarket.bars.length-1?{...b,close:b.open+.5,volume:b.volume+20}:b)};
     await compare(finalMarket,[brt],stress.last);
     const {last,renderedModels,...metrics}=stress;
     console.log('LW_BRT_LIVE_BURST_OK',JSON.stringify({browser:kind,...metrics,exactLatest:true}));
+    // Structural barrier: a slow old study cannot return after a parameter
+    // or identity change and replace the newer configuration.
+    const barrier=await page.evaluate(async({market,study})=>{
+      const api=qihuiWebProbe;
+      const old=api.submit({...market,revision:'barrier-old'},[study]);
+      const newer=api.submit({...market,epoch:'barrier-new',revision:'0'},[{id:'after-barrier',source:'//@version=6\nindicator("Barrier")\nplot(close)',cacheable:false,placement:'overlay'}]);
+      const [a,b]=await Promise.all([old,newer]);
+      return {oldSuperseded:a.superseded,newDone:b.done,models:api.state().models,queue:api.queueState()};
+    },{market:finalMarket,study:brt});
+    assert.equal(barrier.oldSuperseded,true);
+    assert.equal(barrier.newDone.epoch,'barrier-new');
+    assert.deepEqual(barrier.models.map(x=>x.id),['after-barrier']);
+    assert.ok(barrier.models.every(x=>!x.lagging&&x.structure===barrier.queue.structure));
+    console.log('LW_BRT_STRUCTURE_FENCE_OK',JSON.stringify({browser:kind,models:barrier.models,queue:barrier.queue}));
+    await submit(finalMarket,[brt]);
     const beforeRemoval=await page.evaluate(()=>qihuiWebProbe.state());
     await submit({...finalMarket,revision:'2'},[]);
     const cleared=await page.evaluate(()=>qihuiWebProbe.state());
