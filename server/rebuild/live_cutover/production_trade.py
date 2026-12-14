@@ -415,9 +415,6 @@ def create_app(access, state_path, *, audit_path=None, profit_capture=False):
                 raise HTTPException(409)
             attempt = record["attempt"]
             if attempt is None:
-                data = live_data(s)
-                if data.get("order_submission_enabled") is not True:
-                    raise HTTPException(503)
                 # Atomic claim before queue admission. Never re-price, re-size,
                 # change offset, or create a replacement order on retry.
                 attempt = record["attempt"] = enqueue(s,"order",record["payload"])
@@ -432,11 +429,6 @@ def create_app(access, state_path, *, audit_path=None, profit_capture=False):
             if sdk.MAINTENANCE.is_set():
                 raise HTTPException(503)
             session = authenticated(authorization)
-            data = session.read()
-            if (not data or data.get("trade_mode") != "live"
-                    or data.get("simulation_orders") is not False
-                    or data.get("order_submission_enabled") is not True):
-                raise HTTPException(503)
             quantity = client_v1.qty(body.quantity)
             price = client_v1.positive(body.price)
             if quantity is None or price is None:
@@ -466,7 +458,6 @@ def create_app(access, state_path, *, audit_path=None, profit_capture=False):
             if sdk.MAINTENANCE.is_set():
                 raise HTTPException(503)
             s = authenticated(authorization)
-            live_data(s)
             s.last_access = time.monotonic()
             attempt = enqueue(s,"cancel",body.id)
         wait(attempt)

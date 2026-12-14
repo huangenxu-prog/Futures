@@ -191,17 +191,6 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
                 assert len(owner_reads)==2
         assert not sdk.SESSION.drafts
         assert not [x for x in calls if x[0]=="insert"]
-        # Invalidation after HTTP admission but before SDK execution must
-        # not transmit an order.
-        invalidated = prepare(fields,"open_long")
-        with monkeypatch.context() as patch:
-            def invalid_owner_snapshot(self):
-                return None if threading.get_ident()==self.worker.ident else original_read(self)
-            patch.setattr(sdk.Session,"read",invalid_owner_snapshot)
-            assert confirm(invalidated).status_code==503
-        assert not [x for x in calls if x[0]=="insert"]
-        assert invalidated["order_id"] not in orders
-        assert confirm(invalidated).status_code==503
         step=c.post(base+"price_step",headers=auth,json=dict(fields,delta="1"))
         assert float(step.json()["limit_price"])==2001
         d=prepare(fields,"open_long")
@@ -211,8 +200,11 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
         assert c.post(base+"confirm",headers=auth,json={"confirmation_id":d["id"],"price":1}).status_code==400
         # Confirmation preserves exactly the price and quantity that were shown.
         q.ask_price1=2010.
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            result=list(pool.map(lambda _:confirm(d).status_code,range(4)))
+        # Invalid display state does not veto a confirmed instruction.
+        with monkeypatch.context() as patch:
+            patch.setattr(sdk.Session, "read", lambda self: None)
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                result=list(pool.map(lambda _:confirm(d).status_code,range(4)))
         assert result==[200]*4,result
         sent=[x[1] for x in calls if x[0]=="insert"]
         assert len(sent)==1 and sent[0]["limit_price"]==2001. and sent[0]["volume"]==1
@@ -225,7 +217,9 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
             time.sleep(.02)
         row=snapshot["working_orders"][0]
         assert row["state_text"]=="未成" and row["filled_quantity"]==0 and row["potentiallyOpen"]
-        assert c.post(base+"cancel",headers=auth,json={"id":d["order_id"]}).status_code==200
+        with monkeypatch.context() as patch:
+            patch.setattr(sdk.Session, "read", lambda self: None)
+            assert c.post(base+"cancel",headers=auth,json={"id":d["order_id"]}).status_code==200
         assert len([x for x in calls if x[0]=="cancel"])==1
         for _ in range(30):
             snapshot=c.get(base+"snapshot",headers=auth).json()["snapshot"]
@@ -317,8 +311,10 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
         assert c.post(base+"submit_open",headers=newauth,json=direct).status_code==401
         for invalid in (dict(direct,quantity="0"),dict(direct,price="nan"),dict(direct,id="bad")):
             assert c.post(base+"submit_open",headers=secondauth,json=invalid).status_code==400
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            statuses=list(pool.map(lambda _:c.post(base+"submit_open",headers=secondauth,json=direct).status_code,range(4)))
+        with monkeypatch.context() as patch:
+            patch.setattr(sdk.Session, "read", lambda self: None)
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                statuses=list(pool.map(lambda _:c.post(base+"submit_open",headers=secondauth,json=direct).status_code,range(4)))
         assert statuses==[200]*4
         assert c.post(base+"submit_open",headers=secondauth,json=dict(direct,price="2127")).status_code==409
         direct_calls=[x[1] for x in calls if x[0]=="insert" and x[1]["order_id"]==direct["id"]]
@@ -327,7 +323,9 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
         close=dict(id="d"*32,symbol="SHFE.rb2701",direction="SELL",quantity="1",price="2500",offset="CLOSETODAY")
         assert c.post(base+"submit_close",headers=secondauth,json=dict(close,offset="OPEN")).status_code==400
         assert c.post(base+"submit_close",headers=secondauth,json=dict(close,symbol="DCE.m2701")).status_code==400
-        assert c.post(base+"submit_close",headers=secondauth,json=close).status_code==200
+        with monkeypatch.context() as patch:
+            patch.setattr(sdk.Session, "read", lambda self: None)
+            assert c.post(base+"submit_close",headers=secondauth,json=close).status_code==200
         assert c.post(base+"submit_close",headers=secondauth,json=close).status_code==200
         close_calls=[x[1] for x in calls if x[0]=="insert" and x[1]["order_id"]==close["id"]]
         assert len(close_calls)==1 and close_calls[0]["offset"]=="CLOSETODAY" and close_calls[0]["direction"]=="SELL"

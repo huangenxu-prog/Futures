@@ -468,13 +468,6 @@ class Session:
                         oid, symbol, direction, offset, qty, price = payload
                         audit("order_attempt", id=oid, symbol=symbol, direction=direction,
                               offset=offset, quantity=qty, price=price)
-                        # Admission and SDK execution are separated by a queue.
-                        # Do not send a new intent if the account snapshot was
-                        # invalidated in between. Already admitted logout drain
-                        # is unchanged; no arbitrary age cutoff is introduced.
-                        if self.read() is None:
-                            result["status"] = 503
-                            return
                         result["status"] = self.submit_order(api, orders, payload)
                     elif action in ("ticket", "prepare", "price_step"):
                         data = self.read()

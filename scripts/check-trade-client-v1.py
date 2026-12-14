@@ -36,7 +36,8 @@ assert view.count("await connectDefault()") == 1
 assert "guard scenePhase == .active, !feedbackLayoutProbe, session.signedIn else { return }" in view
 assert "交易连接中断，正在重连。" in view
 assert "交易连接已断开，请手动重新登录。" not in view
-assert "signedIn && snapshotUsable && snapshot?.order_submission_enabled" in view
+assert "var canTrade: Bool { signedIn && endpoint != nil && token != nil }" in view
+assert not __import__("re").search(r"\bmutating\b", view)
 for method, next_method in (("func confirm(_ draft:", "func submitOpen("),
                             ("func cancel(_ id:", "private let http:")):
     body = view.split(method,1)[1].split(next_method,1)[0]
@@ -72,9 +73,11 @@ assert "snapshot = nil; latencyMS = nil" in transient
 assert "retry.failureDelay()" in transient
 assert "expireSession(" not in transient and "login(" not in transient and "request(" not in transient
 assert "guard draft.can_confirm, canTrade" in confirm
-assert "guard signedIn, snapshotUsable" in cancel and "$0.id == id && $0.potentiallyOpen" in cancel
+assert "guard signedIn, let url = endpoint, let token else" in cancel
+for veto in ("snapshotUsable", "potentiallyOpen", "!busy", "order_submission_enabled"):
+    assert veto not in cancel, veto
 step = view.split("private func stepPrice(",1)[1].split("private func choose(",1)[0]
-# Price editing is local; only a matching server ticket may authorize orders.
+# Price editing is local; the SDK decides the confirmed instruction.
 assert "session." not in step and "Task {" not in step
 assert "NSDecimalRound" in step and "selectedPrice =" in step
 ticket = view.split("private var currentTicket:",1)[1].split("private func effectivePrice(",1)[0]

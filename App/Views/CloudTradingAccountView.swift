@@ -110,6 +110,8 @@ private final class CloudTradeSession: ObservableObject {
     var orderGeneration: UUID { generation }
     private var snapshotStreamRun: UUID?
     private var separateOrderFeedback = false
+    private(set) var directOpenSupported = false
+    private(set) var directCloseSupported = false
     var snapshotUsable: Bool { snapshot?.snapshot_ready == true }
     private var activeAddress = ""
     private var recovering = false
@@ -156,6 +158,8 @@ private final class CloudTradeSession: ObservableObject {
         generation = UUID()
         reconcile(data)
         separateOrderFeedback = data.order_feedback_supported == true
+        directOpenSupported = data.direct_open_supported == true
+        directCloseSupported = data.direct_close_supported == true
         snapshot = data; signedIn = true
         error = nil
     }
@@ -174,8 +178,7 @@ private final class CloudTradeSession: ObservableObject {
         await login(address: address, record: record)
     }
     @Published private(set) var actionMessage: String?
-    private var mutating = false
-    var canTrade: Bool { signedIn && snapshotUsable && snapshot?.order_submission_enabled == true && snapshot?.maintenance != true && !busy && !mutating }
+    var canTrade: Bool { signedIn && endpoint != nil && token != nil }
     func tradeEvent(_ action: TradeRoute, _ fields: [String: String]) async -> CloudReply? {
         guard signedIn, let url = endpoint, let token else { return nil }
         let current = generation
@@ -199,8 +202,6 @@ private final class CloudTradeSession: ObservableObject {
             showFeedback("交易连接不可用，未发送委托"); return
         }
         let current = generation
-        mutating = true; busy = true
-        defer { mutating = false; busy = false }
         feedbackTracker.trackOrder(draft.order_id)
         showFeedback("正在提交委托")
         do {
@@ -230,9 +231,7 @@ private final class CloudTradeSession: ObservableObject {
             showFeedback("交易连接不可用，未发送委托"); return
         }
         let current = generation
-        let direct = intent.isClose ? snapshot?.direct_close_supported == true : snapshot?.direct_open_supported == true
-        mutating = true; busy = true
-        defer { mutating = false; busy = false }
+        let direct = intent.isClose ? directCloseSupported : directOpenSupported
         var trackedID: String?
         showFeedback("正在提交委托")
         do {
@@ -243,8 +242,7 @@ private final class CloudTradeSession: ObservableObject {
                 fields = intent.fields; trackedID = intent.id
             } else {
                 let prepared = try await request(base: url, action: .prepare, key: accessKey, token: token, body: intent.legacyPrepare)
-                guard generation == current, signedIn, snapshotUsable,
-                      snapshot?.order_submission_enabled == true, snapshot?.maintenance != true,
+                guard generation == current, signedIn,
                       let draft = prepared.draft, intent.matches(draft) else {
                     if generation == current, signedIn { showFeedback("委托信息未通过校验，未发送委托") }
                     return
@@ -269,12 +267,8 @@ private final class CloudTradeSession: ObservableObject {
         }
     }
     func cancel(_ id: String) async {
-        guard signedIn, snapshotUsable, snapshot?.maintenance != true, !busy, !mutating,
-              snapshot?.orders?.contains(where: { $0.id == id && $0.potentiallyOpen }) == true,
-              let url = endpoint, let token else { return }
+        guard signedIn, let url = endpoint, let token else { return }
         let current = generation
-        mutating = true; busy = true
-        defer { mutating = false; busy = false }
         feedbackTracker.trackCancel(id)
         do {
             let reply = try await request(base: url, action: .cancel, key: accessKey, token: token, body: TradeWireV1.cancel(id))
@@ -313,10 +307,8 @@ private final class CloudTradeSession: ObservableObject {
               current.status == "ALIVE", current.potentiallyOpen,
               current.is_dead != true, current.is_error != true, current.remaining > 0,
               current.price != price,
-              (current.offset == "OPEN" ? snapshot?.direct_open_supported == true : snapshot?.direct_close_supported == true)
+              (current.offset == "OPEN" ? directOpenSupported : directCloseSupported)
         else { showFeedback("挂单状态已变化或交易接口不可用，未改价"); return }
-        mutating = true; busy = true
-        defer { mutating = false; busy = false }
         feedbackTracker.trackCancel(current.id)
         let (updates, continuation) = AsyncStream<CloudSnapshot.Order>.makeStream(bufferingPolicy: .bufferingNewest(1))
         let observer = orderChanges.sink { rows in
@@ -343,7 +335,7 @@ private final class CloudTradeSession: ObservableObject {
         for await final in updates {
             guard !Task.isCancelled, generation == expected, signedIn else { return }
             guard ProcessInfo.processInfo.systemUptime < deadline,
-                  UIApplication.shared.applicationState == .active, snapshotUsable else {
+                  UIApplication.shared.applicationState == .active else {
                 showFeedback("交易连接或操作已中断，未重报，请核对原委托")
                 return
             }
@@ -353,15 +345,12 @@ private final class CloudTradeSession: ObservableObject {
                 return
             }
             guard let intent = current.replacementIntent(after: final, price: price, generation: expected),
-                  snapshot?.order_submission_enabled == true, snapshot?.maintenance != true,
-                  (intent.isClose ? snapshot?.direct_close_supported == true : snapshot?.direct_open_supported == true)
+                  (intent.isClose ? directCloseSupported : directOpenSupported)
             else {
                 showFeedback("原委托已结束，未确认可安全重报，请核对")
                 return
             }
             // Existing direct submission path owns the new unique order ID.
-            // This actor cannot interleave another mutation before it starts.
-            mutating = false; busy = false
             await submitOpen(intent)
             return
         }
@@ -490,6 +479,8 @@ private final class CloudTradeSession: ObservableObject {
                 try await events(path: "snapshot", fields: nil) { reply in
                     guard snapshotStreamRun == run, generation == current else { throw CancellationError() }
                     guard let data = reply.snapshot, data.supportsV1 else { throw CloudTradeError.incompatible }
+                    directOpenSupported = data.direct_open_supported == true
+                    directCloseSupported = data.direct_close_supported == true
                     snapshot = data; error = nil
                     if first {
                         latencyMS = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
@@ -1128,7 +1119,7 @@ struct TradingCenterView: View {
         guard loadedTicketKey == ticketKey, tradeTicket?.symbol == selected?.symbol else { return nil }
         return tradeTicket
     }
-    // Display only: the current, matching server ticket still gates order submission.
+    // User-selected price mode maps to the displayed SDK quote or explicit limit.
     private func effectivePrice(buy: Bool) -> Double? {
         let value: Double?
         switch priceMode {
@@ -1417,7 +1408,7 @@ struct TradingCenterView: View {
                   let intent = ConfirmedOpenIntent(symbol: contract.symbol, buy: action == "开多",
                       quantity: selectedQuantity, price: price, generation: session.orderGeneration) else { return }
             IndicatorKeyboard.dismiss()
-            if quickOrder && session.snapshot?.direct_open_supported == true {
+            if quickOrder && session.directOpenSupported {
                 Task { await session.submitOpen(intent) }
             } else {
                 openingIntent = intent; pendingAction = action
@@ -1853,7 +1844,7 @@ struct TradingCenterView: View {
                         HStack(spacing: 8) {
                             pendingActionButton("对价跟进", color: quickSell, enabled: canReprice(o)) { beginReprice(o, manual: false) }
                             pendingActionButton("手动改价", color: quickClose, enabled: canReprice(o)) { beginReprice(o, manual: true) }
-                            pendingActionButton("撤单", color: MarketPalette.up, enabled: !session.busy && o.potentiallyOpen) { cancelID = o.id }
+                            pendingActionButton("撤单", color: MarketPalette.up, enabled: session.canTrade) { cancelID = o.id }
                         }.padding(.bottom, 9)
                     }
                     if let reason = rejectionReason(o) {
@@ -1880,7 +1871,7 @@ struct TradingCenterView: View {
     private func canReprice(_ order: CloudSnapshot.Order) -> Bool {
         session.canTrade && !fetchingReprice && order.potentiallyOpen && order.status == "ALIVE"
             && order.is_dead != true && order.is_error != true && order.remaining > 0
-            && (order.offset == "OPEN" ? session.snapshot?.direct_open_supported == true : session.snapshot?.direct_close_supported == true)
+            && (order.offset == "OPEN" ? session.directOpenSupported : session.directCloseSupported)
     }
     private func repriceMessage(_ order: CloudSnapshot.Order) -> String {
         let contract = tradeContractName(order.symbol)
@@ -2008,7 +1999,7 @@ struct TradingCenterView: View {
         guard session.canTrade, selectedQuantity > 0, let pos = selectedSDKPosition,
               closeCandidates.contains(long), let price = effectivePrice(buy: !long) else { return }
         IndicatorKeyboard.dismiss()
-        if session.snapshot?.direct_close_supported == true {
+        if session.directCloseSupported {
             let split = ConfirmedOpenIntent.splitClose(pos.symbol)
             guard let intent = ConfirmedOpenIntent(symbol: pos.symbol, buy: !long,
                 quantity: selectedQuantity, price: price, generation: session.orderGeneration,
@@ -2144,7 +2135,7 @@ struct TradingCenterView: View {
                 } else { Text("委托状态暂不可用").font(.subheadline) }
             }
             confirmationButtons("确认", tint: quickDialogRed,
-                                enabled: order?.potentiallyOpen == true && !session.busy,
+                                enabled: session.canTrade,
                                 cancel: { cancelID = nil }) {
                 cancelID = nil
                 Task { await session.cancel(id) }

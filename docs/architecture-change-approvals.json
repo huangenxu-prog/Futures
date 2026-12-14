@@ -1,1 +1,25 @@
-[]
+[
+  {
+    "owner_request": "删除删除！",
+    "scope": "删除已确认的客户端交易快照限制、全局交易串行限制、撤单状态限制及网关快照二次拦截；对应回归",
+    "basis": "TqSdk insert_order/cancel_order 决定明确委托；保留鉴权、SDK owner thread、用户确认及原有改价事务语义",
+    "changes": {
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob c86d28ebe839bf7e0bb99e1b2b26ace563ba9b6b",
+        "after": "100644 blob fd4224fde8c3aff46ba9bf48f4ba5e0d83dfd526"
+      },
+      "server/rebuild/live_cutover/production_trade.py": {
+        "before": "100644 blob 68e3e22986d3fb6d28a3e994fe3e4e944632d6aa",
+        "after": "100644 blob 4ec71833b444180419dbbf015b009b681157ffd7"
+      },
+      "server/rebuild/live_cutover/trade_gateway.py": {
+        "before": "100644 blob bc392e5173ab65588f51aaf44e8d6fc9daaa1cfc",
+        "after": "100644 blob bbc080ac53539c66b0877a1608da0a873cbd0409"
+      },
+      "server/rebuild/test_live_cutover.py": {
+        "before": "100644 blob 2a43d20b7134b63d8683db6f6d418349ff8dee17",
+        "after": "100644 blob 29ea8a9da47ed47482b9b5d0cf653d04dc1a7113"
+      }
+    }
+  }
+]
