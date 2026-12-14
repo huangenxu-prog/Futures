@@ -704,7 +704,8 @@ private struct InstrumentDetailPage: View {
             VelaDrawingPopover(immersive: true, chooseDrawing: chooseHeaderDrawing,
                 confirmClear: { confirmHeaderClear = true }, controls: immersiveControls,
                 drawingEnabled: !rawBars.isEmpty && displayedKey == chartKey,
-                nativeDrawing: ChartEnginePreference.usesLightweight(chartEngine))
+                nativeDrawing: ChartEnginePreference.usesLightweight(chartEngine),
+                workerDrawing: ChartEnginePreference.usesLightweight(chartEngine) && VelaDrawingPopover.workerPreviewEnabled)
                 .frame(width: 42, height: 42)
                 .immersiveGlass()
         }

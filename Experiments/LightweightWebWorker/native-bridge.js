@@ -18,10 +18,29 @@
     if(time!==null&&now-lastEmit<50)return;
     lastTime=time;lastEmit=now;post('crosshair',{time});
   }});
-  let drawingEpoch=null,lastCommand=null,drawingSymbol=null,persist=false;
+  let drawingEpoch=null,lastCommand=null,drawingSymbol=null,persist=false,paging=false;
+  // Observe the original pointer stream, never intercept or cancel it. Swift
+  // retains the existing ContractPageSwipe threshold and direction policy.
+  const surface=document.getElementById('vela-input-surface');
+  const contacts=new Set();let pagePress=null;
+  surface?.addEventListener('pointerdown',e=>{
+    if(e.pointerType!=='touch')return;
+    contacts.add(e.pointerId);
+    if(contacts.size!==1){pagePress=null;return;}
+    const r=surface.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+    pagePress=paging&&x>20&&!api.drawingClaims(x,y)?{id:e.pointerId,x:e.clientX,y:e.clientY,epoch}:null;
+  },true);
+  for(const type of ['pointerup','pointercancel'])surface?.addEventListener(type,e=>{
+    if(!contacts.has(e.pointerId))return;
+    contacts.delete(e.pointerId);
+    const start=pagePress;pagePress=null;
+    if(type==='pointerup'&&start?.id===e.pointerId&&start.epoch===epoch&&paging&&!contacts.size)
+      post('swipe',{dx:e.clientX-start.x,dy:e.clientY-start.y});
+  },true);
   api.onDrawingDocument(doc=>{if(persist&&drawingSymbol)post('drawings',{symbol:drawingSymbol,document:JSON.stringify(doc)});});
-  window.qihuiNativeSubmit=({market,studies,theme,warnings,drawingPersistence,drawingDocument,drawingCommand,drawingSymbol:owner})=>{
-    epoch=market.epoch;revision=market.revision;
+  window.qihuiNativeSubmit=({market,studies,theme,warnings,drawingPersistence,drawingDocument,drawingCommand,drawingSymbol:owner,contractPaging})=>{
+    if(epoch!==market.epoch){pagePress=null;contacts.clear();}
+    epoch=market.epoch;revision=market.revision;paging=contractPaging===true;
     api.applyAppearance(theme);
     const identity=epoch,version=revision;
     const work=api.submit(market,studies);
@@ -29,7 +48,7 @@
     // after reset. Commands are one-shot and never replay on forming-bar ticks.
     persist=drawingPersistence===true;drawingSymbol=owner??null;
     if(drawingEpoch!==epoch){
-      drawingEpoch=epoch;lastCommand=null;
+      drawingEpoch=epoch;
       if(persist&&drawingDocument){
         try{api.loadDrawings(JSON.parse(drawingDocument));}catch(e){persist=false;post('error',{message:'画线恢复失败：'+String(e)});}
       }

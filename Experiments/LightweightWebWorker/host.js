@@ -241,6 +241,7 @@
       });
     },
     drawingCommand:action=>drawings.command(action),
+    drawingClaims:(x,y)=>drawings.claim(x,y),
     drawingState:()=>drawings.state(),
     loadDrawings:doc=>drawings.load(doc),
     onDrawingDocument:cb=>drawings.onDocument(cb),

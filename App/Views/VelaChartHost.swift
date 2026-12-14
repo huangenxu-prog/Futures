@@ -76,11 +76,7 @@ struct VelaChartHost: View {
             background:VelaColor.css(chartBackground,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay && (!lightweightPreview || workerDrawingPreview),drawingDocument:isReplay || lightweightPreview ? nil : VelaDrawingStore.load(symbol),viewportProbe:viewportProbe,historyLimit:allowHistory ? 1 : 0,hostAttribution:true,drawingCommand:externalDrawingCommand ?? drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode,immersiveNavigation:immersiveControls != nil, paneWeights: immersiveControls == nil ? nil : VelaPanePreferences.load(studies), sourceRevision: isReplay ? nil : sourceRevision, sourceKey:feedKey, paneResizeEnabled:settings.paneResizeEnabled)
     }
     private var workerDrawingPreview: Bool {
-        #if DEBUG
-        return lightweightPreview && viewportProbe && ProcessInfo.processInfo.arguments.contains("-lightweight-worker-detail")
-        #else
-        return false
-        #endif
+        lightweightPreview && VelaDrawingPopover.workerPreviewEnabled
     }
     private var officialLightweight: some View {
         OfficialLightweightSurface(payload:payload,interactive:isInteractive,
@@ -103,6 +99,8 @@ struct VelaChartHost: View {
                             onCrosshair:{if selectedCandleTime != $0 {selectedCandleTime=$0}},
                             onError:{if error != $0 {error=$0}},
                             onHistory:{before,count in try await older(before:before,count:count)},
+                            onSwipe:{direction in if isInteractive {onVerticalSwipe?(direction)}},
+                            contractPaging:onVerticalSwipe != nil && !isReplay,
                             onApplied:{_,_ in if appliedKey != feedKey {appliedKey=feedKey}},
                             onViewport:{from,to in testViewport="\(from),\(to)"},
                             onInputProbe:{testInputProbe=$0})
@@ -307,6 +305,14 @@ struct VelaDrawingPopover: View {
 
     static let nativeTools: Set<String> = ["hline", "trendline", "ray", "vline", "box"]
     static let workerTools: Set<String> = ["hline", "trendline", "box", "polyline"]
+    static var workerPreviewEnabled: Bool {
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        return args.contains("-detail-pager-ui-test") && args.contains("-lightweight-worker-detail")
+        #else
+        return false
+        #endif
+    }
 
     @State private var presented = false
     @State private var drawingPage = false

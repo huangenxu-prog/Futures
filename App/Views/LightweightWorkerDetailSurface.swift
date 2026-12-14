@@ -11,6 +11,8 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
     let onCrosshair: (Int64?) -> Void
     let onError: (String?) -> Void
     let onHistory: (Int64, Int) async throws -> [VelaBar]
+    let onSwipe: (Int) -> Void
+    let contractPaging: Bool
     let onApplied: (Int64, Double) -> Void
     let onViewport: (Int64, Int64) -> Void
     let onInputProbe: (String) -> Void
@@ -63,6 +65,8 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
         private var exhausted = false
         private var historyVersion: UInt64 = 0
         private var sentHistoryVersion: UInt64 = 0
+        private var drawingRestoreEpoch: UUID?
+        private var sentPaging: Bool?
         init(_ parent: LightweightWorkerDetailSurface) { self.parent = parent }
 
         private struct Job: Encodable {
@@ -84,6 +88,7 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
             let drawingDocument: String?
             let drawingCommand: VelaDrawingCommand?
             let drawingSymbol: String
+            let contractPaging: Bool
         }
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             guard !closed else { return }
@@ -95,7 +100,7 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
             parent.onError(error.localizedDescription)
         }
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-            ready = false; sending = false; sent = nil
+            ready = false; sending = false; sent = nil; drawingRestoreEpoch = nil; sentPaging = nil
             parent.onError("Lightweight WebContent 进程已终止")
         }
         func flush() {
@@ -107,7 +112,7 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
                 historyVersion = 0; sentHistoryVersion = 0
                 epoch = UUID(); revision = 0; sent = nil
             }
-            guard !p.bars.isEmpty, sent?.matches(p) != true || historyVersion != sentHistoryVersion else { return }
+            guard !p.bars.isEmpty, sent?.matches(p) != true || historyVersion != sentHistoryVersion || sentPaging != (parent.interactive && parent.contractPaging) else { return }
             // History is strictly earlier than the live authoritative window.
             // Live corrections win; retain the existing 8964 candle cap.
             let first = p.bars[0].time
@@ -136,11 +141,14 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
                 revision &+= 1
                 let envelope = Envelope(market: .init(request, epoch: epoch, revision: revision), studies: jobs,
                     theme: .init(dark: p.dark, hollow: p.hollow, up: p.up, down: p.down, background: p.background, tick: p.tick), warnings: warnings,
-                    drawingPersistence: p.drawingPersistence, drawingDocument: VelaDrawingStore.load(p.symbol),
-                    drawingCommand: p.drawingCommand, drawingSymbol: p.symbol)
+                    drawingPersistence: p.drawingPersistence, drawingDocument: drawingRestoreEpoch == epoch ? nil : VelaDrawingStore.load(p.symbol),
+                    drawingCommand: p.drawingCommand, drawingSymbol: p.symbol,
+                    contractPaging: parent.interactive && parent.contractPaging)
                 let json = try JSONEncoder().encode(envelope)
                 guard let object = try JSONSerialization.jsonObject(with: json) as? [String: Any] else { throw PineRuntimeFailure(message: "图表数据编码失败") }
                 sending = true; sent = p; submittedRows = rows; sentHistoryVersion = historyVersion
+                sentPaging = parent.interactive && parent.contractPaging
+                let submittedEpoch = epoch
                 // No full indicator output crosses the Swift/JS boundary.
                 // This short call only acknowledges authoritative input.
                 web.callAsyncJavaScript("return window.qihuiNativeSubmit(envelope)", arguments: ["envelope": object],
@@ -150,6 +158,7 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
                     if case let .failure(error) = result {
                         parent.onError(error.localizedDescription); sent = nil; return
                     }
+                    drawingRestoreEpoch = submittedEpoch
                     flush()
                 }
             } catch {
@@ -212,6 +221,12 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
                 guard parent.interactive else { return }
                 let t = (b["time"] as? NSNumber)?.int64Value
                 if t != lastCrosshair { lastCrosshair = t; parent.onCrosshair(t) }
+            case "swipe":
+                guard parent.interactive, parent.contractPaging,
+                      sent?.sourceKey == parent.payload.sourceKey,
+                      let dx = b["dx"] as? NSNumber, let dy = b["dy"] as? NSNumber,
+                      let direction = ContractPageSwipe.direction(CGPoint(x: dx.doubleValue, y: dy.doubleValue)) else { return }
+                parent.onSwipe(direction)
             case "drawings":
                 guard parent.payload.drawingPersistence, let symbol = b["symbol"] as? String,
                       symbol == parent.payload.symbol, let document = b["document"] as? String else { return }
