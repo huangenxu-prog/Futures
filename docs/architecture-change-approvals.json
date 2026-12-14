@@ -204,5 +204,16 @@
         "after": "100644 blob 35d1f5f9badfe6398a171c692004134168c5739b"
       }
     }
+  },
+  {
+    "owner_request": "继续继续",
+    "scope": "延续已授权Vela Quote独立实验，仅修复BRT对照测试比较器和差异诊断；不改运行代码、指标、门禁或生产分支",
+    "basis": "CI 49334494152 五阶段通过，四项序列JSON首差均为-1但严格比较超时；NaN/NaN 原比较误判，JSON也掩盖NaN/null差异。保持时间、长度、原1e-8容差和全部四项对照，新增正反自检；根因待CI验证。",
+    "changes": {
+      "Experiments/VelaQuotePreview/browser-test.cjs": {
+        "before": "100644 blob 35d1f5f9badfe6398a171c692004134168c5739b",
+        "after": "100644 blob f3ffeb49c5143ea577d76080547b109b4c8ace16"
+      }
+    }
   }
 ]

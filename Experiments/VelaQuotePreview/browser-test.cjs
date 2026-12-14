@@ -90,15 +90,39 @@ const source=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf
         const c=await h.context(['plots']);
         return names.map(n=>(c?.plots?.[n]??[]).map(p=>[p.time,p.value]));
       };
+      // Use exactly the same comparison for assertions and diagnostics.
+      // Pine warm-up values can be NaN; do not coerce missing values to numbers.
+      const sameValue=(a,b)=>a===b||(Number.isNaN(a)&&Number.isNaN(b))||
+        (a==null&&b==null)||(Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<1e-8);
+      const samePoint=(a,b)=>!!a&&!!b&&a[0]===b[0]&&sameValue(a[1],b[1]);
+      const firstDifference=(a,b)=>{
+        for(let i=0;i<Math.max(a.length,b.length);i++)if(!samePoint(a[i],b[i]))return i;
+        return -1;
+      };
+      const describe=p=>p?[p[0],p[1]===undefined?'undefined':Number.isNaN(p[1])?'NaN':
+        p[1]===Infinity?'Infinity':p[1]===-Infinity?'-Infinity':p[1]]:null;
+      // Guard against a false pass as well as the original false failure.
+      if(!samePoint([1,NaN],[1,NaN])||!samePoint([1,null],[1,undefined])||
+        !samePoint([1,1],[1,1+1e-9])||samePoint([1,NaN],[1,null])||
+        samePoint([1,NaN],[1,0])||samePoint([1,Infinity],[1,-Infinity])||
+        samePoint([1,1],[2,1])||samePoint([1,1],[1,1.001])||
+        firstDifference([[1,NaN]],[[1,NaN]])!==-1||
+        firstDifference([[1,NaN]],[[1,null]])!==0||
+        firstDifference([[1,1]],[])!==0)throw Error('BRT comparator self-test failed');
       const end=Date.now()+45000;
       let diagnostic;
       try{
         while(Date.now()<end){
           const a=await select(brtHandle),b=await select(h);
-          diagnostic=names.map((name,i)=>({name,actualLength:a[i].length,referenceLength:b[i].length,actualLast:a[i].at(-1),referenceLast:b[i].at(-1),firstDifference:a[i].findIndex((p,j)=>JSON.stringify(p)!==JSON.stringify(b[i][j]))}));
+          diagnostic=names.map((name,i)=>{
+            const j=firstDifference(a[i],b[i]);
+            return {name,actualLength:a[i].length,referenceLength:b[i].length,
+              actualLast:describe(a[i].at(-1)),referenceLast:describe(b[i].at(-1)),
+              firstDifference:j,actualAtDifference:j<0?null:describe(a[i][j]),
+              referenceAtDifference:j<0?null:describe(b[i][j])};
+          });
           if(a.every((r,i)=>r.length===rows.length&&b[i].length===rows.length&&r.at(-1)?.[0]===final.time&&b[i].at(-1)?.[0]===final.time)){
-            const equal=a.every((r,i)=>r.every((p,j)=>p[0]===b[i][j][0]&&
-              (p[1]===b[i][j][1]||(p[1]==null&&b[i][j][1]==null)||(Number.isFinite(p[1])&&Number.isFinite(b[i][j][1])&&Math.abs(p[1]-b[i][j][1])<1e-8))));
+            const equal=a.every((r,i)=>firstDifference(r,b[i])===-1);
             if(equal)return {equal,rows:rows.length};
           }
           await new Promise(r=>setTimeout(r,100));
