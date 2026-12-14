@@ -1,5 +1,5 @@
 status=final-acceptance
-source=65142f93ea292c45a1655651e475453f9080b0b1
+source=1b10319ce951d6062bbd2d79b75669c05c05fd36
 authorization=Futures-3.0-owner-TradingChart-replacement-IPA-handoff
 packaging=unsigned-device-ipa
 default-engine=Vela
