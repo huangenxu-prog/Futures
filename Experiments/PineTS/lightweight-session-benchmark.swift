@@ -1,9 +1,12 @@
 import Foundation
+import Darwin
 
 /// Apple JavaScriptCore benchmark of the actual production worker classes.
 /// Run each configuration in a fresh process. No rendering or network claims.
 @main struct LightweightSessionBenchmark {
     static func main() async throws {
+        // CI pipes stdout; flush every record, including error diagnostics.
+        setbuf(stdout,nil)
         let args=CommandLine.arguments
         guard args.count==6, let count=Int(args[4]), let rounds=Int(args[5]),
               count>=1200,count<=8964,rounds>=2 else {
@@ -112,6 +115,9 @@ import Foundation
             print("LW_BENCH_STUDY_SUMMARY mode=\(mode) bars=\(count) id=\(study.id) success_samples=\(samples.count) failures=\(studyFailures[study.id] ?? 0) p50_ms=\(summary(samples,0.5)) p95_ms=\(summary(samples,0.95))")
         }
         print("LW_BENCH_SUMMARY mode=\(mode) bars=\(count) requested_rounds=\(rounds) valid_full_rounds=\(elapsed.count) attempts=\(attempts) failures=\(failed) first_p50_ms=\(summary(first,0.5)) first_p95_ms=\(summary(first,0.95)) total_p50_ms=\(summary(elapsed,0.5)) total_p95_ms=\(summary(elapsed,0.95))")
-        if failed>0 {throw PineRuntimeFailure(message:"Benchmark recorded \(failed) study failures; see per-study results")}
+        if failed>0 {
+            fputs("Benchmark recorded \(failed) study failures; see per-study results\n",stderr)
+            exit(EXIT_FAILURE)
+        }
     }
 }
