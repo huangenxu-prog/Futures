@@ -2,6 +2,31 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
 const {chromium,webkit}=require('playwright');
 // Independent reference execution is a test oracle only, not app scheduling.
+async function verifyFlameParity(page,source,expectedRows,stage){
+ const expected=await page.evaluate(async({source,rows})=>{
+  const bars=rows.map(b=>({openTime:b.time*1000,closeTime:(b.time+900)*1000,
+    open:b.open,high:b.high,low:b.low,close:b.close,volume:b.volume}));
+  const provider={async getMarketData(){return bars;},async getSymbolInfo(){return {
+    mintick:.1,timezone:'Asia/Shanghai',type:'futures',currency:'CNY',tickerid:'TEST'
+  };}};
+  const pine=new PineTSLib.PineTS(provider,'TEST','15',bars.length);
+  const ctx=await pine.run(new PineTSLib.Indicator(source),undefined,undefined,{sourceMode:'nativePine'});
+  const names=['MACD','DIF','DEA','ZERO','Texture','Glow1','Glow2','F','I','RSI','CCI'];
+  return Object.fromEntries(names.map(name=>{
+    if(!ctx.plots[name]?.data?.length)throw Error('Missing reference '+name);
+    const map=new Map(ctx.plots[name].data.map(p=>[p.time,p.value]));
+    return [name,rows.map(r=>Number.isFinite(map.get(r.time*1000))?map.get(r.time*1000):null)];
+  }));
+ },{source,rows:expectedRows});
+ assert(expected.MACD.some(x=>x>0)&&expected.MACD.some(x=>x<0),'fixture must exercise both MACD signs');
+ await page.waitForFunction(({expected,rows})=>{
+  const ind=preview.chart.getIndicators({name:'QIHUI_FLOW_FLAME_PREVIEW'})[0];
+  if(!ind||ind.paneId==='candle_pane'||ind.result?.length!==rows.length)return false;
+  const equal=(a,b)=>a===null?b==null:Number.isFinite(b)&&Math.abs(a-b)<1e-8;
+  return Object.entries(expected).every(([name,values])=>values.every((v,i)=>equal(v,ind.result[i][name])));
+ },{expected,rows:expectedRows},{timeout:60000});
+ console.log('KLINECHART_FLOW_FLAME_SCALAR_PARITY_OK',stage,expectedRows.length*11);
+}
 async function verifyPineParity(page,source,expectedRows,stage){
  const expected=await page.evaluate(async({source,rows})=>{
   const bars=rows.map(b=>({openTime:b.time*1000,closeTime:(b.time+900)*1000,
@@ -44,6 +69,7 @@ async function verifyPineParity(page,source,expectedRows,stage){
 }
 async function main(){
  const source=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf8');
+ const flameSource=fs.readFileSync('Experiments/PineTS/fixtures/macd-flow-flame.pine','utf8');
  for(const [name,browserType] of [['chromium',chromium],['webkit',webkit]]){
   const browser=await browserType.launch({headless:true});
   try{
@@ -59,7 +85,7 @@ async function main(){
    await page.addScriptTag({path:browserBundle});
    await page.addScriptTag({path:path.resolve('ChartAssets/PineRuntime/pinets.js')});
    await page.addScriptTag({path:path.resolve('Experiments/KLineChartPreview/pilot.js')});
-   await page.evaluate(({source})=>{
+   await page.evaluate(({source,flameSource})=>{
     const rows=Array.from({length:400},(_,i)=>{
      const open=3200+Math.sin(i/18)*70+i*.1,close=open+Math.sin(i/3)*8;
      return {time:1700000000+i*900,open,high:Math.max(open,close)+3,low:Math.min(open,close)-3,close,volume:100+i};
@@ -68,13 +94,13 @@ async function main(){
     // Hold only the test history response so the pre-load viewport can be
     // observed. Production loader and chart scrolling remain untouched.
     const forwardGate=new Promise(resolve=>{window.releaseForward=resolve;});
-    window.preview=startKLineChartPreview({element:document.getElementById('chart'),symbol:'TEST',period:{type:'minute',span:15},source,
+    window.preview=startKLineChartPreview({element:document.getElementById('chart'),symbol:'TEST',period:{type:'minute',span:15},source,flameSource,
       symbolInfo:{mintick:.1,timezone:'Asia/Shanghai',type:'futures',currency:'CNY'},
       async loadHistory({type,before}){historyRequests.push(type);
         if(type==='forward')await forwardGate;
         return {bars:type==='init'?rows.slice(200):type==='forward'?rows.filter(b=>b.time<before):[],more:type==='init'?{forward:true,backward:false}:false};},
       subscribe(callback){window.pushBar=callback;return ()=>{window.pushBar=undefined;};}});
-   },{source});
+   },{source,flameSource});
    await page.waitForFunction(()=>window.pushBar&&preview.plots()&&preview.chart.getDataList().length>=200,{},{timeout:60000});
    // A computed Pine context alone is not a render pass. Require actual
    // native indicator rows and non-empty visible gradient drawing.
@@ -90,6 +116,7 @@ async function main(){
    const sourceRows=await page.evaluate(()=>rows);
    let expectedRows=sourceRows.slice(200);
    await verifyPineParity(page,source,expectedRows,name+' initial');
+   await verifyFlameParity(page,flameSource,expectedRows,name+' initial');
    // Repeated updates of the same forming candle use only the official
    // subscribeBar callback; verify independently recomputed Pine values.
    for(const delta of [1,-2,3]){
@@ -100,12 +127,14 @@ async function main(){
     await page.evaluate(bar=>pushBar(bar),update);
     expectedRows[expectedRows.length-1]=update;
     await verifyPineParity(page,source,expectedRows,name+' forming '+delta);
+    await verifyFlameParity(page,flameSource,expectedRows,name+' forming '+delta);
    }
    const previous=expectedRows.at(-1);
    const opened={...previous,time:previous.time+900,open:previous.close,volume:1};
    await page.evaluate(bar=>pushBar(bar),opened);
    expectedRows.push(opened);
    await verifyPineParity(page,source,expectedRows,name+' rollover');
+   await verifyFlameParity(page,flameSource,expectedRows,name+' rollover');
    // Let the official component request its own older data. Do not call
    // any custom window merge or reset to make the test pass.
    await page.evaluate(()=>preview.chart.scrollToDataIndex(0,0));
@@ -123,6 +152,7 @@ async function main(){
    await page.waitForFunction(()=>preview.chart.getDataList().length===401,{},{timeout:60000});
    expectedRows=[...sourceRows.slice(0,200),...expectedRows];
    await verifyPineParity(page,source,expectedRows,name+' native history');
+   await verifyFlameParity(page,flameSource,expectedRows,name+' native history');
    const after=await page.evaluate(async timestamp=>{
      await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
      const chart=preview.chart;

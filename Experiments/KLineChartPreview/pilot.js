@@ -1,6 +1,6 @@
 /* Independent preview only. KLineChart v10 official loader owns chart data.
    PineTS executes the unmodified formula; this adapter maps plot samples only. */
-window.startKLineChartPreview = function({element, symbol, period, loadHistory, subscribe, source, symbolInfo}) {
+window.startKLineChartPreview = function({element, symbol, period, loadHistory, subscribe, source, flameSource, symbolInfo}) {
   let release;
   const chart = klinecharts.init(element, {
     locale: 'zh-CN', timezone: 'Asia/Shanghai',
@@ -124,10 +124,47 @@ window.startKLineChartPreview = function({element, symbol, period, loadHistory, 
       return result;
     }
   });
+  // User Pine flow flame: native indicator figures for the scalar portion.
+  // Hidden fill anchors and data-window values remain in the result, not on
+  // the price axis. Gradients and shapes are separate pending visual coverage.
+  const flameNames=['MACD','DIF','DEA','ZERO','Texture','Glow1','Glow2','F','I','RSI','CCI'];
+  let flameOutputs;
+  if(flameSource)klinecharts.registerIndicator({
+    name:'QIHUI_FLOW_FLAME_PREVIEW',shortName:'MACD 流焰',series:'normal',
+    figures:['ZERO','Texture','Glow1','Glow2','MACD','DIF','DEA'].map(name=>({
+      key:name,title:name+' ',type:name==='Texture'?'bar':'line',
+      ...(name==='Texture'?{baseValue:0}:{}),
+      styles:({data})=>data.current?.plotStyles?.[name]??{}
+    })),
+    async calc(data){
+      const bars=data.map(b=>({openTime:b.timestamp,closeTime:b.timestamp+period.span*60000,
+        open:b.open,high:b.high,low:b.low,close:b.close,volume:b.volume}));
+      const provider={async getMarketData(){return bars;},async getSymbolInfo(){return {...symbolInfo,tickerid:symbol};}};
+      const pine=new PineTSLib.PineTS(provider,symbol,String(period.span),bars.length);
+      const ctx=await pine.run(new PineTSLib.Indicator(flameSource),undefined,undefined,{sourceMode:'nativePine'});
+      flameOutputs=ctx.plots;
+      const rows=data.map(()=>({plotStyles:{}}));
+      const indices=new Map(data.map((b,i)=>[b.timestamp,i]));
+      for(const name of flameNames){
+        const plot=flameOutputs[name];
+        if(!plot)throw Error('Missing flow flame output '+name);
+        for(const point of plot.data??[]){
+          const row=rows[indices.get(point.time)];
+          if(!row||!finite(point.value))continue;
+          row[name]=point.value;
+          const color=point.options?.color??plot.options?.color;
+          row.plotStyles[name]=name==='Texture'?{color,borderColor:color,style:'fill'}:
+            {color,size:point.options?.linewidth??plot.options?.linewidth??1};
+        }
+      }
+      return rows;
+    }
+  });
   chart.setSymbol({ticker:symbol,pricePrecision:1,volumePrecision:0});
   chart.setPeriod(period);
   chart.createIndicator({name:'MA',paneId:'candle_pane'},true);
   chart.createIndicator('VOL');
   chart.createIndicator({name:'QIHUI_BRT_PREVIEW',paneId:'candle_pane'},true);
-  return {chart,plots:()=>outputs,visualCounts:()=>visualCounts,dispose:()=>klinecharts.dispose(element)};
+  if(flameSource)chart.createIndicator('QIHUI_FLOW_FLAME_PREVIEW');
+  return {chart,plots:()=>outputs,flamePlots:()=>flameOutputs,visualCounts:()=>visualCounts,dispose:()=>klinecharts.dispose(element)};
 };

@@ -155,5 +155,24 @@
         "after": "100644 blob f41609787550522ba3c26a20d6cebabf938bd849"
       }
     }
+  },
+  {
+    "owner_request": "用户提供完整MACD流焰公式；继续",
+    "scope": "KLineChart独立实验复用同一原始公式blob，官方registerIndicator副图原生line/bar及11项逐点全量参考对照；不改生产App、上游或门禁",
+    "basis": "官方v10.1.1 IndicatorTemplate/原生MACD figures支持line/bar及动态styles；用户自定义MACD口径必须由原Pine执行，禁止用内置MACD代替。仅数值与原生副图接入，渐变、标签、日月、数据窗口UI未验收。",
+    "changes": {
+      "Experiments/PineTS/fixtures/macd-flow-flame.pine": {
+        "before": null,
+        "after": "100644 blob 8ddb82c355eca5a24d50225f457afc4b8b27c256"
+      },
+      "Experiments/KLineChartPreview/pilot.js": {
+        "before": "100644 blob 71f3b326c17e948ebe8c2c2aac6c268ccc145ab4",
+        "after": "100644 blob 3af018852ff1fcf4b37dbde819ceaf43f482d24b"
+      },
+      "Experiments/KLineChartPreview/browser-test.cjs": {
+        "before": "100644 blob f41609787550522ba3c26a20d6cebabf938bd849",
+        "after": "100644 blob 97ee3d7497432d46c3da3059c652d22565fa97f3"
+      }
+    }
   }
 ]

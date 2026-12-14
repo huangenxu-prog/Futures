@@ -1,0 +1,135 @@
+//@version=6
+indicator("MACD 流焰", overlay=false)
+
+// ===== 参数 =====
+fast = input.int(12, "快线")
+slow = input.int(26, "慢线")
+signal = input.int(9, "信号线")
+
+showDiv = input.bool(true, "顶底背离")
+showSun = input.bool(true, "日月信号")
+showWave = input.bool(true, "红二波")
+showGlow = input.bool(true, "火焰柔光")
+showBars = input.bool(true, "火焰纹理")
+
+// ===== MACD =====
+dif = ta.ema(close, fast) - ta.ema(close, slow)
+dea = ta.ema(dif, signal)
+macd = (dif - dea) * 2
+
+fire = macd > 0
+ice = macd < 0
+
+// ===== 冰火配色 =====
+fireEdge = #FFAE45
+fireBody = #FF4318
+fireRoot = #A80020
+
+iceEdge = #65EFFF
+iceBody = #008CFF
+iceRoot = #142BD0
+
+// ===== 渐变锚点 =====
+pZero = plot(0, "ZERO", color=color.new(#808080, 75), linewidth=1, display=display.pane)
+
+pFire = plot(fire ? macd : 0, "F", color=color.new(fireBody, 100), display=display.none)
+
+pIce = plot(ice ? macd : 0, "I", color=color.new(iceBody, 100), display=display.none)
+
+// ===== 红色流焰 =====
+fill(pFire, pZero, math.max(macd, 0), 0, color.new(fireBody, 25), color.new(fireRoot, 100), title="Fire")
+
+// ===== 蓝色流焰 =====
+fill(pZero, pIce, 0, math.min(macd, 0), color.new(iceRoot, 100), color.new(iceBody, 25), title="Ice")
+
+// ===== 半透明火焰纹理 =====
+plot(showBars ? macd : na, "Texture", color=fire ? color.new(#FF6633, 76) : color.new(#33BBFF, 76), style=plot.style_histogram, linewidth=1, display=display.pane)
+
+// ===== 外层柔光 =====
+plot(showGlow ? macd : na, "Glow1", color=fire ? color.new(fireBody, 93) : color.new(iceBody, 93), linewidth=7, display=display.pane)
+
+// ===== 内层柔光 =====
+plot(showGlow ? macd : na, "Glow2", color=fire ? color.new(fireEdge, 84) : color.new(iceEdge, 84), linewidth=4, display=display.pane)
+
+// ===== 明亮火焰轮廓 =====
+plot(macd, "MACD", color=fire ? fireEdge : iceEdge, linewidth=1)
+
+// ===== DIF DEA =====
+plot(dif, "DIF", color=#FF9D22, linewidth=1)
+plot(dea, "DEA", color=#22CFFF, linewidth=1)
+
+// ===== 金叉死叉 =====
+jc = ta.crossover(dif, dea)
+sc = ta.crossunder(dif, dea)
+
+// ===== 波段极值 =====
+var float runH = na
+var float runL = na
+var float runMH = na
+var float runML = na
+
+runH := jc ? high : math.max(nz(runH[1], high), high)
+runL := sc ? low : math.min(nz(runL[1], low), low)
+
+runMH := jc ? macd : math.max(nz(runMH[1], macd), macd)
+runML := sc ? macd : math.min(nz(runML[1], macd), macd)
+
+// ===== 历史波段 =====
+var float lastH = na
+var float lastMH = na
+var float lastL = na
+var float lastML = na
+
+var bool seenJC = false
+var bool seenSC = false
+
+// ===== 顶底背离 =====
+topDiv = sc and seenJC and not na(lastH) and runH > lastH and runMH < lastMH
+
+botDiv = jc and seenSC and not na(lastL) and runL < lastL and runML > lastML
+
+if sc and seenJC
+    lastH := runH
+    lastMH := runMH
+
+if jc and seenSC
+    lastL := runL
+    lastML := runML
+
+if jc
+    seenJC := true
+
+if sc
+    seenSC := true
+
+plotshape(showDiv and topDiv ? dif : na, title="顶背离", style=shape.labeldown, location=location.absolute, color=#164C35, text="顶背离", textcolor=#66FFAA, size=size.tiny)
+
+plotshape(showDiv and botDiv ? dif : na, title="底背离", style=shape.labelup, location=location.absolute, color=#662233, text="底背离", textcolor=#FF8888, size=size.tiny)
+
+// ===== 多空排列 =====
+bull = dif > dif[1] and dea > dea[1] and dif > dea and macd > macd[1] and dea > 0
+
+bear = dif < dif[1] and dea < dea[1] and dif < dea and macd < macd[1] and dea < 0
+
+// ===== 日月信号 =====
+plotchar(showSun and bull ? dif : na, title="多头排列", char="☼", location=location.absolute, color=#FFD54A, size=size.tiny)
+
+plotchar(showSun and bear ? dif : na, title="空头排列", char="☾", location=location.absolute, color=#88DDFF, size=size.tiny)
+
+// ===== 红二波 =====
+redWave = macd[2] > macd[1] and macd[2] < macd[3] and macd > macd[1] and macd[1] > 0 and macd[1] < 0.15 and macd > 0.05
+
+plotshape(showWave and redWave ? dif : na, title="红二波", style=shape.labelup, location=location.absolute, color=#805000, text="红二波", textcolor=#FFE066, size=size.tiny)
+
+// ===== RSI =====
+rsiValue = ta.rsi(close, 14)
+
+// ===== CCI =====
+tp = (high + low + close) / 3
+tpMA = ta.sma(tp, 21)
+md = ta.sma(math.abs(tp - tpMA), 21)
+cciDen = 0.015 * ta.sma(md, 21)
+cciValue = cciDen != 0 ? (tp - tpMA) / cciDen : na
+
+plot(rsiValue, "RSI", color=#FF5555, display=display.data_window)
+plot(cciValue, "CCI", color=#55DD88, display=display.data_window)
