@@ -1,0 +1,35 @@
+name: Vela quote-driven forming candle experiment
+on:
+  push:
+    branches: [rebuild/vela-quote-preview]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  experiment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Existing unmodified architecture gates and isolated adapter tests
+        run: |
+          python3 scripts/check-owner-change-scope.py
+          python3 scripts/check-architecture-boundaries.py --before "${{ github.event.before }}"
+          python3 scripts/check-chart-engines.py
+          node Experiments/VelaQuotePreview/adapter-test.cjs
+      - name: Build locked Vela and official worker assets
+        run: bash scripts/prepare-vela.sh
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium webkit
+      - run: mkdir -p artifacts && node Experiments/VelaQuotePreview/browser-test.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vela-quote-preview
+          path: artifacts/
+          if-no-files-found: ignore

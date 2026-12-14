@@ -174,5 +174,24 @@
         "after": "100644 blob 6dd2aaa663d788ff08cc56201e4602669d2c09b1"
       }
     }
+  },
+  {
+    "owner_request": "那就调整一下，准了！",
+    "scope": "依据此前已确认的Vela官方Coinbase先例，独立实验分支实现15分钟形成根Quote驱动与权威Kline校准；仅实验适配器及验收，不改正式App、交易、服务端、上游内核或生产门禁。",
+    "basis": "Vela 0.11.2 CoinbaseProvider.streamTicker 行346-395及DataProvider.subscribe、EngineOrchestrator.applyBar。用户已提供SDK与SSE时差实测；保留原始Kline历史/OI/成交量，延迟Kline不得覆盖同根最新Quote，换根等真实SDK数据，不自行计算新根；仅15分钟合成复现，真实其他周期、夜盘边界及实时生产验收待定。",
+    "changes": {
+      "Experiments/VelaQuotePreview/adapter.js": {
+        "before": null,
+        "after": "100644 blob f62ec1eac7e7cf8bde647a23fc6f21691bd04fe7"
+      },
+      "Experiments/VelaQuotePreview/adapter-test.cjs": {
+        "before": null,
+        "after": "100644 blob 8914968fd140819a767f5bdc530eac259b88d71d"
+      },
+      "Experiments/VelaQuotePreview/browser-test.cjs": {
+        "before": null,
+        "after": "100644 blob d2b784ec5b66d9b1ef14476c51c002b1105be19e"
+      }
+    }
   }
 ]

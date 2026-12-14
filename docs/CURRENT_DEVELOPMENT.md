@@ -1,5 +1,10 @@
 # 期汇当前唯一开发基准与全局审计
 
+## 2026-12-14 Vela 实时 Quote 形成根专项实验
+
+用户明确批准（“那就调整一下，准了！”）。独立分支 rebuild/vela-quote-preview，回滚/生产基准 799468623a0273d578abf47d117ddedfc2b61bba（591.1）。锁定 Vela v0.11.2 CoinbaseProvider.streamTicker 已有形成根价格/高低点和权威K线校准实现；通用Provider只接收完整OHLCV，无公开Quote聚合器。仅新增独立实验文件，最小映射借鉴官方同根merge；不改App/ChartAssets/server/Vendor、交易逻辑、SDK、生产门禁及其他分支。不猜新K线、不覆盖已确认数据；仅已知真实15分钟根的时间范围内更新，跨边界先保留Quote，等待SDK真实新根。无缓存/定时器/补偿队列。独立测试包括用户实测90350/90340价差、迟到Kline、同根高低点、成交量/持仓量不变、旧报价及合约身份、跨夜盘休市、重建会话、原生onBar和Pine plot(close)、BRT最终完整参考对照。合成样本不等于实盘；其他周期/实际夜盘特殊边界、迟到已闭合修正的指标语义仍待验证。新独立CI沿用未变的架构门禁，尚未确认运行结果；不构建IPA、不部署，KLineChart分支不变。
+
+
 ## 2026-12-14 SDK直通清理交付候选（最新）
 
 运行源码 fbe3abc5e3a8e053722fc318a3f2ff811c772295，rebuild/native-chart-dual。服务端删除自研ValidatedSerialWindow和实时ID/OHLC筛选，Vela删除通用Promise队列及完整帧本地重叠判断，当前iOS开平只调用直接接口，取消本地持仓准入及旧prepare/confirm降级。保留SDK官方生命周期、真实合约身份/历史归档、已有SSE帧基准、用户确认、同委托ID协议防重及已授权改价语义；旧服务端兼容接口未删。不承诺零缺陷、逐tick无损或生产已更新。架构49320020190成功，网关49320020035原生桥和交易源码合同通过，服务端全量回归待结果。更新脚本 docs/ops/update-sdk-direct-20261214.py 锁定运行源码和两CI，不通过不变更。用户自行更新，交易须先退出且检查挂单。服务端实际部署基准待脚本验证；KLineChart独立分支未合并，Lightweight Charts冻结。
