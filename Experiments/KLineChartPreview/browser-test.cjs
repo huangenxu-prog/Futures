@@ -7,9 +7,15 @@ async function main(){
   const browser=await browserType.launch({headless:true});
   try{
    const page=await browser.newPage({viewport:{width:430,height:820},deviceScaleFactor:2,hasTouch:true});
-   const errors=[];page.on('pageerror',e=>errors.push(e.message));
+   const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error('PAGE_ERROR',e.message);});
    await page.setContent('<style>body{margin:0;background:#fff}#chart{width:430px;height:820px}</style><div id="chart"></div>');
-   await page.addScriptTag({path:path.resolve('node_modules/klinecharts/dist/klinecharts.min.js')});
+   const packagePath=require.resolve('klinecharts/package.json');
+   const manifest=require(packagePath);
+   assert.equal(manifest.version,'10.1.1');
+   const browserBundle=path.resolve(path.dirname(packagePath),manifest.unpkg);
+   assert(fs.existsSync(browserBundle),'Missing official UMD: '+browserBundle);
+   console.log('KLINECHART_OFFICIAL_UMD',manifest.version,manifest.unpkg);
+   await page.addScriptTag({path:browserBundle});
    await page.addScriptTag({path:path.resolve('ChartAssets/PineRuntime/pinets.js')});
    await page.addScriptTag({path:path.resolve('Experiments/KLineChartPreview/pilot.js')});
    await page.evaluate(({source})=>{

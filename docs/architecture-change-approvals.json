@@ -107,5 +107,16 @@
         "after": "100644 blob 4408a2e3b44af21ccd135b41878fd2c8a987670e"
       }
     }
+  },
+  {
+    "owner_request": "继续",
+    "scope": "继续已授权的 KLineChart 独立浏览器试验，修复实际失败的官方 UMD 路径，保留全部原有测试断言",
+    "basis": "第二轮 CI 49312229750 已完成浏览器及 PineTS 准备；测试 ENOENT。KLineChart 10.1.1 官方 package.json unpkg 指向 ./dist/umd/klinecharts.min.js；从锁定包声明读取，不修改运行代码。",
+    "changes": {
+      "Experiments/KLineChartPreview/browser-test.cjs": {
+        "before": "100644 blob 4408a2e3b44af21ccd135b41878fd2c8a987670e",
+        "after": "100644 blob 3572e1ac650b20f05a9e7b8482a4c1067657ad69"
+      }
+    }
   }
 ]
