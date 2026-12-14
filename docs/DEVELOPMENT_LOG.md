@@ -1471,3 +1471,5 @@ App 版本号 / 内部构建号：
 - Lightweight 独立实验接入同一用户流焰公式Git blob 8ddb82c355eca5a24d50225f457afc4b8b27c256，复用上游IndicatorRenderer副图及ExtendedMarkerPrimitive，仅映射absolute labelUp/labelDown/char，保留原BRT输出映射。新增独立400根/11序列数值、实际副图原生曲线、双渐变、日月绘制及隐藏字段测试；即使BRT失败仍执行此独立测试，CI整体不掩盖原失败。换根诊断未取得结果，未擅自修复；流焰背离、红二波、实时及参数开关待覆盖。无正式App、服务端、上游或门禁改动。
 
 - Lightweight CI 49338970513 初始与两次形成根数值/BRT实绘通过，换根失败证据显示主图新根OHLC正确但time仍旧值；渲染前后相同。查官方v5.2.1 data-layer.ts：updateSeriesData调用saveOriginalTime并将其传给createPlotRow，复用上一根对象会带入引擎写入的旧originalTime。测试权威行情与官方series输入改为显式字段新对象，保留全量主图断言，新增元数据不泄漏检查；修复流焰实际报错label_down/label_up枚举。无上游、公式、生产或门禁改动，双浏览器待重验。
+
+- 用户明确冻结Vela专项；Lightweight CI 49339983690通过，追加与KLineChart相同800根低价合成信号行情，保留400根测试并要求五类原始信号逐点映射及实际paint。未更改公式、运行代码、上游或生产。待CI。

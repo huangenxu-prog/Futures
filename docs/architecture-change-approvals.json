@@ -260,5 +260,16 @@
         "after": "100644 blob 1d3e6fe947cdf0d5c992ab96246c467ffd32313d"
       }
     }
+  },
+  {
+    "owner_request": "Vela不用测啊！它本来就是通过的。；继续",
+    "scope": "仅Lightweight独立实验追加800根低价合成信号行情，真实原始Pine独立执行并逐项对照五类信号、实际字符和标签绘制；冻结Vela，保留400根回归",
+    "basis": "CI 49339983690 已通过BRT、401根及流焰400根，但底背离与红二波未触发。使用与KLineChart相同低价测试样本，保留原始公式与上游renderer；不更改生产代码。",
+    "changes": {
+      "Experiments/LightweightRendererPreview/flame-test.cjs": {
+        "before": "100644 blob 85201be63fd90325e2d11d79ab98baedd8a9e49e",
+        "after": "100644 blob f022f3713c85c1f818db4ad14d0d4230ec5a9014"
+      }
+    }
   }
 ]
