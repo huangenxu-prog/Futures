@@ -12,9 +12,11 @@ struct KlineStartupMergeSelfTest {
             precondition(!KlineStartupMerge.matchesResponse(symbol: "CZCE.SR701P5000", period: 300, requestedSymbol: "CZCE.SR701", requestedPeriod: 300, requirePeriod: strict))
             precondition(KlineStartupMerge.matchesResponse(symbol: "CZCE.SR701", period: nil, requestedSymbol: "CZCE.SR701", requestedPeriod: 300, requirePeriod: strict) == !strict)
         }
-        precondition(MarketLastDisplay.value(quote:3325,candle:3316)==3325)
-        precondition(MarketLastDisplay.value(quote:3324,candle:3319)==3324)
-        precondition(MarketLastDisplay.value(quote:nil,candle:3316)==3316)
+        precondition(MarketLastDisplay.value(quote:3325)==3325)
+        precondition(MarketLastDisplay.value(quote:3324)==3324)
+        precondition(MarketLastDisplay.value(quote:nil)==nil)
+        precondition(MarketLastDisplay.value(quote:0)==0)
+        precondition(MarketLastDisplay.value(quote:-1)==(-1))
         func candle(_ time:Int64, open:Double=1, high:Double=2, low:Double=0, close:Double=1, volume:Int64=1)->MarketBar {
             MarketBar(time:time,open:open,high:high,low:low,close:close,preSettlement:nil,volume:volume)
         }

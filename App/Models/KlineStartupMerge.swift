@@ -36,11 +36,10 @@ enum KlineStartupMerge {
 
 }
 
-/// Display a genuine quote independently of the authoritative candle stream.
+/// Display the SDK quote as received; no substitute candle price.
 enum MarketLastDisplay {
-    static func value(quote:Double?, candle:Double?)->Double? {
-        if let quote,quote.isFinite,quote>0{return quote}
-        if let candle,candle.isFinite{return candle}
-        return nil
+    static func value(quote:Double?)->Double? {
+        guard let quote,quote.isFinite else{return nil}
+        return quote
     }
 }

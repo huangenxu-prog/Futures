@@ -55,5 +55,20 @@
         "after": "100644 blob 46d2e12ab50ce54f1223e19770cd9e9fce2cca24"
       }
     }
+  },
+  {
+    "owner_request": "删除！除了必要的格式转换！在行情传递上，彻底删除你的业务逻辑！！！！！",
+    "scope": "删除详情行情时间回退拦截、跨来源报价替代及K线收盘价兜底，保持固定合约官方SSE作为唯一实时报价来源；回归",
+    "basis": "SDK 快照不按本地时间或其他行情源覆盖，保留真实合约身份，缺价显示缺失",
+    "changes": {
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob d5100d8c10ac39c8902783b6f8bf587d0818808d",
+        "after": "100644 blob 55bc72581d33f4336b10fb30cdefbd74017cf159"
+      },
+      "App/Models/KlineStartupMerge.swift": {
+        "before": "100644 blob bf1dff954add577338c7298abf2dc3b70759697f",
+        "after": "100644 blob 9d6ca19d469f5e34e244e7db8238ec8ded4ae415"
+      }
+    }
   }
 ]

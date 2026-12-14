@@ -321,7 +321,7 @@ private struct InstrumentDetailPage: View {
 
     @AppStorage("qihui.change.basis.v1") private var changeBasis = "settlement"
     private var displayMainQuote: MarketDataService.MainContract? {
-        if let selectedContract { return selectedContract.preferredMainDisplay(quote, basis: changeBasis) }
+        if selectedContract != nil { return nil }
         return quote?.code == chartSymbol ? quote : nil
     }
     private var displayedChange: Double? {
@@ -336,7 +336,7 @@ private struct InstrumentDetailPage: View {
     }
     private var currentLast: Double? {
         let latestQuote = displayMainQuote?.last ?? selectedContract?.last
-        return MarketLastDisplay.value(quote:latestQuote,candle:liveKlineReady && displayedKey==chartKey ? rawBars.last?.close:nil)
+        return MarketLastDisplay.value(quote:latestQuote)
     }
     private var periodSeconds: Int { QihuiPeriods.seconds[period] ?? 900 }
     var body: some View {
@@ -423,7 +423,7 @@ private struct InstrumentDetailPage: View {
                 if let contract = try? await MarketDataService.contractQuote(symbol: symbol) {
                     guard !Task.isCancelled, chartSymbol == symbol,
                           (selectedContract?.month ?? quote?.month) == delivery else { return }
-                    applyExactQuote(contract, symbol: symbol, delivery: delivery)
+                    applyExactQuote(contract, symbol: symbol, delivery: delivery, metadataOnly: selectedContract != nil)
                 }
                 // The main board does not supply tick/multiplier metadata.
                 // Retry missing metadata rather than permanently losing it
@@ -514,22 +514,17 @@ private struct InstrumentDetailPage: View {
         }
     }
     @MainActor
-    private func applyExactQuote(_ contract: MarketDataService.ContractQuote, symbol: String, delivery: String?) {
+    private func applyExactQuote(_ contract: MarketDataService.ContractQuote, symbol: String, delivery: String?, metadataOnly: Bool = false) {
         guard !Task.isCancelled, chartSymbol == symbol, chartDelivery == delivery,
               contract.code == symbol, contract.month == delivery else { return }
         // Metadata can arrive before the first live quote. Retain the same
         // metadata path independently of the ordering of quote snapshots.
         if let tick = contract.priceTick, tick.isFinite, tick > 0 { currentPriceTick = tick }
         if let multiple = contract.volumeMultiple, multiple.isFinite, multiple > 0 { currentVolumeMultiple = multiple }
-        let previous = statisticsQuote.flatMap { $0.code == symbol && $0.month == delivery ? $0.time : nil }
-            ?? selectedContract.flatMap { $0.code == symbol && $0.month == delivery ? $0.time : nil }
-        // Do not allow a late HTTP response to roll back a newer SSE quote.
-        if let previous {
-            guard let incoming = contract.time, incoming >= previous else { return }
-        }
+        // Independent metadata requests never replace the pinned quote stream.
+        if metadataOnly { return }
         statisticsQuote = contract
-        if selectedContract?.code == symbol, selectedContract?.month == delivery,
-           contract.time != nil, contract.last?.isFinite == true {
+        if selectedContract?.code == symbol, selectedContract?.month == delivery {
             selectedContract = contract
         }
     }
@@ -596,8 +591,7 @@ private struct InstrumentDetailPage: View {
         // MarketDataService has already validated source identity, fields and
         // order. Keep only its transport snapshot, never a chart history.
         if let rows = event.bars, event.bar == nil {
-            guard !rows.isEmpty,
-                  !liveKlineReady || (rawBars.last.map { rows.last!.time >= $0.time } ?? true) else { return false }
+            guard !rows.isEmpty else { return false }
             rawBars = rows
             chartFeed.publish(key: chartKey, snapshot: rows)
         } else if let bar = event.bar, event.bars == nil,
