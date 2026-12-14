@@ -95,6 +95,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Verify exact preview authorization
         if: github.ref == 'refs/heads/rebuild/ipad-adaptive' && github.event.head_commit.message == 'Request universal device verification preview'
