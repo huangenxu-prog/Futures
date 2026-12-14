@@ -58,7 +58,8 @@ final class LightweightPineWorker: @unchecked Sendable {
         return js
     }
     private func install(_ market:Market,into js:JSContext) throws {
-        let json=String(decoding:try JSONEncoder().encode(market),as:UTF8.self)
+        let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
+        let json=String(decoding:try encoder.encode(market),as:UTF8.self)
         var failure:String?
         js.exceptionHandler={_,e in failure=e?.toString() ?? "行情上下文异常"}
         defer {js.exceptionHandler=nil;js.setObject(nil,forKeyedSubscript:"qihuiLWMarketJSON" as NSString)}
