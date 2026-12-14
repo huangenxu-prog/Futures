@@ -215,5 +215,16 @@
         "after": "100644 blob b05733e609894823bbad632f2a04f0f1569a3af5"
       }
     }
+  },
+  {
+    "owner_request": "继续",
+    "scope": "Lightweight独立实验仅增加主图OHLC前后快照差异诊断，保持既有数值断言，不改变运行逻辑",
+    "basis": "CI 49336345951 Chromium初始及两次形成根15序列均通过，换根时报Native main series history/price mismatch；原断言未提供索引及字段，先区分原生update与后续渲染阶段。上游锁定renderer.ts drawCandles创建独立series，暂不推断根因。",
+    "changes": {
+      "Experiments/LightweightRendererPreview/browser-test.cjs": {
+        "before": "100644 blob b05733e609894823bbad632f2a04f0f1569a3af5",
+        "after": "100644 blob 8d2f1f53267a2a4b19afc9334101cb82746aa566"
+      }
+    }
   }
 ]

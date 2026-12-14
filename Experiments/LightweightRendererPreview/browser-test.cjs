@@ -29,7 +29,21 @@ const source=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf
     CanvasRenderingContext2D.prototype.createLinearGradient=function(...a){renderEvidence.gradients++;return originalGradient.apply(this,a)};
     const originalText=CanvasRenderingContext2D.prototype.fillText;
     CanvasRenderingContext2D.prototype.fillText=function(s,...a){renderEvidence.texts.push(String(s));return originalText.call(this,s,...a)};
+    function mainEvidence(){
+      const actual=main.data(),expected=rows;
+      const keys=['time','open','high','low','close'];
+      let first=-1;
+      for(let i=0;i<Math.max(actual.length,expected.length);i++){
+        if(!actual[i]||!expected[i]||keys.some(k=>actual[i][k]!==expected[i][k])){first=i;break;}
+      }
+      const row=b=>b?Object.fromEntries(keys.map(k=>[k,b[k]])):null;
+      return {actualLength:actual.length,expectedLength:expected.length,first,
+        actualAtDifference:first<0?null:row(actual[first]),expectedAtDifference:first<0?null:row(expected[first]),
+        actualTail:actual.slice(-2).map(row),expectedTail:expected.slice(-2).map(row)};
+    }
     async function render(stage){
+      const beforeRenderer=mainEvidence();
+      window.mainEvidence={stage,beforeRenderer};
       const bars=rows.map(b=>({openTime:b.time*1000,closeTime:(b.time+900)*1000,open:b.open,high:b.high,low:b.low,close:b.close,volume:b.volume}));
       const provider={async getMarketData(){return bars;},async getSymbolInfo(){return {tickerid:'TEST',mintick:.1,timezone:'Asia/Shanghai',type:'futures',currency:'CNY'};}};
       const a=performance.now();
@@ -71,10 +85,10 @@ const source=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf
           checked++;
         }
       }
-      const mainData=main.data();
-      if(mainData.length!==rows.length||mainData.some((b,i)=>b.time!==rows[i].time||
-        ['open','high','low','close'].some(k=>b[k]!==rows[i][k])))
-        throw Error('Native main series history/price mismatch');
+      const afterRenderer=mainEvidence();
+      window.mainEvidence={stage,beforeRenderer,afterRenderer};
+      if(beforeRenderer.first!==-1||afterRenderer.first!==-1)
+        throw Error('Native main series history/price mismatch '+JSON.stringify(window.mainEvidence));
       const band=result.plots['Band Center'].filter(x=>Number.isFinite(x.value));
       const actual=renderer.series().find(s=>s.options().title==='Band Center')?.data()??[];
       if(!band.length||actual.length!==band.length||actual.some((x,i)=>x.time!==band[i].time||x.value!==band[i].value))throw Error('Rendered Band Center numeric mismatch');
@@ -115,6 +129,8 @@ const source=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf
       console.log('BRT_FULL_REFERENCE_PARITY_OK',name,stage,result.referencePoints);
       fs.writeFileSync('artifacts/'+name+'-'+stage+'.json',JSON.stringify(result,null,2));
     }finally{
+      const evidence=await page.evaluate(()=>window.mainEvidence??null);
+      if(evidence)fs.writeFileSync('artifacts/'+name+'-'+stage+'-main-evidence.json',JSON.stringify(evidence,null,2));
       const raw=await page.evaluate(()=>window.rawOutput??null);
       if(raw)fs.writeFileSync('artifacts/'+name+'-raw-pinets.json',JSON.stringify(raw));
       await page.screenshot({path:'artifacts/'+name+'-'+stage+'.png'});

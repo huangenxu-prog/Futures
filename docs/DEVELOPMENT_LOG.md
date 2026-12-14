@@ -1465,3 +1465,5 @@ App 版本号 / 内部构建号：
 - 修复首轮实际失败的 PineTS Absolute 枚举大小写转换，以及浏览器 en-US@posix 非法 locale 测试环境；不改原指标、上游组件或验收标准。 CI 49333476439 / job 151808748391 实际日志 Pilot does not support shape TP1: Absolute/xcross; Invalid language tag en-US@posix。仅必要字段转换与测试环境明确 locale。 待新一轮CI，未合并生产。
 
 - 用户继续研发：Lightweight Renderer CI 49334432830 双浏览器实际BRT渲染通过。独立实验追加15项BRT诊断/价格序列逐点全量独立PineTS对照与官方main.setData前插200根（最终401根），同时检查实际主图OHLC和原有渲染断言。新增对照不计入原计算/转换/渲染提交计时。未修改运行适配器及正式代码；自动历史分页、视口锚点、真机验收仍待确认。待CI。
+
+- Lightweight CI 49336345951 在Chromium初始及两次形成根各3000项对照通过，换根时主图OHLC断言失败，未执行历史及WebKit。仅新增主图渲染前/后长度、首差、OHLC和时间戳、末两根诊断，保存每阶段artifact，保留原严格断言；无运行适配器或上游变更。根因待新CI。
