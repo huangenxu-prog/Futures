@@ -144,5 +144,16 @@
         "after": "100644 blob 67616eb4544c1185607de9585aacc5d641709fa6"
       }
     }
+  },
+  {
+    "owner_request": "继续",
+    "scope": "延续KLineChart独立实验，仅补充原生分页前后视口同时间戳锚点的真实像素测量；不改原生引擎、适配器、正式App或门禁",
+    "basis": "CI 49322558616 已验证401根历史和BRT独立全量对照，尚未测定前插时同根的屏幕位置。依据10.1.1官方getVisibleRange/convertToPixel和setDataLoader forward；仅测试延迟历史响应以测量，2 CSS px为本轮实验容差，失败保留证据不自动补偿。",
+    "changes": {
+      "Experiments/KLineChartPreview/browser-test.cjs": {
+        "before": "100644 blob 67616eb4544c1185607de9585aacc5d641709fa6",
+        "after": "100644 blob f41609787550522ba3c26a20d6cebabf938bd849"
+      }
+    }
   }
 ]

@@ -65,9 +65,14 @@ async function main(){
      return {time:1700000000+i*900,open,high:Math.max(open,close)+3,low:Math.min(open,close)-3,close,volume:100+i};
     });
     window.rows=rows;window.historyRequests=[];
+    // Hold only the test history response so the pre-load viewport can be
+    // observed. Production loader and chart scrolling remain untouched.
+    const forwardGate=new Promise(resolve=>{window.releaseForward=resolve;});
     window.preview=startKLineChartPreview({element:document.getElementById('chart'),symbol:'TEST',period:{type:'minute',span:15},source,
       symbolInfo:{mintick:.1,timezone:'Asia/Shanghai',type:'futures',currency:'CNY'},
-      async loadHistory({type,before}){historyRequests.push(type);return {bars:type==='init'?rows.slice(200):type==='forward'?rows.filter(b=>b.time<before):[],more:type==='init'?{forward:true,backward:false}:false};},
+      async loadHistory({type,before}){historyRequests.push(type);
+        if(type==='forward')await forwardGate;
+        return {bars:type==='init'?rows.slice(200):type==='forward'?rows.filter(b=>b.time<before):[],more:type==='init'?{forward:true,backward:false}:false};},
       subscribe(callback){window.pushBar=callback;return ()=>{window.pushBar=undefined;};}});
    },{source});
    await page.waitForFunction(()=>window.pushBar&&preview.plots()&&preview.chart.getDataList().length>=200,{},{timeout:60000});
@@ -104,9 +109,29 @@ async function main(){
    // Let the official component request its own older data. Do not call
    // any custom window merge or reset to make the test pass.
    await page.evaluate(()=>preview.chart.scrollToDataIndex(0,0));
-   await page.waitForFunction(()=>historyRequests.includes('forward')&&preview.chart.getDataList().length===401,{},{timeout:60000});
+   await page.waitForFunction(()=>historyRequests.includes('forward')&&preview.chart.getDataList().length===201,{},{timeout:60000});
+   const anchor=await page.evaluate(async()=>{
+     await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+     const chart=preview.chart,data=chart.getDataList(),range=chart.getVisibleRange();
+     const index=Math.max(0,Math.min(data.length-1,Math.floor((range.from+range.to)/2)));
+     const timestamp=data[index].timestamp;
+     const x=chart.convertToPixel({timestamp},{paneId:'candle_pane'}).x;
+     return {timestamp,x,range};
+   });
+   assert(Number.isFinite(anchor.x),'native before-prepend anchor unavailable');
+   await page.evaluate(()=>releaseForward());
+   await page.waitForFunction(()=>preview.chart.getDataList().length===401,{},{timeout:60000});
    expectedRows=[...sourceRows.slice(0,200),...expectedRows];
    await verifyPineParity(page,source,expectedRows,name+' native history');
+   const after=await page.evaluate(async timestamp=>{
+     await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+     const chart=preview.chart;
+     return {x:chart.convertToPixel({timestamp},{paneId:'candle_pane'}).x,range:chart.getVisibleRange()};
+   },anchor.timestamp);
+   assert(Number.isFinite(after.x),'native after-prepend anchor unavailable');
+   const drift=Math.abs(after.x-anchor.x);
+   console.log('KLINECHART_NATIVE_HISTORY_ANCHOR',name,JSON.stringify({before:anchor,after,drift}));
+   assert(drift<=2,'Native historical prepend shifted the same timestamp by '+drift+' CSS px');
    await page.evaluate(()=>preview.chart.scrollToDataIndex(preview.chart.getDataList().length-1,0));
    // Inspect the actual Pine output schema before implementing the remaining
    // visual elements, instead of guessing fields or calculating them ourselves.
