@@ -159,5 +159,20 @@
         "after": "100644 blob 2e77d9bf92a4bbe02997abc47ceacc7671d96ee3"
       }
     }
+  },
+  {
+    "owner_request": "请你删除！清理完毕！再认真核查！然后，务必保证，绝对没有你的垃圾代码了！然后构建！然后，告诉我命令，我更新服务端！",
+    "scope": "校核SDK增量帧与原有HTTP/SSE协议基准：时间不等则发送完整真实SDK帧，不再因本地时间筛选丢弃；补充纯传输回归并启用本分支既有网关全套CI",
+    "basis": "SDK新根信号与现有单根wire形态需要匹配时间身份；这是协议编码条件，不是市场接受规则。保留原有测试，新增精确数据断言，无生产部署。",
+    "changes": {
+      "server/rebuild/market.py": {
+        "before": "100644 blob 58a2d1b0fd1171f16d35492c1fa52a2e5c304708",
+        "after": "100644 blob 5790d98dbd0b2cc453d6f052dc0e5c39c864c284"
+      },
+      "server/rebuild/test_market.py": {
+        "before": "100644 blob 7c29d3d68541fd9c415595169b3d0b5ed6d33ae5",
+        "after": "100644 blob 6dd2aaa663d788ff08cc56201e4602669d2c09b1"
+      }
+    }
   }
 ]

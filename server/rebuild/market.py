@@ -534,20 +534,22 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
 
             async def watch_once(key, recovery):
                 queued_closed = ()
-                initialized = False
+                wire_tail_time = None
                 send(store.mark,key,"await_serial")
                 serial = await api.get_kline_serial(key[0], duration_seconds=key[1], data_length=depths[key])
                 def refresh(ready, tail=False):
-                    nonlocal queued_closed, initialized
+                    nonlocal queued_closed, wire_tail_time
                     if not ready:
-                        initialized = False
+                        wire_tail_time = None
                         send(store.invalidate, key)
                         send(store.mark,key,"serial_not_ready")
                         return
                     started = time.monotonic()
-                    if tail and initialized:
+                    if tail and wire_tail_time is not None:
                         rows = live_wire_bars(serial.iloc[-1:])
-                        if rows:
+                        # This is a wire-frame identity, not a time-order veto.
+                        # If the source changes time, send its full snapshot.
+                        if rows and rows[0]["time"] == wire_tail_time:
                             converted = time.monotonic()
                             send(store.publish_tail,key,rows[0],converted-started,converted)
                             recovery.reset()
@@ -558,7 +560,7 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                             if config.serial_history else live_wire_bars(serial))
                     converted = time.monotonic()
                     send(store.publish,key,bars,converted-started,converted)
-                    initialized = bool(bars)
+                    wire_tail_time = bars[-1]["time"] if bars else None
                     if bars:
                         recovery.reset()
                     if len(bars)>1:
@@ -571,7 +573,7 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                     refresh(api.is_serial_ready(serial))
                     async for _ in updates:
                         ready = api.is_serial_ready(serial)
-                        if not initialized or not ready:
+                        if wire_tail_time is None or not ready:
                             refresh(ready)
                         elif api.is_changing(serial):
                             # [SDK原生] TqSdk 3.10.6 is_changing; new candle

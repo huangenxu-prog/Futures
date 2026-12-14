@@ -1,7 +1,7 @@
 name: Gateway Streaming Tests
 on:
   push:
-    branches: [main, test, rebuild/pinets-pilot, rebuild/ipad-adaptive]
+    branches: [main, test, rebuild/pinets-pilot, rebuild/ipad-adaptive, rebuild/native-chart-dual]
     paths: ['server/**', 'docs/ops/market_serial_history_candidate.py', 'docs/ops/market_unbounded_candidate.py', '.github/workflows/gateway-streaming-tests.yml']
   workflow_dispatch:
 jobs:
@@ -39,6 +39,11 @@ jobs:
           if ! python server/rebuild/ops/verify_staging.py . "$manifest"; then
             echo "::warning::Current runtime differs from pinned candidate; repin after successful regression before deployment."
           fi
+      - name: Verify native direct bridge and client source contract
+        if: github.ref == 'refs/heads/rebuild/native-chart-dual'
+        run: |
+          node Experiments/VelaDemo/bridge-test.cjs
+          python scripts/check-trade-client-v1.py
       - name: Verify current gateway contracts and retired entrypoints
         run: |
           python -m pytest -q server/rebuild

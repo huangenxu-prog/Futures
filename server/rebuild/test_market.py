@@ -94,6 +94,20 @@ def test_live_wire_preserves_sdk_fields_without_business_filter():
         live_wire_bars(frame)
 
 
+def test_sdk_tail_wire_transport_keeps_exact_values():
+    store=Snapshots([KEY])
+    old=(bar(100),bar(200))
+    store.publish(KEY,old)
+    update=dict(old[-1],close=8.5,high=7.0)
+    store.publish_tail(KEY,update,0.0,0.0)
+    assert store.rows[KEY]==(old[0],update)
+    assert store.tail_base[KEY] is old
+    # A full source reset is accepted even when its timestamp moves backwards.
+    store.publish(KEY,(bar(90),))
+    assert store.rows[KEY]==(bar(90),)
+    assert store.tail_base[KEY] is None
+
+
 def test_locked_tqsdk_single_series_rewrites_forming_bar_and_rollover_only():
     from types import SimpleNamespace
     import numpy as np
