@@ -1,5 +1,10 @@
 # 期汇当前唯一开发基准与全局审计
 
+## Lightweight 2026-12-14 · Work 接管 · 1ddd586d9b3a99a96970cab45bcf072a6b78eb31
+
+用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
+中间版 18a95a347c4ef3d502fc889fdb95be6e2d508604 的实际详情 49272788276 两项通过，LW_UI_REPEATED_PINCH_NO_RETURN_OK，画线恢复及 Release 构建通过。后续 7d5703ad 满幅修复仍需 iOS 回归，91742f86 的 IPA 49273459588 仍排队。浏览器和已知差异见专项报告，未真机验收。
+
 ## Lightweight 2026-12-14 · Work 接管 · 027cd0dfc855176cf1a3fa8703e7825c06be601c
 
 用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
