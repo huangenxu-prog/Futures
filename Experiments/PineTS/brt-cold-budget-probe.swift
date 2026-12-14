@@ -74,7 +74,31 @@ import Darwin
             for(const k of keys){differences(a[k],b[k],path+'.'+k,out);if(out.length>=8)break;}
             return out;
           }
+          // Small independent test: if persistent mutable array state survives
+          // a discarded last-bar execution, isolate it without changing BRT.
+          // Every candle is closed in this fixture, so isconfirmed is stable.
+          const tinyBars=bars.slice(0,32);
+          const tiny={id:'mutable-array-rollback',cacheable:false,
+            source:['//@version=6','indicator("Array rollback")',
+              'var array<float> state = array.new_float(1, 0.0)',
+              'if bar_index == 31 and close <= open',
+              '    array.set(state, 0, 1.0)',
+              'plot(array.get(state, 0), title="State")'].join(String.fromCharCode(10))};
+          let tinyMarket={...snapshot,epoch:'array-initial',revision:'0',bars:tinyBars};
+          qihuiLWInstall(JSON.parse(JSON.stringify(tinyMarket)));
+          const tinyInitial=JSON.parse(await qihuiLWEvaluate(tiny));
+          const tinyLast=tinyBars.at(-1);
+          tinyBars[tinyBars.length-1]={...tinyLast,close:tinyLast.open+0.1,volume:tinyLast.volume+1};
+          tinyMarket.revision='1';
+          qihuiLWInstall(JSON.parse(JSON.stringify(tinyMarket)));
+          const tinyTail=JSON.parse(await qihuiLWEvaluate(tiny));
+          qihuiLWInstall(JSON.parse(JSON.stringify({...tinyMarket,epoch:'array-independent'})));
+          const tinyFull=JSON.parse(await qihuiLWEvaluate(tiny));
+          const stateValue=f=>f.entries.find(e=>e.payload.title==='State')?.payload.data.at(-1)?.value;
+          probeLog('LW_BRT_ARRAY_ROLLBACK '+JSON.stringify({initial:stateValue(tinyInitial),
+            tail:stateValue(tinyTail),full:stateValue(tinyFull),parity:stateValue(tinyTail)===stateValue(tinyFull)}));
           install();
+          const initialStats=qihuiLWStats();
           let start=Date.now();
           const initial=await qihuiLWEvaluate(study);
           probeLog(JSON.stringify({stage:'cold',bars:probeCount,ms:Date.now()-start,bytes:initial.length,stats:qihuiLWStats()}));
@@ -84,7 +108,7 @@ import Darwin
           const tail=await qihuiLWEvaluate(study);
           const stats=qihuiLWStats();
           probeLog(JSON.stringify({stage:'tail',bars:probeCount,ms:Date.now()-start,bytes:tail.length,stats}));
-          if(stats.tail!==1||stats.full!==1)throw Error('Expected exact native tail, not fallback');
+          if(stats.tail-initialStats.tail!==1||stats.full-initialStats.full!==1)throw Error('Expected exact native tail, not fallback');
           snapshot.epoch='independent';install();start=Date.now();
           const independent=await qihuiLWEvaluate(study);
           const diff=differences(canonical(tail),canonical(independent));
