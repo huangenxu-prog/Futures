@@ -248,6 +248,24 @@ async function main(){
     assert.equal(cleared.visuals.labels+cleared.visuals.tables+cleared.visuals.fills+cleared.visuals.markers,0,'Removed study must not leave stale primitives');
     assert.equal(cleared.series.length,0);
     console.log('LW_BRT_REMOVAL_OK',JSON.stringify({browser:kind,before:beforeRemoval.candleSets,after:cleared.candleSets}));
+    // Missing Pine metadata or close-time definitions must not blank real
+    // candles, send a formula job, or preserve obsolete indicator visuals.
+    await submit(market,jobs);
+    const chartOnly={epoch:market.epoch,revision:'chart-only',symbol:market.symbol,timeframe:market.timeframe,
+      renderOnly:true,bars:market.bars.map(({closeTime,...b})=>b)};
+    const beforeChartOnly=await page.evaluate(()=>qihuiWebProbe.queueState());
+    const candleOnly=await submit(chartOnly,[]);
+    assert.equal(candleOnly.done.renderOnly,true);assert.equal(candleOnly.transport,'render-only');
+    assert.equal(candleOnly.results.length,0);
+    const afterChartOnly=await page.evaluate(()=>({state:qihuiWebProbe.state(),queue:qihuiWebProbe.queueState(),range:qihuiWebProbe.viewport()}));
+    assert.equal(afterChartOnly.state.candleCount,3000);assert.equal(afterChartOnly.state.series.length,0);
+    assert.ok(afterChartOnly.range.to>afterChartOnly.range.from);
+    assert.equal(afterChartOnly.queue.sentJobs,beforeChartOnly.sentJobs,'No Pine execution with missing metadata');
+    await assert.rejects(submit(chartOnly,jobs),/Invalid render-only snapshot/);
+    const recovered={...market,revision:'recovered'};
+    const recoveredResult=await submit(recovered,jobs);
+    assert.equal(recoveredResult.transport,'full');await compare(recovered,jobs,recoveredResult);
+    console.log('LW_CHART_ONLY_RECOVERY_OK',JSON.stringify({browser:kind,bars:afterChartOnly.state.candleCount,workerJobs:0,recovery:recoveredResult.transport}));
     // History insertion must preserve the exact displayed time window.
     const historyBase={...market,epoch:'history',bars:market.bars.slice(100)};
     await submit(historyBase,[]);

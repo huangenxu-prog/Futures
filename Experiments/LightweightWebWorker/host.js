@@ -139,6 +139,14 @@
     if(terminalError||active||!queued)return;
     const job=queued;queued=null;active=job;
     const m=job.market,a=ack;
+    // Explicit presentation-only jobs never enter PineTS. Clear the wire
+    // acknowledgement so the next valid formula job must install a full input.
+    if(m.renderOnly===true){
+      ack=null;active=null;
+      job.transport='render-only';job.marketBytes=0;
+      completions.push({job,message:{kind:'done',epoch:m.epoch,revision:m.revision,renderOnly:true}});
+      requestRender();return;
+    }
     const same=a&&a.epoch===m.epoch&&a.symbol===m.symbol&&a.timeframe===m.timeframe&&
       JSON.stringify(a.symbolInfo)===JSON.stringify(m.symbolInfo);
     const n=a?.bars.length||0;
@@ -198,6 +206,20 @@
       if(terminalError)return Promise.reject(terminalError);
       // Clone on entry: caller's later tick must not mutate an in-flight job.
       market=structuredClone(market);studies=structuredClone(studies);
+      if(market.renderOnly===true){
+        // Validate real chart data without imposing or inventing Pine fields.
+        if(studies.length||market.symbolInfo!=null||!market.epoch||!market.symbol||!market.timeframe||
+          typeof market.revision!=='string'||!Array.isArray(market.bars)||!market.bars.length||market.bars.length>8964)
+          return Promise.reject(Error('Invalid render-only snapshot'));
+        let previous=-Infinity;
+        for(const b of market.bars){
+          if(!['openTime','open','high','low','close','volume'].every(k=>Number.isFinite(b[k]))||
+             b.openTime<=previous||b.high<Math.max(b.open,b.close,b.low)||
+             b.low>Math.min(b.open,b.close)||b.volume<0)
+            return Promise.reject(Error('Invalid render-only OHLCV or order'));
+          previous=b.openTime;
+        }
+      }
       const before=current?.market;
       const newIdentity=!before||before.epoch!==market.epoch||before.symbol!==market.symbol||before.timeframe!==market.timeframe;
       const n=before?.bars.length||0;

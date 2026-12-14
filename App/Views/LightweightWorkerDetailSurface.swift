@@ -81,8 +81,34 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
             let up, down, background: String
             let tick: Double?
         }
+        // A presentation-only snapshot contains real opening timestamps and
+        // OHLCV, never fabricated Pine metadata or close-time boundaries.
+        private struct ChartOnlyMarket: Encodable {
+            struct Bar: Encodable {
+                let openTime: Int64
+                let open, high, low, close, volume: Double
+                init(_ row: MarketBar) {
+                    openTime = row.time * 1000
+                    open = row.open; high = row.high; low = row.low
+                    close = row.close; volume = Double(row.volume)
+                }
+            }
+            let epoch, revision, symbol, timeframe: String
+            let bars: [Bar]
+            let renderOnly = true
+        }
+        private enum ChartMarket: Encodable {
+            case pine(LightweightPineWorker.Market)
+            case chartOnly(ChartOnlyMarket)
+            func encode(to encoder: Encoder) throws {
+                switch self {
+                case .pine(let market): try market.encode(to: encoder)
+                case .chartOnly(let market): try market.encode(to: encoder)
+                }
+            }
+        }
         private struct Envelope: Encodable {
-            let market: LightweightPineWorker.Market
+            let market: ChartMarket
             let studies: [Job]
             let theme: Theme
             let warnings: [String]
@@ -124,24 +150,36 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
                 switch p.timeframe {
                 case "1D": period = 86400
                 case "1W": period = 604800
+                case "1M": period = 2592000
                 default: period = (Int(p.timeframe) ?? 0)*60
                 }
                 // Reuse the existing exact native preview request conversion.
                 // This placeholder is used only to obtain metadata/market;
                 // it is never evaluated or passed as a study.
                 let placeholder = FormulaDefinition(name: "Market envelope", source: "", overlay: false, enabled: true, parameters: nil, pine: true)
-                let request = try PineChartSnapshot(symbol: p.symbol, period: period, tick: p.tick,
-                    multiplier: p.multiplier, bars: rows).request(for: placeholder)
                 var jobs: [Job] = [], warnings: [String] = []
-                for s in p.studies {
-                    guard let source = s.nativeType == nil ? s.source : LightweightPreviewStudies.nativeSource(s) else {
-                        warnings.append(s.title + ": 暂未适配"); continue
-                    }
-                    jobs.append(.init(id: s.id, source: source, placement: s.placement,
-                        inputJSON: s.nativeType == nil ? s.inputJSON : nil, cacheable: s.nativeType != nil))
-                }
                 revision &+= 1
-                let envelope = Envelope(market: .init(request, epoch: epoch, revision: revision), studies: jobs,
+                let chartMarket: ChartMarket
+                do {
+                    let request = try PineChartSnapshot(symbol: p.symbol, period: period, tick: p.tick,
+                        multiplier: p.multiplier, bars: rows).request(for: placeholder)
+                    chartMarket = .pine(.init(request, epoch: epoch, revision: revision))
+                    for s in p.studies {
+                        guard let source = s.nativeType == nil ? s.source : LightweightPreviewStudies.nativeSource(s) else {
+                            warnings.append(s.title + ": 暂未适配"); continue
+                        }
+                        jobs.append(.init(id: s.id, source: source, placement: s.placement,
+                            inputJSON: s.nativeType == nil ? s.inputJSON : nil, cacheable: s.nativeType != nil))
+                    }
+                } catch {
+                    // A missing Pine prerequisite must not blank a valid chart.
+                    // No indicator is evaluated until the real metadata exists.
+                    chartMarket = .chartOnly(.init(epoch: epoch.uuidString, revision: String(revision),
+                        symbol: p.symbol.replacingOccurrences(of: ".", with: ":"), timeframe: p.timeframe,
+                        bars: rows.map { ChartOnlyMarket.Bar($0) }))
+                    if !p.studies.isEmpty { warnings.append("指标暂不可计算：" + error.localizedDescription) }
+                }
+                let envelope = Envelope(market: chartMarket, studies: jobs,
                     theme: .init(dark: p.dark, hollow: p.hollow, up: p.up, down: p.down, background: p.background, tick: p.tick), warnings: warnings,
                     drawingPersistence: p.drawingPersistence, drawingDocument: drawingRestoreEpoch == epoch ? nil : VelaDrawingStore.load(p.symbol),
                     drawingCommand: p.drawingCommand, drawingSymbol: p.symbol,
