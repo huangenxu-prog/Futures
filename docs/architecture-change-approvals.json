@@ -174,5 +174,20 @@
         "after": "100644 blob 6dd2aaa663d788ff08cc56201e4602669d2c09b1"
       }
     }
+  },
+  {
+    "owner_request": "那你搞，哈哈哈",
+    "scope": "执行已确认成熟组件替换方案第一阶段：独立 Lightweight Charts 5.2.1 + IndicatorRenderer 0.29.1 + 原始 PineTS 0.14.0 BRT 视觉与数据实验；仅实验映射、测试与独立CI，不修改生产App/服务端或其他图表分支。",
+    "basis": "锁定 deepentropy/lightweight-charts-indicators b986fb1655e066daab69bc0b3184f4f192defeb4，renderer.render(entry,result,bars,{reuseSeries:true})公开接口，MIT；OakScriptJS 0.28.0仅上游绘图依赖，不参与指标计算。复用项目已有原始BRT与官方PineTS准备脚本；无自行绘制、计算、调度或缓存。仅合成行情第一阶段，CI与实际视觉待验。",
+    "changes": {
+      "Experiments/LightweightRendererPreview/adapter.js": {
+        "before": null,
+        "after": "100644 blob be90736635829b1fbdbdbe546bb243a33b7e3692"
+      },
+      "Experiments/LightweightRendererPreview/browser-test.cjs": {
+        "before": null,
+        "after": "100644 blob 0422ab9564d228b682aa5624bfda1dc9d361956a"
+      }
+    }
   }
 ]

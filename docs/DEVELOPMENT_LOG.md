@@ -1457,3 +1457,7 @@ App 版本号 / 内部构建号：
 - 传输回归追加：基准 0824ad1a5170d8cdb69b90623342467486d3966b，仅保留实际上一完整帧时间作为增量协议基准，不做早晚时间 veto；不匹配时发送权威全帧。新增原始字段、回退及单根传输断言。将现有 Gateway Streaming Tests 扩展至授权分支，额外执行原生桥模拟与交易源码合同检查，不降低任何原有测试。待 CI。
 
 - 交付准备：锁定 fbe3abc5e3a8e053722fc318a3f2ff811c772295；架构 49320020190 成功；Gateway Streaming Tests 49320020035 原生桥模拟、交易源码合同通过，服务端全量待结果。新增用户执行的精确源码更新命令，按运行中的市场/交易 unit、原应用目录、SDK 版本和源码 CI 确认；备份、健康核对、失败恢复；不修改账户、归档、配置、证书或数据库。脚本未在生产运行，交易更新要求用户先退出账户并核对挂单。未保证实际实盘同步或零缺陷。回滚基准为当前服务器现场备份。
+
+## Lightweight Charts 成熟指标绘图替换专项（独立实验）
+
+用户授权：“那你搞，哈哈哈”。新分支 rebuild/lightweight-renderer-preview；基准/回滚 799468623a0273d578abf47d117ddedfc2b61bba（591.1）。冻结原 rebuild/lightweight-preview，Vela、KLineChart、生产服务端不变。锁定 IndicatorRenderer 0.29.1 源码 b986fb1655e066daab69bc0b3184f4f192defeb4，LWC 5.2.1，OakScriptJS 0.28.0（仅上游绘图依赖），官方PineTS 0.14.0。第一阶段只映射原始 BRT 输出：隐藏锚点、渐变、曲线、TP、Label、趋势蜡烛与 Dashboard，不自行计算或绘制。合成数据 Chromium/WebKit，原始输出、实绘截图、末根/换根回归及分段计时；全量 Pine 执行作为准确性基线，不声明已解决复杂增量状态隔离。CI待验，MACD流焰、完整三引擎对比与真机未开展，不构建IPA、不部署。
