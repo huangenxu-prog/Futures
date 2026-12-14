@@ -90,7 +90,10 @@ async function main(){
     const visual={id:'visual',cacheable:false,placement:'overlay',source:src([
       'a=plot(close+0.4,title="Upper")','b=plot(close-0.4,title="Lower")',
       'fill(a,b,close+0.4,close-0.4,color.new(color.red,30),color.new(color.blue,80),title="Gradient")',
-      'plotshape(close,title="Cross",style=shape.xcross,location=location.absolute,color=color.yellow)'
+      'plotshape(close,title="Cross",style=shape.xcross,location=location.absolute,color=color.yellow)',
+      'if bar_index == 115','    label.new(bar_index, close, "Up", style=label.style_label_up,color=color.green,textcolor=color.white)',
+      'var table board = table.new(position.top_right,2,1,bgcolor=color.black)',
+      'if barstate.islast','    table.cell(board,0,0,"Trend",text_color=color.white)','    table.cell(board,1,0,"Up",text_color=color.green)'
     ].join('\n'))};
     const visualMarket={...market,epoch:'visual',bars:bars.slice(0,120)};
     const vr=await submit(visualMarket,[visual]);await compare(visualMarket,[visual],vr);
@@ -98,10 +101,26 @@ async function main(){
     assert.equal(model.fills.length,1,JSON.stringify(model.unsupported));
     assert.equal(model.fills[0].samples.length,120);
     assert.equal(model.markers.length,120);
+    assert.equal(model.labels.length,1,JSON.stringify(model.unsupported));assert.equal(model.labels[0].text,'Up');
+    assert.equal(model.tables.length,1,JSON.stringify(model.unsupported));assert.equal(model.tables[0].cells[0][1].text,'Up');
     assert.equal(model.markers.at(-1).value,visualMarket.bars.at(-1).close);
-    await page.waitForFunction(()=>{const v=qihuiWebProbe.state().visuals;return v.paintedFills>0&&v.paintedMarkers>0;});
+    await page.waitForFunction(()=>{const v=qihuiWebProbe.state().visuals;return v.paintedFills>0&&v.paintedMarkers>0&&v.paintedLabels>0&&v.paintedCells===2;});
     console.log('LW_WEB_ADVANCED_VISUAL_OK',JSON.stringify(await page.evaluate(()=>qihuiWebProbe.state().visuals)));
     await page.screenshot({path:path.join(root,kind+'-advanced-visual.png')});
+    // Full unmodified BRT through the ordinary 5s session Worker, including
+    // the official chart and primitives. Independent reference retains exact
+    // values; no approximate signals or diagnostic timeout override here.
+    const brt={id:'brt',cacheable:false,placement:'overlay',source:read('uptrick-brt.pine')};
+    const brtMarket={...market,epoch:'brt',bars};
+    const fullBRT=await submit(brtMarket,[brt]);
+    await compare(brtMarket,[brt],fullBRT);
+    const bm=fullBRT.results[0].model;
+    assert.deepEqual(bm.unsupported,[],'Complete default BRT presentation must not silently omit supported objects');
+    assert.equal(bm.paints.length,3000);
+    assert.ok(bm.labels.length>0&&bm.tables.length>0);
+    await page.waitForFunction(()=>{const v=qihuiWebProbe.state().visuals;return v.paintedFills>0&&v.paintedCells>0;});
+    console.log('LW_FULL_BRT_CHART_OK',JSON.stringify({browser:kind,computeMs:fullBRT.results[0].computeMs,projectMs:fullBRT.results[0].projectMs,visuals:await page.evaluate(()=>qihuiWebProbe.state().visuals)}));
+    await page.screenshot({path:path.join(root,kind+'-full-brt.png')});
     assert.deepEqual(pageErrors,[],'No uncaught chart or Worker errors');
     console.log('LW_WEB_CLOSED_LOOP_OK',JSON.stringify({browser:kind,fullMarketBytes:first.marketBytes,tailMarketBytes:tail.marketBytes,viewportBefore:before,viewportAfter:after,stats:tail.done.stats}));
     await page.screenshot({path:path.join(root,kind+'-closed-loop.png')});

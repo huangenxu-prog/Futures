@@ -5,7 +5,7 @@
   const color=v=>typeof v==='string'?v:undefined;
   function project(frame,bars){
     const times=new Map(bars.map(b=>[b.openTime,b.openTime/1000]));
-    const series=[],paints=[],fills=[],markers=[],unsupported=new Set();
+    const series=[],paints=[],fills=[],markers=[],labels=[],tables=[],unsupported=new Set();
     const index=new Map(bars.map((b,i)=>[b.openTime,i]));
     const entries=new Map(frame.entries.map(e=>[e.id,e.payload]));
     const anchors=new Map();
@@ -19,7 +19,32 @@
       const p=e.payload,options=p.options||{},style=options.style||'style_line';
       if(e.id.startsWith('__')&&e.id.endsWith('__')){
         const objects=p.data?.at(-1)?.value;
-        if(Array.isArray(objects)&&objects.some(o=>o?._deleted!==true))unsupported.add(e.id);
+        const live=Array.isArray(objects)?objects.filter(o=>o&&o._deleted!==true):[];
+        if(e.id==='__labels__'){
+          for(const o of live){
+            const xloc=String(o.xloc??'bi').toLowerCase(),yloc=String(o.yloc??'pr').toLowerCase();
+            const style=String(o.style??'').replace(/^style_/,'');
+            const time=xloc==='bt'||xloc.includes('time')?times.get(o.x):
+              xloc==='bi'||xloc.includes('index')?(Number.isInteger(o.x)?bars[o.x]?.openTime/1000:undefined):undefined;
+            if(!finite(time)||!finite(o.y)||!['pr','price'].includes(yloc)){unsupported.add('label coordinates');continue;}
+            if(!['label_up','label_down'].includes(style)){unsupported.add('label style:'+style);continue;}
+            labels.push({time,value:o.y,text:String(o.text??''),style,color:color(o.color)||'transparent',textColor:color(o.textcolor)||'#ffffff',size:o.size??'normal'});
+          }
+        }else if(e.id==='__tables__'){
+          for(const o of live){
+            if(!Array.isArray(o.cells)||!o.cells.some(row=>row?.some(c=>c!=null)))continue;
+            const position=String(o.position??'top_right');
+            if(!/^(top|middle|bottom)_(left|center|right)$/.test(position)||o.merges?.length||
+               o.cells.some(row=>row.some(c=>c&&(c._merged||c.width||c.height)))){unsupported.add('table layout:'+position);continue;}
+            // Preserve Pine's own final cell text/color/alignment, never derive
+            // the displayed trade state from candle prices in the UI.
+            tables.push({position,background:color(o.bgcolor)||'transparent',frameColor:color(o.frame_color)||'transparent',
+              frameWidth:finite(o.frame_width)?o.frame_width:0,borderColor:color(o.border_color)||'transparent',
+              borderWidth:finite(o.border_width)?o.border_width:0,
+              cells:o.cells.map(row=>row.map(c=>c?{text:String(c.text??''),color:color(c.text_color)||'#ffffff',
+                background:color(c.bgcolor)||'transparent',align:c.text_halign??'center',size:c.text_size??'normal'}:null))});
+          }
+        }else if(live.length)unsupported.add(e.id);
         continue;
       }
       if(typeof options.display==='string'&&options.display!=='all'&&!options.display.includes('pane'))continue;
@@ -94,7 +119,7 @@
     // JSON boundary. Canonicalize only absent optional presentation keys.
     // No numeric normalization, tolerance, rounding or data-point omission.
     const present=o=>Object.fromEntries(Object.entries(o).filter(([,v])=>v!==undefined));
-    return present({series:series.map(present),paints:paints.map(present),fills,markers,unsupported:[...unsupported].sort(),title:frame.metadata?.title,overlay:frame.metadata?.overlay===true});
+    return present({series:series.map(present),paints:paints.map(present),fills,markers,labels:labels.sort((a,b)=>a.time-b.time),tables,unsupported:[...unsupported].sort(),title:frame.metadata?.title,overlay:frame.metadata?.overlay===true});
   }
   root.QihuiProject=project;
 })(globalThis);

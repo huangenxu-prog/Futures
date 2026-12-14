@@ -10,7 +10,8 @@
   });
   const candles=chart.addSeries(lw.CandlestickSeries,{upColor:'#e53935',downColor:'#00a86b',wickUpColor:'#e53935',wickDownColor:'#00a86b'});
   const fills=new QihuiVisualPrimitive('fills'),markers=new QihuiVisualPrimitive('markers');
-  candles.attachPrimitive(fills);candles.attachPrimitive(markers);
+  const labels=new QihuiVisualPrimitive('labels'),tables=new QihuiVisualPrimitive('tables');
+  for(const visual of [fills,markers,labels,tables])candles.attachPrimitive(visual);
   let candleCount=0;
   const interaction=new URLSearchParams(location.search).get('interaction')==='vela'?QihuiVelaInput(chart,candles,document.getElementById('chart'),()=>candleCount):null;
   const worker=new Worker('./worker.js'),handles=new Map(),models=new Map();
@@ -20,7 +21,7 @@
   const sameBar=(a,b)=>a&&b&&['openTime','closeTime','open','high','low','close','volume'].every(k=>a[k]===b[k]);
   function clearStudies(){
     for(const s of handles.values())chart.removeSeries(s.api);
-    handles.clear();models.clear();fills.setModels([]);markers.setModels([]);
+    handles.clear();models.clear();for(const visual of [fills,markers,labels,tables])visual.setModels([]);
   }
   function commit(){
     frameRequest=0;
@@ -59,7 +60,7 @@
       for(const [key,s] of handles)if(s.id===id&&!alive.has(key)){chart.removeSeries(s.api);handles.delete(key);}
     }
     // Exact formula-candle match before applying its visual colors.
-    const colors=new Map(),visibleFills=[],visibleMarkers=[];
+    const colors=new Map(),visibleFills=[],visibleMarkers=[],visibleLabels=[],visibleTables=[];
     for(const job of current.studies){
       const item=models.get(job.id);
       if(item?.epoch!==current.market.epoch||item?.revision!==current.market.revision)continue;
@@ -67,6 +68,7 @@
       if(job.placement!=='pane'){
         visibleFills.push(...(item.model?.fills||[]));
         visibleMarkers.push(...(item.model?.markers||[]));
+        visibleLabels.push(...(item.model?.labels||[]));visibleTables.push(...(item.model?.tables||[]));
       }
     }
     // Only repaint candles when the accepted formula output actually changed.
@@ -80,6 +82,7 @@
     if(dirty.length){
       fills.setModels(visibleFills);
       markers.setModels(visibleMarkers.sort((a,b)=>a.time-b.time));
+      labels.setModels(visibleLabels.sort((a,b)=>a.time-b.time));tables.setModels(visibleTables);
       rendered++;
     }
     const done=completions;completions=[];for(const resolve of done)resolve();
@@ -145,7 +148,7 @@
     setViewport:r=>chart.timeScale().setVisibleLogicalRange(r),
     interaction:()=>interaction?.state(),
     interactionCoordinate:i=>interaction?.coordinate(i),
-    state:()=>({visuals:{fills:fills.models.length,markers:markers.models.length,paintedFills:fills.painted,paintedMarkers:markers.painted},candleCount:candles.data().length,series:[...handles.values()].map(s=>({id:s.id,points:s.api.data()})),
+    state:()=>({visuals:{fills:fills.models.length,markers:markers.models.length,paintedFills:fills.painted,paintedMarkers:markers.painted,labels:labels.models.length,tables:tables.models.length,paintedLabels:labels.painted,paintedCells:tables.painted},candleCount:candles.data().length,series:[...handles.values()].map(s=>({id:s.id,points:s.api.data()})),
       models:[...models.values()].map(x=>({id:x.studyId,revision:x.revision,unsupported:x.model?.unsupported,error:x.error})),rendered,stale}),
     destroy:()=>{interaction?.destroy();worker.terminate();chart.remove();}
   };
