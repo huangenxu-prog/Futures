@@ -27,4 +27,5 @@ fi
 verify "$dest/pinets.js"
 cp Experiments/PineTS/offline-runtime.js "$dest/offline-runtime.js"
 cp Experiments/PineTS/lightweight-session-runtime.js "$dest/lightweight-session-runtime.js"
+cp Experiments/PineTS/lightweight-wire-delta.js "$dest/lightweight-wire-delta.js"
 printf '%s\n' 'PineTS v0.14.0 — https://github.com/LuxAlgo/PineTS/tree/v0.14.0' 'AGPL-3.0-only; review distribution obligations before shipping.' > "$dest/UPSTREAM.txt"

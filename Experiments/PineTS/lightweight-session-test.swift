@@ -17,6 +17,7 @@ import Foundation
             .init(id:"roc",source:"//@version=6\nindicator(\"ROC\")\nplot(ta.roc(close,12))",inputJSON:nil,cacheable:true)
         ]
         let epoch=UUID()
+        var initialBytes:[String:Int]=[:]
         for revision in 0...3 {
             if revision>0 {
                 let b=bars.removeLast()
@@ -29,9 +30,18 @@ import Foundation
             guard outputs.count==studies.count else {throw PineRuntimeFailure(message:"Missing study")}
             for (study,output) in zip(studies,outputs) {
                 let independent=try await old.evaluate(.init(source:study.source,symbol:request.symbol,timeframe:request.timeframe,bars:bars,symbolInfo:info))
-                guard output.error==nil,output.frame==independent else {
+                guard output.error==nil,output.frame==independent,let bytes=output.wireBytes else {
                     throw PineRuntimeFailure(message:"Parity failed: "+study.id+" "+(output.error ?? "mismatch"))
                 }
+                if revision==0 {
+                    guard !output.wireDelta else{throw PineRuntimeFailure(message:"Initial frame must be full")}
+                    initialBytes[study.id]=bytes
+                } else {
+                    guard output.wireDelta,bytes<(initialBytes[study.id] ?? 0) else {
+                        throw PineRuntimeFailure(message:"Native wire delta not effective: "+study.id)
+                    }
+                }
+                print("LW_JSC_WIRE id=\(study.id) revision=\(revision) delta=\(output.wireDelta) bytes=\(bytes)")
             }
             let cached=try await worker.evaluate(market,studies:studies)
             guard zip(cached,outputs).allSatisfy({$0.0.frame==$0.1.frame && $0.0.error==nil}) else {
@@ -51,6 +61,12 @@ import Foundation
         guard received==["ema","bad","roc"] else {
             throw PineRuntimeFailure(message:"Study stream ordering failed")
         }
+        let switched=LightweightPineWorker.Market(request,epoch:UUID(),revision:0)
+        let fresh=try await worker.evaluate(switched,studies:studies)
+        guard fresh.count==studies.count,fresh.allSatisfy({$0.error==nil && !$0.wireDelta}) else {
+            throw PineRuntimeFailure(message:"Wire epoch isolation failed")
+        }
+        print("LIGHTWEIGHT_JSC_WIRE_RECONSTRUCTION_OK")
         print("LIGHTWEIGHT_JSC_STREAM_ISOLATION_OK")
         print("LIGHTWEIGHT_JSC_MULTI_SESSION_OK")
     }

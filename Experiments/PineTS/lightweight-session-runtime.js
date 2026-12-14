@@ -1,7 +1,7 @@
 // Qihui-owned Lightweight adapter; official pinets.js remains byte-for-byte pinned.
 // Single JSContext, one immutable market snapshot per batch, independent Pine state.
 (() => {
-  let market, identity;
+  let market, identity, wire;
   const sessions = new Map();
   const failures = new Map();
   const stats = {installs:0, compiled:0, full:0, tail:0, hits:0, fallback:0, deferred:0};
@@ -24,8 +24,8 @@
     if (!metadata || !Number.isFinite(metadata.mintick) || metadata.mintick<=0 ||
         typeof metadata.timezone!=='string' || !metadata.timezone) throw Error('Invalid symbol metadata');
     const key=JSON.stringify([next.epoch,next.symbol,next.timeframe,metadata]);
-    if (identity!==key) { sessions.clear(); failures.clear(); identity=key; }
-    if (market && market.revision===next.revision && !sameBars(market.bars,next.bars)) { sessions.clear(); failures.clear(); }
+    if (identity!==key) { sessions.clear(); failures.clear(); if(wire)wire.reset(); identity=key; }
+    if (market && market.revision===next.revision && !sameBars(market.bars,next.bars)) { sessions.clear(); failures.clear(); if(wire)wire.reset(); }
     market=next; stats.installs++;
   };
   function eligible(s,bars) {
@@ -66,7 +66,12 @@
     stats.full++;
     return s;
   }
-  globalThis.qihuiLWEvaluate = async function(study) {
+  function frame(s) {
+    const declaration=s.ctx.indicator;
+    return {entries:Object.entries(s.ctx.plots).map(([id,payload])=>({id,payload})),
+      metadata:{title:declaration.title,overlay:declaration.overlay===true,inputs:s.indicator.getInputsMeta()}};
+  }
+  globalThis.qihuiLWEvaluate = async function(study,raw=false) {
     if (!market || !study || typeof study.source!=='string' || study.source.length>65536 ||
         !/^\s*(?:(?:\/\/[^\r\n]*)(?:\r?\n|\r)\s*)*\/\/@version\s*=\s*[56]\b/.test(study.source)) throw Error('Versioned Pine v5/v6 source required');
     const snapshot=market;
@@ -85,7 +90,7 @@
     try {
       if(s && study.cacheable && s.revision===snapshot.revision && sameBars(s.bars,snapshot.bars)) {
         sessions.delete(key);sessions.set(key,s);stats.hits++;
-        return s.result;
+        return raw ? frame(s) : (s.result ?? JSON.stringify(frame(s)));
       }
       let indicator=s?.indicator;
       if(s && eligible(s,snapshot.bars)) {
@@ -103,13 +108,12 @@
         }
       } else {s=null;}
       if(!s)s=await full(study,snapshot,indicator || compiled(study));
-      const declaration=s.ctx.indicator;
-      const result=JSON.stringify({entries:Object.entries(s.ctx.plots).map(([id,payload])=>({id,payload})),
-        metadata:{title:declaration.title,overlay:declaration.overlay===true,inputs:s.indicator.getInputsMeta()}});
+      const output=frame(s);
+      const result=raw ? output : JSON.stringify(output);
       s.id=study.id;s.revision=snapshot.revision;
       // Dynamic custom Pine does not use result caching. Avoid retaining a
       // second large serialized BRT frame in addition to its execution state.
-      s.result=study.cacheable ? result : undefined;
+      s.result=study.cacheable && !raw ? result : undefined;
       failures.delete(key);
       sessions.delete(key);sessions.set(key,s);
       while(sessions.size>limit)sessions.delete(sessions.keys().next().value);
@@ -126,6 +130,17 @@
       } else {failures.delete(key);}
       throw error;
     }
+  };
+  // Send one header and independent entry JSON strings. Do not serialize
+  // the entire raw Pine frame on the Swift Worker path. The receiver only
+  // acknowledges a token after reconstructing and validating all entries.
+  globalThis.qihuiLWStream=async function(study,ack,onEntry) {
+    if(!wire)wire=new QihuiWireDelta();
+    const result=await qihuiLWEvaluate(study,true);
+    const key=JSON.stringify([identity,study.id,study.source,study.inputJSON??null]);
+    const packet=wire.encode(key,result,ack);
+    for(const entry of packet.entries)onEntry(JSON.stringify(entry));
+    return JSON.stringify({base:packet.base,token:packet.token,metadata:packet.metadata,count:packet.entries.length});
   };
   globalThis.qihuiLWStats=()=>({...stats,sessions:sessions.size,failedSessions:failures.size});
 })();
