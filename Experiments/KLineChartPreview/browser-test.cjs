@@ -1,6 +1,47 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
 const {chromium,webkit}=require('playwright');
+// Independent reference execution is a test oracle only, not app scheduling.
+async function verifyPineParity(page,source,expectedRows,stage){
+ const expected=await page.evaluate(async({source,rows})=>{
+  const bars=rows.map(b=>({openTime:b.time*1000,closeTime:(b.time+900)*1000,
+    open:b.open,high:b.high,low:b.low,close:b.close,volume:b.volume}));
+  const provider={async getMarketData(){return bars;},async getSymbolInfo(){return {
+    mintick:.1,timezone:'Asia/Shanghai',type:'futures',currency:'CNY',tickerid:'TEST'
+  };}};
+  const pine=new PineTSLib.PineTS(provider,'TEST','15',bars.length);
+  const ctx=await pine.run(new PineTSLib.Indicator(source),undefined,undefined,{sourceMode:'nativePine'});
+  const names=['Center Line','Trail Outer','Band Center','Bearish Upper Band','Bullish Lower Band','Entry Price','TP1 Level','TP2 Level','TP3 Level','TP4 Level','TP5 Level'];
+  const byTime=new Map(rows.map((r,i)=>[r.time*1000,i]));
+  const values=rows.map(()=>names.map(()=>null));
+  names.forEach((name,n)=>{
+    for(const point of ctx.plots[name]?.data??[]){
+      const i=byTime.get(point.time);
+      if(i!==undefined&&Number.isFinite(point.value))values[i][n]=point.value;
+    }
+  });
+  const scalarNames=['Bayesian Trend Score','Structural Strength','Trend State','Targets Hit'];
+  const scalars=Object.fromEntries(scalarNames.map(name=>[name,(ctx.plots[name]?.data??[]).map(p=>[p.time,Number.isFinite(p.value)?p.value:null])]));
+  return {values,scalars};
+ },{source,rows:expectedRows});
+ assert(expected.values.some(r=>r.some(Number.isFinite)),stage+' missing reference values');
+ await page.waitForFunction(({expected,rows})=>{
+  const actual=preview.chart.getDataList();
+  if(actual.length!==rows.length||actual.some((b,i)=>b.timestamp!==rows[i].time*1000||
+    ['open','high','low','close','volume'].some(k=>b[k]!==rows[i][k])))return false;
+  const result=preview.chart.getIndicators({name:'QIHUI_BRT_PREVIEW'})[0]?.result;
+  if(result?.length!==rows.length)return false;
+  const equal=(a,b)=>a===null?b==null:typeof b==='number'&&Math.abs(a-b)<=1e-9*Math.max(1,Math.abs(a));
+  if(!expected.values.every((r,i)=>r.every((v,n)=>equal(v,result[i]['p'+n]))))return false;
+  for(const [name,reference] of Object.entries(expected.scalars)){
+    const samples=preview.plots()?.[name]?.data??[];
+    if(samples.length!==reference.length||samples.some((p,i)=>p.time!==reference[i][0]||
+      !equal(reference[i][1],Number.isFinite(p.value)?p.value:null)))return false;
+  }
+  return true;
+ },{expected,rows:expectedRows},{timeout:60000});
+ console.log('BRT_FULL_REFERENCE_PARITY_OK',stage,expectedRows.length);
+}
 async function main(){
  const source=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf8');
  for(const [name,browserType] of [['chromium',chromium],['webkit',webkit]]){
@@ -41,15 +82,42 @@ async function main(){
     values:preview.chart.getIndicators({name:'QIHUI_BRT_PREVIEW'})[0].result.filter(r=>Object.keys(r.lineStyles).length).length}));
    assert(first.values>0);assert(first.visuals.gradients>0);
    assert(first.keys.includes('Trend State'));assert(first.keys.includes('Bayesian Trend Score'));
-   const next=await page.evaluate(()=>{const bar=rows.at(-1);const update={...bar,close:bar.close+1,high:bar.high+1};pushBar(update);return update.close;});
-   await page.waitForFunction(close=>preview.chart.getDataList().at(-1).close===close,next);
-   await page.evaluate(()=>{const bar=rows.at(-1);pushBar({...bar,time:bar.time+900});});
-   await page.waitForFunction(()=>preview.chart.getDataList().at(-1).timestamp===(rows.at(-1).time+900)*1000);
-   await page.waitForFunction(()=>{
-    const ind=preview.chart.getIndicators({name:'QIHUI_BRT_PREVIEW'})[0];
-    return ind?.result?.length===preview.chart.getDataList().length &&
-      preview.visualCounts().gradients>0;
-   },{},{timeout:60000});
+   const sourceRows=await page.evaluate(()=>rows);
+   let expectedRows=sourceRows.slice(200);
+   await verifyPineParity(page,source,expectedRows,name+' initial');
+   // Repeated updates of the same forming candle use only the official
+   // subscribeBar callback; verify independently recomputed Pine values.
+   for(const delta of [1,-2,3]){
+    const previous=expectedRows.at(-1);
+    const update={...previous,close:previous.close+delta,
+      high:Math.max(previous.high,previous.close+delta),
+      low:Math.min(previous.low,previous.close+delta)};
+    await page.evaluate(bar=>pushBar(bar),update);
+    expectedRows[expectedRows.length-1]=update;
+    await verifyPineParity(page,source,expectedRows,name+' forming '+delta);
+   }
+   const previous=expectedRows.at(-1);
+   const opened={...previous,time:previous.time+900,open:previous.close,volume:1};
+   await page.evaluate(bar=>pushBar(bar),opened);
+   expectedRows.push(opened);
+   await verifyPineParity(page,source,expectedRows,name+' rollover');
+   // Let the official component request its own older data. Do not call
+   // any custom window merge or reset to make the test pass.
+   await page.evaluate(()=>preview.chart.scrollToDataIndex(0,0));
+   await page.waitForFunction(()=>historyRequests.includes('forward')&&preview.chart.getDataList().length===401,{},{timeout:60000});
+   expectedRows=[...sourceRows.slice(0,200),...expectedRows];
+   await verifyPineParity(page,source,expectedRows,name+' native history');
+   await page.evaluate(()=>preview.chart.scrollToDataIndex(preview.chart.getDataList().length-1,0));
+   // Inspect the actual Pine output schema before implementing the remaining
+   // visual elements, instead of guessing fields or calculating them ourselves.
+   const schema=await page.evaluate(()=>{
+    const p=preview.plots();
+    const sample=p['Trend Candles']?.data?.find(x=>x.value!=null);
+    const tables=p.__tables__?.data?.at(-1)?.value;
+    return {candle:sample, tables};
+   });
+   fs.writeFileSync('artifacts/'+name+'-remaining-visual-output.json',JSON.stringify(schema,null,2));
+   await page.waitForFunction(()=>preview.visualCounts().gradients>0,{},{timeout:60000});
    await page.screenshot({path:'artifacts/'+name+'-brt-visual-preview.png'});
    console.log(name,JSON.stringify(first), 'KLINECHART_NATIVE_TAIL_AND_NEW_BAR_OK');
    assert.deepEqual(errors,[]);

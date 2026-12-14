@@ -133,5 +133,16 @@
         "after": "100644 blob 16fa37efe18411e444cc32f691f80546bb5ea2ed"
       }
     }
+  },
+  {
+    "owner_request": "那继续你的KLineChart\n我们是不是曾经用过它？",
+    "scope": "继续 KLineChart 独立实验：核对历史研发记录，验证官方分页与重复形成根/换根的 PineTS 独立全量计算一致性；记录真实蜡烛、表格输出格式。仅修改测试与文档，不增加运行机制。",
+    "basis": "第四轮双浏览器实际渐变、曲线、标签、TP绘制通过；KLineChart 10.1.1 官方 scrollToDataIndex/setDataLoader/subscribeBar API；PineTS 0.14.0 仅作为独立测试基准，不改公式或内核。",
+    "changes": {
+      "Experiments/KLineChartPreview/browser-test.cjs": {
+        "before": "100644 blob 16fa37efe18411e444cc32f691f80546bb5ea2ed",
+        "after": "100644 blob 67616eb4544c1185607de9585aacc5d641709fa6"
+      }
+    }
   }
 ]
