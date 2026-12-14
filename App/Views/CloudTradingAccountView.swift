@@ -1336,14 +1336,19 @@ struct TradingCenterView: View {
         return session.snapshot?.positions.first { $0.symbol == symbol }
     }
     private var closeCandidates: [Bool] {
-        guard let pos = selectedSDKPosition else { return [] }
-        return [true, false].filter { long in (long ? pos.long : pos.short) > 0 && effectivePrice(buy: !long) != nil }
+        guard selected != nil else { return [] }
+        // A confirmed price is needed to encode a limit order. SDK/broker
+        // decides whether the requested side and quantity can be closed.
+        return [true, false].filter { effectivePrice(buy: !$0) != nil }
     }
     private var preferredCloseSide: Bool? {
+        // SDK positions are a display/default suggestion, never an admission gate.
         let sides = closeCandidates
         if expandedHolding?.hasSuffix("/long") == true && sides.contains(true) { return true }
         if expandedHolding?.hasSuffix("/short") == true && sides.contains(false) { return false }
-        return sides.count == 1 ? sides.first : nil
+        guard let pos = selectedSDKPosition else { return nil }
+        let held = sides.filter { $0 ? pos.long > 0 : pos.short > 0 }
+        return held.count == 1 ? held.first : nil
     }
     private var unifiedCloseButton: some View {
         let side = preferredCloseSide
@@ -1354,7 +1359,7 @@ struct TradingCenterView: View {
         } label: {
             VStack(spacing: 5) {
                 Text("平仓").font(.system(size: 14, weight: .medium))
-                Text(side == nil ? (closeCandidates.isEmpty ? (selectedSDKPosition == nil ? "无持仓" : "--") : "锁仓状态") : tradePrice(effectivePrice(buy: side == false), option: selected?.isOption == true)).font(.system(size: 19).monospacedDigit())
+                Text(side == nil ? (closeCandidates.isEmpty ? "--" : "选择方向") : tradePrice(effectivePrice(buy: side == false), option: selected?.isOption == true)).font(.system(size: 19).monospacedDigit())
             }.foregroundStyle(enabled ? tradeButtonInk(quickClose) : MarketPalette.muted)
                 .frame(maxWidth: .infinity).frame(height: 47)
                 .background(enabled ? quickClose : tradeDisabledFill, in: RoundedRectangle(cornerRadius: 9))
@@ -1896,19 +1901,19 @@ struct TradingCenterView: View {
         }
     }
     private func beginClose(long: Bool) {
-        guard session.canTrade, selectedQuantity > 0, let pos = selectedSDKPosition,
-              closeCandidates.contains(long), let price = effectivePrice(buy: !long) else { return }
+        guard session.canTrade, selectedQuantity > 0, let symbol = selected?.symbol,
+              let price = effectivePrice(buy: !long) else { return }
         IndicatorKeyboard.dismiss()
         if session.directCloseSupported {
-            let split = ConfirmedOpenIntent.splitClose(pos.symbol)
-            guard let intent = ConfirmedOpenIntent(symbol: pos.symbol, buy: !long,
+            let split = ConfirmedOpenIntent.splitClose(symbol)
+            guard let intent = ConfirmedOpenIntent(symbol: symbol, buy: !long,
                 quantity: selectedQuantity, price: price, generation: session.orderGeneration,
                 offset: "CLOSE") else { return }
             if quickOrder && !split {
                 Task { await session.submitOpen(intent) }
                 return
             }
-            closingIntent = intent; closingSymbol = pos.symbol
+            closingIntent = intent; closingSymbol = symbol
             pendingCloseType = nil; closingSide = long
             return
         }
