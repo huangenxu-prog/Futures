@@ -1,5 +1,10 @@
 # 期汇当前唯一开发基准与全局审计
 
+## 2026-12-14 SDK直通清理交付候选（最新）
+
+运行源码 fbe3abc5e3a8e053722fc318a3f2ff811c772295，rebuild/native-chart-dual。服务端删除自研ValidatedSerialWindow和实时ID/OHLC筛选，Vela删除通用Promise队列及完整帧本地重叠判断，当前iOS开平只调用直接接口，取消本地持仓准入及旧prepare/confirm降级。保留SDK官方生命周期、真实合约身份/历史归档、已有SSE帧基准、用户确认、同委托ID协议防重及已授权改价语义；旧服务端兼容接口未删。不承诺零缺陷、逐tick无损或生产已更新。架构49320020190成功，网关49320020035原生桥和交易源码合同通过，服务端全量回归待结果。更新脚本 docs/ops/update-sdk-direct-20261214.py 锁定运行源码和两CI，不通过不变更。用户自行更新，交易须先退出且检查挂单。服务端实际部署基准待脚本验证；KLineChart独立分支未合并，Lightweight Charts冻结。
+
+
 ## 2026-12-14 行情传递清理（当前）
 
 仅 rebuild/native-chart-dual。服务端 e13a460adadf108fd3199e0a392ffb79f5c5923c、客户端 8de9e9d038f506b4fed9b481fe1dd8c618939406；此提交继续删除实时SSE重复行情规则及已无调用的跨源报价选择函数。未部署或构建，CI/真机待验；此前交易清理提交保留。
