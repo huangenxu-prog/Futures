@@ -290,8 +290,11 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(messages.filter(x=>x.type==='error').length,0);
  // Consecutive submissions without native confirmation.
  const firstUpdate=ctx.window.qihuiUpdate({...q,bars:[bar(oldest,5010)]});
+ assert.equal(chart.rows.at(-1).close,5010,'full live snapshot must reach native subscription synchronously');
  const secondUpdate=ctx.window.qihuiUpdateTail([q.symbol,q.timeframe],bar(oldest,5011));
+ assert.equal(chart.rows.at(-1).close,5011,'forming-bar update must reach native subscription synchronously');
  const thirdUpdate=ctx.window.qihuiUpdateTail([q.symbol,q.timeframe],bar(oldest,5012));
+ assert.equal(chart.rows.at(-1).close,5012,'no promise queue between source and native subscription');
  await Promise.all([firstUpdate,secondUpdate,thirdUpdate]);
  assert.equal(chart.rows.at(-1).close,5012);
  await assert.rejects(ctx.window.qihuiUpdateTail(['wrong',q.timeframe],bar(oldest,9999)),/基准失效/);

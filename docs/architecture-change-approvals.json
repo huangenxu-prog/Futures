@@ -92,5 +92,20 @@
         "after": "100644 blob 4c52b42d583ef3b3d62b6f8d8154c9edeed42ed8"
       }
     }
+  },
+  {
+    "owner_request": "不是让你删除你的垃圾代码吗？！！！！",
+    "scope": "删除 Vela 实时行情通用 Promise 串行队列 submit/application，稳定合约全量和末根更新直接调用官方订阅；只保留原生 ready/setMarket 必要异步生命周期；增加同步回归断言",
+    "basis": "上一轮源码审查发现 bridge.js 通用队列仍拦截 onBar。无实盘根因证据，不改价格，不改 SDK/服务器/交易/上游，不新增行情调度或缓存。",
+    "changes": {
+      "ChartAssets/Vela/bridge.js": {
+        "before": "100644 blob d37a11ea7ca993c7b70ae12a402cabda57a9ac7b",
+        "after": "100644 blob 9e14c7aafe22c478650f82affa6e430a2ca5f473"
+      },
+      "Experiments/VelaDemo/bridge-test.cjs": {
+        "before": "100644 blob 489da637e7cfa6b9719941a1a0f204beb1713f40",
+        "after": "100644 blob 8dc3d064b404b5849942c72fcd78ca0cd898465d"
+      }
+    }
   }
 ]

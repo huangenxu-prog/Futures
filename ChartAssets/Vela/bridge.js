@@ -425,7 +425,7 @@ function applyDrawingCommand(p){
   else if(cmd.action==='redo')d.redo();
   else if(cmd.action==='clear')d.clear();
 }
-async function apply(p){
+function apply(p){
   const old=current;
   const changed=!old||old.symbol!==p.symbol||old.timeframe!==p.timeframe||old.sourceKey!==p.sourceKey;
   const mounted=chartMarket;
@@ -437,7 +437,7 @@ async function apply(p){
   if(changed||(!p.bars.length&&old?.bars.length))generation++;
   current=p;
   if(!p.bars.length)return;
-  if(!chart){await build(p);return}
+  if(!chart)return build(p);
   if(changed||!old.bars.length||metadataChanged){
     const sameMountOptions=(mounted.drawingToolbar!==false)===(p.drawingToolbar!==false)&&
       !!mounted.compactDetail===!!p.compactDetail;
@@ -461,17 +461,15 @@ async function apply(p){
       // Vela reruns mounted studies as soon as the new market is loaded.
       // Remove the studies excluded by the incoming settings before that pass.
       removeStaleStudies(p.studies);
-      await chart.setMarket({symbol,timeframe:p.timeframe,
-        bars:p.bars.length,visibleRange:visibleRange(p),force:true});
-      activateMarket(p,drawings);
-      return;
+      return chart.setMarket({symbol,timeframe:p.timeframe,
+        bars:p.bars.length,visibleRange:visibleRange(p),force:true})
+        .then(()=>activateMarket(p,drawings));
     }
     const range=metadataChanged&&!changed?chart.getVisibleRange():null;
     const drawings=sameSymbol&&p.drawingPersistence?chart.drawings.toJSON():null;
     detachMarket();
     chart.destroy();chart=null;chartMarket=null;
-    await build(p,range,drawings);
-    return;
+    return build(p,range,drawings);
   }
   // Compatibility for complete frames from the source, including reconnect
   // and rollover. Both windows are strictly time-ordered. Follow their overlap
@@ -493,35 +491,39 @@ async function apply(p){
     syncStudies(p.studies);restorePaneWeights(chart,p.paneWeights);
   }else if(initialStudyOwner!==chart&&JSON.stringify(old.paneWeights)!==JSON.stringify(p.paneWeights))restorePaneWeights(chart,p.paneWeights);
 }
-// Submit without waiting for a native acknowledgement. Promise ordering
-// keeps asynchronous Vela initialization from overlapping subsequent input.
-let application=Promise.resolve();
-function submit(action){
-  const next=application.then(action);
-  application=next.catch(()=>{});
-  return next;
-}
-window.qihuiUpdate=p=>submit(async()=>{
-  try{await apply(p);if(p.bars.length)applyDrawingCommand(p);return true}
-  catch(e){
+// Only the official ready()/setMarket() transition must finish before
+// using its subscription. No application queue on an established market.
+let marketTransition=null;
+window.qihuiUpdate=async p=>{
+  try{
+    while(marketTransition)await marketTransition;
+    const pending=apply(p);
+    if(pending){
+      marketTransition=pending;
+      try{await pending}finally{marketTransition=null}
+    }
+    if(p.bars.length)applyDrawingCommand(p);
+    return true;
+  }catch(e){
     hideDetailOHLC();
     detachMarket();
     if(chart){chart.destroy();chart=null}
     chartMarket=null;current=null;subscribers.clear();studies.clear();
     post('error',{message:'Vela：'+String(e?.message||e)});throw e
   }
-});
-window.qihuiExternalCrosshair=time=>submit(()=>{
+};
+window.qihuiExternalCrosshair=time=>{
   if(chart&&current?.linkedSelection)chart.renderer.setExternalCrosshair(Number.isFinite(time)?time:null);
   return true;
-});
-window.qihuiUpdateTail=(identity,bar)=>submit(()=>{
+};
+window.qihuiUpdateTail=async(identity,bar)=>{
+  while(marketTransition)await marketTransition;
   if(!chart||!current||identity[0]!==current.symbol||identity[1]!==current.timeframe||
      !bar||bar.time!==current.bars.at(-1)?.time)throw new Error('K线增量基准失效');
   current.bars[current.bars.length-1]=bar;
   for(const callback of subscribers)callback(bar);
   return true;
-});
+};
 
 const element=document.getElementById('chart');
 // Capture coordinates before Vela handles the same gesture. No interception.
