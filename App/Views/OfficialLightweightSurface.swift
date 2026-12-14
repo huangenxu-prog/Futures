@@ -64,6 +64,10 @@ struct OfficialLightweightSurface: UIViewRepresentable {
         private var historyRun:UUID?
         private var formulaTask:Task<Void,Never>?
         private var crosshairTask:Task<Void,Never>?
+        private var headerFlushTask:Task<Void,Never>?
+        private var lastHeaderTime:Int64?
+        private var pendingHeaderTime:Int64?
+        private var lastHeaderEmit = -Double.infinity
         private var pendingFormula=false
         private var initialStudies=true
         private var auditTask:Task<Void,Never>?
@@ -145,11 +149,49 @@ struct OfficialLightweightSurface: UIViewRepresentable {
                     guard let self,!Task.isCancelled,!closed else{return}
                     guard parent.interactive,!rows.isEmpty else{continue}
                     if case let .utc(timestamp)?=event.time,let t=Int64(exactly:timestamp),
-                       let first=rows.first?.time,let last=rows.last?.time,t>=first,t<=last { parent.onCrosshair(t) }
-                    else { parent.onCrosshair(nil) }
+                       let first=rows.first?.time,let last=rows.last?.time,t>=first,t<=last { publishHeader(t) }
+                    else { publishHeader(nil) }
                 }
             }
             ready=true;flush()
+        }
+        // Official chart owns the actual crosshair. Only SwiftUI's selected
+        // candle readout is coalesced: keep the latest value and clear promptly.
+        private func publishHeader(_ time:Int64?) {
+            guard !closed,parent.interactive else{return}
+            pendingHeaderTime=time
+            if time==nil {
+                headerFlushTask?.cancel();headerFlushTask=nil
+                if lastHeaderTime != nil {lastHeaderTime=nil;parent.onCrosshair(nil)}
+                lastHeaderEmit = -Double.infinity
+                return
+            }
+            let now=ProcessInfo.processInfo.systemUptime
+            if now-lastHeaderEmit>=0.05 && headerFlushTask==nil {
+                flushHeader();return
+            }
+            guard headerFlushTask==nil,lastHeaderTime != time else{return}
+            let token=epoch
+            let delay=max(0,0.05-(now-lastHeaderEmit))
+            headerFlushTask=Task { @MainActor [weak self] in
+                do {try await Task.sleep(for:.seconds(delay))}catch{return}
+                guard let self,!Task.isCancelled,!closed,epoch==token else{return}
+                headerFlushTask=nil
+                guard parent.interactive else{return}
+                flushHeader()
+            }
+        }
+        private func flushHeader() {
+            guard lastHeaderTime != pendingHeaderTime else{return}
+            lastHeaderTime=pendingHeaderTime
+            lastHeaderEmit=ProcessInfo.processInfo.systemUptime
+            parent.onCrosshair(lastHeaderTime)
+        }
+        private func resetHeader() {
+            headerFlushTask?.cancel();headerFlushTask=nil
+            pendingHeaderTime=nil
+            lastHeaderTime=nil
+            lastHeaderEmit = -Double.infinity
         }
         func lightweightCharts(_ chart:LightweightCharts,didFailLoadWithError error:Error) {
             #if DEBUG
@@ -170,9 +212,9 @@ struct OfficialLightweightSurface: UIViewRepresentable {
             parent=next
             if pan?.isEnabled != next.interactive {pan?.isEnabled=next.interactive}
             if pinch?.isEnabled != next.interactive {pinch?.isEnabled=next.interactive}
-            if !next.interactive {dragging=false;pinching=false;interactionResume?.cancel();interactionResume=nil}
+            if !next.interactive {dragging=false;pinching=false;interactionResume?.cancel();interactionResume=nil;resetHeader()}
             if old.sourceKey != next.payload.sourceKey || old.symbol != next.payload.symbol || old.timeframe != next.payload.timeframe || (!old.bars.isEmpty && next.payload.bars.isEmpty) {
-                epoch=UUID();interactionResume?.cancel();interactionResume=nil;cancelTailFlush();cancelHistory();formulaTask?.cancel();formulaTask=nil
+                epoch=UUID();resetHeader();interactionResume?.cancel();interactionResume=nil;cancelTailFlush();cancelHistory();formulaTask?.cancel();formulaTask=nil
                 dataVersion=0;structureVersion=0;resetStudyResults()
                 rows=[];sent=nil;range=nil;paints=[:];exhausted=false;pendingFormula=false;initialStudies=true
                 auditTask?.cancel();auditTask=nil;lastAudit = -Double.infinity
@@ -549,7 +591,7 @@ struct OfficialLightweightSurface: UIViewRepresentable {
             }
         }
         func stop() {
-            closed=true;epoch=UUID();resetStudyResults();cancelTailFlush();cancelHistory();formulaTask?.cancel();crosshairTask?.cancel();auditTask?.cancel()
+            closed=true;epoch=UUID();resetHeader();resetStudyResults();cancelTailFlush();cancelHistory();formulaTask?.cancel();crosshairTask?.cancel();auditTask?.cancel()
             interactionResume?.cancel();interactionResume=nil
             if let pan {chart?.removeGestureRecognizer(pan)}
             if let pinch {chart?.removeGestureRecognizer(pinch)}
