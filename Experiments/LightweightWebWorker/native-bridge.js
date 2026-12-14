@@ -2,6 +2,7 @@
 (()=>{
   const api=window.qihuiWebProbe;
   let epoch=null,revision=null,rangeRAF=0,lastTime=null,lastEmit=0;
+  let acceptedEnvelope=null;
   const post=(type,body={})=>window.webkit?.messageHandlers?.qihuiLightweight?.postMessage({type,epoch,revision,...body});
   const viewport=()=>{
     if(rangeRAF)return;
@@ -45,12 +46,15 @@
     post('drawingProbe',{value:'tool='+String(s.tool)+';types='+docs.map(d=>d.type+':'+d.anchors.length).sort().join(',')});
   };
   api.onDrawingDocument(doc=>{if(persist&&drawingSymbol){post('drawings',{symbol:drawingSymbol,document:JSON.stringify(doc)});requestAnimationFrame(drawingProbe);}});
-  window.qihuiNativeSubmit=({market,studies,theme,warnings,drawingPersistence,drawingDocument,drawingCommand,drawingSymbol:owner,contractPaging})=>{
+  window.qihuiNativeSubmit=envelope=>{
+    const {market,studies,theme,warnings,drawingPersistence,drawingDocument,drawingCommand,drawingSymbol:owner,contractPaging}=envelope;
     if(epoch!==market.epoch){pagePress=null;contacts.clear();lastTime=null;lastEmit=0;persist=false;}
     epoch=market.epoch;revision=market.revision;paging=contractPaging===true;
     api.applyAppearance(theme);
     const identity=epoch,version=revision;
     const work=api.submit(market,studies);
+    // Input acknowledgement only; the indicator worker can still be running.
+    acceptedEnvelope={...envelope,drawingCommand:null,drawingDocument:null};
     // Host resets on market identity; restore the saved document exactly once
     // after reset. Commands are one-shot and never replay on forming-bar ticks.
     persist=drawingPersistence===true;drawingSymbol=owner??null;
@@ -80,5 +84,17 @@
       post('studies',{rows:market.bars.length,count:result.results.filter(x=>x.kind==='model').length,warning:errors.join('；')});
     }).catch(e=>{if(epoch===identity&&revision===version)post(api.queueState().terminalError?'workerFatal':'error',{message:String(e)});});
     return true;
+  };
+  window.qihuiNativeTail=(owner,base,next,bar)=>{
+    const prior=acceptedEnvelope,market=prior?.market,last=market?.bars?.at(-1);
+    if(!prior||market.renderOnly||owner!==epoch||base!==revision||
+       owner!==market.epoch||base!==market.revision||typeof next!=='string'||
+       !/^\d+$/.test(next)||!/^\d+$/.test(base)||BigInt(next)<=BigInt(base)||
+       !last||!bar||bar.openTime!==last.openTime||bar.closeTime!==last.closeTime||
+       !['open','high','low','close','volume'].every(k=>Number.isFinite(bar[k]))||
+       bar.high<Math.max(bar.open,bar.close,bar.low)||bar.low>Math.min(bar.open,bar.close)||bar.volume<0||
+       api.queueState().terminalError)return false;
+    // Only the acknowledged tail changes. Do not replay drawings or metadata.
+    return window.qihuiNativeSubmit({...prior,market:{...market,revision:next,bars:[...market.bars.slice(0,-1),bar]}});
   };
 })();

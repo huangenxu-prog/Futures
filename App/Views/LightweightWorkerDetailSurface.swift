@@ -68,6 +68,8 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
         private var sentHistoryVersion: UInt64 = 0
         private var drawingRestoreEpoch: UUID?
         private var sentPaging: Bool?
+        private var acknowledgedRevision: UInt64?
+        private var acknowledgedPine = false
         private var documentGeneration = UUID()
         private var recoveryAttempts = 0
         private var lastDrawingCommandID: UUID?
@@ -140,6 +142,7 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
         private func recoverDocument(_ reason: String) {
             guard !closed else { return }
             ready = false; sending = false; sent = nil; drawingRestoreEpoch = nil; sentPaging = nil
+            acknowledgedRevision = nil; acknowledgedPine = false
             documentGeneration = UUID(); epoch = UUID(); revision = 0
             cancelHistory()
             parent.onError(reason)
@@ -156,9 +159,13 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
                 cancelHistory(); historyRows = []; submittedRows = []; exhausted = false
                 historyVersion = 0; sentHistoryVersion = 0
                 epoch = UUID(); revision = 0; sent = nil
+                acknowledgedRevision = nil; acknowledgedPine = false
             }
             marketIdentity = (p.sourceKey, p.symbol, p.timeframe)
             guard !p.bars.isEmpty, sent?.matches(p) != true || historyVersion != sentHistoryVersion || sentPaging != (parent.interactive && parent.contractPaging) else { return }
+            // Only an acknowledged Pine snapshot and the existing source
+            // revision proof allow a same-forming-bar bridge update.
+            if sendTailIfPossible(p, web: web) { return }
             // History is strictly earlier than the live authoritative window.
             // Live corrections win; retain the existing 8964 candle cap.
             let first = p.bars[0].time
@@ -178,10 +185,12 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
                 var jobs: [Job] = [], warnings: [String] = []
                 revision &+= 1
                 let chartMarket: ChartMarket
+                var isPine = false
                 do {
                     let request = try PineChartSnapshot(symbol: p.symbol, period: period, tick: p.tick,
                         multiplier: p.multiplier, bars: rows).request(for: placeholder)
                     chartMarket = .pine(.init(request, epoch: epoch, revision: revision))
+                    isPine = true
                     for s in p.studies {
                         guard let source = s.nativeType == nil ? s.source : LightweightPreviewStudies.nativeSource(s) else {
                             warnings.append(s.title + ": 暂未适配"); continue
@@ -207,7 +216,7 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
                 guard let object = try JSONSerialization.jsonObject(with: json) as? [String: Any] else { throw PineRuntimeFailure(message: "图表数据编码失败") }
                 sending = true; sent = p; submittedRows = rows; sentHistoryVersion = historyVersion
                 sentPaging = parent.interactive && parent.contractPaging
-                let submittedEpoch = epoch, generation = documentGeneration
+                let submittedEpoch = epoch, generation = documentGeneration, submittedRevision = revision, submittedPine = isPine
                 if let command = envelope.drawingCommand { lastDrawingCommandID = command.id }
                 // No full indicator output crosses the Swift/JS boundary.
                 // This short call only acknowledges authoritative input.
@@ -216,14 +225,56 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
                     guard let self, !closed, documentGeneration == generation else { return }
                     sending = false
                     if case let .failure(error) = result {
+                        acknowledgedRevision = nil; acknowledgedPine = false
                         parent.onError(error.localizedDescription); sent = nil; return
                     }
+                    acknowledgedRevision = submittedRevision; acknowledgedPine = submittedPine
                     drawingRestoreEpoch = submittedEpoch
                     flush()
                 }
             } catch {
                 parent.onError(error.localizedDescription)
             }
+        }
+        private func sendTailIfPossible(_ p: VelaPayload, web: WKWebView) -> Bool {
+            guard acknowledgedPine, let base = acknowledgedRevision, base == revision,
+                  drawingRestoreEpoch == epoch, let old = sent,
+                  historyVersion == sentHistoryVersion,
+                  sentPaging == (parent.interactive && parent.contractPaging),
+                  let changed = p.tailUpdate(after: old),
+                  submittedRows.last?.time == changed.time / 1000,
+                  let newest = p.bars.last else { return false }
+            let period: Int
+            switch p.timeframe {
+            case "1D": period = 86400
+            case "1W": period = 604800
+            default:
+                guard let minutes = Int(p.timeframe), minutes > 0, minutes < 1440 else { return false }
+                period = minutes * 60
+            }
+            guard let boundary = try? PineChartSnapshot.closeBoundary(open: newest.time, period: period, nextOpen: nil) else { return false }
+            let bar = PineRuntimeBar(open: newest.open, high: newest.high, low: newest.low, close: newest.close,
+                                     volume: Double(newest.volume), openTime: newest.time * 1000, closeTime: boundary * 1000)
+            guard let json = try? JSONEncoder().encode(bar),
+                  let object = try? JSONSerialization.jsonObject(with: json) as? [String: Any] else { return false }
+            revision &+= 1
+            let next = revision, generation = documentGeneration
+            sending = true; sent = p
+            submittedRows[submittedRows.count - 1] = newest
+            web.callAsyncJavaScript("return window.qihuiNativeTail(epoch, base, revision, bar)",
+                arguments: ["epoch": epoch.uuidString, "base": String(base), "revision": String(next), "bar": object],
+                in: nil, in: .page) { [weak self] result in
+                guard let self, !closed, documentGeneration == generation else { return }
+                sending = false
+                if case .success(let value) = result, (value as? Bool) == true {
+                    acknowledgedRevision = next
+                } else {
+                    // A rejected delta forces a full authoritative snapshot.
+                    acknowledgedRevision = nil; acknowledgedPine = false; sent = nil
+                }
+                flush()
+            }
+            return true
         }
         func cancelHistory() {
             historyRun = nil

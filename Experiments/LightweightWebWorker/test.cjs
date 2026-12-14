@@ -489,6 +489,42 @@ async function main(){
     assert.deepEqual(await page.evaluate(()=>qihuiWebProbe.drawingState().document),drawn.document);
     console.log('LW_VELA_DRAWINGS_OK',JSON.stringify({browser:kind,types:drawn.document.drawings.map(d=>d.type),hlineDrag:true,undo:true,painted:4}));
     assert.deepEqual(pageErrors,[],'No errors during Vela pane/axis interactions');
+    {
+      // Actual native bridge in a fresh document: unchanged source prefix,
+      // acknowledged tail only, and fail-closed rejection of invalid bases.
+      const native=await browser.newPage({viewport:{width:393,height:800}});
+      const nativeErrors=[];
+      native.on('pageerror',e=>nativeErrors.push(String(e)));
+      await native.goto('http://127.0.0.1:'+server.address().port+'/?interaction=vela&measureWire=1');
+      await native.waitForFunction(()=>!!window.qihuiWebProbe);
+      await native.addScriptTag({url:'http://127.0.0.1:'+server.address().port+'/native-bridge.js'});
+      const envelope={market,studies:jobs,theme:{dark:true,hollow:true,up:'#e53935',down:'#00a86b',background:'#14161a',tick:1},
+        warnings:[],drawingPersistence:false,drawingSymbol:market.symbol,contractPaging:false};
+      assert.equal(await native.evaluate(e=>qihuiNativeSubmit(e),envelope),true);
+      await native.waitForFunction(()=>qihuiWebProbe.queueState().completedJobs===1&&qihuiWebProbe.summary().studyCount===2);
+      const corrected=changed(market,'1',0.5),bar=corrected.bars.at(-1);
+      const delta={owner:market.epoch,base:market.revision,next:corrected.revision,bar};
+      const before=await native.evaluate(()=>qihuiWebProbe.state());
+      assert.equal(await native.evaluate(d=>qihuiNativeTail(d.owner,d.base,d.next,d.bar),delta),true);
+      await native.waitForFunction(()=>qihuiWebProbe.queueState().completedJobs===2&&qihuiWebProbe.state().models.every(m=>m.revision==='1'));
+      const after=await native.evaluate(()=>qihuiWebProbe.state());
+      assert.equal(after.candleCount,before.candleCount);
+      assert.equal(after.candleSets,before.candleSets);
+      assert.equal(after.candleUpdates,before.candleUpdates+1);
+      assert.equal(await native.evaluate(d=>qihuiNativeTail(d.owner,d.base,d.next,d.bar),delta),false);
+      assert.equal(await native.evaluate(d=>qihuiNativeTail('wrong',d.next,'2',d.bar),delta),false);
+      assert.equal(await native.evaluate(d=>qihuiNativeTail(d.owner,d.next,'2',{...d.bar,openTime:d.bar.openTime+60000}),delta),false);
+      assert.equal((await native.evaluate(()=>qihuiWebProbe.queueState())).sentJobs,2);
+      const expected=await reference(corrected,jobs[0]);
+      const renderedEMA=after.series.find(s=>s.id==='ema');
+      assert.equal(renderedEMA.points.length,expected.series[0].data.length);
+      assert.ok(Math.abs(renderedEMA.points.at(-1).value-expected.series[0].data.at(-1).value)<1e-9);
+      const fullBytes=Buffer.byteLength(JSON.stringify(envelope)),tailBytes=Buffer.byteLength(JSON.stringify(delta));
+      assert.ok(tailBytes<fullBytes/100);
+      assert.deepEqual(nativeErrors,[]);
+      console.log('LW_NATIVE_TAIL_BRIDGE_OK',JSON.stringify({browser:kind,fullBytes,tailBytes,staleRejected:true,wrongEpochRejected:true,rolloverRejected:true}));
+      await native.close();
+    }
   }finally{await browser.close();server.close();}
 }
 main().catch(e=>{console.error(e);server.close();process.exitCode=1});
