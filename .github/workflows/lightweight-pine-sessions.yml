@@ -21,8 +21,10 @@ jobs:
       - name: Verify independent multi-study cache and incremental parity
         run: node Experiments/PineTS/lightweight-session-test.cjs "$RUNNER_TEMP/PineRuntime/pinets.js"
       - name: Typecheck Apple JavaScriptCore worker
+        if: always()
         run: swiftc -swift-version 5 -typecheck App/Models/PineFormulaRuntime.swift App/Models/PinePlotFrame.swift App/Models/LightweightPineWorker.swift
       - name: Exercise Swift worker in Apple JavaScriptCore
+        if: always()
         run: |
           swiftc -swift-version 5 -O App/Models/PineFormulaRuntime.swift App/Models/PinePlotFrame.swift App/Models/LightweightPineWorker.swift Experiments/PineTS/lightweight-session-test.swift -framework JavaScriptCore -o "$RUNNER_TEMP/lightweight-jsc"
           "$RUNNER_TEMP/lightweight-jsc" "$RUNNER_TEMP/PineRuntime"

@@ -22,6 +22,25 @@ const studies=[
   {id:'ROC',source:source('plot(ta.roc(close,12),"ROC")'),cacheable:true},
   {id:'BRT',source:read('fixtures/uptrick-brt.pine'),cacheable:false}
 ];
+// PineTS allocates opaque object handles over a JSContext lifetime. A fresh
+// context restarts their counters. Normalize only label/table handle IDs,
+// preserving identity relationships and all values, timestamps and attributes.
+function canonicalDrawingHandles(frame){
+  const copy=structuredClone(frame);
+  for(const entry of copy.entries){
+    if(!['__labels__','__tables__'].includes(entry.id))continue;
+    const ids=new Map();
+    for(const sample of entry.payload.data || []){
+      if(!Array.isArray(sample.value))continue;
+      for(const object of sample.value){
+        if(!object || typeof object.id!=='number')continue;
+        if(!ids.has(object.id))ids.set(object.id,ids.size);
+        object.id=ids.get(object.id);
+      }
+    }
+  }
+  return copy;
+}
 async function main(){
   const multi=worker(true);
   let market={epoch,revision:'0',symbol:'SHFE:rb',timeframe:'1',symbolInfo:metadata,bars};
@@ -32,7 +51,7 @@ async function main(){
       const cold=worker();
       const plots=await cold.qihuiRunPine(structuredClone({...market,source:study.source,inputJSON:study.inputJSON}));
       const expected=JSON.parse(JSON.stringify({entries:Object.entries(plots).map(([id,payload])=>({id,payload})),metadata:cold.qihuiPineMetadata()}));
-      assert.deepEqual(actual,expected,label+' '+study.id);
+      assert.deepEqual(canonicalDrawingHandles(actual),canonicalDrawingHandles(expected),label+' '+study.id);
     }
     console.log(label,JSON.stringify(multi.qihuiLWStats()));
   }
