@@ -200,5 +200,16 @@
         "after": "100644 blob 23620134644f93341f64ac8129b4c16c84b16156"
       }
     }
+  },
+  {
+    "owner_request": "Vela不用测啊！它本来就是通过的。；继续",
+    "scope": "仅KLineChart独立实验追加800根低价合成信号行情，验证原公式自然触发五类信号及三类标签实绘；冻结Vela，保持原回归",
+    "basis": "CI 49340061563 已通过原401根数值/视觉/锚点，但底背离与红二波未触发。独立低价样本预计覆盖原始绝对阈值，必须由真实PineTS执行和原生绘制确认，不修改指标公式或生产代码。",
+    "changes": {
+      "Experiments/KLineChartPreview/browser-test.cjs": {
+        "before": "100644 blob cd816f024a47926cba199c71822da1fe30fd2753",
+        "after": "100644 blob 5c3947dc3bd488c5a8d0f6201bfc8d68cca96b0e"
+      }
+    }
   }
 ]

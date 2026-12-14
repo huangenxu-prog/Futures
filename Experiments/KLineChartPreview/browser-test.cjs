@@ -216,6 +216,42 @@ async function main(){
    console.log('KLINECHART_FLOW_FLAME_VISUAL_OK',name,JSON.stringify(coverage));
    fs.writeFileSync('artifacts/'+name+'-flow-flame-coverage.json',JSON.stringify(coverage,null,2));
    console.log(name,JSON.stringify(first), 'KLINECHART_NATIVE_TAIL_AND_NEW_BAR_OK');
+   // Additional synthetic price path chosen to exercise the unmodified
+   // formula's absolute red-wave threshold and both divergence directions.
+   // Do not inject indicator outputs, alter thresholds or replace the existing regression.
+   await page.evaluate(({source,flameSource})=>{
+     preview.dispose();
+     const rows=Array.from({length:800},(_,i)=>{
+       const close=100+.01*(70*Math.sin(i/18)+8*Math.sin(i/3))+.01*Math.sin(i/75)*i;
+       return {time:1700000000+i*900,open:close,high:close+.02,low:close-.02,close,volume:100+i};
+     });
+     window.signalRows=rows;
+     window.preview=startKLineChartPreview({element:document.getElementById('chart'),symbol:'SIGNALS',
+       period:{type:'minute',span:15},source,flameSource,
+       symbolInfo:{mintick:.001,timezone:'Asia/Shanghai',type:'futures',currency:'CNY'},
+       async loadHistory({type}){return {bars:type==='init'?rows:[],more:false};},
+       subscribe(){return ()=>{};}});
+   },{source,flameSource});
+   await page.waitForFunction(()=>preview.chart.getIndicators({name:'QIHUI_FLOW_FLAME_PREVIEW'})[0]?.result?.length===800,{},{timeout:60000});
+   const signalProof=await page.evaluate(()=>{
+     const plots=preview.flamePlots(),chart=preview.chart;
+     const rows=chart.getIndicators({name:'QIHUI_FLOW_FLAME_PREVIEW'})[0].result;
+     const indices=new Map(chart.getDataList().map((b,i)=>[b.timestamp,i]));
+     return Object.fromEntries(['顶背离','底背离','红二波','多头排列','空头排列'].map(n=>{
+       const expected=(plots[n]?.data??[]).filter(p=>Number.isFinite(p.value));
+       const mapped=rows.flatMap((r,i)=>[...r.labels.filter(x=>x.name===n).map(x=>[i,x.y]),...r.markers.filter(x=>x.name===n).map(x=>[i,x.value])]);
+       if(expected.length!==mapped.length||expected.some((p,i)=>indices.get(p.time)!==mapped[i][0]||p.value!==mapped[i][1]))throw Error('Signal mismatch '+n);
+       return [n,{count:mapped.length,index:mapped.at(-1)?.[0]??null}];
+     }));
+   });
+   console.log('KLINECHART_ALL_SIGNAL_COUNTS',name,JSON.stringify(signalProof));
+   for(const n of ['顶背离','底背离','红二波','多头排列','空头排列'])assert(signalProof[n].count>0,'No natural signal '+n);
+   for(const n of ['顶背离','底背离','红二波']){
+     await page.evaluate(i=>preview.chart.scrollToDataIndex(i,0),signalProof[n].index);
+     await page.waitForFunction(n=>preview.flameVisualCounts().labelsByText[n]>0,n,{timeout:60000});
+     await page.screenshot({path:'artifacts/'+name+'-signal-'+n+'.png'});
+   }
+   console.log('KLINECHART_ALL_SIGNAL_LABELS_OK',name,JSON.stringify(signalProof));
    assert.deepEqual(errors,[]);
   }finally{await browser.close();}
  }
