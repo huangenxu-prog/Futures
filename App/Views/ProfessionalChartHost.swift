@@ -3,12 +3,8 @@ import SwiftUI
 enum ChartEnginePreference {
     static let key = "qihui.chart.engine.v1"
     static let defaultValue = "vela"
-    static func usesNative(_ stored: String) -> Bool {
-        #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-tradingchart-detail-probe") { return true }
-        #endif
-        return stored == "tradingchart" || stored == "candlekit" // migrate prior native choice
-    }
+    static func usesLightweight(_ stored: String) -> Bool { stored == "lightweight" || stored == "tradingchart" || stored == "candlekit" }
+    static func usesNative(_ stored: String) -> Bool { false }
 }
 
 /// Shared detail entry; retains the same quote feed and contract identity.
@@ -33,27 +29,13 @@ struct ProfessionalChartHost: View {
     var externalDrawingCommand: VelaDrawingCommand? = nil
     var externalSettings: Binding<ChartDisplaySettings>? = nil
     @AppStorage(ChartEnginePreference.key) private var engine = ChartEnginePreference.defaultValue
-    var body:some View {
-        if !isReplay && ChartEnginePreference.usesNative(engine) {
-            TradingChartDetailHost(backgroundStyle: backgroundStyle, symbol: symbol, period: period,
-                bars: bars, feed: feed, feedKey: feedKey, priceTick: priceTick,
-                contractMultiplier: contractMultiplier,
-                showingIndicatorSettings: $showingIndicatorSettings,
-                selectedCandleTime: $selectedCandleTime, isInteractive: isInteractive,
-                historyActive: historyActive, immersive: immersiveControls != nil,
-                externalSettings: externalSettings, onVerticalSwipe: onVerticalSwipe,
-                externalDrawingCommand: externalDrawingCommand)
-                .id(feedKey)
-        } else {
-            vela
-        }
-    }
+    var body:some View { vela }
     private var vela: some View {
         VelaChartHost(backgroundStyle:backgroundStyle,symbol:symbol,period:period,bars:bars,feed:feed,
             feedKey:feedKey,priceTick:priceTick,contractMultiplier:contractMultiplier,
             showingIndicatorSettings:$showingIndicatorSettings,selectedCandleTime:$selectedCandleTime,
-            lightweightPreview:!isReplay && engine == "lightweight",isReplay:isReplay,onReplayApplied:onReplayApplied,onVerticalSwipe:onVerticalSwipe,isInteractive:isInteractive,historyActive:historyActive,immersiveControls: immersiveControls,externalDrawingCommand: externalDrawingCommand, externalSettings: externalSettings)
-            .id(!isReplay && engine == "lightweight" ? "lightweight" : "vela")
+            lightweightPreview:!isReplay && ChartEnginePreference.usesLightweight(engine),isReplay:isReplay,onReplayApplied:onReplayApplied,onVerticalSwipe:onVerticalSwipe,isInteractive:isInteractive,historyActive:historyActive,immersiveControls: immersiveControls,externalDrawingCommand: externalDrawingCommand, externalSettings: externalSettings)
+            .id(!isReplay && ChartEnginePreference.usesLightweight(engine) ? "lightweight" : "vela")
     }
 }
 

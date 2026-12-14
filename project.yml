@@ -9,8 +9,9 @@ settings:
     SWIFT_VERSION: "5.9"
     TARGETED_DEVICE_FAMILY: "1,2"
 packages:
-  TradingChart:
-    path: Experiments/TradingChartIntegration/TradingChart
+  LightweightCharts:
+    url: https://github.com/tradingview/LightweightChartsIOS.git
+    exactVersion: 5.2.0
 targets:
   Futures:
     type: application
@@ -19,15 +20,9 @@ targets:
       - path: App
       - path: ChartAssets
         type: folder
-      - path: Experiments/TradingChartIntegration/Pilot/TradingSessionAxis.swift
-      - path: Experiments/TradingChartIntegration/Pilot/NativePineVisualProjection.swift
-      - path: Experiments/TradingChartIntegration/Pilot/TradingChartPineOutput.swift
-      - path: Experiments/TradingChartIntegration/Pilot/TradingChartPineExtraRenderer.swift
-      - path: Experiments/TradingChartIntegration/Pilot/TradingChartNativeStudies.swift
-      - path: Experiments/TradingChartIntegration/Pilot/TradingChartFeedBinding.swift
     dependencies:
-      - package: TradingChart
-        product: TradingChart
+      - package: LightweightCharts
+        product: LightweightCharts
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.huangenxu.futures

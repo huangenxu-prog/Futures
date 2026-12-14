@@ -258,12 +258,12 @@ struct ImmersiveIndicatorMenu: View {
                     Text("指标选择").font(.caption).foregroundStyle(MarketPalette.muted).padding(12)
                     ScrollView {
                         LazyVGrid(columns: [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)], spacing: 0) {
-                            ForEach(MovingAverageType.allCases.filter { settings.toolbarAverages.contains($0) && (!nativeOnly || TradingChartNativeStudies.supports($0)) }) { type in
+                            ForEach(MovingAverageType.allCases.filter { settings.toolbarAverages.contains($0) }) { type in
                                 selection(type.title, enabled: settings.activeAverages.contains(type)) {
                                     settings.toggleAverageGroup(type)
                                 }
                             }
-                            ForEach((ChartDisplaySettings.mainKinds + ChartDisplaySettings.subKinds).filter { settings.toolbarKinds.contains($0) && (!nativeOnly || TradingChartNativeStudies.supports($0)) }) { kind in
+                            ForEach((ChartDisplaySettings.mainKinds + ChartDisplaySettings.subKinds).filter { settings.toolbarKinds.contains($0) }) { kind in
                                 selection(kind.title, enabled: settings.enabled.contains(kind)) {
                                     settings = settings.toggle(kind)
                                 }

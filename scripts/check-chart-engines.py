@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Allow Vela and restored TradingChart; reject retired renderers in source and packages."""
+"""Allow Vela and official LightweightChartsIOS; reject retired renderers in source and packages."""
 import re
 import sys
 from pathlib import Path
@@ -9,14 +9,14 @@ from tempfile import TemporaryDirectory
 def check(root, app=None):
     retired = ("Experiments/CandleKitIntegration", "scripts/prepare-candlekit.sh",
                "scripts/patch-candlekit-custom-drawing.py", "docs/candlekit-custom-drawing-contract.md",
-               "Vendor/TradingChart", ".native-chart-deps", "Experiments/ChartEngines",
+               "Vendor/TradingChart", "Experiments/TradingChartIntegration", ".native-chart-deps", "Experiments/ChartEngines",
                "ChartAssets/chart.html", "ChartAssets/chart.css", "ChartAssets/chart.js",
                "ChartAssets/native-tools.js", "ChartAssets/indicators.js", "ChartAssets/klinecharts.js",
                "scripts/prepare-native-charts.sh", "scripts/prepare-klinechart.sh",
                "App/Models/PineIndicatorScheduler.swift", "App/Models/IntradaySession.swift")
     for name in retired:
         assert not (root / name).exists(), f"Retired asset: {name}"
-    symbols = re.compile(r"\b(?:CandleKit(?:Core|DetailHost)?|KLineChartCandidate|QihuiChartEngine|QihuiNativeChartSurface|PineTradingChartAdapter|PineCandleKitAdapter|IndicatorWorkspacePreview|PineIndicatorScheduler|IntradayPane|IntradaySession)\b")
+    symbols = re.compile(r"\b(?:CandleKit(?:Core|DetailHost)?|TradingChart(?:DetailHost|Core|Indicators|NativeStudies)?|KLineChartCandidate|QihuiChartEngine|QihuiNativeChartSurface|PineTradingChartAdapter|PineCandleKitAdapter|IndicatorWorkspacePreview|PineIndicatorScheduler|IntradayPane|IntradaySession)\b")
     for path in list((root / "App").rglob("*.swift")) + [root / "project.yml"]:
         code = re.sub(r"//[^\n]*", "", path.read_text())
         assert not symbols.search(code), f"Retired renderer reference: {path}"
@@ -29,9 +29,9 @@ def check(root, app=None):
         assert assets.is_dir()
         for name in ("Vela/index.html","Vela/bridge.js","Vela/vela.global.min.js","Vela/vela-pinets.global.min.js"):
             assert (assets / name).is_file() and (assets / name).stat().st_size, f"Missing Vela resource: {name}"
-        assert {p.name for p in assets.iterdir()} <= {"Vela", "PineRuntime", "Lightweight"}, "Unexpected chart assets"
+        assert {p.name for p in assets.iterdir()} <= {"Vela", "PineRuntime"}, "Unexpected chart assets"
         for path in app.rglob("*"):
-            assert not re.search(r"CandleKit|KLineChart|klinecharts", path.name, re.I), f"Retired packaged asset: {path}"
+            assert not re.search(r"CandleKit|TradingChart|KLineChart|klinecharts", path.name, re.I), f"Retired packaged asset: {path}"
 
 
 def self_test():
@@ -39,15 +39,14 @@ def self_test():
         root = Path(tmp)
         (root / "App").mkdir()
         (root / ".github/workflows").mkdir(parents=True)
-        (root / "project.yml").write_text("packages: {TradingChart: {}}\n")
+        (root / "project.yml").write_text("packages: {LightweightCharts: {}}\n")
         source = root / "App/Host.swift"
-        source.write_text("import TradingChart\nstruct TradingChartDetailHost {}\n")
+        source.write_text("import LightweightCharts\nstruct OfficialLightweightSurface {}\n")
         app = root / "Futures.app"
         vela = app / "ChartAssets/Vela"
         vela.mkdir(parents=True)
         for name in ("index.html", "bridge.js", "vela.global.min.js", "vela-pinets.global.min.js"):
             (vela / name).write_text("fixture")
-        (app / "TradingChart.framework").mkdir()
         check(root, app)
 
         def rejected():
@@ -57,11 +56,11 @@ def self_test():
                 return
             raise AssertionError("Retired renderer was not rejected")
 
-        for symbol in ("CandleKit", "KLineChartCandidate", "PineCandleKitAdapter", "QihuiNativeChartSurface"):
+        for symbol in ("CandleKit", "TradingChart", "KLineChartCandidate", "PineCandleKitAdapter", "QihuiNativeChartSurface"):
             source.write_text("import " + symbol)
             rejected()
-        source.write_text("import TradingChart")
-        for name in ("CandleKit.framework", "KLineChart.framework", "klinecharts.js"):
+        source.write_text("import LightweightCharts")
+        for name in ("CandleKit.framework", "TradingChart.framework", "KLineChart.framework", "klinecharts.js"):
             bad = app / name
             bad.touch()
             rejected()

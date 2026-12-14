@@ -41,14 +41,14 @@ struct IndicatorSettingsView: View {
                     }
                 }
                 Section {
-                    ForEach(MovingAverageType.allCases.filter { !nativeOnly || TradingChartNativeStudies.supports($0) }) { type in
+                    ForEach(MovingAverageType.allCases) { type in
                         row(type.title,detail:description(type)+" · 主图",visible:Binding(get:{toolbarVisibilityOnly ? draft.toolbarAverages.contains(type) : draft.activeAverages.contains(type)},set:{ active in
                             if toolbarVisibilityOnly { draft.setToolbarAverage(type,active);return }
                             if active { draft.setToolbarAverage(type,true);draft.activeAverages.insert(type) }
                             else { draft.activeAverages.remove(type) }
                         })) { route = .average(type) }
                     }
-                    ForEach((ChartDisplaySettings.mainKinds+ChartDisplaySettings.subKinds).filter { !nativeOnly || TradingChartNativeStudies.supports($0) }) { kind in
+                    ForEach((ChartDisplaySettings.mainKinds+ChartDisplaySettings.subKinds)) { kind in
                         row(kind.title,detail:ChartDisplaySettings.mainKinds.contains(kind) ? "主图":"副图",visible:Binding(get:{toolbarVisibilityOnly ? draft.toolbarKinds.contains(kind) : draft.enabled.contains(kind)},set:{ active in
                             if toolbarVisibilityOnly { draft.setToolbarKind(kind,active);return }
                             if active { draft.setToolbarKind(kind,true);draft.enabled.insert(kind) }

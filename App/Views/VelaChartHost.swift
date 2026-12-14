@@ -1,5 +1,4 @@
 import SwiftUI
-import TradingChart
 import WebKit
 import UIKit
 /// Vela is the single live chart surface. Native code owns market transport,
@@ -78,6 +77,18 @@ struct VelaChartHost: View {
     }
     var body:some View {
         VStack(spacing:0) {
+            Group {
+                if lightweightPreview {
+                    OfficialLightweightSurface(payload:payload,interactive:isInteractive,
+                        onCrosshair:{if selectedCandleTime != $0 {selectedCandleTime=$0}},
+                        onError:{if error != $0 {error=$0}},
+                        onHistory:{before,count in try await older(before:before,count:count)},
+                        onSwipe:{direction in if isInteractive {onVerticalSwipe?(direction)}},
+                        onApplied:{bar,ms in if appliedKey != feedKey {appliedKey=feedKey}},
+                        onViewport:{from,to in testViewport="\(from),\(to)"},
+                        onInputProbe:{testInputProbe=$0},
+                        contractPaging:onVerticalSwipe != nil)
+                } else {
             VelaSurface(payload:payload,interactive:isInteractive || isReplay,
                 onCrosshair:{if selectedCandleTime != $0 {selectedCandleTime=$0}},onError:{if error != $0 {error=$0}},
                 onHistory:{before,count in try await older(before:before,count:count)},
@@ -88,7 +99,9 @@ struct VelaChartHost: View {
                         if isReplay {onReplayApplied?(newest,ms)}
                     }
                 },onViewport:{from,to in testViewport="\(from),\(to)"},
-                onInputProbe:{testInputProbe=$0},contractPaging:onVerticalSwipe != nil && !isReplay, lightweightPreview:lightweightPreview)
+                onInputProbe:{testInputProbe=$0},contractPaging:onVerticalSwipe != nil && !isReplay)
+                }
+            }
                 .frame(maxHeight:.infinity)
                 .opacity(appliedKey==feedKey ? 1 : 0)
                 .allowsHitTesting(appliedKey==feedKey)
@@ -251,7 +264,8 @@ struct VelaChartHost: View {
             immersive: immersiveControls != nil,
             chooseDrawing: chooseDrawing,
             confirmClear: { confirmClearDrawings = true },
-            controls: immersiveControls
+            controls: immersiveControls,
+            nativeDrawing: lightweightPreview
         )
     }
 }
@@ -265,11 +279,7 @@ struct VelaDrawingPopover: View {
     var drawingEnabled = true
     var nativeDrawing = false
 
-    static let nativeTools: [String: DrawingKind] = [
-        "hline": .horizontalLine, "trendline": .trendLine, "ray": .ray,
-        "vline": .verticalLine, "box": .rectangle, "parallelchannel": .parallelChannel,
-        "fibretracement": .fibonacci, "polyline": .polyline, "datepricerange": .priceMeasure
-    ]
+    static let nativeTools: Set<String> = ["hline", "trendline", "ray", "vline", "box"]
 
     @State private var presented = false
     @State private var drawingPage = false
@@ -322,7 +332,7 @@ struct VelaDrawingPopover: View {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(tools.indices, id: \.self) { index in
                             let tool = tools[index]
-                            if !nativeDrawing || Self.nativeTools[tool.2] != nil { row(tool.0, tool.1, tool.2) }
+                            if !nativeDrawing || Self.nativeTools.contains(tool.2) { row(tool.0, tool.1, tool.2) }
                         }
                         if !nativeDrawing {
                             Divider()
@@ -475,7 +485,6 @@ struct VelaSurface:UIViewRepresentable {
     var onInputProbe:((String)->Void)? = nil
     var externalCrosshairTime:Int64? = nil
     var contractPaging: Bool = false
-    var lightweightPreview: Bool = false
     func makeCoordinator()->Coordinator{Coordinator(self)}
     func makeUIView(context:Context)->WKWebView{
         let creationStarted=DevicePerformanceCapture.shared.beginTiming()
@@ -485,7 +494,7 @@ struct VelaSurface:UIViewRepresentable {
         #if DEBUG
         // Read-only device input evidence, opt-in for the failing regression.
         // No event cancellation, synthetic touches, or renderer configuration.
-        if !lightweightPreview && payload.viewportProbe && ProcessInfo.processInfo.arguments.contains("-vela-input-diagnostics") {
+        if payload.viewportProbe && ProcessInfo.processInfo.arguments.contains("-vela-input-diagnostics") {
             let source = #"""
             (() => {
                 const touches = new Map();
@@ -575,16 +584,16 @@ struct VelaSurface:UIViewRepresentable {
             view.scrollView.contentInsetAdjustmentBehavior = .never
             view.scrollView.contentInset = .zero
         }
-        view.accessibilityIdentifier = lightweightPreview ? "lightweight.chart.surface" : "vela.chart.surface"
+        view.accessibilityIdentifier = "vela.chart.surface"
         view.isOpaque=false
         view.backgroundColor = .clear
         context.coordinator.web=view
         context.coordinator.installContractSwipes(on: view)
         DevicePerformanceCapture.shared.endTiming("vela_webview_create",creationStarted,detail:"symbol=\(payload.symbol) timeframe=\(payload.timeframe) interactive=\(interactive)")
-        if let page=Bundle.main.url(forResource:"index",withExtension:"html",subdirectory:lightweightPreview ? "ChartAssets/Lightweight" : "ChartAssets/Vela"){
+        if let page=Bundle.main.url(forResource:"index",withExtension:"html",subdirectory:"ChartAssets/Vela"){
             context.coordinator.documentLoadStarted=DevicePerformanceCapture.shared.beginTiming()
             view.loadFileURL(page,allowingReadAccessTo:page.deletingLastPathComponent())
-        }else{DispatchQueue.main.async{onError(lightweightPreview ? "Lightweight Charts 资源缺失" : "Vela 资源缺失")}}
+        }else{DispatchQueue.main.async{onError("Vela 资源缺失")}}
         return view
     }
     func updateUIView(_ view:WKWebView,context:Context){
@@ -596,7 +605,6 @@ struct VelaSurface:UIViewRepresentable {
     static func dismantleUIView(_ view:WKWebView,coordinator:Coordinator){
         coordinator.closed=true
         coordinator.cancelHistory()
-        coordinator.cancelLightweightStudies()
         coordinator.removeContractSwipes()
         view.configuration.userContentController.removeScriptMessageHandler(forName:"qihuiVela")
         view.stopLoading()
@@ -616,10 +624,6 @@ struct VelaSurface:UIViewRepresentable {
         // cancellation propagates to URLSession.data(for:); Vela still owns
         // pagination and its historical cache.
         private var historyTasks: [Int: Task<Void, Never>] = [:]
-        private var lightweightTask: Task<Void, Never>?
-        private var lightweightPending: VelaPayload?
-        private var lightweightGeneration = UUID()
-        private var lightweightOlder: [MarketBar] = []
         init(_ parent:VelaSurface){self.parent=parent}
 
         func updateParent(_ next: VelaSurface) {
@@ -629,7 +633,7 @@ struct VelaSurface:UIViewRepresentable {
                 (old.historyLimit > 0 && new.historyLimit <= 0) ||
                 (parent.interactive && !next.interactive)
             parent=next
-            if invalidated { cancelHistory(); cancelLightweightStudies(); lightweightOlder = [] }
+            if invalidated { cancelHistory() }
         }
 
         func cancelHistory() {
@@ -695,7 +699,6 @@ struct VelaSurface:UIViewRepresentable {
                 body="return await window.qihuiUpdate(JSON.parse(json));"
             }
             sent=snapshot
-            if parent.lightweightPreview { queueLightweightStudies(snapshot) }
             let epoch=pageEpoch
             let started=ProcessInfo.processInfo.systemUptime
             // Native WebKit async API; no acknowledgement gate.
@@ -719,38 +722,8 @@ struct VelaSurface:UIViewRepresentable {
                 }
             })
         }
-        func cancelLightweightStudies() {
-            lightweightGeneration = UUID()
-            lightweightTask?.cancel(); lightweightTask = nil; lightweightPending = nil
-        }
-        func queueLightweightStudies(_ snapshot: VelaPayload) {
-            guard parent.lightweightPreview, parent.interactive, !closed else { return }
-            lightweightPending = snapshot
-            guard lightweightTask == nil else { return }
-            let generation = lightweightGeneration
-            lightweightTask = Task { @MainActor [weak self] in
-                guard let self else { return }
-                defer { if lightweightGeneration == generation { lightweightTask = nil } }
-                while !Task.isCancelled, lightweightGeneration == generation, let pending = lightweightPending {
-                    lightweightPending = nil
-                    let first = pending.bars.first?.time ?? Int64.min
-                    let rows = Array((lightweightOlder.filter { $0.time < first } + pending.bars).suffix(8964))
-                    let results = await LightweightPreviewStudies.evaluate(pending, rows:rows)
-                    guard !Task.isCancelled, lightweightGeneration == generation,
-                          parent.payload.sourceKey == pending.sourceKey, let web else { return }
-                    guard let bytes = try? JSONEncoder().encode(results) else { continue }
-                    web.callAsyncJavaScript("return window.qihuiLightweightStudies(identity, revision, last, JSON.parse(json));",
-                        arguments:["identity":[pending.symbol,pending.timeframe],
-                            "revision":pending.sourceRevision?.uuidString ?? "",
-                            "last":pending.bars.last?.time ?? 0,
-                            "json":String(decoding:bytes,as:UTF8.self)],in:nil,in:.page,completionHandler:nil)
-                }
-            }
-        }
-
         func recoverApplication(_ message:String){
             cancelHistory()
-            cancelLightweightStudies()
             pageEpoch=UUID();sent=nil
             parent.onError(message)
             guard !retried,!closed else{return}
@@ -763,7 +736,7 @@ struct VelaSurface:UIViewRepresentable {
         }
         func webView(_ webView:WKWebView,didFail navigation:WKNavigation!,withError error:Error){documentLoadStarted=nil;parent.onError(error.localizedDescription)}
         func webView(_ webView:WKWebView,didFailProvisionalNavigation navigation:WKNavigation!,withError error:Error){documentLoadStarted=nil;parent.onError(error.localizedDescription)}
-        func webViewWebContentProcessDidTerminate(_ webView:WKWebView){documentLoadStarted=nil;cancelHistory();cancelLightweightStudies();pageEpoch=UUID();ready=false;sent=nil;retried=false;webView.reload()}
+        func webViewWebContentProcessDidTerminate(_ webView:WKWebView){documentLoadStarted=nil;cancelHistory();pageEpoch=UUID();ready=false;sent=nil;retried=false;webView.reload()}
         func webView(_ webView:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping(WKNavigationActionPolicy)->Void){
             if action.request.url?.isFileURL==true {decisionHandler(.allow);return}
             decisionHandler(.cancel)
@@ -827,13 +800,6 @@ struct VelaSurface:UIViewRepresentable {
                               parent.payload.sourceKey==sourceKey,parent.payload.historyLimit>0,
                               parent.interactive else{throw CancellationError()}
                         let data=try JSONEncoder().encode(bars)
-                        if parent.lightweightPreview, let first = parent.payload.bars.first?.time {
-                            let page = bars.filter { $0.time / 1000 < first }.map { b in
-                                MarketBar(time:b.time / 1000, open:b.open, high:b.high, low:b.low, close:b.close, preSettlement:nil, volume:b.volume, openInterest:b.openInterest, closeInterest:b.closeInterest)
-                            }
-                            lightweightOlder = Dictionary((lightweightOlder + page).map { ($0.time,$0) }, uniquingKeysWith: { _, latest in latest }).values.sorted { $0.time < $1.time }
-                            queueLightweightStudies(parent.payload)
-                        }
                         web?.evaluateJavaScript("window.qihuiHistory(\(id),"+String(decoding:data,as:UTF8.self)+",false)",completionHandler:nil)
                     }catch{
                         // A cancelled request is a failure, not source genesis.

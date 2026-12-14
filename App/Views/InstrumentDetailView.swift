@@ -445,7 +445,7 @@ private struct InstrumentDetailPage: View {
                 await followMainQuote()
             }
         }
-        .task(id: chartKey + (scenePhase == .active ? "/foreground" : "/paused") + (networkActive ? "/live" : "/inactive") + (isActive ? "/selected" : "/neighbor")) {
+        .task(id: chartKey + (ChartEnginePreference.usesLightweight(chartEngine) ? "/lightweight" : "/vela") + (scenePhase == .active ? "/foreground" : "/paused") + (networkActive ? "/live" : "/inactive") + (isActive ? "/selected" : "/neighbor")) {
             guard !Task.isCancelled else { return }
             // A pushed child owns its own data. Preserve the hidden chart
             // while cancelling its networking, rather than rebuilding it now.
@@ -469,7 +469,7 @@ private struct InstrumentDetailPage: View {
             while !Task.isCancelled && streamRun == run {
                 // The SDK gateway may send a full window or a same-candle correction.
                 do {
-                    try await MarketDataService.streamCandles(symbol: symbol, period: seconds, count: KlineStartupMerge.initialCount) { event in
+                    try await MarketDataService.streamCandles(symbol: symbol, period: seconds, count: ChartEnginePreference.usesLightweight(chartEngine) ? 3000 : KlineStartupMerge.initialCount) { event in
                         guard !Task.isCancelled, streamRun == run,
                               chartKey == key, chartSymbol == symbol, periodSeconds == seconds else { return }
                         if applyLiveCandle(event) { retryDelay = 1 }
@@ -704,7 +704,7 @@ private struct InstrumentDetailPage: View {
             VelaDrawingPopover(immersive: true, chooseDrawing: chooseHeaderDrawing,
                 confirmClear: { confirmHeaderClear = true }, controls: immersiveControls,
                 drawingEnabled: !rawBars.isEmpty && displayedKey == chartKey,
-                nativeDrawing: ChartEnginePreference.usesNative(chartEngine))
+                nativeDrawing: ChartEnginePreference.usesLightweight(chartEngine))
                 .frame(width: 42, height: 42)
                 .immersiveGlass()
         }

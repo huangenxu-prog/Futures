@@ -407,7 +407,6 @@ jobs:
           python3 scripts/check-chart-engines.py
           bash scripts/prepare-vela.sh
           bash scripts/prepare-pinets.sh
-          bash scripts/prepare-lightweight.sh
           swift scripts/generate-app-icon.swift
           brew install xcodegen
           xcodegen generate
@@ -421,9 +420,9 @@ jobs:
         run: |
           xcodebuild -project Futures.xcodeproj -scheme Futures -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Futures.xcarchive" CODE_SIGNING_ALLOWED=NO archive
           app="$RUNNER_TEMP/Futures.xcarchive/Products/Applications/Futures.app"
-          for file in index.html bridge.js lightweight-charts.js LICENSE UPSTREAM.txt; do
-            cmp "ChartAssets/Lightweight/$file" "$app/ChartAssets/Lightweight/$file"
-          done
+          test -n "$(find "$app" -name lightweight-charts.js -type f -print -quit)"
+          test -z "$(find "$app" -iname '*TradingChart*' -print -quit)"
+          test -d "$app/ChartAssets/Vela"
           python3 scripts/check-chart-engines.py "$app"
           mkdir -p "$RUNNER_TEMP/ipa/Payload" "$RUNNER_TEMP/delivery"
           cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
@@ -444,7 +443,7 @@ jobs:
           zip -qr "$RUNNER_TEMP/delivery/Futures-Lightweight-${GITHUB_SHA:0:8}-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}.ipa" Payload
           cd "$RUNNER_TEMP/delivery"
           shasum -a 256 *.ipa > ipa-sha256.txt
-          printf 'status=device-preview-not-final-acceptance\nsource=%s\ndefault-engine=Vela\npreview-engine=Lightweight Charts 5.4.0\n' "$GITHUB_SHA" > acceptance-source.txt
+          printf 'status=device-preview-not-final-acceptance\nsource=%s\ndefault-engine=Vela\npreview-engine=LightweightChartsIOS 5.2.0\n' "$GITHUB_SHA" > acceptance-source.txt
       - uses: actions/upload-artifact@v4
         if: success()
         with:

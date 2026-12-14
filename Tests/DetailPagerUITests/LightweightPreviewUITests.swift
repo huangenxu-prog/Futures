@@ -18,7 +18,7 @@ final class LightweightPreviewUITests: XCTestCase {
         }
         XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:ready,object:nil)],timeout:25),.completed)
         let pine=NSPredicate { _,_ in
-            (viewport.value as? String) == "lightweight studies=1 painted=0 pending="
+            (viewport.value as? String) == "rows=3000 lightweight studies=1 painted=0 pending="
         }
         XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:pine,object:nil)],timeout:30),.completed,String(describing:viewport.value))
         let evidence=XCTAttachment(screenshot:app.screenshot())

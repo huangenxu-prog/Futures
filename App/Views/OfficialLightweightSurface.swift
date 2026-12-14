@@ -1,0 +1,294 @@
+import protocol SwiftUI.UIViewRepresentable
+import UIKit
+import LightweightCharts
+
+/// Official, unmodified TradingView iOS wrapper. No custom WebView, Canvas
+/// renderer, or synchronous Swift callbacks in the chart's formatting path.
+struct OfficialLightweightSurface: UIViewRepresentable {
+    let payload: VelaPayload
+    let interactive: Bool
+    let onCrosshair: (Int64?) -> Void
+    let onError: (String?) -> Void
+    let onHistory: (Int64,Int) async throws -> [VelaBar]
+    let onSwipe: (Int) -> Void
+    let onApplied: (Int64,Double) -> Void
+    let onViewport: (Int64,Int64) -> Void
+    let onInputProbe: (String) -> Void
+    let contractPaging: Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeUIView(context: Context) -> LightweightCharts {
+        let chart=LightweightCharts(options: Coordinator.options(payload),loadDelegate:context.coordinator)
+        chart.accessibilityIdentifier="lightweight.chart.surface"
+        chart.clearWebViewBackground()
+        context.coordinator.attach(chart)
+        return chart
+    }
+    func updateUIView(_ view: LightweightCharts, context: Context) {
+        context.coordinator.update(self)
+    }
+    static func dismantleUIView(_ view: LightweightCharts,coordinator:Coordinator) {
+        coordinator.stop()
+        view.remove()
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, LightweightChartsDelegate, TimeScaleDelegate, UIGestureRecognizerDelegate {
+        private var parent:OfficialLightweightSurface
+        private weak var chart:LightweightCharts?
+        private var candles:CandlestickSeries?
+        private var scale:(any TimeScaleApi)?
+        private var sent:VelaPayload?
+        private var rows:[MarketBar]=[]
+        private var ready=false,closed=false,dragging=false,exhausted=false
+        private var range:LogicalRange?
+        private var epoch=UUID()
+        private var historyTask:Task<Void,Never>?
+        private var formulaTask:Task<Void,Never>?
+        private var crosshairTask:Task<Void,Never>?
+        private var pendingFormula=false
+        private var pan:UIPanGestureRecognizer?
+        private var lines:[String:LineSeries]=[:]
+        private var histograms:[String:HistogramSeries]=[:]
+        private var lineData:[String:[LineData]]=[:]
+        private var histogramData:[String:[HistogramData]]=[:]
+        private var paints:[Int64:NativePineVisualProjection.PaintedCandle]=[:]
+        private var drawingCommand:UUID?
+        init(_ parent:OfficialLightweightSurface) { self.parent=parent }
+
+        static func options(_ p:VelaPayload)->ChartOptions {
+            let ink=ChartColor(rawValue:p.dark ? "#a8adb8":"#666c78")
+            // Execute date formatting locally in JavaScript, never via a
+            // synchronous WebKit prompt into the Swift main actor.
+            let stamp="(()=>{const f=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});return t=>f.format(new Date(t*1000))})()"
+            let tick="(()=>{const f=[{year:'numeric'},{month:'2-digit'},{month:'2-digit',day:'2-digit'},{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}].map(o=>new Intl.DateTimeFormat('zh-CN',{...o,timeZone:'Asia/Shanghai'}));return (t,k)=>f[Math.min(3,k)].format(new Date(t*1000))})()"
+            return ChartOptions(autoSize:true,
+                layout:LayoutOptions(background:.solid(p.background),textColor:ink,fontSize:10,attributionLogo:true),
+                timeScale:TimeScaleOptions(rightOffset:1,barSpacing:6,minBarSpacing:0.5,borderVisible:false,
+                    timeVisible:true,secondsVisible:false,tickMarkFormatter:.javaScript(tick)),
+                localization:LocalizationOptions(locale:"zh-CN",timeFormatter:.javaScript(stamp)),
+                handleScroll:.options(.init(pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:false)))
+        }
+        private func candleOptions(_ p:VelaPayload)->CandlestickSeriesOptions {
+            let up=ChartColor(rawValue:p.up),down=ChartColor(rawValue:p.down)
+            let tick=p.tick.flatMap{$0.isFinite && $0>0 ? $0:nil}
+            return .init(priceFormat:tick.map{.builtIn(.init(type:.price,minMove:$0))},
+                upColor:p.hollow ? ChartColor(UIColor.clear):up,downColor:down,
+                wickVisible:true,borderVisible:true,borderUpColor:up,borderDownColor:down,wickUpColor:up,wickDownColor:down)
+        }
+        private func data(_ b:MarketBar)->CandlestickData {
+            let p=parent.payload, up=b.close>b.open
+            let neutral=b.close==b.open
+            let tone=ChartColor(rawValue:neutral ? (p.dark ? "#eeeeee":"#777777") : (up ? p.up:p.down))
+            let raw=paints[b.time]
+            // Never replace exchange OHLC with synthetic formula candles.
+            let paint=raw.flatMap{ $0.open==b.open && $0.high==b.high && $0.low==b.low && $0.close==b.close ? $0:nil }
+            return .init(time:.utc(timestamp:Double(b.time)),open:b.open,high:b.high,low:b.low,close:b.close,
+                color:up && p.hollow ? ChartColor(UIColor.clear):paint?.bodyColor.map(ChartColor.init(rawValue:)) ?? tone,
+                borderColor:paint?.borderColor.map(ChartColor.init(rawValue:)) ?? tone,
+                wickColor:paint?.wickColor.map(ChartColor.init(rawValue:)) ?? tone)
+        }
+        func attach(_ view:LightweightCharts) {
+            chart=view
+            let recognizer=UIPanGestureRecognizer(target:self,action:#selector(panned(_:)))
+            recognizer.maximumNumberOfTouches=1;recognizer.cancelsTouchesInView=false
+            recognizer.delegate=self;view.addGestureRecognizer(recognizer);pan=recognizer
+            recognizer.isEnabled=parent.interactive
+        }
+        func lightweightChartsDidLoad(_ chart:LightweightCharts) {
+            guard !closed else{return}
+            self.chart=chart
+            candles=chart.addCandlestickSeries(options:candleOptions(parent.payload))
+            let scale=chart.timeScale();self.scale=scale;scale.delegate=self
+            scale.subscribeVisibleLogicalRangeChange()
+            if parent.payload.viewportProbe {scale.subscribeVisibleTimeRangeChange()}
+            crosshairTask=Task { @MainActor [weak self,weak chart] in
+                guard let chart else{return}
+                for await event in chart.crosshairMoveEvents {
+                    guard let self,!Task.isCancelled,!closed else{return}
+                    if case let .utc(timestamp)?=event.time { parent.onCrosshair(Int64(exactly:timestamp)) }
+                    else { parent.onCrosshair(nil) }
+                }
+            }
+            ready=true;flush()
+        }
+        func lightweightCharts(_ chart:LightweightCharts,didFailLoadWithError error:Error) { parent.onError(error.localizedDescription) }
+        func update(_ next:OfficialLightweightSurface) {
+            let old=parent.payload
+            parent=next;pan?.isEnabled=next.interactive
+            if old.sourceKey != next.payload.sourceKey || old.symbol != next.payload.symbol || old.timeframe != next.payload.timeframe {
+                epoch=UUID();historyTask?.cancel();historyTask=nil;formulaTask?.cancel();formulaTask=nil
+                rows=[];sent=nil;range=nil;paints=[:];exhausted=false;pendingFormula=false
+                clearStudies();candles?.setData(data:[CandlestickData]())
+            }
+            if !next.interactive || next.payload.historyLimit==0 {historyTask?.cancel();historyTask=nil}
+            flush()
+        }
+        private func flush() {
+            guard ready,!closed,let candles,let chart else{return}
+            let p=parent.payload
+            guard sent?.matches(p) != true else{return}
+            let previous=sent
+            let first=rows.isEmpty
+            let styleChanged=previous.map{$0.up != p.up || $0.down != p.down || $0.hollow != p.hollow || $0.background != p.background || $0.dark != p.dark || $0.tick != p.tick} ?? true
+            sent=p
+            if styleChanged {chart.applyOptions(options:Self.options(p));candles.applyOptions(options:candleOptions(p))}
+            guard !p.bars.isEmpty else {rows=[];candles.setData(data:[CandlestickData]());return}
+            let started=ProcessInfo.processInfo.systemUptime
+            if !styleChanged,let prior=previous,p.tailUpdate(after:prior) != nil,let b=p.bars.last,rows.last?.time==b.time {
+                rows[rows.count-1]=b;candles.update(bar:data(b))
+            }else {
+                let older=rows.prefix{ $0.time < p.bars[0].time }
+                let next=Array((Array(older)+p.bars).suffix(8964))
+                // An append or forming-bar correction does not recreate the
+                // series, its scale, or the chart viewport.
+                if !styleChanged,!rows.isEmpty,next.count>=rows.count,
+                   next.prefix(rows.count-1).elementsEqual(rows.dropLast()),
+                   next[rows.count-1].time==rows.last?.time {
+                    for b in next.dropFirst(rows.count-1){candles.update(bar:data(b))}
+                }else if styleChanged || next != rows {candles.setData(data:next.map(data))}
+                rows=next
+            }
+            if first {scale?.setVisibleLogicalRange(range:.init(from:Double(max(0,rows.count-52)),to:Double(rows.count+1)))}
+            let latest=rows.last!.time
+            DispatchQueue.main.async { [weak self] in
+                guard let self,!closed,parent.payload.sourceKey==p.sourceKey else{return}
+                parent.onApplied(latest,(ProcessInfo.processInfo.systemUptime-started)*1000)
+            }
+            if let cmd=p.drawingCommand,cmd.id != drawingCommand {
+                drawingCommand=cmd.id
+                parent.onError("官方封装对照版：画线工具尚未适配")
+            }
+            scheduleStudies()
+        }
+        private func clearStudies() {
+            if let chart {for s in lines.values {chart.removeSeries(seriesApi:s)};for s in histograms.values {chart.removeSeries(seriesApi:s)}}
+            lines=[:];histograms=[:];lineData=[:];histogramData=[:]
+        }
+        private func scheduleStudies() {
+            pendingFormula=true
+            guard !dragging,formulaTask==nil,!closed,parent.interactive,!rows.isEmpty else{return}
+            let token=epoch
+            formulaTask=Task { @MainActor [weak self] in
+                guard let self else{return}
+                defer {if epoch==token {formulaTask=nil;if pendingFormula && !dragging {scheduleStudies()}}}
+                do {try await Task.sleep(for:.milliseconds(200))}catch{return}
+                while pendingFormula && !Task.isCancelled && epoch==token && !dragging {
+                    pendingFormula=false
+                    let payload=parent.payload,snapshot=rows
+                    let results=await LightweightPreviewStudies.evaluate(payload,rows:snapshot)
+                    guard !Task.isCancelled,epoch==token else{return}
+                    if dragging || payload.studies != parent.payload.studies || snapshot.first?.time != rows.first?.time || snapshot.last?.time != rows.last?.time {
+                        pendingFormula=true;continue
+                    }
+                    applyStudies(results)
+                    if pendingFormula {do{try await Task.sleep(for:.milliseconds(300))}catch{return}}
+                }
+            }
+        }
+        private func applyStudies(_ results:[LightweightPreviewStudies.Result]) {
+            guard let chart,let candles else{return}
+            var liveLines=Set<String>(),liveHist=Set<String>(),newPaints:[Int64:NativePineVisualProjection.PaintedCandle]=[:],warnings:[String]=[]
+            var pane=1
+            for r in results {
+                guard let p=r.projection else{warnings.append(r.title+": "+(r.error ?? "无结果"));continue}
+                if !p.unsupported.isEmpty || !p.gradients.isEmpty || !p.labels.isEmpty || !p.tables.isEmpty || !p.markers.isEmpty || !p.glyphs.isEmpty || !p.levels.isEmpty || !p.circles.isEmpty {
+                    warnings.append(r.title+": 部分高级绘图待适配")
+                }
+                let pi=r.placement=="pane" ? pane:0
+                if pi>0 {pane+=1}
+                let scaleID=r.placement=="attached" ? "": "right"
+                for l in p.lines {
+                    let key=r.id+"."+l.id
+                    liveLines.insert(key)
+                    let series=lines[key] ?? chart.addLineSeries(options:.init(lastValueVisible:false,priceScaleId:scaleID,priceLineVisible:false,crosshairMarkerVisible:false),paneIndex:pi)
+                    lines[key]=series
+                    var points:[Int:NativePineVisualProjection.Point]=[:]
+                    for s in l.segments {points[s.first.index]=s.first;points[s.last.index]=s.last}
+                    let data=points.values.sorted{$0.index<$1.index}.compactMap { point -> LineData? in
+                        guard r.times.indices.contains(point.index) else{return nil}
+                        return .init(time:.utc(timestamp:Double(r.times[point.index])),value:point.value,color:point.color.map(ChartColor.init(rawValue:)))
+                    }
+                    if let old=lineData[key],!old.isEmpty,data.count>=old.count,data.prefix(old.count-1).elementsEqual(old.dropLast()),data[old.count-1].time==old.last?.time {
+                        for d in data.dropFirst(old.count-1) where old.last != d {series.update(bar:d)}
+                    }else if lineData[key] != data {series.setData(data:data)}
+                    lineData[key]=data
+                }
+                for (index,h) in p.histograms.enumerated() {
+                    let key=r.id+".hist."+String(index)
+                    liveHist.insert(key)
+                    let series=histograms[key] ?? chart.addHistogramSeries(options:.init(lastValueVisible:false,priceScaleId:scaleID,priceLineVisible:false),paneIndex:pi)
+                    histograms[key]=series
+                    let data=h.points.compactMap{ point -> HistogramData? in
+                        guard r.times.indices.contains(point.index) else{return nil}
+                        return .init(time:.utc(timestamp:Double(r.times[point.index])),value:point.value,color:point.color.map(ChartColor.init(rawValue:)))
+                    }
+                    if let old=histogramData[key],!old.isEmpty,data.count>=old.count,data.prefix(old.count-1).elementsEqual(old.dropLast()),data[old.count-1].time==old.last?.time {
+                        for d in data.dropFirst(old.count-1) where old.last != d {series.update(bar:d)}
+                    }else if histogramData[key] != data {series.setData(data:data)}
+                    histogramData[key]=data
+                }
+                for paint in p.paintedCandles where r.times.indices.contains(paint.index){newPaints[r.times[paint.index]]=paint}
+            }
+            for key in Array(lines.keys) where !liveLines.contains(key){if let s=lines.removeValue(forKey:key){chart.removeSeries(seriesApi:s)};lineData[key]=nil}
+            for key in Array(histograms.keys) where !liveHist.contains(key){if let s=histograms.removeValue(forKey:key){chart.removeSeries(seriesApi:s)};histogramData[key]=nil}
+            if paints != newPaints {
+                let changed=Set(paints.keys).union(newPaints.keys).filter{paints[$0] != newPaints[$0]}
+                paints=newPaints
+                if changed.count==1,let last=rows.last,changed.contains(last.time) {candles.update(bar:data(last))}
+                else {candles.setData(data:rows.map(data))}
+            }
+            parent.onError(warnings.isEmpty ? nil:warnings.joined(separator:"；"))
+            if parent.payload.viewportProbe {parent.onInputProbe("rows=\(rows.count) lightweight studies=\(results.filter{$0.projection != nil}.count) painted=\(paints.count) pending=\(warnings.joined(separator:";"))")}
+        }
+        func didVisibleLogicalRangeChange(onTimeScale timeScale:any TimeScaleApi,parameters:LogicalRange?) {
+            range=parameters
+            if let parameters,parameters.from<300 {loadHistory()}
+        }
+        func didVisibleTimeRangeChange(onTimeScale timeScale:any TimeScaleApi,parameters:TimeRange?) {
+            guard let p=parameters,case let .utc(a)=p.from,case let .utc(b)=p.to,let x=Int64(exactly:a*1000),let y=Int64(exactly:b*1000),x<y else{return}
+            parent.onViewport(x,y)
+        }
+        func didReceiveTimeScaleSizeChangeWithParameters(onTimeScale timeScale:any TimeScaleApi,parameters:Rectangle?) {}
+        private func loadHistory() {
+            guard !closed,!exhausted,historyTask==nil,parent.interactive,parent.payload.historyLimit>0,
+                  let first=rows.first?.time,rows.count<8964 else{return}
+            let token=epoch,request=parent.onHistory
+            historyTask=Task { @MainActor [weak self] in
+                guard let self else{return}
+                defer{if epoch==token {historyTask=nil}}
+                do{
+                    let page=try await request(first,min(2000,8964-rows.count))
+                    guard !Task.isCancelled,epoch==token,rows.first?.time==first else{return}
+                    let older=page.filter{$0.time/1000<first}.map{b in MarketBar(time:b.time/1000,open:b.open,high:b.high,low:b.low,close:b.close,preSettlement:nil,volume:b.volume,openInterest:b.openInterest,closeInterest:b.closeInterest)}
+                    if older.isEmpty {exhausted=true;return}
+                    // Official time-scale API: preserve the viewport using
+                    // logical index shift, not repeated get/set time ranges.
+                    while dragging && !Task.isCancelled {try await Task.sleep(for:.milliseconds(60))}
+                    guard !Task.isCancelled,epoch==token,rows.first?.time==first else{return}
+                    let view=range
+                    rows=older+rows
+                    candles?.setData(data:rows.map(data))
+                    if let view {scale?.setVisibleLogicalRange(range:.init(from:view.from+Double(older.count),to:view.to+Double(older.count)))}
+                    scheduleStudies()
+                }catch is CancellationError {} catch {parent.onError(error.localizedDescription)}
+            }
+        }
+        func gestureRecognizer(_ gestureRecognizer:UIGestureRecognizer,shouldRecognizeSimultaneouslyWith otherGestureRecognizer:UIGestureRecognizer)->Bool {true}
+        @objc private func panned(_ g:UIPanGestureRecognizer) {
+            switch g.state {
+            case .began,.changed:dragging=true
+            case .ended,.cancelled,.failed:
+                dragging=false
+                if g.state == .ended,parent.contractPaging,let d=ContractPageSwipe.direction(g.translation(in:g.view)){parent.onSwipe(d)}
+                else if pendingFormula {scheduleStudies()}
+            default:break
+            }
+        }
+        func stop() {
+            closed=true;epoch=UUID();historyTask?.cancel();formulaTask?.cancel();crosshairTask?.cancel()
+            if let pan {chart?.removeGestureRecognizer(pan)}
+            scale?.delegate=nil;scale=nil
+        }
+    }
+}
