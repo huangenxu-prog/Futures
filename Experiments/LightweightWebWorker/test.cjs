@@ -608,6 +608,42 @@ async function main(){
       assert.equal((await native.evaluate(()=>qihuiWebProbe.state())).candleCount,3000);
       assert.deepEqual(nativeErrors,[]);
       console.log('LW_WORKER_FAULT_RELOAD_OK',JSON.stringify({browser:kind,rows:3000,drawings:4}));
+      // Acquisition gate: the production bridge sees only real viewport changes.
+      const demandProbe=await native.evaluate(async({bars,market,theme,source})=>{
+        const api=qihuiWebProbe;
+        const run=async(epoch,revision,rows,script,inputJSON)=>{
+          const start=api.queueState().completedJobs;window.__qihuiTestMessages.length=0;
+          qihuiNativeSubmit({market:{...market,epoch,revision,bars:rows},studies:[
+            {id:'demand',title:'Demand',placement:'overlay',cacheable:false,source:script,inputJSON}
+          ],theme,warnings:[],contractPaging:true});
+          const until=performance.now()+15000;
+          while(api.queueState().completedJobs===start&&performance.now()<until)await new Promise(r=>requestAnimationFrame(r));
+          if(api.queueState().completedJobs===start||api.summary().errors.length)throw Error('Demand evaluation failed');
+          await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+          return window.__qihuiTestMessages.filter(m=>m.type==='viewport');
+        };
+        const rows=bars.slice(-200);
+        const initial=await run('demand','0',rows,source);
+        const initialCells=api.state().visuals.paintedCells;
+        window.__qihuiTestMessages.length=0;
+        api.setViewport({from:0,to:80});
+        await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+        const page=window.__qihuiTestMessages.filter(m=>m.type==='viewport').at(-1);
+        const prior=api.visibleTimeRange();
+        const prepended=await run('demand','1',bars.slice(-200-page.historyDemand),source);
+        const after=api.visibleTimeRange();
+        const warm=await run('long','0',rows,'//@version=6\nindicator("Warm")\nn=input.int(10,"Length")\nplot(ta.sma(close,n))','{"Length":320}');
+        return {initial,initialCells,page,prior,after,prepended,warm:warm.at(-1)};
+      },{bars,market,theme:envelope.theme,source:brt.source});
+      assert.ok(demandProbe.initial.length&&demandProbe.initial.every(v=>v.historyDemand===0));
+      assert.ok(demandProbe.initialCells>0);
+      assert.equal(demandProbe.page.before,bars.at(-200).openTime/1000);
+      assert.equal(demandProbe.page.historyDemand,81);
+      assert.deepEqual(demandProbe.after,demandProbe.prior);
+      assert.equal(demandProbe.prepended.at(-1).historyDemand,0);
+      assert.equal(demandProbe.warm.historyDemand,319-Math.floor(demandProbe.warm.logicalFrom));
+      assert.deepEqual(nativeErrors,[]);
+      console.log('LW_DEMAND_BRIDGE_OK',JSON.stringify(demandProbe));
       await native.close();
     }
   }finally{await browser.close();server.close();}
