@@ -9,12 +9,12 @@ root = pathlib.Path(__file__).resolve().parent
 dest = root / "iOSProbe" / "ChartProbe"
 dest.mkdir(parents=True, exist_ok=True)
 scripts = ["lightweight-charts.js", "projection.js", "visual-primitive.js",
-           "vela-interaction.js", "vela-input-adapter.js", "host.js", "ios-fixture.js"]
+           "vela-interaction.js", "vela-input-adapter.js", "model-delta.js", "host.js", "ios-fixture.js"]
 for filename in scripts + ["Vela-interaction-LICENSE.txt", "Vela-interaction-NOTICE.txt"]:
     shutil.copyfile(root / filename, dest / filename)
 shutil.copyfile(root / "PineRuntime" / "LICENSE", dest / "PineTS-LICENSE.txt")
 parts = ["PineRuntime/offline-runtime.js", "PineRuntime/pinets.js",
-         "PineRuntime/lightweight-session-runtime.js", "projection.js"]
+         "PineRuntime/lightweight-session-runtime.js", "projection.js", "model-delta.js"]
 source = (root / "worker.js").read_text()
 source, count = re.subn(r"^importScripts\([^\n]*\);\s*$", "", source, count=1, flags=re.M)
 assert count == 1, "Unexpected worker import list"

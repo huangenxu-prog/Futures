@@ -1,6 +1,7 @@
 // Experimental browser-only adapter. Official PineTS and formula source are unchanged.
-importScripts('./PineRuntime/offline-runtime.js','./PineRuntime/pinets.js','./PineRuntime/lightweight-session-runtime.js','./projection.js');
-let snapshot=null,chain=Promise.resolve();
+importScripts('./PineRuntime/offline-runtime.js','./PineRuntime/pinets.js','./PineRuntime/lightweight-session-runtime.js','./projection.js','./model-delta.js');
+let snapshot=null,chain=Promise.resolve(),sequence=0;
+const baselines=new Map();
 const keys=['openTime','closeTime','open','high','low','close','volume'];
 function install(message){
   if(message.kind==='full'){
@@ -39,8 +40,18 @@ self.onmessage=({data:m})=>{
           const model=QihuiProject(raw,snapshot.bars);
           // Compact, structured-clone visual output only. Never send the
           // original multi-megabyte frame through the browser main thread.
+          const projected=performance.now();
+          const key=JSON.stringify([snapshot.epoch,snapshot.symbol,snapshot.timeframe,snapshot.symbolInfo,study.id,study.source,study.inputJSON??null]);
+          const prior=baselines.get(key);
+          const base=prior&&m.modelAcks?.[study.id]===prior.token?prior:null;
+          const packet=QihuiModelDelta.pack(base,model,String(++sequence));
+          const encodeMs=performance.now()-projected;
+          // Size estimate measured off the UI thread, only when test requested.
+          const wireChars=m.measureModelWire?JSON.stringify(packet).length:undefined;
           postMessage({kind:'model',id,studyId:study.id,epoch:snapshot.epoch,revision:snapshot.revision,
-            model,computeMs:calculated-t,projectMs:performance.now()-calculated});
+            packet,wireChars,computeMs:calculated-t,projectMs:projected-calculated,encodeMs});
+          baselines.delete(key);baselines.set(key,{token:packet.token,model});
+          while(baselines.size>8)baselines.delete(baselines.keys().next().value);
         }catch(e){
           postMessage({kind:'studyError',id,studyId:study.id,epoch:snapshot.epoch,revision:snapshot.revision,error:String(e)});
         }

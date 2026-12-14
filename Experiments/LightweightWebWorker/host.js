@@ -21,7 +21,7 @@
     const url=URL.createObjectURL(new Blob([QihuiBundledWorkerSource],{type:'application/javascript'}));
     try{worker=new Worker(url);}finally{URL.revokeObjectURL(url);}
   }else worker=new Worker('./worker.js');
-  const handles=new Map(),models=new Map();
+  const handles=new Map(),models=new Map(),modelBaselines=new Map();
   let current=null,ack=null,serial=0,active=null,queued=null,frameRequest=0;
   let completions=[],rendered=0,stale=0;
   let renderedCandles=[],candleSets=0,candleUpdates=0,visualsDirty=false;
@@ -122,6 +122,8 @@
     const msg=tail?{kind:'tail',id:job.id,epoch:m.epoch,base:a.revision,revision:m.revision,bars:m.bars.slice(n-1),studies:job.studies}:
       {kind:'full',id:job.id,market:m,studies:job.studies};
     job.transport=msg.kind;job.marketBytes=JSON.stringify(msg.kind==='tail'?msg.bars:m.bars).length;
+    msg.modelAcks=Object.fromEntries(job.studies.map(s=>[s.id,modelBaselines.get(s.id)?.token??null]));
+    msg.measureModelWire=new URLSearchParams(location.search).get('measureWire')==='1';
     worker.postMessage(msg);
   }
   worker.onmessage=({data:m})=>{
@@ -129,6 +131,20 @@
     if(!job||m.id!==job.id){stale++;return;}
     if(m.kind==='installed'){ack=job.market;return;}
     if(m.kind==='model'||m.kind==='studyError'){
+      if(m.kind==='model'){
+        // Reconstruct even superseded results; acknowledgements refer only
+        // to successfully received packets, never to an optimistic render.
+        try{
+          const decoded=QihuiModelDelta.unpack(modelBaselines.get(m.studyId),m.packet);
+          modelBaselines.delete(m.studyId);modelBaselines.set(m.studyId,decoded);
+          while(modelBaselines.size>8)modelBaselines.delete(modelBaselines.keys().next().value);
+          const {packet,...meta}=m;
+          m={...meta,model:decoded.model,modelTransport:packet.base===null?'full':'delta'};
+        }catch(e){
+          modelBaselines.delete(m.studyId);
+          m={kind:'studyError',id:m.id,studyId:m.studyId,epoch:m.epoch,revision:m.revision,error:String(e)};
+        }
+      }
       job.results.push(m);
       if(current?.id!==job.id||m.epoch!==current.market.epoch||m.revision!==current.market.revision){stale++;return;}
       models.set(m.studyId,{...m,dirty:true});requestRender();

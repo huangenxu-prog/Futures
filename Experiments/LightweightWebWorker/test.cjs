@@ -37,7 +37,7 @@ async function main(){
     const page=await browser.newPage({viewport:{width:393,height:800}});
     const pageErrors=[];
     page.on('pageerror',e=>{pageErrors.push(String(e));console.log('PAGE_ERROR',String(e));});
-    await page.goto('http://127.0.0.1:'+server.address().port);
+    await page.goto('http://127.0.0.1:'+server.address().port+'/?measureWire=1');
     await page.waitForFunction(()=>!!window.qihuiWebProbe);
     const submit=(m,s)=>page.evaluate(({m,s})=>qihuiWebProbe.submit(m,s),{m,s});
     async function compare(m,studies,result){
@@ -97,6 +97,11 @@ async function main(){
     const tail=await page.evaluate(()=>pendingProbe);
     assert.equal(tail.transport,'tail');assert.ok(tail.marketBytes<first.marketBytes/100);
     await compare(next,jobs,tail);
+    for(const item of tail.results){
+      const initial=first.results.find(x=>x.studyId===item.studyId);
+      assert.equal(item.modelTransport,'delta');
+      assert.ok(item.wireChars<initial.wireChars/10,'Exact EMA/ROC transport should avoid full-history model');
+    }
     const state=await page.evaluate(()=>qihuiWebProbe.state());
     assert.equal(state.candleCount,3000);
     assert.equal(state.series.length,2);
@@ -155,8 +160,15 @@ async function main(){
     await page.waitForFunction(()=>{const v=qihuiWebProbe.state().visuals;return v.paintedFills>0&&v.paintedCells>0;});
     console.log('LW_FULL_BRT_CHART_OK',JSON.stringify({browser:kind,computeMs:fullBRT.results[0].computeMs,projectMs:fullBRT.results[0].projectMs,visuals:await page.evaluate(()=>qihuiWebProbe.state().visuals)}));
     await page.screenshot({path:path.join(root,kind+'-full-brt.png')});
+    const tickMarket=changed(brtMarket,'1',.2);
+    const brtTick=await submit(tickMarket,[brt]);
+    await compare(tickMarket,[brt],brtTick);
+    const firstWire=fullBRT.results[0],tickWire=brtTick.results[0];
+    assert.equal(tickWire.modelTransport,'delta');
+    assert.ok(tickWire.wireChars<firstWire.wireChars/10,'BRT tail model should not resend unchanged history');
+    console.log('LW_BRT_EXACT_MODEL_DELTA',JSON.stringify({browser:kind,fullChars:firstWire.wireChars,deltaChars:tickWire.wireChars,encodeMs:tickWire.encodeMs,computeMs:tickWire.computeMs}));
     const beforeRemoval=await page.evaluate(()=>qihuiWebProbe.state());
-    await submit({...brtMarket,revision:'1'},[]);
+    await submit({...tickMarket,revision:'2'},[]);
     const cleared=await page.evaluate(()=>qihuiWebProbe.state());
     assert.equal(cleared.visuals.labels+cleared.visuals.tables+cleared.visuals.fills+cleared.visuals.markers,0,'Removed study must not leave stale primitives');
     assert.equal(cleared.series.length,0);
