@@ -1533,3 +1533,8 @@ afd018ed 的独立 WKWebView 49272594292 通过。7d5703ad 的额外详情任务
 
 用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
 7d5703ad 独立探针 49272986487 首轮 1/2 失败。151595765825 日志为 BRT 3000 根 PineRuntimeError: Script execution deadline exceeded，发生在投影之前。对照 afd018ed 实测约 2961 ms，固定 5000 ms 未改。同提交同样本重试；保留间歇超时风险，未通过调大预算或减少历史规避。IPA 49273459588 待调度，真机未验。
+
+## Lightweight 2026-12-14 · Work 接管 · e5720977e7de547dab36d42ba772abdefe70fafc
+
+用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
+用户追加按需加载授权。e5720977 使用 KlineStartupMerge.initialCount 200，按视口及可解析周期、偏移量预热请求，复用已有 provider，保留窗口滚动前缀；详情测试首屏改为 200，独立 3000 压测不变。客户端基线、引擎、DPR3 双指通过。前版 49272986487 原时限复测通过，仍有超时风险。91742f86 构建已过时，勿作最终交付。下一步验证状态复用、递归及换基准，重新打包；动态依赖不能静态保证。
