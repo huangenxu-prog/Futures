@@ -20,20 +20,21 @@ window.startKLineChartPreview = function({element, symbol, period, loadHistory, 
   const names=['Center Line','Trail Outer','Band Center','Bearish Upper Band','Bullish Lower Band','Entry Price','TP1 Level','TP2 Level','TP3 Level','TP4 Level','TP5 Level'];
   let outputs;
   let visualCounts={lines:0,gradients:0,labels:0,markers:0};
+  let flameVisualCounts={gradients:0,labels:0,markers:0,fillsByName:{},glyphs:{},labelsByText:{}};
   const finite=Number.isFinite;
   const fillNames=['Center Gradient','Trail Gradient','Bearish Outer Gradient','Bullish Outer Gradient'];
   const markerNames=['TP1','TP2','TP3','TP4','TP5'];
-  function draw({ctx,chart,indicator,bounding,xAxis,yAxis}) {
+  function draw({ctx,chart,indicator,bounding,xAxis,yAxis},flame=false) {
     const result=indicator.result;
     const range=chart.getVisibleRange();
     const from=Math.max(0,Math.floor(range.from)-1),to=Math.min(result.length,Math.ceil(range.to)+1);
     const x=i=>xAxis.convertToPixel(i), y=v=>yAxis.convertToPixel(v);
-    const counts={lines:0,gradients:0,labels:0,markers:0};
+    const counts={lines:0,gradients:0,labels:0,markers:0,fillsByName:{},glyphs:{},labelsByText:{}};
     ctx.save();ctx.beginPath();ctx.rect(0,0,bounding.width,bounding.height);ctx.clip();
     // Filled strips use PineTS-provided anchors, colors and gradient extents.
     // Native axes perform all coordinate conversion. No synthesized trend values.
     for(let i=from+1;i<to;i++){
-      for(const name of fillNames){
+      for(const name of flame?['Fire','Ice']:fillNames){
         const a=result[i-1]?.fills?.[name],b=result[i]?.fills?.[name];
         if(!a||!b)continue;
         const x0=x(i-1),x1=x(i),at=y(a.top),ab=y(a.bottom),bt=y(b.top),bb=y(b.bottom);
@@ -44,8 +45,9 @@ window.startKLineChartPreview = function({element, symbol, period, loadHistory, 
         gradient.addColorStop(0,b.topColor);gradient.addColorStop(1,b.bottomColor);
         ctx.fillStyle=gradient;ctx.beginPath();ctx.moveTo(x0,at);ctx.lineTo(x1,bt);ctx.lineTo(x1,bb);ctx.lineTo(x0,ab);ctx.closePath();ctx.fill();
         counts.gradients++;
+        counts.fillsByName[name]=(counts.fillsByName[name]??0)+1;
       }
-      for(let n=0;n<names.length;n++){
+      for(let n=0;n<(flame?0:names.length);n++){
         const a=result[i-1]?.['p'+n],b=result[i]?.['p'+n];
         if(finite(a)&&finite(b))counts.lines++;
       }
@@ -60,14 +62,21 @@ window.startKLineChartPreview = function({element, symbol, period, loadHistory, 
         ctx.fillStyle=label.color;ctx.fillRect(px-w/2,top,w,h);
         ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(px-4,py+direction*5);ctx.lineTo(px+4,py+direction*5);ctx.closePath();ctx.fill();
         ctx.fillStyle=label.textcolor;ctx.fillText(label.text,px,top+h/2);counts.labels++;
+        counts.labelsByText[label.text]=(counts.labelsByText[label.text]??0)+1;
       }
       for(const marker of result[i]?.markers??[]){
         const px=x(i),py=y(marker.value);
         if(![px,py].every(finite))continue;
-        ctx.strokeStyle=marker.color;ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(px-3,py-3);ctx.lineTo(px+3,py+3);ctx.moveTo(px+3,py-3);ctx.lineTo(px-3,py+3);ctx.stroke();counts.markers++;
+        if(flame){
+          ctx.font='10px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+          ctx.fillStyle=marker.color;ctx.fillText(marker.char,px,py);counts.markers++;
+          counts.glyphs[marker.char]=(counts.glyphs[marker.char]??0)+1;
+        }else{
+          ctx.strokeStyle=marker.color;ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(px-3,py-3);ctx.lineTo(px+3,py+3);ctx.moveTo(px+3,py-3);ctx.lineTo(px-3,py+3);ctx.stroke();counts.markers++;
+        }
       }
     }
-    ctx.restore();visualCounts=counts;
+    ctx.restore();if(flame)flameVisualCounts=counts;else visualCounts=counts;
     // KLineChart renders the native line figures and manages their range.
     return false;
   }
@@ -126,11 +135,12 @@ window.startKLineChartPreview = function({element, symbol, period, loadHistory, 
   });
   // User Pine flow flame: native indicator figures for the scalar portion.
   // Hidden fill anchors and data-window values remain in the result, not on
-  // the price axis. Gradients and shapes are separate pending visual coverage.
+  // the price axis. Reuse the existing official draw callback for Pine fills/markers.
   const flameNames=['MACD','DIF','DEA','ZERO','Texture','Glow1','Glow2','F','I','RSI','CCI'];
   let flameOutputs;
   if(flameSource)klinecharts.registerIndicator({
     name:'QIHUI_FLOW_FLAME_PREVIEW',shortName:'MACD 流焰',series:'normal',
+    draw:params=>draw(params,true),
     figures:['ZERO','Texture','Glow1','Glow2','MACD','DIF','DEA'].map(name=>({
       key:name,title:name+' ',type:name==='Texture'?'bar':'line',
       ...(name==='Texture'?{baseValue:0}:{}),
@@ -143,7 +153,7 @@ window.startKLineChartPreview = function({element, symbol, period, loadHistory, 
       const pine=new PineTSLib.PineTS(provider,symbol,String(period.span),bars.length);
       const ctx=await pine.run(new PineTSLib.Indicator(flameSource),undefined,undefined,{sourceMode:'nativePine'});
       flameOutputs=ctx.plots;
-      const rows=data.map(()=>({plotStyles:{}}));
+      const rows=data.map(()=>({plotStyles:{},fills:{},labels:[],markers:[]}));
       const indices=new Map(data.map((b,i)=>[b.timestamp,i]));
       for(const name of flameNames){
         const plot=flameOutputs[name];
@@ -157,6 +167,40 @@ window.startKLineChartPreview = function({element, symbol, period, loadHistory, 
             {color,size:point.options?.linewidth??plot.options?.linewidth??1};
         }
       }
+      const opt=(plot,point,key)=>point.options?.[key]??plot.options?.[key];
+      for(const name of ['Fire','Ice']){
+        const plot=flameOutputs[name];
+        if(!plot?.data?.length)throw Error('Missing flame fill '+name);
+        for(const point of plot.data){
+          const row=rows[indices.get(point.time)];
+          const top=opt(plot,point,'top_value'),bottom=opt(plot,point,'bottom_value');
+          const topColor=opt(plot,point,'top_color'),bottomColor=opt(plot,point,'bottom_color');
+          if(!row||!finite(top)||!finite(bottom)||typeof topColor!=='string'||typeof bottomColor!=='string')continue;
+          row.fills[name]={top,bottom,topColor,bottomColor};
+        }
+      }
+      for(const name of ['顶背离','底背离','红二波','多头排列','空头排列']){
+        const plot=flameOutputs[name];
+        if(!plot)throw Error('Missing flame signal '+name);
+        for(const point of plot.data??[]){
+          const row=rows[indices.get(point.time)];
+          if(!row||!finite(point.value))continue;
+          const location=String(opt(plot,point,'location')??'').toLowerCase().replace(/^location[._]/,'');
+          const color=opt(plot,point,'color');
+          if(location!=='absolute'||typeof color!=='string')throw Error('Unsupported flame marker '+name+' '+location);
+          if(name==='多头排列'||name==='空头排列'){
+            const char=opt(plot,point,'char');
+            if(typeof char!=='string'||!char)throw Error('Missing Pine glyph '+name);
+            row.markers.push({value:point.value,color,char,name});
+          }else{
+            const shape=String(opt(plot,point,'shape')??'').toLowerCase().replace(/^shape[._]/,'');
+            const text=opt(plot,point,'text'),textcolor=opt(plot,point,'textcolor');
+            if(!['labelup','labeldown'].includes(shape)||typeof text!=='string'||typeof textcolor!=='string')
+              throw Error('Unsupported Pine label '+name+' '+shape);
+            row.labels.push({y:point.value,text,style:shape,color,textcolor,name});
+          }
+        }
+      }
       return rows;
     }
   });
@@ -166,5 +210,5 @@ window.startKLineChartPreview = function({element, symbol, period, loadHistory, 
   chart.createIndicator('VOL');
   chart.createIndicator({name:'QIHUI_BRT_PREVIEW',paneId:'candle_pane'},true);
   if(flameSource)chart.createIndicator('QIHUI_FLOW_FLAME_PREVIEW');
-  return {chart,plots:()=>outputs,flamePlots:()=>flameOutputs,visualCounts:()=>visualCounts,dispose:()=>klinecharts.dispose(element)};
+  return {chart,plots:()=>outputs,flamePlots:()=>flameOutputs,visualCounts:()=>visualCounts,flameVisualCounts:()=>flameVisualCounts,dispose:()=>klinecharts.dispose(element)};
 };

@@ -174,6 +174,47 @@ async function main(){
    fs.writeFileSync('artifacts/'+name+'-remaining-visual-output.json',JSON.stringify(schema,null,2));
    await page.waitForFunction(()=>preview.visualCounts().gradients>0,{},{timeout:60000});
    await page.screenshot({path:'artifacts/'+name+'-brt-visual-preview.png'});
+   const flameSchema=await page.evaluate(()=>{
+     const plots=preview.flamePlots();
+     return Object.fromEntries(['Fire','Ice','顶背离','底背离','红二波','多头排列','空头排列'].map(n=>[n,{
+       options:plots?.[n]?.options,sample:plots?.[n]?.data?.find(p=>Number.isFinite(p.value))??plots?.[n]?.data?.[0],
+       count:plots?.[n]?.data?.filter(p=>Number.isFinite(p.value)).length
+     }]));
+   });
+   fs.writeFileSync('artifacts/'+name+'-flow-flame-schema.json',JSON.stringify(flameSchema,null,2));
+   const coverage=await page.evaluate(()=>{
+     const plots=preview.flamePlots(),chart=preview.chart;
+     const ind=chart.getIndicators({name:'QIHUI_FLOW_FLAME_PREVIEW'})[0];
+     const data=chart.getDataList(),rows=ind.result,indices=new Map(data.map((b,i)=>[b.timestamp,i]));
+     const events={};
+     for(const n of ['顶背离','底背离','红二波','多头排列','空头排列']){
+       const expected=(plots[n]?.data??[]).filter(p=>Number.isFinite(p.value));
+       const mapped=rows.flatMap((r,i)=>[...r.labels.filter(x=>x.name===n).map(x=>[i,x.y]),...r.markers.filter(x=>x.name===n).map(x=>[i,x.value])]);
+       if(expected.length!==mapped.length||expected.some((p,i)=>indices.get(p.time)!==mapped[i][0]||p.value!==mapped[i][1]))
+         throw Error('Flame signal mapping mismatch '+n);
+       events[n]={count:mapped.length,index:mapped.at(-1)?.[0]??null};
+     }
+     const fills=Object.fromEntries(['Fire','Ice'].map(n=>[n,rows.reduce((out,r,i)=>r.fills[n]&&r.fills[n].top!==r.fills[n].bottom?i:out,-1)]));
+     return {events,fills};
+   });
+   for(const n of ['Fire','Ice']){
+     assert(coverage.fills[n]>=1,'Missing mapped nonzero '+n+' gradient');
+     await page.evaluate(i=>preview.chart.scrollToDataIndex(i,0),coverage.fills[n]);
+     await page.waitForFunction(n=>preview.flameVisualCounts().fillsByName[n]>0,n,{timeout:60000});
+     await page.screenshot({path:'artifacts/'+name+'-flow-'+n+'.png'});
+   }
+   for(const [n,glyph] of [['多头排列','☼'],['空头排列','☾']]){
+     assert(coverage.events[n].count>0,'Fixture must exercise '+n);
+     await page.evaluate(i=>preview.chart.scrollToDataIndex(i,0),coverage.events[n].index);
+     await page.waitForFunction(glyph=>preview.flameVisualCounts().glyphs[glyph]>0,glyph,{timeout:60000});
+   }
+   for(const n of ['顶背离','底背离','红二波']){
+     if(!coverage.events[n].count)continue;
+     await page.evaluate(i=>preview.chart.scrollToDataIndex(i,0),coverage.events[n].index);
+     await page.waitForFunction(n=>preview.flameVisualCounts().labelsByText[n]>0,n,{timeout:60000});
+   }
+   console.log('KLINECHART_FLOW_FLAME_VISUAL_OK',name,JSON.stringify(coverage));
+   fs.writeFileSync('artifacts/'+name+'-flow-flame-coverage.json',JSON.stringify(coverage,null,2));
    console.log(name,JSON.stringify(first), 'KLINECHART_NATIVE_TAIL_AND_NEW_BAR_OK');
    assert.deepEqual(errors,[]);
   }finally{await browser.close();}

@@ -174,5 +174,20 @@
         "after": "100644 blob 97ee3d7497432d46c3da3059c652d22565fa97f3"
       }
     }
+  },
+  {
+    "owner_request": "继续",
+    "scope": "KLineChart独立实验复用既有官方draw回调中的渐变与标签绘制，增加字符字段映射及实际可见事件检查；不改原公式、上游、生产App或门禁",
+    "basis": "CI 49338503786 双浏览器11序列与历史锚点通过。复用原BRT官方draw视觉路径，原生轴负责坐标，Pine输出提供颜色、值、信号；未触发背离/红二波明确记录为未覆盖。",
+    "changes": {
+      "Experiments/KLineChartPreview/pilot.js": {
+        "before": "100644 blob 3af018852ff1fcf4b37dbde819ceaf43f482d24b",
+        "after": "100644 blob 8bc607b3c7d59cbadec38db1b22d9b611788745a"
+      },
+      "Experiments/KLineChartPreview/browser-test.cjs": {
+        "before": "100644 blob 97ee3d7497432d46c3da3059c652d22565fa97f3",
+        "after": "100644 blob cd816f024a47926cba199c71822da1fe30fd2753"
+      }
+    }
   }
 ]
