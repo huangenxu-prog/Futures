@@ -72,7 +72,7 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
         init(_ parent: LightweightWorkerDetailSurface) { self.parent = parent }
 
         private struct Job: Encodable {
-            let id, source, placement: String
+            let id, title, source, placement: String
             let inputJSON: String?
             let cacheable: Bool
         }
@@ -80,6 +80,9 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
             let dark, hollow: Bool
             let up, down, background: String
             let tick: Double?
+            let downHollow: Bool?
+            let appearanceMode: String?
+            let paneWeights: [Double]?
         }
         // A presentation-only snapshot contains real opening timestamps and
         // OHLCV, never fabricated Pine metadata or close-time boundaries.
@@ -168,7 +171,7 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
                         guard let source = s.nativeType == nil ? s.source : LightweightPreviewStudies.nativeSource(s) else {
                             warnings.append(s.title + ": 暂未适配"); continue
                         }
-                        jobs.append(.init(id: s.id, source: source, placement: s.placement,
+                        jobs.append(.init(id: s.id, title: s.title, source: source, placement: s.nativeType == "volume" ? "attached" : s.placement,
                             inputJSON: s.nativeType == nil ? s.inputJSON : nil, cacheable: s.nativeType != nil))
                     }
                 } catch {
@@ -180,7 +183,8 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
                     if !p.studies.isEmpty { warnings.append("指标暂不可计算：" + error.localizedDescription) }
                 }
                 let envelope = Envelope(market: chartMarket, studies: jobs,
-                    theme: .init(dark: p.dark, hollow: p.hollow, up: p.up, down: p.down, background: p.background, tick: p.tick), warnings: warnings,
+                    theme: .init(dark: p.dark, hollow: p.hollow, up: p.up, down: p.down, background: p.background, tick: p.tick,
+                        downHollow: p.downHollow, appearanceMode: p.appearanceMode, paneWeights: p.paneWeights), warnings: warnings,
                     drawingPersistence: p.drawingPersistence, drawingDocument: drawingRestoreEpoch == epoch ? nil : VelaDrawingStore.load(p.symbol),
                     drawingCommand: p.drawingCommand, drawingSymbol: p.symbol,
                     contractPaging: parent.interactive && parent.contractPaging)

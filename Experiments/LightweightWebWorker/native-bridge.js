@@ -71,7 +71,11 @@
     work.then(result=>{
       if(result.superseded||epoch!==identity||revision!==version)return;
       const errors=[...warnings,...result.results.filter(x=>x.kind!=='model').map(x=>x.error||'指标计算失败')];
-      for(const r of result.results.filter(x=>x.kind==='model'))if(r.model.unsupported.length)errors.push(r.studyId+': '+r.model.unsupported.join(','));
+      for(const r of result.results.filter(x=>x.kind==='model'))if(r.model.unsupported.length){
+        const title=studies.find(s=>s.id===r.studyId)?.title||'指标';
+        console.warn('LW_UNSUPPORTED_VISUAL',r.studyId,r.model.unsupported);
+        errors.push(title+'：部分图形待适配');
+      }
       if(result.done.kind!=='done')errors.push(result.done.error||'Worker 执行失败');
       post('studies',{rows:market.bars.length,count:result.results.filter(x=>x.kind==='model').length,warning:errors.join('；')});
     }).catch(e=>post('error',{message:String(e)}));

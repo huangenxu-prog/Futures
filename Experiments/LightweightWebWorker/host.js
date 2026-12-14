@@ -5,7 +5,9 @@
   const chart=lw.createChart(document.getElementById('chart'),{
     autoSize:true,layout:{background:{type:'solid',color:'#14161a'},textColor:'#b6bac4'},
     localization:{locale:'zh-CN'},
-    timeScale:{timeVisible:true,secondsVisible:false},
+    grid:{vertLines:{visible:false,color:'#25272b'},horzLines:{visible:true,color:'#25272b'}},
+    rightPriceScale:{borderVisible:false,alignLabels:true,minimumWidth:0,tickMarkDensity:3.5,scaleMargins:{top:0.08,bottom:0.08}},
+    timeScale:{timeVisible:true,secondsVisible:false,borderVisible:false,rightOffset:1},
     handleScroll:true,handleScale:true
   });
   const candles=chart.addSeries(lw.CandlestickSeries,{upColor:'#e53935',downColor:'#00a86b',wickUpColor:'#e53935',wickDownColor:'#00a86b'});
@@ -31,12 +33,61 @@
   const compatible=(item,job)=>item&&job&&item.structure===job.structure&&item.epoch===job.market.epoch&&item.jobId<=job.id;
   const accepted=(item,job)=>compatible(item,job)&&item.jobId>=(models.get(item.studyId)?.jobId??0);
   let renderedCandles=[],candleSets=0,candleUpdates=0,visualsDirty=false;
-  let theme=null;
+  let theme=null,latestPriceLine=null,latestPriceKey=null,paneLayoutCount=0;
+  const paneVisuals=new Map();
+  // Same theme tokens as the compact Vela host; official axis retains its
+  // measured dynamic width and tick placement. No fixed gutter or overlay axis.
+  const mixSurface=(hex,toward,amount)=>/^#[0-9a-f]{6}$/i.test(hex)?
+    '#'+[1,3,5].map(i=>Math.round(parseInt(hex.slice(i,i+2),16)*(1-amount)+toward*amount).toString(16).padStart(2,'0')).join(''):hex;
+  const candleTone=b=>b.close===b.open?(theme.dark?'#eeeeee':'#777777'):b.close>b.open?theme.up:theme.down;
+  function updateLatestPrice(b){
+    if(!theme||!b)return;
+    const color=candleTone(b),key=JSON.stringify([b.close,color]);
+    if(key===latestPriceKey)return;
+    const options={price:b.close,color,lineWidth:1,lineStyle:lw.LineStyle.Dashed,axisLabelVisible:true,title:'',axisLabelColor:color};
+    if(latestPriceLine)latestPriceLine.applyOptions(options);
+    else latestPriceLine=candles.createPriceLine(options);
+    latestPriceKey=key;
+  }
+  function syncPaneVisuals(){
+    const wanted=new Map();
+    for(const job of current.studies){
+      if(job.placement!=='pane')continue;
+      const item=models.get(job.id);
+      if(!compatible(item,current)||!item.model)continue;
+      // Each pane visual uses an actual series on that pane's price scale.
+      const anchor=[...handles.values()].find(s=>s.id===job.id&&s.pane===1)?.api;
+      if(anchor)wanted.set(job.id,{anchor,model:item.model});
+    }
+    for(const [id,entry] of paneVisuals){
+      if(wanted.get(id)?.anchor===entry.anchor)continue;
+      if([...handles.values()].some(s=>s.api===entry.anchor))for(const v of Object.values(entry.visuals))entry.anchor.detachPrimitive(v);
+      paneVisuals.delete(id);
+    }
+    for(const [id,{anchor,model}] of wanted){
+      let entry=paneVisuals.get(id);
+      if(!entry){
+        const visuals=Object.fromEntries(['fills','markers','labels','tables'].map(k=>[k,new QihuiVisualPrimitive(k)]));
+        for(const v of Object.values(visuals))anchor.attachPrimitive(v);
+        entry={anchor,visuals};paneVisuals.set(id,entry);
+      }
+      for(const [k,v] of Object.entries(entry.visuals))v.setModels(model[k]||[]);
+    }
+  }
+  function syncPaneLayout(){
+    const panes=chart.panes();
+    if(panes.length===paneLayoutCount)return;
+    paneLayoutCount=panes.length;
+    if(panes.length<2)return;
+    const saved=theme?.paneWeights;
+    const weights=Array.isArray(saved)&&saved.length===panes.length&&saved.every(w=>Number.isFinite(w)&&w>0)?saved:panes.map((_,i)=>i===0?4:1);
+    panes.forEach((p,i)=>p.setStretchFactor(weights[i]));
+  }
   const candle=b=>{
     const row={time:b.openTime/1000,open:b.open,high:b.high,low:b.low,close:b.close};
     if(!theme)return row;
-    const up=b.close>b.open,neutral=b.close===b.open,tone=neutral?(theme.dark?'#eeeeee':'#777777'):up?theme.up:theme.down;
-    return {...row,color:up&&theme.hollow?'transparent':tone,borderColor:tone,wickColor:tone};
+    const up=b.close>b.open,down=b.close<b.open,tone=candleTone(b);
+    return {...row,color:(up&&theme.hollow)||(down&&theme.downHollow)?'transparent':tone,borderColor:tone,wickColor:tone};
   };
   const sameBar=(a,b)=>a&&b&&['openTime','closeTime','open','high','low','close','volume'].every(k=>a[k]===b[k]);
   // Own the exact renderer baseline. Never compare/mutate private fields
@@ -52,7 +103,8 @@
   }
   function clearStudies(){
     for(const s of handles.values())chart.removeSeries(s.api);
-    handles.clear();models.clear();for(const visual of [fills,markers,labels,tables])visual.setModels([]);
+    handles.clear();models.clear();paneVisuals.clear();paneLayoutCount=0;
+    for(const visual of [fills,markers,labels,tables])visual.setModels([]);
   }
   function commit(){
     frameRequest=0;
@@ -70,7 +122,7 @@
         let s=handles.get(key);
         if(s&&(s.style!==line.style||s.pane!==pane||s.base!==line.base)){chart.removeSeries(s.api);handles.delete(key);s=null;}
         if(!s){
-          const options=hist?{base:line.base,color:line.color||'#b0b0b0'}:{
+          const options=hist?{base:line.base,color:line.color||'#b0b0b0',priceLineVisible:false,lastValueVisible:false}:{
             color:line.color||'#b0b0b0',lineWidth:Math.max(1,Math.min(4,Math.round(line.width))),
             lineType:line.style.includes('stepline')?lw.LineType.WithSteps:lw.LineType.Simple,
             lineStyle:line.lineStyle?.includes('dash')?lw.LineStyle.Dashed:line.lineStyle?.includes('dot')?lw.LineStyle.Dotted:lw.LineStyle.Solid,
@@ -117,6 +169,7 @@
       labels.setModels(visibleLabels.sort((a,b)=>a.time-b.time));tables.setModels(visibleTables);
       rendered++;
     }
+    syncPaneVisuals();syncPaneLayout();
     visualsDirty=false;
     }
     const done=completions;completions=[];
@@ -253,6 +306,7 @@
         }
         applyCandles(next);
       }else applyCandles(market.bars.map(candle));
+      updateLatestPrice(market.bars.at(-1));
       if(newIdentity)chart.timeScale().setVisibleLogicalRange({from:Math.max(0,market.bars.length-52),to:market.bars.length+1});
       else if(priorRange)chart.timeScale().setVisibleLogicalRange({from:priorRange.from+prepend,to:priorRange.to+prepend});
       return new Promise((resolve,reject)=>{
@@ -270,16 +324,31 @@
     applyAppearance(next){
       if(QihuiModelDelta.equal(theme,next))return;
       theme=next;
-      chart.applyOptions({layout:{background:{type:'solid',color:theme.background},textColor:theme.dark?'#a8adb8':'#666c78',fontSize:10}});
-      const options={upColor:theme.hollow?'transparent':theme.up,downColor:theme.down,borderUpColor:theme.up,borderDownColor:theme.down,wickUpColor:theme.up,wickDownColor:theme.down};
-      if(Number.isFinite(theme.tick)&&theme.tick>0)options.priceFormat={type:'price',minMove:theme.tick};
+      const toward=theme.dark?255:0,wenhua=theme.appearanceMode==='wenhua',light=theme.appearanceMode==='light';
+      const grid=wenhua?'#431616':light?'#d0d0d0':mixSurface(theme.background,toward,theme.dark?0.035:0.06);
+      const border=mixSurface(theme.background,toward,theme.dark?0.025:0.045);
+      chart.applyOptions({layout:{background:{type:'solid',color:theme.background},textColor:wenhua?'#aaaaaa':light?'#7d7d7d':theme.dark?'#aab4c3':'#526074',fontSize:11,fontFamily:'-apple-system, BlinkMacSystemFont, sans-serif',panes:{separatorColor:border,separatorHoverColor:grid}},
+        grid:{vertLines:{visible:false,color:grid},horzLines:{visible:true,color:grid}},
+        rightPriceScale:{borderVisible:false,alignLabels:true,minimumWidth:0,tickMarkDensity:3.5},
+        timeScale:{borderVisible:false,secondsVisible:false}});
+      document.body.style.background=theme.background;
+      const options={upColor:theme.hollow?'transparent':theme.up,downColor:theme.downHollow?'transparent':theme.down,borderUpColor:theme.up,borderDownColor:theme.down,wickUpColor:theme.up,wickDownColor:theme.down,priceLineVisible:false,lastValueVisible:false};
+      if(Number.isFinite(theme.tick)&&theme.tick>0){
+        const tick=theme.tick;
+        const precision=Array.from({length:9},(_,i)=>i).find(i=>Math.abs(tick*10**i-Math.round(tick*10**i))<1e-7)??8;
+        options.priceFormat={type:'price',minMove:tick,precision};
+      }else options.priceFormat={type:'price',minMove:0.01,precision:2};
       candles.applyOptions(options);
-      if(current){visualsDirty=true;requestRender();}
+      if(current){updateLatestPrice(current.market.bars.at(-1));visualsDirty=true;requestRender();}
     },
     installNativeCallbacks(callbacks){
       chart.timeScale().subscribeVisibleTimeRangeChange(r=>{if(r)callbacks.viewport(r);});
       chart.subscribeCrosshairMove(e=>callbacks.crosshair(typeof e.time==='number'?e.time:null));
     },
+    appearanceProbe:()=>({grid:chart.options().grid,layout:chart.options().layout,right:chart.options().rightPriceScale,
+      priceFormat:candles.options().priceFormat,latest:latestPriceLine?.options(),axisWidth:chart.priceScale('right',0).width(),
+      panes:chart.panes().map(p=>({height:p.getHeight(),weight:p.getStretchFactor()})),
+      subpaneVisuals:[...paneVisuals.values()].map(e=>Object.fromEntries(Object.entries(e.visuals).map(([k,v])=>[k,{models:v.models.length,painted:v.painted}])))}),
     visibleTimeRange:()=>chart.timeScale().getVisibleRange(),
     queueState:()=>({sentJobs,completedJobs,coalescedJobs,peakOutstanding,monotonicAccepted,structure,active:active?.market.revision??null,queued:queued?.market.revision??null,current:current?.market.revision??null,terminalError:terminalError?.message??null}),
     viewport:()=>chart.timeScale().getVisibleLogicalRange(),

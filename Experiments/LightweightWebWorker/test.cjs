@@ -172,6 +172,29 @@ async function main(){
     await page.waitForFunction(()=>{const v=qihuiWebProbe.state().visuals;return v.paintedFills>0&&v.paintedMarkers>0&&v.paintedLabels>0&&v.paintedCells===2;});
     console.log('LW_WEB_ADVANCED_VISUAL_OK',JSON.stringify(await page.evaluate(()=>qihuiWebProbe.state().visuals)));
     await page.screenshot({path:path.join(root,kind+'-advanced-visual.png')});
+    // Theme/axis/pane presentation regression, without changing Pine outputs.
+    const darkTheme={dark:true,hollow:true,downHollow:false,up:'#ff0000',down:'#00ffff',background:'#161616',tick:1,appearanceMode:'dark'};
+    await page.evaluate(t=>qihuiWebProbe.applyAppearance(t),darkTheme);
+    const styled={...visualMarket,epoch:'styled',bars:visualMarket.bars.map((b,i)=>i===119?{...b,close:b.open+0.5}:b)};
+    const subVisual={...visual,id:'subvisual',placement:'pane'};
+    const subResult=await submit(styled,[subVisual]);await compare(styled,[subVisual],subResult);
+    await page.waitForFunction(()=>qihuiWebProbe.appearanceProbe().subpaneVisuals.some(v=>v.fills.painted>0));
+    const appearance=await page.evaluate(()=>qihuiWebProbe.appearanceProbe());
+    assert.equal(appearance.grid.vertLines.visible,false);
+    assert.equal(appearance.grid.horzLines.color,'#1e1e1e');
+    assert.equal(appearance.right.minimumWidth,0);
+    assert.equal(appearance.right.tickMarkDensity,3.5);
+    assert.equal(appearance.priceFormat.precision,0);
+    assert.equal(appearance.latest.color,'#ff0000');
+    assert.equal(appearance.panes.length,2);
+    assert.ok(appearance.panes[0].height>appearance.panes[1].height*2);
+    await page.screenshot({path:path.join(root,kind+'-compact-appearance.png')});
+    await page.evaluate(t=>qihuiWebProbe.applyAppearance(t),{...darkTheme,tick:0.5});
+    const styledDown=changed(styled,'down',-0.5);
+    await submit(styledDown,[subVisual]);
+    const down=await page.evaluate(()=>qihuiWebProbe.appearanceProbe());
+    assert.equal(down.priceFormat.precision,1);assert.equal(down.latest.color,'#00ffff');
+    console.log('LW_COMPACT_APPEARANCE_OK',JSON.stringify({browser:kind,axisWidth:appearance.axisWidth,panes:appearance.panes,subpaneVisuals:appearance.subpaneVisuals}));
     // Full unmodified BRT through the ordinary 5s session Worker, including
     // the official chart and primitives. Independent reference retains exact
     // values; no approximate signals or diagnostic timeout override here.
