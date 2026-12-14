@@ -10,6 +10,7 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
     let interactive: Bool
     let onCrosshair: (Int64?) -> Void
     let onError: (String?) -> Void
+    let onHistory: (Int64, Int) async throws -> [VelaBar]
     let onApplied: (Int64, Double) -> Void
     let onViewport: (Int64, Int64) -> Void
     let onInputProbe: (String) -> Void
@@ -41,6 +42,7 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
     }
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
         coordinator.closed = true
+        coordinator.cancelHistory()
         view.configuration.userContentController.removeScriptMessageHandler(forName: "qihuiLightweight")
         view.stopLoading()
     }
@@ -54,6 +56,13 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
         private var epoch = UUID()
         private var revision: UInt64 = 0
         private var lastCrosshair: Int64?
+        private var historyRows: [MarketBar] = []
+        private var submittedRows: [MarketBar] = []
+        private var historyTask: Task<Void, Never>?
+        private var historyRun: UUID?
+        private var exhausted = false
+        private var historyVersion: UInt64 = 0
+        private var sentHistoryVersion: UInt64 = 0
         init(_ parent: LightweightWorkerDetailSurface) { self.parent = parent }
 
         private struct Job: Encodable {
@@ -88,10 +97,17 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
         func flush() {
             guard !closed, ready, !sending, let web else { return }
             let p = parent.payload
-            guard !p.bars.isEmpty, sent?.matches(p) != true else { return }
+            if !parent.interactive || p.historyLimit == 0 { cancelHistory() }
             if let old = sent, old.sourceKey != p.sourceKey || old.symbol != p.symbol || old.timeframe != p.timeframe {
-                epoch = UUID(); revision = 0
+                cancelHistory(); historyRows = []; submittedRows = []; exhausted = false
+                historyVersion = 0; sentHistoryVersion = 0
+                epoch = UUID(); revision = 0; sent = nil
             }
+            guard !p.bars.isEmpty, sent?.matches(p) != true || historyVersion != sentHistoryVersion else { return }
+            // History is strictly earlier than the live authoritative window.
+            // Live corrections win; retain the existing 8964 candle cap.
+            let first = p.bars[0].time
+            let rows = Array((historyRows.filter { $0.time < first } + p.bars).suffix(8964))
             do {
                 let period: Int
                 switch p.timeframe {
@@ -104,7 +120,7 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
                 // it is never evaluated or passed as a study.
                 let placeholder = FormulaDefinition(name: "Market envelope", source: "", overlay: false, enabled: true, parameters: nil, pine: true)
                 let request = try PineChartSnapshot(symbol: p.symbol, period: period, tick: p.tick,
-                    multiplier: p.multiplier, bars: p.bars).request(for: placeholder)
+                    multiplier: p.multiplier, bars: rows).request(for: placeholder)
                 var jobs: [Job] = [], warnings: [String] = []
                 for s in p.studies {
                     guard let source = s.nativeType == nil ? s.source : LightweightPreviewStudies.nativeSource(s) else {
@@ -118,7 +134,7 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
                     theme: .init(dark: p.dark, hollow: p.hollow, up: p.up, down: p.down, background: p.background, tick: p.tick), warnings: warnings)
                 let json = try JSONEncoder().encode(envelope)
                 guard let object = try JSONSerialization.jsonObject(with: json) as? [String: Any] else { throw PineRuntimeFailure(message: "图表数据编码失败") }
-                sending = true; sent = p
+                sending = true; sent = p; submittedRows = rows; sentHistoryVersion = historyVersion
                 // No full indicator output crosses the Swift/JS boundary.
                 // This short call only acknowledges authoritative input.
                 web.callAsyncJavaScript("return window.qihuiNativeSubmit(envelope)", arguments: ["envelope": object],
@@ -134,6 +150,44 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
                 parent.onError(error.localizedDescription)
             }
         }
+        func cancelHistory() {
+            historyRun = nil
+            historyTask?.cancel(); historyTask = nil
+        }
+        private func loadHistory() {
+            guard !closed, !exhausted, historyTask == nil, parent.interactive, parent.payload.historyLimit > 0,
+                  let first = submittedRows.first?.time, submittedRows.count < 8964 else { return }
+            let token = epoch, run = UUID(), request = parent.onHistory
+            let count = min(2000, 8964 - submittedRows.count)
+            let sourceKey = parent.payload.sourceKey, symbol = parent.payload.symbol, timeframe = parent.payload.timeframe
+            historyRun = run
+            historyTask = Task { @MainActor [weak self] in
+                guard let self else { return }
+                defer { if historyRun == run { historyTask = nil; historyRun = nil } }
+                do {
+                    let page = try await request(first, count)
+                    guard !Task.isCancelled, !closed, epoch == token, historyRun == run,
+                          parent.interactive, parent.payload.historyLimit > 0,
+                          parent.payload.sourceKey == sourceKey, parent.payload.symbol == symbol,
+                          parent.payload.timeframe == timeframe, submittedRows.first?.time == first else { return }
+                    let older = page.filter { $0.time / 1000 < first }.map { b in
+                        MarketBar(time: b.time / 1000, open: b.open, high: b.high, low: b.low,
+                            close: b.close, preSettlement: nil, volume: b.volume,
+                            openInterest: b.openInterest, closeInterest: b.closeInterest)
+                    }
+                    if older.isEmpty { exhausted = true; return }
+                    let inserted = Array(older.suffix(max(0, 8964 - submittedRows.count)))
+                    guard !inserted.isEmpty else { return }
+                    guard let liveFirst = parent.payload.bars.first?.time else { return }
+                    historyRows = (inserted + submittedRows).filter { $0.time < liveFirst }
+                    historyVersion &+= 1
+                    NSLog("LW_ROUTE_WORKER_HISTORY inserted=%d", inserted.count)
+                    flush()
+                } catch is CancellationError {} catch {
+                    if !Task.isCancelled, epoch == token, historyRun == run { parent.onError(error.localizedDescription) }
+                }
+            }
+        }
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             guard !closed, let b = message.body as? [String: Any], let type = b["type"] as? String else { return }
             if type != "error", (b["epoch"] as? String) != epoch.uuidString { return }
@@ -147,6 +201,7 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
                 if let a = b["from"] as? NSNumber, let z = b["to"] as? NSNumber, a.int64Value < z.int64Value {
                     parent.onViewport(a.int64Value, z.int64Value)
                 }
+                if let logical = b["logicalFrom"] as? NSNumber, logical.doubleValue < 300 { loadHistory() }
             case "crosshair":
                 guard parent.interactive else { return }
                 let t = (b["time"] as? NSNumber)?.int64Value

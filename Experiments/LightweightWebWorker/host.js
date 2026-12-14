@@ -216,6 +216,9 @@
       for(const [id] of models)if(!enabled.has(id)){models.delete(id);visualsDirty=true;}
       for(const [key,s] of handles)if(!enabled.has(s.id)){chart.removeSeries(s.api);handles.delete(key);}
       const onlyTail=!newIdentity&&n&&market.bars.length>=n&&before.bars[n-1].openTime===market.bars[n-1].openTime&&before.bars.slice(0,-1).every((b,i)=>sameBar(b,market.bars[i]));
+      // Preserve the current exchange-time anchor when prepending history.
+      const prepend=!newIdentity&&n&&market.bars.length>=n?market.bars.findIndex(b=>b.openTime===before.bars[0].openTime):0;
+      const priorRange=prepend>0?chart.timeScale().getVisibleLogicalRange():null;
       if(onlyTail){
         // Retain the accepted historical paints until new exact output
         // arrives; immediately display authoritative changed OHLC.
@@ -228,6 +231,7 @@
         applyCandles(next);
       }else applyCandles(market.bars.map(candle));
       if(newIdentity)chart.timeScale().setVisibleLogicalRange({from:Math.max(0,market.bars.length-52),to:market.bars.length+1});
+      else if(priorRange)chart.timeScale().setVisibleLogicalRange({from:priorRange.from+prepend,to:priorRange.to+prepend});
       return new Promise((resolve,reject)=>{
         if(queued){queued.resolve({superseded:true});coalescedJobs++;}
         current={id:++serial,structure,market,studies,resolve,reject,results:[]};queued=current;

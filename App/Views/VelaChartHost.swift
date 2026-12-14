@@ -95,6 +95,7 @@ struct VelaChartHost: View {
                         LightweightWorkerDetailSurface(payload:payload,interactive:isInteractive,
                             onCrosshair:{if selectedCandleTime != $0 {selectedCandleTime=$0}},
                             onError:{if error != $0 {error=$0}},
+                            onHistory:{before,count in try await older(before:before,count:count)},
                             onApplied:{_,_ in if appliedKey != feedKey {appliedKey=feedKey}},
                             onViewport:{from,to in testViewport="\(from),\(to)"},
                             onInputProbe:{testInputProbe=$0})

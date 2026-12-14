@@ -7,7 +7,8 @@
     if(rangeRAF)return;
     rangeRAF=requestAnimationFrame(()=>{
       rangeRAF=0;const r=api.visibleTimeRange();
-      if(r&&typeof r.from==='number'&&typeof r.to==='number'&&r.from<r.to)post('viewport',{from:r.from*1000,to:r.to*1000});
+      const logical=api.viewport();
+      if(r&&typeof r.from==='number'&&typeof r.to==='number'&&r.from<r.to)post('viewport',{from:r.from*1000,to:r.to*1000,logicalFrom:logical?.from??null});
     });
   };
   api.installNativeCallbacks({viewport,crosshair(time){

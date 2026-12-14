@@ -222,6 +222,17 @@ async function main(){
     assert.equal(cleared.visuals.labels+cleared.visuals.tables+cleared.visuals.fills+cleared.visuals.markers,0,'Removed study must not leave stale primitives');
     assert.equal(cleared.series.length,0);
     console.log('LW_BRT_REMOVAL_OK',JSON.stringify({browser:kind,before:beforeRemoval.candleSets,after:cleared.candleSets}));
+    // History insertion must preserve the exact displayed time window.
+    const historyBase={...market,epoch:'history',bars:market.bars.slice(100)};
+    await submit(historyBase,[]);
+    await page.evaluate(()=>qihuiWebProbe.setViewport({from:150,to:200}));
+    await page.waitForFunction(()=>qihuiWebProbe.viewport()?.from===150);
+    const timeBefore=await page.evaluate(()=>qihuiWebProbe.visibleTimeRange());
+    await submit({...market,epoch:'history',revision:'1'},[]);
+    await page.waitForFunction(()=>qihuiWebProbe.viewport()?.from===250);
+    const timeAfter=await page.evaluate(()=>qihuiWebProbe.visibleTimeRange());
+    assert.deepEqual(timeAfter,timeBefore,'History insertion preserves visible exchange times');
+    console.log('LW_HISTORY_ANCHOR_OK',JSON.stringify({browser:kind,timeBefore,timeAfter,inserted:100}));
     assert.deepEqual(pageErrors,[],'No uncaught chart or Worker errors');
     console.log('LW_WEB_CLOSED_LOOP_OK',JSON.stringify({browser:kind,fullMarketBytes:first.marketBytes,tailMarketBytes:tail.marketBytes,viewportBefore:before,viewportAfter:after,stats:tail.done.stats}));
     await page.screenshot({path:path.join(root,kind+'-closed-loop.png')});
