@@ -1,5 +1,11 @@
 # 期汇当前唯一开发基准与全局审计
 
+## 146. 2026-12-14 官方5.4图表适配 MACD 字符及背离标签
+
+- 唯一分支 `rebuild/lightweight-preview`，基准 `2e98fc6ad9241f5e4f4ab8403ee1136ce3215b7d`。5.4 双浏览器49239479645两项通过、Pine会话49239479628 parity通过；iOS原生手势49239479597及实际详情/Release49239479673尚运行。5.2历史对照分别软件源403和运行Value is null，不作为5.4交付障碍，不修旧版。继续单Chart共享时间轴，不采用多实例/固定价格轴宽度方案。
+- 根据已有 NativePineVisualProjection 的精确语义，Worker 投影补齐 plotchar top/bottom 及 plotshape absolute 的 labelup/labeldown。保留原始 Pine 信号、坐标、文字、颜色；false/0/null 不生成字符，数值0的绝对标签保留。副图坐标归属现有官方 pane，实时末根信号撤销同步移除。不添加交易信号，不改任何公式、算法、行情、默认Vela或上游库。
+- JS语法和原始投影最小样本检查通过；新增真实PineTS浏览器字符/标签、坐标、绘制计数及实时撤销回归，待CI。用户实际自定义MACD源码未取得，不能宣称其所有火焰/背离细节已精确还原。月线不验收。新IPA未构建，保留3.584.1回滚。
+
 ## 145. 2026-12-14 用户批准官方 Lightweight 5.4 自封装
 
 - 35b5cafe 候选双浏览器四矩阵通过，5.4 主副图原生隐藏至0、恢复权重、Worker任务数不变；Chrome/WebKit 官方独立包 SHA256 均为 c46c8cf0ece6dbb2c827220ac3c4f530b839766b3f87ec604c6e4a4587f48cbd。横向范围恢复误差小于1根，不能宣称严格零偏移。

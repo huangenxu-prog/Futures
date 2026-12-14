@@ -195,6 +195,34 @@ async function main(){
     const down=await page.evaluate(()=>qihuiWebProbe.appearanceProbe());
     assert.equal(down.priceFormat.precision,1);assert.equal(down.latest.color,'#00ffff');
     console.log('LW_COMPACT_APPEARANCE_OK',JSON.stringify({browser:kind,axisWidth:appearance.axisWidth,panes:appearance.panes,subpaneVisuals:appearance.subpaneVisuals}));
+    // Actual Pine plotchar and plotshape outputs on a separate indicator pane.
+    // Fixed bar-index conditions below are fixtures, never trading rules.
+    const macdVisual={id:'macd-visual',cacheable:false,placement:'pane',source:src([
+      'plot(close,title="Anchor")',
+      'plotchar(bar_index == 112,title="多头排列",char="☀",location=location.bottom,color=color.yellow)',
+      'plotchar(bar_index == 113,title="空头排列",char="☾",location=location.top,color=color.aqua)',
+      'plotshape(bar_index == 114 ? close : na,title="顶背离",style=shape.labeldown,location=location.absolute,text="顶背离",color=color.green,textcolor=color.white)',
+      'plotshape(bar_index == 115 ? close : na,title="底背离",style=shape.labelup,location=location.absolute,text="底背离",color=color.red,textcolor=color.white)',
+      'plotchar(bar_index == 119 and close > open,title="Live",char="+",location=location.top,color=color.yellow)'
+    ].join('\n'))};
+    const markerMarket={...styled,epoch:'macd-markers'};
+    const markerResult=await submit(markerMarket,[macdVisual]);await compare(markerMarket,[macdVisual],markerResult);
+    const markerModel=markerResult.results[0].model;
+    assert.deepEqual(markerModel.unsupported,[],'Exact known plotchar/plotshape support');
+    assert.deepEqual(markerModel.markers.map(x=>[x.text,x.location,x.time]),[
+      ['☀','bottom',markerMarket.bars[112].openTime/1000],
+      ['☾','top',markerMarket.bars[113].openTime/1000],
+      ['+','top',markerMarket.bars[119].openTime/1000]]);
+    assert.deepEqual(markerModel.labels.map(x=>[x.text,x.style,x.value]),[
+      ['顶背离','label_down',markerMarket.bars[114].close],
+      ['底背离','label_up',markerMarket.bars[115].close]]);
+    await page.waitForFunction(()=>qihuiWebProbe.appearanceProbe().subpaneVisuals.some(v=>v.markers.painted===3&&v.labels.painted===2));
+    await page.screenshot({path:path.join(root,kind+'-macd-markers.png')});
+    const reversed=changed(markerMarket,'reversed',-0.5);
+    const correctedMarkers=await submit(reversed,[macdVisual]);await compare(reversed,[macdVisual],correctedMarkers);
+    assert.equal(correctedMarkers.results[0].model.markers.length,2,'False forming-bar signal must disappear');
+    await page.waitForFunction(()=>qihuiWebProbe.appearanceProbe().subpaneVisuals.some(v=>v.markers.painted===2&&v.labels.painted===2));
+    console.log('LW_MACD_GLYPH_LABEL_OK',JSON.stringify({browser:kind,markers:markerModel.markers.length,labels:markerModel.labels.length,afterCorrection:correctedMarkers.results[0].model.markers.length}));
     // Full unmodified BRT through the ordinary 5s session Worker, including
     // the official chart and primitives. Independent reference retains exact
     // values; no approximate signals or diagnostic timeout override here.

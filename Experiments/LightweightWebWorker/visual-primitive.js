@@ -78,7 +78,16 @@
         }else{
           const a=this.models,l=Math.max(0,lower(a,range.from)),r=Math.min(a.length,lower(a,range.to)+1);
           for(let i=l;i<r;i++){
-            const m=a[i],px=x(m.time),py=y(m.value);
+            const m=a[i],px=x(m.time);
+            if(this.kind==='markers'&&m.shape==='glyph'){
+              if(!valid(px)||px<0||px>mediaSize.width)continue;
+              const size=fontSize(m.size),pad=4;
+              if(mediaSize.height<size+2*pad)continue;
+              c.font=size+'px sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillStyle=m.color;
+              c.fillText(m.text,px,m.location==='top'?pad+size/2:mediaSize.height-pad-size/2);
+              painted++;continue;
+            }
+            const py=y(m.value);
             if(!valid(px,py)||px<0||px>mediaSize.width||py<0||py>mediaSize.height)continue;
             if(this.kind==='labels'){
               const size=fontSize(m.size);c.font=size+'px sans-serif';c.textAlign='center';c.textBaseline='middle';

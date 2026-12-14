@@ -81,6 +81,18 @@
         }
         // Gaps remain gaps. Never invent a price or interpolate across missing bars.
         fills.push({id:e.id,samples:samples.sort((a,b)=>a.index-b.index)});
+      }else if(style==='char'){
+        // Match the existing native projection: only Pine's own true/nonzero
+        // signals produce glyphs. Top/bottom are pane positions, not prices.
+        for(const x of points){
+          if(!(x.value===true||(finite(x.value)&&x.value!==0)))continue;
+          const time=times.get(x.time),text=opt(x,'char')??options.char;
+          if(time===undefined||typeof text!=='string'||!text)continue;
+          const location=String(opt(x,'location')??options.location??'').toLowerCase();
+          if(!['top','bottom'].includes(location)){unsupported.add('char location:'+e.id);continue;}
+          markers.push({id:e.id,time,shape:'glyph',text,location,
+            color:color(opt(x,'color')??options.color)||'#ffffff',size:opt(x,'size')??options.size??'normal'});
+        }
       }else if(style==='shape'){
         for(const x of points){
           if(!finite(x.value))continue;
@@ -88,11 +100,16 @@
           const shape=String(opt(x,'shape')??options.shape??'').toLowerCase();
           const time=times.get(x.time);
           if(!['absolute','location_absolute','location.absolute'].includes(location)){unsupported.add('shape location:'+e.id);continue;}
-          if(!['shape_xcross','xcross','shape_cross','cross'].includes(shape)){unsupported.add('shape:'+e.id);continue;}
           if(time===undefined)continue;
           const c=color(opt(x,'color')??options.color);
           if(!c){unsupported.add('shape color:'+e.id);continue;}
-          markers.push({id:e.id,time,value:x.value,shape,color:c});
+          if(['shape_xcross','xcross','shape_cross','cross'].includes(shape)){
+            markers.push({id:e.id,time,value:x.value,shape,color:c});
+          }else if(['shape_label_up','shape_label_down','shape_labelup','labelup','shape_labeldown','labeldown'].includes(shape)){
+            labels.push({time,value:x.value,text:String(opt(x,'text')??options.text??''),
+              style:shape.endsWith('up')?'label_up':'label_down',color:c,
+              textColor:color(opt(x,'textcolor')??options.textcolor)||'#ffffff',size:opt(x,'size')??options.size??'normal'});
+          }else unsupported.add('shape:'+e.id);
         }
       }else if(style==='barcolor'||style==='candle'){
         for(const x of points){
