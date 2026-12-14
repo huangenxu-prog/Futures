@@ -353,5 +353,20 @@
         "after": "100644 blob 347bb6232682a122ddf94357d6078450195f7654"
       }
     }
+  },
+  {
+    "owner_request": "那价格标签别改了，补灰色，没必要。",
+    "scope": "撤销Vela平盘价格标签灰色补丁，仅保留彩色十字线选中点及指标信息框",
+    "basis": "用户要求原有价格标签不变，去除ChromeRenderer价格颜色修改并更新构建署名说明，其他行为不变。",
+    "changes": {
+      "scripts/patch-vela-crosshair-readout.py": {
+        "before": "100644 blob 67e7ccb0fde96562816bc0c940cfd1322a49d182",
+        "after": "100644 blob b2ed2bb68b7fd7f07dcbc6ab303dfa01d1c60dd6"
+      },
+      "scripts/prepare-vela.sh": {
+        "before": "100644 blob d1abf63a7e3b2c2eac14b28ede45e1fbeb28283d",
+        "after": "100644 blob cc568f072011c7ae99a73c4f126c4b6c0a13d21c"
+      }
+    }
   }
 ]
