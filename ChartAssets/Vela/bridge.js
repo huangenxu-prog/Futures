@@ -153,6 +153,23 @@ function renderDetailOHLC(event){
   panel.style.left=onLeft?'auto':'8px';
   panel.style.right=onLeft?rightInset+'px':'auto';
   panel.style.top=Math.max(28,visibleLegend?Math.ceil(legendBounds.bottom-bounds.top)+5:28)+'px';
+  const extra=panel.querySelector('[data-indicators]');
+  if(extra){
+    extra.replaceChildren();
+    const seen=new Set();
+    for(const point of event.qihuiPlots??[]){
+      if(!Number.isFinite(point.value))continue;
+      const raw=point.title||point.indicatorTitle;
+      if(!raw)continue;
+      const label=['Center Line','Band Center','趋势基线'].includes(raw)?'趋势基线':raw;
+      const key=point.indicatorTitle+'/'+label+'/'+point.value;
+      if(seen.has(key))continue;seen.add(key);
+      const name=document.createElement('span');name.className='key';name.textContent=label;
+      const value=document.createElement('span');value.className='study-value';value.textContent=inspectorPrice.format(point.value);
+      if(typeof point.color==='string')value.style.color=point.color;
+      extra.append(name,value);
+    }
+  }
   panel.style.background=current.dark?'rgba(39,43,51,.85)':'rgba(255,255,255,.90)';
   panel.style.color=current.dark?'#e0e4ea':'#252b35';
   panel.style.setProperty('--ohlc-muted',current.dark?'#aab3c1':'#596575');
@@ -181,6 +198,7 @@ function settings(p){
   }
   chart.renderer.applyConfig(cosmetics);
   document.body.className=p.compactDetail?'qihui-detail':'';
+  if(p.compactDetail)chart.renderer.set('crosshairOverride',{qihuiSeriesPoints:true});
   if(p.hostAttribution)chart.renderer.set('attribution',false);
   document.body.style.background=p.background;
 }

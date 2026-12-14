@@ -330,5 +330,28 @@
         "after": "100644 blob 1b965cafa071b3c6687540fc5821af5424578dcd"
       }
     }
+  },
+  {
+    "owner_request": "对，用vela，把它的十字线的红绿珠子移植，还有均线值信息框，哈哈哈！vela的价格标签会不会红涨绿跌？",
+    "scope": "Vela唯一重点：原生十字线独立Cursor图层显示实际可见线型指标彩色圆点；现有OHLC框追加同选中K线主图指标值；平盘蜡烛最新价灰色，涨跌沿用现有主题色。Lightweight不继续追赶。",
+    "basis": "精确锁定Vela 0.11.2源提交；复用原生series points、scene.offsetOf、seriesShownOn、scaleFor、priceToY和动态颜色。仅detail opt-in，隐藏/NaN/透明锚点及折叠面板不绘制。非蜡烛价格样式不变，不重复计算或重写手势。上游锚点已核对，尚未完成编译/真机验收。",
+    "changes": {
+      "scripts/patch-vela-crosshair-readout.py": {
+        "before": null,
+        "after": "100644 blob 67e7ccb0fde96562816bc0c940cfd1322a49d182"
+      },
+      "scripts/prepare-vela.sh": {
+        "before": "100644 blob 620681a33585e889ea8b33c9bbd4fa27f60accc2",
+        "after": "100644 blob d1abf63a7e3b2c2eac14b28ede45e1fbeb28283d"
+      },
+      "ChartAssets/Vela/bridge.js": {
+        "before": "100644 blob 15cf53a5403412ee49f78acdf620a590b8eb4ada",
+        "after": "100644 blob 98e8cc45da381e90bba3bce7e7d69730ac42d994"
+      },
+      "ChartAssets/Vela/index.html": {
+        "before": "100644 blob 4a989056fb2040ad9ce2cb164c7d9ae1b113ed11",
+        "after": "100644 blob 347bb6232682a122ddf94357d6078450195f7654"
+      }
+    }
   }
 ]
