@@ -1,5 +1,10 @@
 # 期汇当前唯一开发基准与全局审计
 
+## Lightweight 2026-12-14 · Work 接管 · 0fb3b12be2caf7d9a6d6b50b3b18f09a02155379
+
+用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
+F288a7e2 完整 Chromium 本地及 CI 49272018963 双浏览器通过，3000 根 BRT 冷算 4441 ms、投影 111 ms，突发 20 次最终精确，最长帧间隔 117 ms。iOS 49272018978 因新增 NOTICE 未登记失败，86906488 已登记并强制校验，62 文件基线通过。新增 scripts/lightweight-preview-matrix.cjs，模拟 15 分钟 17 项中 15 项通过更新、分窗、前补 100 根的时间锚点检查。PineTS 0.14 缺 ta.dema/tema，未改公式。30 分钟 3000 根四均线回补通过，极限视图被 Vela 与 Lightweight 的 0.5px 下限截断，下一步处理缩放并重验 iOS、打包；真机待验。
+
 ## Lightweight 2026-12-14 · Work 接管 · f288a7e2c8c48debf087682ca3f3d3c75ff6df47
 
 用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
