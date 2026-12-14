@@ -490,7 +490,6 @@ class Session:
                                 margins = {}
                                 try:
                                     margins = self.margin_preview.request(payload["symbol"],quote)
-                                    self.margin_preview.step(api,sdk_account)
                                 except Exception as exc:
                                     # A read-only margin failure cannot prevent a trade ticket.
                                     audit("margin_preview_ticket_error",error_type=type(exc).__name__)
@@ -576,15 +575,6 @@ class Session:
                         self.feedback_orders = feedback
                     if changed:
                         self.notify_updates()
-                # Existing option preview remains asynchronous; futures
-                # scenario runs after live feedback and snapshot publication.
-                before_margins=dict(self.margin_preview.cache)
-                try:
-                    self.margin_preview.step(api,sdk_account,updated=updated)
-                except Exception as exc:
-                    self.margin_preview.enabled = False
-                    self.margin_preview.finish(api,None)
-                    audit("margin_preview_disabled",error_type=type(exc).__name__)
                 phase = "build_snapshot"
                 # [SDK原生] TqSdk 3.10.6 is_changing accepts a list and
                 # short-circuits on the first changed object. Delegate batch
@@ -600,8 +590,7 @@ class Session:
                     with self.data_lock:
                         self.data = data
                         self.snapshot_monotonic = time.monotonic() if data is not None else None
-                if (snapshot_changed or before_margins != self.margin_preview.cache
-                        or (updated and api.is_changing(list(self.quotes.values())))):
+                if snapshot_changed or (updated and api.is_changing(list(self.quotes.values()))):
                     self.notify_updates()
                 if data is not None:
                     if not self.ready.is_set():
@@ -646,7 +635,6 @@ class Session:
             self.notify_updates()
             if api is not None:
                 try:
-                    self.margin_preview.step(api,sdk_account,stopping=True)
                     api.close()
                 except Exception:
                     pass

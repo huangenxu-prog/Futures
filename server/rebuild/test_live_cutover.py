@@ -502,7 +502,6 @@ def test_futures_margin_preview_uses_public_scenario_and_never_private_packets()
     from server.rebuild.live_cutover.margin_preview import MarginPreview
     events, calls = [], []
     p = MarginPreview(lambda event, **kw: events.append((event, kw)))
-    p.enabled = True  # even when the existing option preview is available
     q = NS(instrument_id="DCE.m2701", ins_class="FUTURE", expired=False,
            pre_settlement=2000., volume_multiple=10)
     quotes = {q.instrument_id: q}
@@ -521,14 +520,12 @@ def test_futures_margin_preview_uses_public_scenario_and_never_private_packets()
             # send a second preview for this same running context.
             assert p.request(symbol, q) == {}
             assert not p.wanted
-            p.step(api, account, updated=True)
             return NS(status="FINISHED", volume_left=0)
         def scenario_get_account(self):
             return NS(margin=2370.)
     p.scenario_factory = Trial
     assert p.request(q.instrument_id, q) == {}
-    p.step(api, account, now=0)  # no synchronous trial inside a coroutine
-    assert not calls and p.pending is None
+    assert not calls
     assert p.run_scenario(api, account, quotes)
     assert calls == [("account", account), (q.instrument_id, "BUY", "OPEN", 1, 2000.), ("close",)]
     assert p.request(q.instrument_id, q) == {"SCENARIO": 2370.}
@@ -541,38 +538,15 @@ def test_futures_margin_preview_uses_public_scenario_and_never_private_packets()
     assert not hasattr(api, "insert_order") and not hasattr(api, "_send_pack")
 
 
-def test_option_margin_preview_retains_read_only_sell_protocol():
+def test_option_margin_preview_never_calls_private_protocol():
     from server.rebuild.live_cutover.margin_preview import MarginPreview
-    packets = []
     p = MarginPreview(lambda *args, **kw: None)
-    p.enabled = True
+    p.scenario_factory = object()
     q = NS(instrument_id="DCE.m2701-C-2000", ins_class="OPTION", expired=False,
            pre_settlement=20., volume_multiple=10)
-    response = {}
-    api = NS(_account=NS(_get_account_key=lambda a:"key", _get_account_id=lambda a:"user"),
-             _data={"trade":{"key":{"pre_insert_orders":{"key_user":response}}}},
-             _send_pack=lambda pack: packets.append(pack.copy()), is_changing=lambda *args:False)
-    account = object()
     assert p.request(q.instrument_id, q) == {}
-    p.step(api, account, now=0)
-    assert packets[0]["aid"] == "pre_insert_order"
-    assert packets[0]["direction"] == "SELL" and packets[0]["volume"] == 1 and packets[0]["limit_price"] == 0
-    response.update(exchange_id="DCE", instrument_id="wrong", direction="SELL", pre_margin=3000)
-    p.step(api, account, updated=True, now=.5)
-    assert p.request(q.instrument_id, q) == {}
-    response.update(instrument_id="m2701-C-2000", pre_margin=2370.9)
-    p.step(api, account, updated=True, now=1)
-    assert packets[-1]["instrument_id"] == ""
-    assert p.request(q.instrument_id, q) == {"SELL":2370.9}
-    assert len(packets) == 2
-    q.pre_settlement=21.
-    assert p.request(q.instrument_id,q)=={}
-    p.step(api,account,now=1000)
-    p.step(api,account,now=1005.1)
-    assert packets[-1]["instrument_id"]==""
-    p.step(api,account,stopping=True,now=1006)
-    assert all(x["aid"]=="pre_insert_order" and x["direction"]=="SELL" for x in packets)
-    assert not hasattr(api,"insert_order")
+    assert not p.wanted and not p.cache
+    assert not p.run_scenario(object(), object(), {q.instrument_id:q})
 
 
 def test_margin_projection_preserves_client_contract():
@@ -625,12 +599,12 @@ def test_margin_deployer_health_under_existing_lock(monkeypatch,tmp_path):
 def test_czce_option_margin_is_broker_reference_only():
     from server.rebuild.live_cutover.margin_preview import MarginPreview
     p=MarginPreview(lambda *a,**k:None)
-    p.enabled=True
+    p.scenario_factory=object()
     q=NS(instrument_id="CZCE.FG701C850",ins_class="OPTION",expired=False,
          pre_settlement=27.,volume_multiple=20.,ask_price1=15.5,bid_price1=14.5,
          last_price=15.,price_tick=.5)
     assert p.request(q.instrument_id,q)=={}
-    assert list(p.wanted)==[(p.context(q,q.instrument_id),"SELL")]
+    assert not p.wanted
     fields=dict(symbol=q.instrument_id,price_mode="opponent",limit_price="",quantity="1",
                 holding_side="",change_basis="settlement")
     data={"account":{"available":1010.},"positions":[],"order_submission_enabled":True}
@@ -868,51 +842,12 @@ def test_bank_probe_missing_and_empty_are_distinct_and_account_scoped():
     assert sdk.bank_transfer_capability(NS(),object())["status"]=="sdk_account_data_unavailable"
 
 
-def test_margin_preview_requires_verified_private_dependencies(monkeypatch):
+def test_margin_preview_no_private_dependencies():
     from server.rebuild.live_cutover import margin_preview
-    monkeypatch.setattr(margin_preview, "version", lambda _: "3.10.6")
-    account=type("TqAccount",(),{})()
-    api=NS(_send_pack=lambda p:None,is_changing=lambda *a:False,_data={},
-           _account=NS(_get_account_key=lambda a:"key",_get_account_id=lambda a:"user"))
-    preview=margin_preview.MarginPreview(lambda *a,**k:None)
-    preview.configure(api,account)
-    assert preview.enabled
-    del api._account._get_account_id
-    preview.configure(api,account)
-    assert not preview.enabled
-
-
-def test_margin_reply_for_invalidated_settlement_is_not_cached():
-    from server.rebuild.live_cutover.margin_preview import MarginPreview
-    packets=[]
-    preview=MarginPreview(lambda *a,**kw:None)
-    preview.enabled=True
-    q=NS(instrument_id="DCE.m2701-C-2000",ins_class="OPTION",expired=False,
-         pre_settlement=2000.,volume_multiple=10)
-    row={}
-    api=NS(_account=NS(_get_account_key=lambda a:"key",_get_account_id=lambda a:"user"),
-           _data={"trade":{"key":{"pre_insert_orders":{"key_user":row}}}},
-           _send_pack=lambda pack:packets.append(pack.copy()),
-           is_changing=lambda *a:False)
-    account=object()
-    preview.request(q.instrument_id,q)
-    previous=preview.context(q,q.instrument_id)
-    preview.step(api,account,now=0.)
-    q.pre_settlement=2100.
-    assert preview.request(q.instrument_id,q)=={}
-    preview.step(api,account,now=.1)
-    # Do not reuse the native request ID before the previous request drains.
-    assert len(packets)==1 and preview.pending[0]==previous
-    row.update(exchange_id="DCE",instrument_id="m2701-C-2000",direction="SELL",pre_margin=2000.)
-    preview.step(api,account,updated=True,now=.2)
-    assert (previous,"SELL") not in preview.cache
-    assert len(packets)==3 and packets[1]["instrument_id"]==""
-    assert preview.pending[0]==preview.context(q,q.instrument_id)
-    assert preview.request(q.instrument_id,q)=={}
-    # An invalid/expired quote also invalidates cached estimates.
-    q.expired=True
-    assert preview.request(q.instrument_id,q)=={}
-    assert not preview.wanted and not preview.cache
+    import inspect
+    source=inspect.getsource(margin_preview)
+    for forbidden in ("_send_pack", "_get_account_key", "_get_account_id", "pre_insert_order"):
+        assert forbidden not in source
 
 
 def test_margin_cache_invalidates_same_price_on_delivery_and_quote_date():
@@ -1036,7 +971,6 @@ def test_scenario_does_not_cache_invalidated_or_failed_trial():
 def test_disabled_option_preview_does_not_block_public_futures_scenario():
     from server.rebuild.live_cutover.margin_preview import MarginPreview
     p = MarginPreview(lambda *a, **kw: None)
-    p.enabled = True
     future = NS(instrument_id="DCE.m2701", ins_class="FUTURE", expired=False,
                 pre_settlement=2000., volume_multiple=10)
     option = NS(instrument_id="DCE.m2701-C-2000", ins_class="OPTION", expired=False,
@@ -1053,11 +987,8 @@ def test_disabled_option_preview_does_not_block_public_futures_scenario():
     p.scenario_factory = Trial
     p.request(option.instrument_id, option)
     p.request(future.instrument_id, future)
-    assert len(p.wanted) == 2
-    # Legacy option capability may be disabled by its existing error path.
-    p.enabled = False
+    assert len(p.wanted) == 1
     api, account = object(), object()
-    p.step(api, account)
     assert p.run_scenario(api, account, {future.instrument_id:future})
     assert calls == [(future.instrument_id,"BUY","OPEN",1,2000.)]
     assert not p.wanted and p.request(option.instrument_id,option) == {}
@@ -1114,7 +1045,6 @@ def test_owner_reprojects_live_sdk_data_after_synchronous_scenario(monkeypatch,t
         def scenario_get_account(self): return NS(margin=2000.)
     def configure(self,api,account):
         self.scenario_factory=Trial
-        self.enabled=False
     monkeypatch.setattr(MarginPreview,"configure",configure)
     monkeypatch.setitem(sys.modules,"tqsdk",NS(TqApi=API,TqAccount=lambda *a:a,TqAuth=lambda *a:a))
     key="x"*48

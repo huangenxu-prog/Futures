@@ -21,5 +21,24 @@
         "after": "100644 blob 29ea8a9da47ed47482b9b5d0cf653d04dc1a7113"
       }
     }
+  },
+  {
+    "owner_request": "删除删除！",
+    "scope": "删除已确认的期权私有协议查询以及相关状态机，保留已授权公开 TqScenario 期货估算",
+    "basis": "期权卖保证金缺少已确认公开接口时显示不可用，禁止自行构造 SDK 私有报文",
+    "changes": {
+      "server/rebuild/live_cutover/margin_preview.py": {
+        "before": "100644 blob bfeded85449efd0a5db4eed0de60a64e0e0e242f",
+        "after": "100644 blob 8df365ef1bd19de18596dd9cb0d0babf756b1c0f"
+      },
+      "server/rebuild/live_cutover/trade_gateway.py": {
+        "before": "100644 blob bbc080ac53539c66b0877a1608da0a873cbd0409",
+        "after": "100644 blob 6eafe7e64dff1fecd28f7594a8a6a2306c6bea65"
+      },
+      "server/rebuild/test_live_cutover.py": {
+        "before": "100644 blob 29ea8a9da47ed47482b9b5d0cf653d04dc1a7113",
+        "after": "100644 blob d2d0893cbab783500b80df849197808ea74e2160"
+      }
+    }
   }
 ]
