@@ -107,5 +107,20 @@
         "after": "100644 blob 8dc3d064b404b5849942c72fcd78ca0cd898465d"
       }
     }
+  },
+  {
+    "owner_request": "请你删除！清理完毕！再认真核查！然后，务必保证，绝对没有你的垃圾代码了！然后构建！然后，告诉我命令，我更新服务端！",
+    "scope": "删除服务端 ValidatedSerialWindow 自研滚动窗口和实时 ID/OHLC 业务筛选；依据 SDK 原生 is_changing 区分形成根/新根；原有传输快照仅编码与适配，保留真实历史身份、归档及既有 wire 兼容，更新实际回归",
+    "basis": "锁定 TqSdk 3.10.6 api.py is_changing 官方语义。只保留 JSON 可表示性及当前合约身份，未发实盘指令、未部署；服务端回归待验证。",
+    "changes": {
+      "server/rebuild/market.py": {
+        "before": "100644 blob 912ce7165f51de310f9cd8301a2a41746f9728d7",
+        "after": "100644 blob 58a2d1b0fd1171f16d35492c1fa52a2e5c304708"
+      },
+      "server/rebuild/test_market.py": {
+        "before": "100644 blob 46d2e12ab50ce54f1223e19770cd9e9fce2cca24",
+        "after": "100644 blob 7c29d3d68541fd9c415595169b3d0b5ed6d33ae5"
+      }
+    }
   }
 ]

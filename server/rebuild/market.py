@@ -183,35 +183,31 @@ def _convert_scalar(serial):
         result.append(bar)
     return tuple(result)
 
-class ValidatedSerialWindow:
-    """Adapt an initialized, single-symbol TqSdk 3.10.6 rolling series.
+def live_wire_bars(serial):
+    """Only encode actual SDK fields; no local ID continuity or OHLC rules.
 
-    The pinned SDK rewrites only the last row while last_id stays fixed.
-    If it advances, the SDK also rewrites the former tail and the new rows.
-    Subscription startup/reset and any ID transition take the full validator.
+    The initialized SDK DataFrame can still have leading padding (datetime=0).
+    NaN/infinite required values cannot be represented by the JSON/Swift wire.
+    Historical archive verification remains separate from realtime encoding.
     """
-    def __init__(self, read):
-        self.read = read
-        self.reset()
-
-    def reset(self):
-        self.last_id = None
-        self.rows = ()
-        self.tail_only = False
-
-    def update(self, serial):
-        self.tail_only = False
-        last_id = serial["id"].iat[-1] if not serial.empty else None
-        if self.rows and last_id is not None and last_id == self.last_id:
-            tail = self.read(serial.iloc[-1:])
-            if len(tail) == 1 and tail[0]["time"] == self.rows[-1]["time"]:
-                if tail[0] != self.rows[-1]:
-                    self.rows = self.rows[:-1] + tail
-                    self.tail_only = True
-                return self.rows
-        self.rows = self.read(serial)
-        self.last_id = last_id if self.rows else None
-        return self.rows
+    rows = []
+    for row in serial.itertuples(index=False):
+        if row.datetime == 0:
+            continue
+        if not all(sdk_finite(v) for v in
+                   (row.datetime, row.open, row.high, row.low, row.close, row.volume)):
+            raise ValueError("unencodable_sdk_candle")
+        if int(row.datetime) != row.datetime or int(row.volume) != row.volume:
+            raise ValueError("unencodable_sdk_integer")
+        bar = dict(time=int(row.datetime)//1_000_000_000, open=float(row.open),
+                   high=float(row.high), low=float(row.low), close=float(row.close),
+                   volume=int(row.volume))
+        for name, source in (("openInterest", "open_oi"), ("closeInterest", "close_oi")):
+            v = getattr(row, source, None)
+            if sdk_finite(v) and int(v) == v:
+                bar[name] = int(v)
+        rows.append(bar)
+    return tuple(rows)
 
 
 def closed_archive_delta(previous, current):
@@ -428,6 +424,16 @@ class Snapshots:
         self.phases.pop(key,None)
         self.notify(key)
 
+    def publish_tail(self, key, bar, convert_seconds, queued_at):
+        # Transport baseline for the existing full HTTP/SSE wire protocol,
+        # not a second market-data window on the SDK thread.
+        rows = self.rows.get(key)
+        if not rows or rows[-1]["time"] != bar["time"]:
+            # A full SDK frame is required after an invalidated baseline.
+            self.invalidate(key)
+            return
+        self.publish(key, rows[:-1] + (bar,), convert_seconds, queued_at, True)
+
     def publish_averages(self, key, values):
         if self.averages.get(key, {}) == values:
             return
@@ -528,46 +534,52 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
 
             async def watch_once(key, recovery):
                 queued_closed = ()
-                window = ValidatedSerialWindow(
-                    (lambda frame: current_live_bars(key[0], frame, convert))
-                    if config.serial_history else convert)
+                initialized = False
                 send(store.mark,key,"await_serial")
                 serial = await api.get_kline_serial(key[0], duration_seconds=key[1], data_length=depths[key])
-                def refresh(ready):
-                    nonlocal queued_closed
+                def refresh(ready, tail=False):
+                    nonlocal queued_closed, initialized
                     if not ready:
-                        window.reset()
+                        initialized = False
                         send(store.invalidate, key)
                         send(store.mark,key,"serial_not_ready")
                         return
-                    previous_rows = window.rows
                     started = time.monotonic()
-                    bars = window.update(serial)
-                    if not bars or bars is not previous_rows:
-                        converted = time.monotonic()
-                        send(store.publish, key, bars, converted - started, converted, window.tail_only)
+                    if tail and initialized:
+                        rows = live_wire_bars(serial.iloc[-1:])
+                        if rows:
+                            converted = time.monotonic()
+                            send(store.publish_tail,key,rows[0],converted-started,converted)
+                            recovery.reset()
+                            return
+                    # Identity fence for reused CZCE codes retains only the
+                    # current delivery; no ID/OHLC validation on the live wire.
+                    bars = (current_live_bars(key[0], serial, live_wire_bars)
+                            if config.serial_history else live_wire_bars(serial))
+                    converted = time.monotonic()
+                    send(store.publish,key,bars,converted-started,converted)
+                    initialized = bool(bars)
                     if bars:
                         recovery.reset()
-                    else:
-                        send(store.mark,key,"validated_window_empty")
-                    if bars is not previous_rows and not window.tail_only and len(bars) > 1:
+                    if len(bars)>1:
                         closed = bars[:-1]
-                        changed = closed_archive_delta(queued_closed, closed)
+                        changed = closed_archive_delta(queued_closed,closed)
                         if changed:
-                            # Publish and enqueue on the same receiving
-                            # loop in order. Never await disk on SDK loop.
-                            send(archive_writer.submit, key, changed)
+                            send(archive_writer.submit,key,changed)
                         queued_closed = closed
                 async with api.register_update_notify(serial) as updates:
                     refresh(api.is_serial_ready(serial))
                     async for _ in updates:
-                        # [SDK原生] TqSdk 3.10.6 is_serial_ready reads the SDK
-                        # serial's init flag. No await occurs before refresh;
-                        # reuse the same answer, without a second readiness read.
-                        # https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/api.py#L2371-L2397
                         ready = api.is_serial_ready(serial)
-                        if not window.rows or not ready or api.is_changing(serial):
+                        if not initialized or not ready:
                             refresh(ready)
+                        elif api.is_changing(serial):
+                            # [SDK原生] TqSdk 3.10.6 is_changing; new candle
+                            # is indicated by the datetime field, not a local ID.
+                            # https://doc.shinnytech.com/tqsdk/latest/usage/mddatas.html
+                            tail = (api.is_changing(serial.iloc[-1]) and
+                                    not api.is_changing(serial.iloc[-1],"datetime"))
+                            refresh(ready,tail)
             async def watch(key):
                 # One supervised task per key; exceptions cannot leave a
                 # permanently tracked but abandoned subscription.
