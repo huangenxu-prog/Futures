@@ -1,0 +1,12 @@
+# Optional Vela interaction experiment
+The official Vela InputController, ViewportState dependency and Animator are bundled
+unmodified from commit 3f2e31d42d96a87a064eacecf33cca4c881669ad. Apache-2.0 LICENSE and NOTICE
+are retained in the experiment build. Lightweight Charts remains the only chart renderer
+and coordinate authority. The adapter uses public JS APIs; no upstream library patches.
+The opt-in query parameter interaction=vela disables Lightweight's built-in scroll and
+scale handling and adds a separate event surface. Default experiment and iOS app unchanged.
+First pass: horizontal drag, anchored pinch, fling, wheel, price-pane crosshair, axis
+and pane callbacks. Some adapter physics (zoom/pan time constants, price scale and pane
+bounds) are provisional, not claimed identical to Vela. Drawings, axis menus, subpane
+crosshair, actual iOS multitouch and full interaction parity are explicitly not implemented
+or accepted. Browser synthetic pinch is not hardware evidence.

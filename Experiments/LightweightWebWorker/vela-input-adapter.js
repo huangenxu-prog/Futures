@@ -1,0 +1,105 @@
+// Adapter only. The gesture state machine and animation clock come from the
+// pinned Apache-2.0 Vela source. Lightweight remains the sole coordinate/plot owner.
+(()=>{
+  globalThis.QihuiVelaInput=function(chart,candles,container){
+    const {InputController,Animator,easeToward}=QihuiVelaInteraction;
+    const scale=chart.timeScale();
+    const surface=document.createElement('div');
+    surface.id='vela-input-surface';
+    Object.assign(surface.style,{position:'absolute',inset:'0',zIndex:'10',background:'transparent'});
+    container.appendChild(surface);
+    // Opt-in experiment: no competing Lightweight input recognizers.
+    chart.applyOptions({handleScroll:false,handleScale:false});
+    let velocity=0,zoom=null,anchor=null,requests=0,applied=0,crosshair=false;
+    let pending=null,raf=0,disposed=false;
+    const width=()=>scale.width();
+    const count=()=>candles.data().length;
+    function viewport(){
+      if(pending)return pending;
+      const r=scale.getVisibleLogicalRange(),w=width();
+      if(!r||w<=0||r.to<=r.from)return {barSpacing:6,rightOffset:0};
+      // Logical range spans bar centers. Derive the right-edge coordinate
+      // from the public coordinate transform, not a second candle cache.
+      const pitch=w/(r.to-r.from+1);
+      const right=r.to+0.5;
+      return {barSpacing:pitch,rightOffset:right-(count()-1)};
+    }
+    function rangeFor(v){
+      const w=width(),pitch=Math.max(0.5,Math.min(v.barSpacing,1000,w/5));
+      const right=count()-1+v.rightOffset;
+      return {from:right-w/pitch+0.5,to:right-0.5};
+    }
+    function write(v){
+      if(disposed||!count()||width()<=0)return;
+      const r=rangeFor(v);
+      if(!Number.isFinite(r.from)||!Number.isFinite(r.to)||r.to<=r.from)return;
+      pending=v;requests++;
+      if(!raf)raf=requestAnimationFrame(()=>{
+        raf=0;const next=pending;pending=null;
+        if(next&&!disposed){scale.setVisibleLogicalRange(rangeFor(next));applied++;}
+      });
+    }
+    const animator=new Animator(dt=>{
+      const v=viewport();let next={...v};
+      if(zoom&&anchor){
+        const spacing=easeToward(v.barSpacing,zoom,dt,100);
+        next={barSpacing:spacing,rightOffset:anchor.logical-(count()-1)+(width()-anchor.x)/spacing};
+        if(Math.abs(spacing-zoom)<0.01)zoom=null;
+      }else if(Math.abs(velocity*v.barSpacing)>0.02){
+        next.rightOffset+=velocity*dt;velocity*=Math.exp(-dt/160);
+      }else{velocity=0;return false;}
+      write(next);return !!zoom||Math.abs(velocity*next.barSpacing)>0.02;
+    });
+    function stopMotion(){velocity=0;zoom=null;anchor=null;animator.stop();}
+    const coords={
+      get width(){return width();},get height(){return container.clientHeight-scale.height();},
+      get barCount(){return count();},
+      get rightEdgeLogical(){return count()-1+viewport().rightOffset;},
+      getViewport:viewport,pxPerBar:()=>viewport().barSpacing,
+      xToLogical(x){const v=viewport();return count()-1+v.rightOffset-(width()-x)/v.barSpacing;}
+    };
+    let priceDrag=null,paneDrag=null,savedHeights=null;
+    function panes(){return chart.panes();}
+    function paneAt(y){let top=0;const ps=panes();for(let i=0;i<ps.length;i++){const h=ps[i].getHeight();if(y<=top+h||i===ps.length-1)return {i,top,h,p:ps[i]};top+=h;}return null;}
+    function separator(y){let top=0;const ps=panes();for(let i=0;i<ps.length-1;i++){top+=ps[i].getHeight();if(Math.abs(y-top)<=5)return i;}return -1;}
+    function beginPrice(y,unlock){
+      const p=paneAt(y);if(!p)return false;
+      const s=chart.priceScale('right',p.i);
+      if(!unlock&&s.options().autoScale!==false)return false;
+      const r=s.getVisibleRange();if(!r||!Number.isFinite(r.from)||!Number.isFinite(r.to)||r.from>=r.to)return false;
+      priceDrag={s,r,h:Math.max(1,p.h)};s.setAutoScale(false);return true;
+    }
+    function cursor(x,y){
+      if(x==null||y==null||x<0||x>width()){chart.clearCrosshairPosition();crosshair=false;return;}
+      // In this first experiment the price-pane crosshair is supported.
+      const p=paneAt(y);
+      if(!p||p.i!==0){chart.clearCrosshairPosition();crosshair=false;return;}
+      const t=scale.coordinateToTime(x),v=candles.coordinateToPrice(y-p.top);
+      if(t==null||v==null){chart.clearCrosshairPosition();crosshair=false;return;}
+      chart.setCrosshairPosition(v,t,candles);crosshair=true;
+    }
+    const input=new InputController({
+      getCoords:()=>coords,apply(v){stopMotion();write(v);},
+      zoomTo(target,logical,x){stopMotion();zoom=Math.min(target,width()/5);anchor={logical,x};animator.start();},
+      fling(v){stopMotion();velocity=v;animator.start();},
+      onPointerMove:cursor,onClick:cursor,
+      beginPriceScale(x,y){beginPrice(y,true);},
+      priceScaleBy(dy){if(!priceDrag)return;const {s,r}=priceDrag,m=(r.from+r.to)/2,d=(r.to-r.from)/2*Math.exp(dy*0.004);s.setVisibleRange({from:m-d,to:m+d});},
+      beginPricePan(y,unlock){return beginPrice(y,unlock===true);},
+      pricePanBy(dy){if(!priceDrag)return;const {s,r,h}=priceDrag,d=dy*(r.to-r.from)/h;s.setVisibleRange({from:r.from+d,to:r.to+d});},
+      resetPriceScale(x,y){const p=paneAt(y);if(p)chart.priceScale('right',p.i).setAutoScale(true);},
+      paneSeparatorAt:y=>separator(y)>=0,
+      beginPaneResize(y){const i=separator(y),ps=panes();paneDrag=i<0?null:{a:ps[i],b:ps[i+1],h:ps[i].getHeight(),sum:ps[i].getHeight()+ps[i+1].getHeight()};},
+      paneResizeBy(dy){if(!paneDrag)return;const {a,b,h,sum}=paneDrag,n=Math.max(30,Math.min(sum-30,h+dy));a.setHeight(n);b.setHeight(sum-n);},
+      endPaneResize(){paneDrag=null;},
+      resetPaneSize(y){const i=separator(y),ps=panes();if(i>=0){const h=(ps[i].getHeight()+ps[i+1].getHeight())/2;ps[i].setHeight(h);ps[i+1].setHeight(h);}},
+      dataDblClick(x,y){const ps=panes(),p=paneAt(y);if(!p||ps.length<2)return;if(savedHeights?.length===ps.length){ps.forEach((q,i)=>q.setHeight(savedHeights[i]));savedHeights=null;}else{savedHeights=ps.map(q=>q.getHeight());const sum=savedHeights.reduce((a,b)=>a+b,0);ps.forEach((q,i)=>q.setHeight(i===p.i?sum-(ps.length-1)*30:30));}},
+      resetView(){stopMotion();pending=null;scale.fitContent();}
+    });
+    // Drawings, axis menus and non-price-pane crosshair require further ports.
+    input.drawings=false;
+    input.attach(surface);
+    return {state:()=>({requests,applied,crosshair,viewport:viewport(),animation:animator.active}),
+      destroy(){disposed=true;input.detach();stopMotion();if(raf)cancelAnimationFrame(raf);surface.remove();}};
+  };
+})();

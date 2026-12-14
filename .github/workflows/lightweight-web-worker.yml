@@ -27,7 +27,15 @@ jobs:
           test "$(git hash-object "$RUNNER_TEMP/lw-web/lightweight-charts.js")" = 83eb624abd19a1dd38584714f4bbd280d80abd67
           cd "$RUNNER_TEMP/lw-web"
           npm init -y
-          npm install --save-exact playwright@1.56.1
+          npm install --save-exact playwright@1.56.1 esbuild@0.25.12
+          git init -q "$RUNNER_TEMP/vela-input-src"
+          git -C "$RUNNER_TEMP/vela-input-src" fetch --depth=1 https://github.com/LuxAlgo/Vela.git 3f2e31d42d96a87a064eacecf33cca4c881669ad
+          git -C "$RUNNER_TEMP/vela-input-src" checkout --detach -q FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/vela-input-src" rev-parse HEAD)" = 3f2e31d42d96a87a064eacecf33cca4c881669ad
+          printf '%s\n' 'export {InputController} from "./src/renderers/native/core/InputController";' 'export {Animator,easeToward} from "./src/renderers/native/core/Animator";' > "$RUNNER_TEMP/vela-input-src/qihui-entry.ts"
+          npx esbuild "$RUNNER_TEMP/vela-input-src/qihui-entry.ts" --bundle --format=iife --global-name=QihuiVelaInteraction --outfile=vela-interaction.js
+          cp "$RUNNER_TEMP/vela-input-src/LICENSE" Vela-interaction-LICENSE.txt
+          cp "$RUNNER_TEMP/vela-input-src/NOTICE" Vela-interaction-NOTICE.txt
           npx playwright install --with-deps ${{ matrix.browser }}
       - name: Real browser Worker, chart viewport and formula parity
         run: node "$RUNNER_TEMP/lw-web/test.cjs" "$RUNNER_TEMP/lw-web" ${{ matrix.browser }}

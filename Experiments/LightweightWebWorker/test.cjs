@@ -105,6 +105,29 @@ async function main(){
     assert.deepEqual(pageErrors,[],'No uncaught chart or Worker errors');
     console.log('LW_WEB_CLOSED_LOOP_OK',JSON.stringify({browser:kind,fullMarketBytes:first.marketBytes,tailMarketBytes:tail.marketBytes,viewportBefore:before,viewportAfter:after,stats:tail.done.stats}));
     await page.screenshot({path:path.join(root,kind+'-closed-loop.png')});
+    // Independent opt-in port of the unmodified Vela controller. Mouse input
+    // is browser-generated; touch pointers below are explicit synthetic tests.
+    await page.goto('http://127.0.0.1:'+server.address().port+'/?interaction=vela');
+    await page.waitForFunction(()=>!!window.qihuiWebProbe);
+    await submit(market,jobs);
+    const initialView=await page.evaluate(()=>qihuiWebProbe.viewport());
+    await page.mouse.move(100,160);await page.mouse.down();await page.mouse.move(225,160,{steps:12});await page.mouse.up();
+    await page.waitForFunction(from=>qihuiWebProbe.viewport()?.from<from-1,initialView.from);
+    const panned=await page.evaluate(()=>qihuiWebProbe.viewport());
+    await page.evaluate(()=>{
+      const el=document.getElementById('vela-input-surface');
+      const send=(type,id,x,primary)=>el.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerType:'touch',pointerId:id,isPrimary:primary,clientX:x,clientY:160,button:0,buttons:type==='pointerup'?0:1}));
+      send('pointerdown',101,110,true);send('pointerdown',102,210,false);
+      send('pointermove',101,70,true);send('pointermove',102,250,false);
+      send('pointerup',102,250,false);send('pointerup',101,70,true);
+    });
+    await page.waitForFunction(span=>{const r=qihuiWebProbe.viewport();return r&&r.to-r.from<span-2;},panned.to-panned.from);
+    const zoomed=await page.evaluate(()=>qihuiWebProbe.viewport());
+    const input=await page.evaluate(()=>qihuiWebProbe.interaction());
+    assert.ok(input.applied>0);
+    assert.deepEqual(pageErrors,[],'No uncaught errors in optional Vela interaction');
+    console.log('LW_VELA_INPUT_OK',JSON.stringify({browser:kind,initialView,panned,zoomed,input,syntheticPinch:true}));
+    await page.screenshot({path:path.join(root,kind+'-vela-input.png')});
   }finally{await browser.close();server.close();}
 }
 main().catch(e=>{console.error(e);server.close();process.exitCode=1});
