@@ -1,5 +1,10 @@
 # 期汇当前唯一开发基准与全局审计
 
+## Lightweight 2026-12-14 · Work 接管 · f288a7e2c8c48debf087682ca3f3d3c75ff6df47
+
+用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
+cf896c1a 渐变及 NOTICE 双浏览器 49271484506 通过。已集成 Vela DrawingSceneRenderer、Vela-pinets 1b37857 转换及强制主图路由。首次 Chromium 发现无 time 的对象走入时间查找、跨会话对象编号不同，均已修复，组合对象新建/更新/删除及 MACD 复验通过。完整回归 49272018963、iOS 49272018978/49272018959 在途。待测指标矩阵及历史性能。已知缺口为无系列锚点的纯副图、非交易时间坐标及对象层间交错，架构基线两项未消除。未打包，待回归后申请预览和真机测试。
+
 ## Lightweight 2026-12-14 · Work 接管 · cf896c1aa22040228a9010e1ded78f840567ea33
 
 用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
