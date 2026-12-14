@@ -1,0 +1,6 @@
+source=ebe19a3c6646fa32ca85a89b7696ab22ade3a933
+status=device-preview-not-final-acceptance
+default-engine=Vela
+second-engine=Lightweight
+owner-request=右轴与Vela一样；隐藏副图标签、图角标识、底部时间轴；保留十字线点，增加选中K线信息框与趋势基线/均线真实值
+server-deployment=unchanged
