@@ -1,0 +1,31 @@
+name: Lightweight BRT stage and visual cost profile
+on:
+  push:
+    branches: [rebuild/lightweight-preview]
+    paths: ['Experiments/PineTS/brt-stage-profile.swift','.github/workflows/lightweight-brt-stage-profile.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  profile:
+    runs-on: macos-26
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        bars: [3000, 8964]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify pinned official runtime
+        run: bash scripts/prepare-pinets.sh "$RUNNER_TEMP/PineRuntime"
+      - name: Compare exact default script and existing visual input controls
+        run: |
+          swiftc -parse-as-library -swift-version 5 -O Experiments/PineTS/brt-stage-profile.swift -framework JavaScriptCore -o "$RUNNER_TEMP/profile"
+          status=0
+          for mode in default visual-off; do
+            /usr/bin/time -l "$RUNNER_TEMP/profile" "$RUNNER_TEMP/PineRuntime" Experiments/PineTS/fixtures/uptrick-brt.pine ${{ matrix.bars }} "$mode" || status=1
+          done
+          exit "$status"
