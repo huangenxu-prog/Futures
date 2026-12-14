@@ -1,7 +1,7 @@
 // Adapter only. The gesture state machine and animation clock come from the
 // pinned Apache-2.0 Vela source. Lightweight remains the sole coordinate/plot owner.
 (()=>{
-  globalThis.QihuiVelaInput=function(chart,candles,container){
+  globalThis.QihuiVelaInput=function(chart,candles,container,barCount){
     const {InputController,Animator,easeToward}=QihuiVelaInteraction;
     const scale=chart.timeScale();
     const surface=document.createElement('div');
@@ -13,21 +13,27 @@
     let velocity=0,zoom=null,anchor=null,requests=0,applied=0,crosshair=false;
     let pending=null,raf=0,disposed=false;
     const width=()=>scale.width();
-    const count=()=>candles.data().length;
+    const count=barCount; // authoritative length, O(1); never materialize all chart rows during gestures
     function viewport(){
       if(pending)return pending;
       const r=scale.getVisibleLogicalRange(),w=width();
       if(!r||w<=0||r.to<=r.from)return {barSpacing:6,rightOffset:0};
-      // Logical range spans bar centers. Derive the right-edge coordinate
-      // from the public coordinate transform, not a second candle cache.
-      const pitch=w/(r.to-r.from+1);
-      const right=r.to+0.5;
+      // Use actual public logical-to-pixel geometry, including the library's
+      // pixel origin. Keep a fractional anchor instead of rounding to a bar.
+      const i=Math.floor((r.from+r.to)/2),x0=scale.logicalToCoordinate(i),x1=scale.logicalToCoordinate(i+1);
+      const measured=x1-x0;
+      const pitch=Number.isFinite(measured)&&measured>0?measured:w/(r.to-r.from+1);
+      const right=Number.isFinite(x0)?i+(w-x0)/pitch:r.to+0.5;
       return {barSpacing:pitch,rightOffset:right-(count()-1)};
     }
     function rangeFor(v){
-      const w=width(),pitch=Math.max(0.5,Math.min(v.barSpacing,1000,w/5));
+      const w=width(),pitch=Math.max(0.5,Math.min(v.barSpacing,1000,w/2));
       const right=count()-1+v.rightOffset;
-      return {from:right-w/pitch+0.5,to:right-0.5};
+      // The actual public conversion is remeasured after each committed frame.
+      // Lightweight's rightmost logical center is half a bar plus 1px from
+      // the physical edge. Correct that origin at the destination pitch.
+      const to=right-0.5-1/pitch;
+      return {from:to-w/pitch+1,to};
     }
     function write(v){
       if(disposed||!count()||width()<=0)return;
@@ -42,11 +48,11 @@
     const animator=new Animator(dt=>{
       const v=viewport();let next={...v};
       if(zoom&&anchor){
-        const spacing=easeToward(v.barSpacing,zoom,dt,100);
+        const spacing=Math.abs(v.barSpacing-zoom)>zoom*1e-3?easeToward(v.barSpacing,zoom,dt,70):zoom;
         next={barSpacing:spacing,rightOffset:anchor.logical-(count()-1)+(width()-anchor.x)/spacing};
-        if(Math.abs(spacing-zoom)<0.01)zoom=null;
+        if(spacing===zoom)zoom=null;
       }else if(Math.abs(velocity*v.barSpacing)>0.02){
-        next.rightOffset+=velocity*dt;velocity*=Math.exp(-dt/160);
+        next.rightOffset+=velocity*dt;velocity*=Math.exp(-dt/110);
       }else{velocity=0;return false;}
       write(next);return !!zoom||Math.abs(velocity*next.barSpacing)>0.02;
     });
@@ -80,7 +86,7 @@
     }
     const input=new InputController({
       getCoords:()=>coords,apply(v){stopMotion();write(v);},
-      zoomTo(target,logical,x){stopMotion();zoom=Math.min(target,width()/5);anchor={logical,x};animator.start();},
+      zoomTo(target,logical,x){stopMotion();zoom=Math.max(0.5,Math.min(target,width()/2));anchor={logical,x};animator.start();},
       fling(v){stopMotion();velocity=v;animator.start();},
       onPointerMove:cursor,onClick:cursor,
       beginPriceScale(x,y){beginPrice(y,true);},
@@ -99,7 +105,10 @@
     // Drawings, axis menus and non-price-pane crosshair require further ports.
     input.drawings=false;
     input.attach(surface);
-    return {state:()=>({requests,applied,crosshair,viewport:viewport(),animation:animator.active}),
+    return {state:()=>({requests,applied,crosshair,viewport:viewport(),animation:animator.active,pending:!!pending,
+      width:width(),height:coords.height,panes:panes().map(p=>p.getHeight()),price:chart.priceScale('right',0).getVisibleRange()}),
+      coordinate:i=>scale.logicalToCoordinate(i),
+      reset(){stopMotion();pending=null;if(raf){cancelAnimationFrame(raf);raf=0;}chart.clearCrosshairPosition();crosshair=false;},
       destroy(){disposed=true;input.detach();stopMotion();if(raf)cancelAnimationFrame(raf);surface.remove();}};
   };
 })();

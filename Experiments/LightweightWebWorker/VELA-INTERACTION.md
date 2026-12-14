@@ -6,7 +6,8 @@ and coordinate authority. The adapter uses public JS APIs; no upstream library p
 The opt-in query parameter interaction=vela disables Lightweight's built-in scroll and
 scale handling and adds a separate event surface. Default experiment and iOS app unchanged.
 First pass: horizontal drag, anchored pinch, fling, wheel, price-pane crosshair, axis
-and pane callbacks. Some adapter physics (zoom/pan time constants, price scale and pane
-bounds) are provisional, not claimed identical to Vela. Drawings, axis menus, subpane
+and pane callbacks. Zoom and inertia now use the verified upstream 70ms/110ms constants; price scale and pane
+bounds are still provisional, not claimed identical to Vela. Public coordinate geometry is measured
+and midpoint anchor/pointer tracking/long-press are gated explicitly. Drawings, axis menus, subpane
 crosshair, actual iOS multitouch and full interaction parity are explicitly not implemented
 or accepted. Browser synthetic pinch is not hardware evidence.

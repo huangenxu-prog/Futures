@@ -11,7 +11,8 @@
   const candles=chart.addSeries(lw.CandlestickSeries,{upColor:'#e53935',downColor:'#00a86b',wickUpColor:'#e53935',wickDownColor:'#00a86b'});
   const fills=new QihuiVisualPrimitive('fills'),markers=new QihuiVisualPrimitive('markers');
   candles.attachPrimitive(fills);candles.attachPrimitive(markers);
-  const interaction=new URLSearchParams(location.search).get('interaction')==='vela'?QihuiVelaInput(chart,candles,document.getElementById('chart')):null;
+  let candleCount=0;
+  const interaction=new URLSearchParams(location.search).get('interaction')==='vela'?QihuiVelaInput(chart,candles,document.getElementById('chart'),()=>candleCount):null;
   const worker=new Worker('./worker.js'),handles=new Map(),models=new Map();
   let current=null,ack=null,serial=0,active=null,queued=null,frameRequest=0;
   let completions=[],rendered=0,stale=0;
@@ -125,7 +126,8 @@
       market=structuredClone(market);studies=structuredClone(studies);
       const before=current?.market;
       const newIdentity=!before||before.epoch!==market.epoch||before.symbol!==market.symbol||before.timeframe!==market.timeframe;
-      if(newIdentity)clearStudies();
+      if(newIdentity){interaction?.reset();clearStudies();}
+      candleCount=market.bars.length;
       const enabled=new Set(studies.map(s=>s.id));
       for(const [id] of models)if(!enabled.has(id))models.delete(id);
       for(const [key,s] of handles)if(!enabled.has(s.id)){chart.removeSeries(s.api);handles.delete(key);}
@@ -142,6 +144,7 @@
     viewport:()=>chart.timeScale().getVisibleLogicalRange(),
     setViewport:r=>chart.timeScale().setVisibleLogicalRange(r),
     interaction:()=>interaction?.state(),
+    interactionCoordinate:i=>interaction?.coordinate(i),
     state:()=>({visuals:{fills:fills.models.length,markers:markers.models.length,paintedFills:fills.painted,paintedMarkers:markers.painted},candleCount:candles.data().length,series:[...handles.values()].map(s=>({id:s.id,points:s.api.data()})),
       models:[...models.values()].map(x=>({id:x.studyId,revision:x.revision,unsupported:x.model?.unsupported,error:x.error})),rendered,stale}),
     destroy:()=>{interaction?.destroy();worker.terminate();chart.remove();}

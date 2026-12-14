@@ -112,17 +112,37 @@ async function main(){
     await submit(market,jobs);
     const initialView=await page.evaluate(()=>qihuiWebProbe.viewport());
     await page.mouse.move(100,160);await page.mouse.down();await page.mouse.move(225,160,{steps:12});await page.mouse.up();
-    await page.waitForFunction(from=>qihuiWebProbe.viewport()?.from<from-1,initialView.from);
+    await page.waitForFunction(()=>!qihuiWebProbe.interaction()?.pending);
+    const panDelta=await page.evaluate(from=>from-qihuiWebProbe.viewport().from,initialView.from);
+    const pxPitch=await page.evaluate(()=>qihuiWebProbe.interaction().viewport.barSpacing);
+    assert.ok(Math.abs(panDelta*pxPitch-125)<4,'A completed 125px drag must track the pointer, not merely move one bar');
     const panned=await page.evaluate(()=>qihuiWebProbe.viewport());
-    await page.evaluate(()=>{
+    const fixedBar=Math.round((panned.from+panned.to)/2);
+    const anchorBefore=await page.evaluate(i=>qihuiWebProbe.interactionCoordinate(i),fixedBar);
+    await page.evaluate(center=>{
       const el=document.getElementById('vela-input-surface');
       const send=(type,id,x,primary)=>el.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerType:'touch',pointerId:id,isPrimary:primary,clientX:x,clientY:160,button:0,buttons:type==='pointerup'?0:1}));
-      send('pointerdown',101,110,true);send('pointerdown',102,210,false);
-      send('pointermove',101,70,true);send('pointermove',102,250,false);
-      send('pointerup',102,250,false);send('pointerup',101,70,true);
-    });
+      send('pointerdown',101,center-50,true);send('pointerdown',102,center+50,false);
+      send('pointermove',101,center-90,true);send('pointermove',102,center+90,false);
+      send('pointerup',102,center+90,false);send('pointerup',101,center-90,true);
+    },anchorBefore);
     await page.waitForFunction(span=>{const r=qihuiWebProbe.viewport();return r&&r.to-r.from<span-2;},panned.to-panned.from);
+    await page.waitForFunction(()=>!qihuiWebProbe.interaction()?.pending);
     const zoomed=await page.evaluate(()=>qihuiWebProbe.viewport());
+    const anchorAfter=await page.evaluate(i=>qihuiWebProbe.interactionCoordinate(i),fixedBar);
+    assert.ok(Math.abs(anchorAfter-anchorBefore)<3,'Pinch must preserve midpoint anchor within 3 CSS pixels');
+    // Long-press is routed through the original Vela state machine.
+    await page.evaluate(()=>{
+      const el=document.getElementById('vela-input-surface');
+      el.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',pointerId:103,isPrimary:true,clientX:160,clientY:100,button:0,buttons:1}));
+    });
+    await page.waitForFunction(()=>qihuiWebProbe.interaction().crosshair);
+    await page.evaluate(()=>{
+      const el=document.getElementById('vela-input-surface');
+      el.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerType:'touch',pointerId:103,isPrimary:true,clientX:160,clientY:100,button:0,buttons:0}));
+    });
+    await page.waitForFunction(()=>!qihuiWebProbe.interaction().crosshair);
+    console.log('LW_VELA_ANCHOR_AND_HOLD',JSON.stringify({browser:kind,panDelta,pxPitch,anchorBefore,anchorAfter,drift:Math.abs(anchorAfter-anchorBefore)}));
     const input=await page.evaluate(()=>qihuiWebProbe.interaction());
     assert.ok(input.applied>0);
     assert.deepEqual(pageErrors,[],'No uncaught errors in optional Vela interaction');
