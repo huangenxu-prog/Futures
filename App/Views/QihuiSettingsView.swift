@@ -101,6 +101,7 @@ struct QihuiSettingsView: View {
                         Picker("图表引擎", selection: Binding(get: { chartEngine == "candlekit" ? "tradingchart" : chartEngine }, set: { chartEngine = $0 })) {
                             Text("Vela").tag("vela")
                             Text("TradingChart").tag("tradingchart")
+                            Text("Lightweight Charts").tag("lightweight")
                         }.pickerStyle(.segmented)
                     }.listRowBackground(backgroundStyle.formRow)
                     UnifiedAppearanceFields()

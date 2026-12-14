@@ -29,7 +29,7 @@ def check(root, app=None):
         assert assets.is_dir()
         for name in ("Vela/index.html","Vela/bridge.js","Vela/vela.global.min.js","Vela/vela-pinets.global.min.js"):
             assert (assets / name).is_file() and (assets / name).stat().st_size, f"Missing Vela resource: {name}"
-        assert {p.name for p in assets.iterdir()} <= {"Vela", "PineRuntime"}, "Unexpected chart assets"
+        assert {p.name for p in assets.iterdir()} <= {"Vela", "PineRuntime", "Lightweight"}, "Unexpected chart assets"
         for path in app.rglob("*"):
             assert not re.search(r"CandleKit|KLineChart|klinecharts", path.name, re.I), f"Retired packaged asset: {path}"
 

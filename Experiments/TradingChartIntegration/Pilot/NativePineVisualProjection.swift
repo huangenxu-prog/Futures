@@ -2,28 +2,28 @@ import Foundation
 
 /// Visual-only projection of an already-computed Pine frame onto candle indices.
 /// Retains the upstream payload; never infers a trend from price or recomputes signals.
-struct NativePineVisualProjection: Sendable {
-    struct Point: Equatable, Sendable {
+struct NativePineVisualProjection: Encodable, Sendable {
+    struct Point: Encodable, Equatable, Sendable {
         let index: Int
         let value: Double
         let color: String?
     }
-    struct Segment: Equatable, Sendable {
+    struct Segment: Encodable, Equatable, Sendable {
         let first: Point
         let last: Point
     }
-    struct GradientSample: Equatable, Sendable {
+    struct GradientSample: Encodable, Equatable, Sendable {
         let index: Int
         let top: Double
         let bottom: Double
         let topColor: String
         let bottomColor: String
     }
-    struct GradientStrip: Equatable, Sendable {
+    struct GradientStrip: Encodable, Equatable, Sendable {
         let first: GradientSample
         let last: GradientSample
     }
-    struct Series: Sendable {
+    struct Series: Encodable, Sendable {
         let id: String
         let title: String
         let segments: [Segment]
@@ -31,12 +31,12 @@ struct NativePineVisualProjection: Sendable {
         let dash: [Double]
         let stepped: Bool
     }
-    struct GradientSeries: Sendable {
+    struct GradientSeries: Encodable, Sendable {
         let id: String
         let title: String
         let strips: [GradientStrip]
     }
-    struct AbsoluteMarker: Equatable, Sendable {
+    struct AbsoluteMarker: Encodable, Equatable, Sendable {
         let id: String
         let index: Int
         let value: Double
@@ -44,12 +44,12 @@ struct NativePineVisualProjection: Sendable {
         let color: String?
     }
 
-    struct PaintedCandle: Equatable, Sendable {
+    struct PaintedCandle: Encodable, Equatable, Sendable {
         let index: Int
         let open, high, low, close: Double
         let bodyColor, wickColor, borderColor: String?
     }
-    struct Label: Equatable, Sendable {
+    struct Label: Encodable, Equatable, Sendable {
         let index: Int
         let value: Double
         let text: String
@@ -58,20 +58,20 @@ struct NativePineVisualProjection: Sendable {
         let textColor: String?
         let size: String?
     }
-    struct Histogram: Sendable {
+    struct Histogram: Encodable, Sendable {
         let title: String
         let points: [Point]
         let baseline: Double
         let width: Double
     }
 
-    struct PositionedGlyph: Sendable {
+    struct PositionedGlyph: Encodable, Sendable {
         let index: Int
         let text: String
         let color: String?
         let location: String
     }
-    struct Level: Sendable {
+    struct Level: Encodable, Sendable {
         let value: Double
         let color: String?
     }
@@ -89,6 +89,10 @@ struct NativePineVisualProjection: Sendable {
     /// Diagnostics only. Unmapped visible data must be handled before app activation.
     let unsupported: [String]
     let unmatchedTimestamps: [Int64]
+
+    private enum CodingKeys: String, CodingKey {
+        case tables, glyphs, levels, circles, paintedCandles, labels, histograms, lines, gradients, markers, unsupported, unmatchedTimestamps
+    }
 
     init(frame: PinePlotFrame, timestampsMS: [Int64], candleValues: [[Double]] = []) {
         self.frame = frame

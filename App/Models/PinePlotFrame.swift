@@ -2,7 +2,7 @@ import Foundation
 
 /// Lossless JSON boundary for PineTS drawing output, independent of either native renderer.
 /// Preserve options and object payloads even when an adapter has not implemented their style.
-enum PinePlotValue: Decodable, Equatable, Sendable {
+enum PinePlotValue: Codable, Equatable, Sendable {
     case null, bool(Bool), number(Double), string(String)
     case array([PinePlotValue]), object([String:PinePlotValue])
 
@@ -14,6 +14,17 @@ enum PinePlotValue: Decodable, Equatable, Sendable {
         else if let v = try? c.decode(String.self) { self = .string(v) }
         else if let v = try? c.decode([PinePlotValue].self) { self = .array(v) }
         else { self = .object(try c.decode([String:PinePlotValue].self)) }
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .null: try c.encodeNil()
+        case .bool(let v): try c.encode(v)
+        case .number(let v): try c.encode(v)
+        case .string(let v): try c.encode(v)
+        case .array(let v): try c.encode(v)
+        case .object(let v): try c.encode(v)
+        }
     }
     var text: String? { if case .string(let v) = self { return v }; return nil }
     var number: Double? { if case .number(let v) = self { return v }; return nil }
