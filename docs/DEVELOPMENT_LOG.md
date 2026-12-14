@@ -1518,3 +1518,8 @@ Vela 间距倍率适配与 Lightweight 公开 minBarSpacing 选项已推送。Ch
 
 用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
 中间版 18a95a347c4ef3d502fc889fdb95be6e2d508604 的实际详情 49272788276 两项通过，LW_UI_REPEATED_PINCH_NO_RETURN_OK，画线恢复及 Release 构建通过。后续 7d5703ad 满幅修复仍需 iOS 回归，91742f86 的 IPA 49273459588 仍排队。浏览器和已知差异见专项报告，未真机验收。
+
+## Lightweight 2026-12-14 · Work 接管 · a44afc7b45eaccd574a3f08ad779de71840bda5e
+
+用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
+设备请求 91742f86 的任务 151597421632 排队后 cancelled，steps 和 logs_url 均为空，不能归因为源码。远端没有新增构建请求，已在同一 run 49273459588 重试。待核对实际 run_attempt、同版模拟器和 IPA，已通过项目及已知缺口见上次记录与专项报告。
