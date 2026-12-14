@@ -1498,3 +1498,8 @@ Vela 间距倍率适配与 Lightweight 公开 minBarSpacing 选项已推送。Ch
 
 用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
 18a95a34 复用 Vela 标签绘制 plotchar，支持绝对价格和 K 线上下定位。无锚点副图告警，本地 Chromium 全流程通过。独立 pointer 回归发现仅扩大逻辑跨度仍会留下大块空白，实际起点 1703265200，漏历史极值。已修满幅端点，scripts/lightweight-pinch-check.cjs 复测 8 次缩小覆盖 3000 根、40 到 160，双指无切约消息，单指纵滑 1 条，左缘无切约。非 UIKit 真机。待最终 CI、内存抽样和预览。DEMA/TEMA、ADX/VPVR/Pivot 与无锚点副图仍受限。
+
+## Lightweight 2026-12-14 · Work 接管 · 5a32614bcf6dda1872e4367a78f7a2221d99de12
+
+用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
+已提交 docs/ops/20261214-lightweight-vela-validation.md 和内存复现实验。执行代码 7d5703ad，49272986622 双浏览器通过。最终矩阵再次确认 15 项可计算且更新、前补、极值和分窗通过，DEMA/TEMA 明确失败，未改公式。浏览器七指标首次 P95 62 ms，移除后主堆 7.94/8.03 MB，未证明无泄漏。待 iOS 模拟器、预览 IPA、校验与真机。

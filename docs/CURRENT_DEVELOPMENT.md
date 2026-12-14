@@ -1,5 +1,10 @@
 # 期汇当前唯一开发基准与全局审计
 
+## Lightweight 2026-12-14 · Work 接管 · 5a32614bcf6dda1872e4367a78f7a2221d99de12
+
+用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
+已提交 docs/ops/20261214-lightweight-vela-validation.md 和内存复现实验。执行代码 7d5703ad，49272986622 双浏览器通过。最终矩阵再次确认 15 项可计算且更新、前补、极值和分窗通过，DEMA/TEMA 明确失败，未改公式。浏览器七指标首次 P95 62 ms，移除后主堆 7.94/8.03 MB，未证明无泄漏。待 iOS 模拟器、预览 IPA、校验与真机。
+
 ## Lightweight 2026-12-14 · Work 接管 · 7d5703ad0ce4142c32370056a850f45a69640db8
 
 用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
