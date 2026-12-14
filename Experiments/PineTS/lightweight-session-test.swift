@@ -38,6 +38,20 @@ import Foundation
                 throw PineRuntimeFailure(message:"Cache result mismatch")
             }
         }
+        let request=PineRuntimeRequest(source:studies[0].source,symbol:"SHFE:rb",timeframe:"1",bars:bars,symbolInfo:info)
+        let market=LightweightPineWorker.Market(request,epoch:epoch,revision:3)
+        let bad=LightweightPineWorker.Study(id:"bad",source:"invalid",inputJSON:nil,cacheable:false)
+        var received:[String]=[]
+        for try await output in worker.stream(market,studies:[studies[0],bad,studies[1]]) {
+            received.append(output.id)
+            guard (output.id=="bad") == (output.error != nil) else {
+                throw PineRuntimeFailure(message:"Study error isolation failed: "+output.id)
+            }
+        }
+        guard received==["ema","bad","roc"] else {
+            throw PineRuntimeFailure(message:"Study stream ordering failed")
+        }
+        print("LIGHTWEIGHT_JSC_STREAM_ISOLATION_OK")
         print("LIGHTWEIGHT_JSC_MULTI_SESSION_OK")
     }
 }

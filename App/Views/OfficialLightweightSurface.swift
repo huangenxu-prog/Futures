@@ -150,11 +150,12 @@ struct OfficialLightweightSurface: UIViewRepresentable {
                 clearStudies();candles?.setData(data:[CandlestickData]())
             }
             if !next.interactive || next.payload.historyLimit==0 {cancelHistory()}
-            if old.studies != next.payload.studies {
+            if old.studies != next.payload.studies || old.tick != next.payload.tick || old.multiplier != next.payload.multiplier {
                 initialStudies=true;structureVersion &+= 1
                 // Preserve unchanged indicator execution caches in the worker;
                 // remove obsolete visual results on the next scheduled apply.
-                let unchanged=Set(next.payload.studies.filter{old.studies.contains($0)}.map(\.id))
+                let unchanged:Set<String> = old.tick == next.payload.tick && old.multiplier == next.payload.multiplier
+                    ? Set(next.payload.studies.filter{old.studies.contains($0)}.map(\.id)) : []
                 studyResults=studyResults.filter{unchanged.contains($0.key)}
                 studyVersions=studyVersions.filter{unchanged.contains($0.key)}
                 pendingStudyResults.removeAll()
@@ -292,11 +293,14 @@ struct OfficialLightweightSurface: UIViewRepresentable {
             parent.payload.studies.compactMap{studyResults[$0.id]}
         }
         private func enqueueStudy(_ result:LightweightPreviewStudies.Result,token:UUID,version:UInt64,structure:UInt64,payload:VelaPayload) {
-            guard !closed,epoch==token,parent.interactive,!dragging,structure==structureVersion,
+            guard !closed,epoch==token,structure==structureVersion,
                   payload.studies==parent.payload.studies,payload.tick==parent.payload.tick,
                   payload.multiplier==parent.payload.multiplier,version<=dataVersion,
                   version >= (studyVersions[result.id] ?? 0),
                   version >= (pendingStudyResults[result.id]?.version ?? 0) else{return}
+            // If an interaction suppresses a result, mark it for the next
+            // active pass even when no new market event arrives.
+            guard parent.interactive,!dragging else {pendingFormula=true;return}
             pendingStudyResults[result.id] = .init(result:result,version:version,structure:structure)
             guard studyFlushTask==nil else{return}
             studyFlushTask=Task { @MainActor [weak self] in
