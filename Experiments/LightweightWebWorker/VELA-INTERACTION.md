@@ -11,3 +11,5 @@ bounds are still provisional, not claimed identical to Vela. Public coordinate g
 and midpoint anchor/pointer tracking/long-press are gated explicitly. Drawings, axis menus, subpane
 crosshair, actual iOS multitouch and full interaction parity are explicitly not implemented
 or accepted. Browser synthetic pinch is not hardware evidence.
+
+The next gate exercises the subpane crosshair with its own series scale, price-axis drag/reset, divider drag, and pane maximize/restore. Pane changes preserve total stretch weight through public APIs. These remain browser-only experiments until verified on iOS.

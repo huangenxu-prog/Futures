@@ -157,6 +157,33 @@ async function main(){
     assert.deepEqual(pageErrors,[],'No uncaught errors in optional Vela interaction');
     console.log('LW_VELA_INPUT_OK',JSON.stringify({browser:kind,initialView,panned,zoomed,input,syntheticPinch:true}));
     await page.screenshot({path:path.join(root,kind+'-vela-input.png')});
+    // Exercise the remaining public pane/scale adapter callbacks with real
+    // browser pointer actions. Check actual geometry, not callback counts.
+    const geometry=await page.evaluate(()=>qihuiWebProbe.interaction());
+    await page.mouse.move(160,geometry.panes[0]+Math.floor(geometry.panes[1]/2));
+    await page.waitForFunction(()=>qihuiWebProbe.interaction().crosshairPane===1);
+    const priceSpan=geometry.price.to-geometry.price.from;
+    const axisX=geometry.width+12;
+    await page.mouse.move(axisX,130);await page.mouse.down();await page.mouse.move(axisX,205,{steps:8});await page.mouse.up();
+    await page.waitForFunction(span=>{const p=qihuiWebProbe.interaction().price;return p&&p.to-p.from>span*1.15;},priceSpan);
+    const priceAfter=await page.evaluate(()=>qihuiWebProbe.interaction().price);
+    // Double-click the price axis to restore autoscale before pane changes.
+    await page.mouse.dblclick(axisX,130);
+    await page.waitForFunction(span=>{const p=qihuiWebProbe.interaction().price;return p&&p.to-p.from<span*1.1;},priceSpan);
+    const paneBefore=await page.evaluate(()=>qihuiWebProbe.interaction().panes);
+    const sep=paneBefore[0];
+    await page.mouse.move(160,sep);await page.mouse.down();await page.mouse.move(160,sep+50,{steps:8});await page.mouse.up();
+    await page.waitForFunction(h=>qihuiWebProbe.interaction().panes[0]>h+35,paneBefore[0]);
+    const paneAfter=await page.evaluate(()=>qihuiWebProbe.interaction().panes);
+    assert.ok(Math.abs(paneAfter[0]-paneBefore[0]-50)<5,'Pane divider should follow 50px drag');
+    assert.ok(Math.abs(paneAfter[0]+paneAfter[1]-paneBefore[0]-paneBefore[1])<3,'Combined pane height preserved');
+    await page.mouse.dblclick(150,120);
+    await page.waitForFunction(()=>qihuiWebProbe.interaction().panes[1]<65);
+    await page.mouse.dblclick(150,120);
+    await page.waitForFunction(h=>Math.abs(qihuiWebProbe.interaction().panes[0]-h)<5,paneAfter[0]);
+    const restored=await page.evaluate(()=>qihuiWebProbe.interaction().panes);
+    console.log('LW_VELA_PANE_SCALE_OK',JSON.stringify({browser:kind,priceSpan,priceAfter,paneBefore,paneAfter,restored,subpaneCrosshair:true}));
+    assert.deepEqual(pageErrors,[],'No errors during Vela pane/axis interactions');
   }finally{await browser.close();server.close();}
 }
 main().catch(e=>{console.error(e);server.close();process.exitCode=1});

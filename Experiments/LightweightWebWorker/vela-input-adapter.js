@@ -11,7 +11,7 @@
     // Opt-in experiment: no competing Lightweight input recognizers.
     chart.applyOptions({handleScroll:false,handleScale:false});
     let velocity=0,zoom=null,anchor=null,requests=0,applied=0,crosshair=false;
-    let pending=null,raf=0,settleRAF=0,disposed=false;
+    let pending=null,raf=0,settleRAF=0,disposed=false,crosshairPane=null;
     const width=()=>scale.width();
     const count=barCount; // authoritative length, O(1); never materialize all chart rows during gestures
     function cancelPending(){pending=null;if(raf)cancelAnimationFrame(raf);if(settleRAF)cancelAnimationFrame(settleRAF);raf=settleRAF=0;}
@@ -79,7 +79,7 @@
     let priceDrag=null,paneDrag=null,savedHeights=null;
     function panes(){return chart.panes();}
     function paneAt(y){let top=0;const ps=panes();for(let i=0;i<ps.length;i++){const h=ps[i].getHeight();if(y<=top+h||i===ps.length-1)return {i,top,h,p:ps[i]};top+=h;}return null;}
-    function separator(y){let top=0;const ps=panes();for(let i=0;i<ps.length-1;i++){top+=ps[i].getHeight();if(Math.abs(y-top)<=5)return i;}return -1;}
+    function separator(y){let top=0;const ps=panes();for(let i=0;i<ps.length-1;i++){top+=ps[i].getHeight();if(Math.abs(y-top)<=4)return i;}return -1;}
     function beginPrice(y,unlock){
       const p=paneAt(y);if(!p)return false;
       const s=chart.priceScale('right',p.i);
@@ -88,13 +88,15 @@
       priceDrag={s,r,h:Math.max(1,p.h)};s.setAutoScale(false);return true;
     }
     function cursor(x,y){
-      if(x==null||y==null||x<0||x>width()){chart.clearCrosshairPosition();crosshair=false;return;}
-      // In this first experiment the price-pane crosshair is supported.
+      if(x==null||y==null||x<0||x>width()){chart.clearCrosshairPosition();crosshair=false;crosshairPane=null;return;}
       const p=paneAt(y);
-      if(!p||p.i!==0){chart.clearCrosshairPosition();crosshair=false;return;}
-      const t=scale.coordinateToTime(x),v=candles.coordinateToPrice(y-p.top);
-      if(t==null||v==null){chart.clearCrosshairPosition();crosshair=false;return;}
-      chart.setCrosshairPosition(v,t,candles);crosshair=true;
+      if(!p||y<0||y>coords.height){chart.clearCrosshairPosition();crosshair=false;crosshairPane=null;return;}
+      // Use the selected pane's own official series/price geometry. No
+      // translating indicator values using the main pane's price axis.
+      const s=p.i===0?candles:p.p.getSeries().find(s=>s.options().visible!==false);
+      const t=scale.coordinateToTime(x),v=s?.coordinateToPrice(y-p.top);
+      if(t==null||v==null||!Number.isFinite(v)){chart.clearCrosshairPosition();crosshair=false;crosshairPane=null;return;}
+      chart.setCrosshairPosition(v,t,s);crosshair=true;crosshairPane=p.i;
     }
     const input=new InputController({
       getCoords:()=>coords,apply(v){stopMotion();write(v);},
@@ -107,20 +109,20 @@
       pricePanBy(dy){if(!priceDrag)return;const {s,r,h}=priceDrag,d=dy*(r.to-r.from)/h;s.setVisibleRange({from:r.from+d,to:r.to+d});},
       resetPriceScale(x,y){const p=paneAt(y);if(p)chart.priceScale('right',p.i).setAutoScale(true);},
       paneSeparatorAt:y=>separator(y)>=0,
-      beginPaneResize(y){const i=separator(y),ps=panes();paneDrag=i<0?null:{a:ps[i],b:ps[i+1],h:ps[i].getHeight(),sum:ps[i].getHeight()+ps[i+1].getHeight()};},
-      paneResizeBy(dy){if(!paneDrag)return;const {a,b,h,sum}=paneDrag,n=Math.max(30,Math.min(sum-30,h+dy));a.setHeight(n);b.setHeight(sum-n);},
+      beginPaneResize(y){const i=separator(y),ps=panes();paneDrag=i<0?null:{a:ps[i],b:ps[i+1],h:ps[i].getHeight(),sum:ps[i].getHeight()+ps[i+1].getHeight(),weight:ps[i].getStretchFactor()+ps[i+1].getStretchFactor()};},
+      paneResizeBy(dy){if(!paneDrag)return;const {a,b,h,sum,weight}=paneDrag,n=Math.max(30,Math.min(sum-30,h+dy));if(sum<=60)return;const first=weight*n/sum;a.setStretchFactor(first);b.setStretchFactor(weight-first);},
       endPaneResize(){paneDrag=null;},
-      resetPaneSize(y){const i=separator(y),ps=panes();if(i>=0){const h=(ps[i].getHeight()+ps[i+1].getHeight())/2;ps[i].setHeight(h);ps[i+1].setHeight(h);}},
-      dataDblClick(x,y){const ps=panes(),p=paneAt(y);if(!p||ps.length<2)return;if(savedHeights?.length===ps.length){ps.forEach((q,i)=>q.setHeight(savedHeights[i]));savedHeights=null;}else{savedHeights=ps.map(q=>q.getHeight());const sum=savedHeights.reduce((a,b)=>a+b,0);ps.forEach((q,i)=>q.setHeight(i===p.i?sum-(ps.length-1)*30:30));}},
+      resetPaneSize(y){const i=separator(y),ps=panes();if(i>=0){const h=(ps[i].getStretchFactor()+ps[i+1].getStretchFactor())/2;ps[i].setStretchFactor(h);ps[i+1].setStretchFactor(h);}},
+      dataDblClick(x,y){const ps=panes(),p=paneAt(y);if(!p||ps.length<2)return;if(savedHeights?.length===ps.length){ps.forEach((q,i)=>q.setStretchFactor(savedHeights[i]));savedHeights=null;}else{savedHeights=ps.map(q=>q.getStretchFactor());const weight=savedHeights.reduce((a,b)=>a+b,0),height=ps.reduce((sum,q)=>sum+q.getHeight(),0);if(height<=ps.length*30){savedHeights=null;return;}const small=weight*30/height;ps.forEach((q,i)=>q.setStretchFactor(i===p.i?weight-(ps.length-1)*small:small));}},
       resetView(){stopMotion();cancelPending();scale.fitContent();}
     });
-    // Drawings, axis menus and non-price-pane crosshair require further ports.
+    // Drawings and axis menus require further ports.
     input.drawings=false;
     input.attach(surface);
-    return {state:()=>({requests,applied,crosshair,viewport:viewport(),animation:animator.active,pending:!!pending,
+    return {state:()=>({requests,applied,crosshair,crosshairPane,viewport:viewport(),animation:animator.active,pending:!!pending,
       width:width(),height:coords.height,panes:panes().map(p=>p.getHeight()),price:chart.priceScale('right',0).getVisibleRange()}),
       coordinate:i=>scale.logicalToCoordinate(i),
-      reset(){stopMotion();cancelPending();chart.clearCrosshairPosition();crosshair=false;},
+      reset(){input.detach();stopMotion();cancelPending();priceDrag=paneDrag=savedHeights=null;chart.clearCrosshairPosition();crosshair=false;crosshairPane=null;input.attach(surface);},
       destroy(){disposed=true;input.detach();stopMotion();cancelPending();surface.remove();}};
   };
 })();
