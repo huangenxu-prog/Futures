@@ -1,0 +1,44 @@
+name: PineTS isolated iOS WKWebView event parity
+on:
+  push:
+    branches: [rebuild/lightweight-preview]
+    paths:
+      - 'Experiments/PineTS/isolation/wk/**'
+      - '.github/workflows/pinets-isolation-wk.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Package the same verified PineTS and event lab offline
+        run: |
+          root="$RUNNER_TEMP/IsolationProbe"
+          mkdir -p "$root/"{App,Tests,ChartProbe/PineRuntime}
+          cp Experiments/LightweightWebWorker/iOSProbe/project.yml "$root/"
+          cp Experiments/PineTS/isolation/wk/ProbeApp.swift "$root/App/"
+          cp Experiments/PineTS/isolation/wk/ProbeUITests.swift "$root/Tests/"
+          bash scripts/prepare-pinets.sh "$root/ChartProbe/PineRuntime"
+          python3 Experiments/PineTS/isolation/wk/prepare.py "$root/ChartProbe"
+          cd "$root"
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          xcodegen generate
+      - name: Run isolated iOS WKWebView Worker parity
+        run: |
+          cd "$RUNNER_TEMP/IsolationProbe"
+          udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for k,ds in sorted(json.load(sys.stdin)["devices"].items(),reverse=True) if "iOS" in k for d in ds if "iPhone" in d["name"]))')
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          xcodebuild test -project LightweightInputProbe.xcodeproj -scheme LightweightInputProbe -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/isolation-wk.xcresult"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pinets-isolation-wk-evidence
+          path: ${{ runner.temp }}/isolation-wk.xcresult
+          if-no-files-found: ignore
