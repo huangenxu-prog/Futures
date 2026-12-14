@@ -1548,3 +1548,8 @@ PineTS Indicator.prepare 复用原缓存，内置及受限标量 plot 用 update
 
 用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
 5ed058d2 已修回补第二页和滚动前缀合并。7113073e 新增生产桥接测试，本地 Chromium BRT 首屏 200、30 单元、额外需求 0，触左需 81，回补后时间锚点不变且无连续加载；320 期均线从 148 左边界补 171。Node 会话 1200 压力同预算复验通过。3000 独立 Node 冷参考有一次 5 秒超时，待最终双浏览器、模拟器和新 IPA。旧构建请求 91742f86 再次排队取消，已被用户新目标取代，不重跑。递归无限历史无等价有限预热保证；BRT 价格变化重算当前完整窗口。
+
+## Lightweight 2026-12-14 · Work 接管 · 4d32f182ef17af1535a702638b846082ec754e87
+
+用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
+最终代码 7113073e3e3ed4c1ae6c8d13deed53ef38fa770b（生产逻辑 5ed058d2）。CI 49281195031 Chromium 和 WebKit 均通过，含 LW_DEMAND_BRIDGE_OK、3000 根压力与更新。压力 BRT 冷算 779/1322 ms，投影 23/28 ms。无损线协议本地通过。限制见专项报告 4d32f182。待同版原生、设备 IPA、真机。
