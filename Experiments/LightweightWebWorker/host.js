@@ -17,8 +17,20 @@
   const worker=new Worker('./worker.js'),handles=new Map(),models=new Map();
   let current=null,ack=null,serial=0,active=null,queued=null,frameRequest=0;
   let completions=[],rendered=0,stale=0;
+  let renderedCandles=[],candleSets=0,candleUpdates=0,visualsDirty=false;
   const candle=b=>({time:b.openTime/1000,open:b.open,high:b.high,low:b.low,close:b.close});
   const sameBar=(a,b)=>a&&b&&['openTime','closeTime','open','high','low','close','volume'].every(k=>a[k]===b[k]);
+  // Own the exact renderer baseline. Never compare/mutate private fields
+  // attached to user inputs by the upstream chart implementation.
+  const equalCandle=(a,b)=>a&&b&&['time','open','high','low','close','color','borderColor','wickColor'].every(k=>a[k]===b[k]);
+  function applyCandles(next){
+    const old=renderedCandles,n=old.length;
+    if(n===next.length&&old.every((p,i)=>equalCandle(p,next[i])))return;
+    if(n&&next.length>=n&&old.slice(0,-1).every((p,i)=>equalCandle(p,next[i]))&&old[n-1].time===next[n-1]?.time){
+      for(let i=n-1;i<next.length;i++)if(i>=n||!equalCandle(old[i],next[i])){candles.update({...next[i]});candleUpdates++;}
+    }else{candles.setData(next.map(p=>({...p})));candleSets++;}
+    renderedCandles=next;
+  }
   function clearStudies(){
     for(const s of handles.values())chart.removeSeries(s.api);
     handles.clear();models.clear();for(const visual of [fills,markers,labels,tables])visual.setModels([]);
@@ -60,6 +72,7 @@
       for(const [key,s] of handles)if(s.id===id&&!alive.has(key)){chart.removeSeries(s.api);handles.delete(key);}
     }
     // Exact formula-candle match before applying its visual colors.
+    if(dirty.length||visualsDirty){
     const colors=new Map(),visibleFills=[],visibleMarkers=[],visibleLabels=[],visibleTables=[];
     for(const job of current.studies){
       const item=models.get(job.id);
@@ -78,12 +91,14 @@
       const {color,borderColor,wickColor}=p;
       return {...row,...(color?{color}:{}),...(borderColor?{borderColor}:{}),...(wickColor?{wickColor}:{})};
     });
-    if(dirty.length&&JSON.stringify(nextPaints)!==JSON.stringify(candles.data()))candles.setData(nextPaints);
-    if(dirty.length){
+    applyCandles(nextPaints);
+    {
       fills.setModels(visibleFills);
       markers.setModels(visibleMarkers.sort((a,b)=>a.time-b.time));
       labels.setModels(visibleLabels.sort((a,b)=>a.time-b.time));tables.setModels(visibleTables);
       rendered++;
+    }
+    visualsDirty=false;
     }
     const done=completions;completions=[];for(const resolve of done)resolve();
   }
@@ -132,12 +147,21 @@
       if(newIdentity){interaction?.reset();clearStudies();}
       candleCount=market.bars.length;
       const enabled=new Set(studies.map(s=>s.id));
-      for(const [id] of models)if(!enabled.has(id))models.delete(id);
+      for(const [id] of models)if(!enabled.has(id)){models.delete(id);visualsDirty=true;}
       for(const [key,s] of handles)if(!enabled.has(s.id)){chart.removeSeries(s.api);handles.delete(key);}
       const n=before?.bars.length||0;
-      if(!newIdentity&&n&&market.bars.length>=n&&before.bars[n-1].openTime===market.bars[n-1].openTime&&before.bars.slice(0,-1).every((b,i)=>sameBar(b,market.bars[i]))){
-        for(const b of market.bars.slice(n-1))candles.update(candle(b));
-      }else candles.setData(market.bars.map(candle));
+      const onlyTail=!newIdentity&&n&&market.bars.length>=n&&before.bars[n-1].openTime===market.bars[n-1].openTime&&before.bars.slice(0,-1).every((b,i)=>sameBar(b,market.bars[i]));
+      if(onlyTail){
+        // Retain the accepted historical paints until new exact output
+        // arrives; immediately display authoritative changed OHLC.
+        const next=renderedCandles.slice(0,n-1);
+        for(let i=n-1;i<market.bars.length;i++){
+          const b=market.bars[i],row=candle(b),previous=renderedCandles[i];
+          const unchanged=previous&&['time','open','high','low','close'].every(k=>previous[k]===row[k]);
+          next.push(unchanged?previous:row);
+        }
+        applyCandles(next);
+      }else applyCandles(market.bars.map(candle));
       if(newIdentity)chart.timeScale().setVisibleLogicalRange({from:Math.max(0,market.bars.length-52),to:market.bars.length+1});
       return new Promise((resolve,reject)=>{
         if(queued)queued.resolve({superseded:true});
@@ -148,7 +172,7 @@
     setViewport:r=>chart.timeScale().setVisibleLogicalRange(r),
     interaction:()=>interaction?.state(),
     interactionCoordinate:i=>interaction?.coordinate(i),
-    state:()=>({visuals:{fills:fills.models.length,markers:markers.models.length,paintedFills:fills.painted,paintedMarkers:markers.painted,labels:labels.models.length,tables:tables.models.length,paintedLabels:labels.painted,paintedCells:tables.painted},candleCount:candles.data().length,series:[...handles.values()].map(s=>({id:s.id,points:s.api.data()})),
+    state:()=>({visuals:{fills:fills.models.length,markers:markers.models.length,paintedFills:fills.painted,paintedMarkers:markers.painted,labels:labels.models.length,tables:tables.models.length,paintedLabels:labels.painted,paintedCells:tables.painted},candleCount:candleCount,candleSets,candleUpdates,series:[...handles.values()].map(s=>({id:s.id,points:s.api.data()})),
       models:[...models.values()].map(x=>({id:x.studyId,revision:x.revision,unsupported:x.model?.unsupported,error:x.error})),rendered,stale}),
     destroy:()=>{interaction?.destroy();worker.terminate();chart.remove();}
   };

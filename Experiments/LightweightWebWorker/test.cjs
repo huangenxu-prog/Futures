@@ -46,7 +46,41 @@ async function main(){
         const item=result.results.find(x=>x.studyId===study.id);
         assert.equal(item?.kind,'model',JSON.stringify(item));
         const expected=await reference(m,study);
-        assert.deepEqual(item.model,expected,study.id+' visual projection parity');
+        if(study.id==='brt'){
+          // V8 and JSC can differ by the final bits of transcendental math.
+          // First require BIT-EXACT independent cold replay in the actual
+          // browser engine. Then separately audit cross-engine differences:
+          // only computed price fields may vary, not signals, text, colors,
+          // time, array structure, table fields or any authoritative OHLC.
+          const cold=await page.evaluate(({market,study})=>new Promise((resolve,reject)=>{
+            const w=new Worker('./cold-reference-worker.js');
+            const timer=setTimeout(()=>{w.terminate();reject(Error('cold reference watchdog'));},20000);
+            w.onmessage=({data})=>{clearTimeout(timer);w.terminate();data.kind==='ok'?resolve(data.model):reject(Error(data.error));};
+            w.onerror=e=>{clearTimeout(timer);w.terminate();reject(Error(e.message));};
+            w.postMessage({market,study});
+          }),{market:m,study});
+          assert.deepEqual(item.model,cold,study.id+' exact same-engine cold replay');
+          let maxAbsolute=0,maxRelative=0,different=0;
+          function crossEngine(a,b,path=[]){
+            if(a===b)return;
+            if(typeof a==='number'&&typeof b==='number'&&Number.isFinite(a)&&Number.isFinite(b)&&
+              ['value','top','bottom','y1','y2'].includes(path.at(-1))&&['series','fills','markers','labels'].includes(path[0])){
+              const abs=Math.abs(a-b),rel=abs/Math.max(1,Math.abs(a),Math.abs(b));
+              maxAbsolute=Math.max(maxAbsolute,abs);maxRelative=Math.max(maxRelative,rel);different++;
+              // Audit bound, not a runtime rounding or numerical rewrite.
+              assert.ok(rel<=8*Number.EPSILON,'Cross-engine numerical divergence at '+path.join('.')+': '+a+' vs '+b);return;
+            }
+            if(a&&b&&typeof a==='object'&&typeof b==='object'){
+              assert.equal(Array.isArray(a),Array.isArray(b),path.join('.'));
+              assert.deepEqual(Object.keys(a).sort(),Object.keys(b).sort(),path.join('.')+' keys');
+              for(const key of Object.keys(a))crossEngine(a[key],b[key],path.concat(key));
+              return;
+            }
+            assert.deepEqual(a,b,path.join('.'));
+          }
+          crossEngine(item.model,expected);
+          console.log('LW_BRT_EXACT_AND_CROSS_ENGINE',JSON.stringify({browser:kind,different,maxAbsolute,maxRelative,exactSameEngine:true}));
+        }else assert.deepEqual(item.model,expected,study.id+' visual projection parity');
         console.log('LW_WEB_MODEL',JSON.stringify({browser:kind,study:study.id,bars:m.bars.length,revision:m.revision,computeMs:item.computeMs,projectMs:item.projectMs,modelBytes:JSON.stringify(item.model).length,unsupported:item.model.unsupported}));
       }
     }
@@ -121,6 +155,12 @@ async function main(){
     await page.waitForFunction(()=>{const v=qihuiWebProbe.state().visuals;return v.paintedFills>0&&v.paintedCells>0;});
     console.log('LW_FULL_BRT_CHART_OK',JSON.stringify({browser:kind,computeMs:fullBRT.results[0].computeMs,projectMs:fullBRT.results[0].projectMs,visuals:await page.evaluate(()=>qihuiWebProbe.state().visuals)}));
     await page.screenshot({path:path.join(root,kind+'-full-brt.png')});
+    const beforeRemoval=await page.evaluate(()=>qihuiWebProbe.state());
+    await submit({...brtMarket,revision:'1'},[]);
+    const cleared=await page.evaluate(()=>qihuiWebProbe.state());
+    assert.equal(cleared.visuals.labels+cleared.visuals.tables+cleared.visuals.fills+cleared.visuals.markers,0,'Removed study must not leave stale primitives');
+    assert.equal(cleared.series.length,0);
+    console.log('LW_BRT_REMOVAL_OK',JSON.stringify({browser:kind,before:beforeRemoval.candleSets,after:cleared.candleSets}));
     assert.deepEqual(pageErrors,[],'No uncaught chart or Worker errors');
     console.log('LW_WEB_CLOSED_LOOP_OK',JSON.stringify({browser:kind,fullMarketBytes:first.marketBytes,tailMarketBytes:tail.marketBytes,viewportBefore:before,viewportAfter:after,stats:tail.done.stats}));
     await page.screenshot({path:path.join(root,kind+'-closed-loop.png')});
