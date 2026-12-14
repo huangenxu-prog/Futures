@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Allow Vela and restored TradingChart; reject retired renderers in source and packages."""
+"""Allow owner-authorized Vela + KLineChart + Lightweight; reject retired paths."""
 import re
 import sys
 from pathlib import Path
@@ -29,7 +29,14 @@ def check(root, app=None):
         assert assets.is_dir()
         for name in ("Vela/index.html","Vela/bridge.js","Vela/vela.global.min.js","Vela/vela-pinets.global.min.js"):
             assert (assets / name).is_file() and (assets / name).stat().st_size, f"Missing Vela resource: {name}"
-        assert {p.name for p in assets.iterdir()} <= {"Vela", "PineRuntime"}, "Unexpected chart assets"
+        approved = {"Vela", "PineRuntime"}
+        if (root / "ChartAssets/Candidates").is_dir():
+            approved.add("Candidates")
+            for name in ("klinechart.html", "lightweight.html", "bridge.js", "pine-output.js",
+                         "klc.umd.js", "renderer.js"):
+                assert (assets / "Candidates" / name).is_file() and (assets / "Candidates" / name).stat().st_size, f"Missing approved candidate resource: {name}"
+                assert (root / "ChartAssets/Candidates" / name).read_bytes() == (assets / "Candidates" / name).read_bytes(), f"Candidate asset mismatch: {name}"
+        assert {p.name for p in assets.iterdir()} <= approved, "Unexpected chart assets"
         for path in app.rglob("*"):
             assert not re.search(r"CandleKit|KLineChart|klinecharts", path.name, re.I), f"Retired packaged asset: {path}"
 

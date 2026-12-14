@@ -35,6 +35,7 @@ struct VelaChartHost: View {
     // menu or viewport-related SwiftUI update reevaluates the view body.
     @State private var sourceRevision=UUID()
     var externalSettings: Binding<ChartDisplaySettings>? = nil
+    var renderer = "vela"
     @State private var localSettings=ChartDisplaySettings.load()
     private var settings: ChartDisplaySettings {
         get { externalSettings?.wrappedValue ?? localSettings }
@@ -74,7 +75,7 @@ struct VelaChartHost: View {
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:candleAppearance.hollow,
             up:VelaColor.css(candleAppearance.up,dark:dark),
             down:VelaColor.css(candleAppearance.down,dark:dark),
-            background:VelaColor.css(chartBackground,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay,drawingDocument:isReplay ? nil : VelaDrawingStore.load(symbol),viewportProbe:viewportProbe,historyLimit:allowHistory ? 1 : 0,hostAttribution:true,drawingCommand:externalDrawingCommand ?? drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode,immersiveNavigation:immersiveControls != nil, paneWeights: immersiveControls == nil ? nil : VelaPanePreferences.load(studies), sourceRevision: isReplay ? nil : sourceRevision, sourceKey:feedKey, paneResizeEnabled:settings.paneResizeEnabled)
+            background:VelaColor.css(chartBackground,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay && renderer == "vela",drawingDocument:isReplay || renderer != "vela" ? nil : VelaDrawingStore.load(symbol),viewportProbe:viewportProbe,historyLimit:allowHistory ? 1 : 0,hostAttribution:true,drawingCommand:externalDrawingCommand ?? drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode,immersiveNavigation:immersiveControls != nil, paneWeights: immersiveControls == nil ? nil : VelaPanePreferences.load(studies), sourceRevision: isReplay ? nil : sourceRevision, sourceKey:feedKey, paneResizeEnabled:settings.paneResizeEnabled)
     }
     var body:some View {
         VStack(spacing:0) {
@@ -89,7 +90,7 @@ struct VelaChartHost: View {
                     }
                 },onViewport:{from,to in testViewport="\(from),\(to)"},
                 onInputProbe:{testInputProbe=$0},contractPaging:onVerticalSwipe != nil && !isReplay,
-                sourceFeed:directLive ? feed : nil, sourceActive:directLive && isInteractive && scene == .active)
+                sourceFeed:directLive ? feed : nil, sourceActive:directLive && isInteractive && scene == .active, renderer:renderer)
                 .frame(maxHeight:.infinity)
                 .opacity(appliedKey==feedKey ? 1 : 0)
                 .allowsHitTesting(appliedKey==feedKey)
@@ -483,6 +484,7 @@ struct VelaSurface:UIViewRepresentable {
     var contractPaging:Bool = false
     var sourceFeed:DirectChartFeed<[MarketBar]>? = nil
     var sourceActive:Bool = false
+    var renderer = "vela"
     func makeCoordinator()->Coordinator{Coordinator(self)}
     func makeUIView(context:Context)->WKWebView{
         let creationStarted=DevicePerformanceCapture.shared.beginTiming()
@@ -582,17 +584,20 @@ struct VelaSurface:UIViewRepresentable {
             view.scrollView.contentInsetAdjustmentBehavior = .never
             view.scrollView.contentInset = .zero
         }
-        view.accessibilityIdentifier = "vela.chart.surface"
+        view.accessibilityIdentifier = renderer + ".chart.surface"
         view.isOpaque=false
         view.backgroundColor = .clear
         context.coordinator.web=view
         context.coordinator.updateSource()
         context.coordinator.installContractSwipes(on: view)
         DevicePerformanceCapture.shared.endTiming("vela_webview_create",creationStarted,detail:"symbol=\(payload.symbol) timeframe=\(payload.timeframe) interactive=\(interactive)")
-        if let page=Bundle.main.url(forResource:"index",withExtension:"html",subdirectory:"ChartAssets/Vela"){
+        let folder = renderer == "vela" ? "ChartAssets/Vela" : "ChartAssets/Candidates"
+        let resource = renderer == "vela" ? "index" : renderer
+        if let page=Bundle.main.url(forResource:resource,withExtension:"html",subdirectory:folder){
             context.coordinator.documentLoadStarted=DevicePerformanceCapture.shared.beginTiming()
-            view.loadFileURL(page,allowingReadAccessTo:page.deletingLastPathComponent())
-        }else{DispatchQueue.main.async{onError("Vela 资源缺失")}}
+            let access = renderer == "vela" ? page.deletingLastPathComponent() : page.deletingLastPathComponent().deletingLastPathComponent()
+            view.loadFileURL(page,allowingReadAccessTo:access)
+        }else{DispatchQueue.main.async{onError(renderer + " 资源缺失")}}
         return view
     }
     func updateUIView(_ view:WKWebView,context:Context){

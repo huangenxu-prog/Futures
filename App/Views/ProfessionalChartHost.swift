@@ -3,11 +3,14 @@ import SwiftUI
 enum ChartEnginePreference {
     static let key = "qihui.chart.engine.v1"
     static let defaultValue = "vela"
+    static func selected(_ stored: String) -> String {
+        ["vela", "klinechart", "lightweight"].contains(stored) ? stored : "vela"
+    }
     static func usesNative(_ stored: String) -> Bool {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-tradingchart-detail-probe") { return true }
         #endif
-        return stored == "tradingchart" || stored == "candlekit" // migrate prior native choice
+        return false // former native option retained for DEBUG regression/rollback
     }
 }
 
@@ -45,14 +48,14 @@ struct ProfessionalChartHost: View {
                 externalDrawingCommand: externalDrawingCommand)
                 .id(feedKey)
         } else {
-            vela
+            vela.id(isReplay ? "vela" : ChartEnginePreference.selected(engine))
         }
     }
     private var vela: some View {
         VelaChartHost(backgroundStyle:backgroundStyle,symbol:symbol,period:period,bars:bars,feed:feed,
             feedKey:feedKey,priceTick:priceTick,contractMultiplier:contractMultiplier,
             showingIndicatorSettings:$showingIndicatorSettings,selectedCandleTime:$selectedCandleTime,
-            isReplay:isReplay,onReplayApplied:onReplayApplied,onVerticalSwipe:onVerticalSwipe,isInteractive:isInteractive,historyActive:historyActive,immersiveControls: immersiveControls,externalDrawingCommand: externalDrawingCommand, externalSettings: externalSettings)
+            isReplay:isReplay,onReplayApplied:onReplayApplied,onVerticalSwipe:onVerticalSwipe,isInteractive:isInteractive,historyActive:historyActive,immersiveControls: immersiveControls,externalDrawingCommand: externalDrawingCommand, externalSettings: externalSettings, renderer: isReplay ? "vela" : ChartEnginePreference.selected(engine))
     }
 }
 

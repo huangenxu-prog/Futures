@@ -174,5 +174,48 @@
         "after": "100644 blob 6dd2aaa663d788ff08cc56201e4602669d2c09b1"
       }
     }
+  },
+  {
+    "owner_request": "哈哈哈，2套都很赞啊！你都集成进去先。这样感觉不出来",
+    "scope": "正式期汇现有授权分支三引擎比较候选：保留Vela默认及原资源，增加KLineChart/Lightweight设置选项和现有WebView运输接口路由，锁定候选依赖、复用Pine映射并明确未支持能力；不改交易、服务器、原始公式或Vela核心；精确扩展包资源门禁而不移除旧禁项",
+    "basis": "两套独立IPA和指标浏览器验收均成功；用户明确要求同App集成。原KLineChart和Lightweight实验只覆盖特定数据，实际共享参数/交互/周期/历史及多指标并发仍需回归；候选首次集成，不是正式验收。",
+    "changes": {
+      "App/Views/ProfessionalChartHost.swift": {
+        "before": "100644 blob 164b3e0db93565e7a281d631ece5e58e544684cc",
+        "after": "100644 blob bcc2414ccb9db09ed3ee581308dfc648de8703ed"
+      },
+      "App/Views/QihuiSettingsView.swift": {
+        "before": "100644 blob 2f6a6e11a8d2d2a07e54ca8dcc018c2f7776b0d7",
+        "after": "100644 blob f2b6872816e6c8998770e4230afd2becd671674d"
+      },
+      "App/Views/VelaChartHost.swift": {
+        "before": "100644 blob cdfcf52e1da80bc9f3fca80af58711af7387eb71",
+        "after": "100644 blob 25d24f4c1ea4043bdf400f1609df0b23999c0c9d"
+      },
+      "scripts/prepare-pinets.sh": {
+        "before": "100644 blob 98a9830839efdee3f61735f24b9f8fe09f965a06",
+        "after": "100644 blob a345b4aa75cd780ba2aa2807d950e9235e59d42f"
+      },
+      "scripts/prepare-candidate-assets.sh": {
+        "before": null,
+        "after": "100644 blob c2978ef567069a9dfc5bc8f99427948b6dc00e0f"
+      },
+      "ChartAssets/Candidates/klinechart.html": {
+        "before": null,
+        "after": "100644 blob d855b2e9083322c3bc935f7692123b6a5846104e"
+      },
+      "ChartAssets/Candidates/lightweight.html": {
+        "before": null,
+        "after": "100644 blob 0bcedd8948f608a619128cea40b7db0709e40710"
+      },
+      "ChartAssets/Candidates/pine-output.js": {
+        "before": null,
+        "after": "100644 blob 1d3e6fe947cdf0d5c992ab96246c467ffd32313d"
+      },
+      "ChartAssets/Candidates/bridge.js": {
+        "before": null,
+        "after": "100644 blob ae55bfbdb18ba76d4c1f3cb492d130cf3fc23b0f"
+      }
+    }
   }
 ]
