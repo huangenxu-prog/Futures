@@ -35,7 +35,8 @@ async function main(){
   const browser=await ({chromium,webkit}[kind]).launch({headless:true});
   try{
     const page=await browser.newPage({viewport:{width:393,height:800}});
-    page.on('pageerror',e=>console.log('PAGE_ERROR',String(e)));
+    const pageErrors=[];
+    page.on('pageerror',e=>{pageErrors.push(String(e));console.log('PAGE_ERROR',String(e));});
     await page.goto('http://127.0.0.1:'+server.address().port);
     await page.waitForFunction(()=>!!window.qihuiWebProbe);
     const submit=(m,s)=>page.evaluate(({m,s})=>qihuiWebProbe.submit(m,s),{m,s});
@@ -84,6 +85,7 @@ async function main(){
     const corrected=changed(tiny,'1',.1);
     const result=await submit(corrected,[array]);await compare(corrected,[array],result);
     assert.equal(result.results[0].model.series[0].data.at(-1).value,0);
+    assert.deepEqual(pageErrors,[],'No uncaught chart or Worker errors');
     console.log('LW_WEB_CLOSED_LOOP_OK',JSON.stringify({browser:kind,fullMarketBytes:first.marketBytes,tailMarketBytes:tail.marketBytes,viewportBefore:before,viewportAfter:after,stats:tail.done.stats}));
     await page.screenshot({path:path.join(root,kind+'-closed-loop.png')});
   }finally{await browser.close();server.close();}

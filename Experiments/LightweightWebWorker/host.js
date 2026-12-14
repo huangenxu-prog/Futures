@@ -4,6 +4,7 @@
   const lw=LightweightCharts;
   const chart=lw.createChart(document.getElementById('chart'),{
     autoSize:true,layout:{background:{type:'solid',color:'#14161a'},textColor:'#b6bac4'},
+    localization:{locale:'zh-CN'},
     timeScale:{timeVisible:true,secondsVisible:false},
     handleScroll:true,handleScale:true
   });
@@ -45,8 +46,10 @@
         const old=s.points,n=old.length,next=line.data;
         const eq=(a,b)=>a&&b&&a.time===b.time&&a.value===b.value&&a.color===b.color;
         if(n&&next.length>=n&&old.slice(0,-1).every((p,i)=>eq(p,next[i]))&&next[n-1]?.time===old[n-1].time){
-          for(const p of next.slice(n-1))if(!eq(p,old[n-1]))s.api.update(p);
-        }else if(n!==next.length||!old.every((p,i)=>eq(p,next[i])))s.api.setData(next);
+          for(const p of next.slice(n-1))if(!eq(p,old[n-1]))s.api.update({...p});
+        }else if(n!==next.length||!old.every((p,i)=>eq(p,next[i])))s.api.setData(next.map(p=>({...p})));
+        // The official renderer may attach internal time fields to its input.
+        // Keep the worker's accepted model and our comparison baseline isolated.
         s.points=next;
       }
       for(const [key,s] of handles)if(s.id===id&&!alive.has(key)){chart.removeSeries(s.api);handles.delete(key);}
