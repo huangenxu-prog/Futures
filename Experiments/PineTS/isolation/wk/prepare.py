@@ -21,7 +21,7 @@ assert body.count(needle) == 1
 body = body.replace(needle, "globalThis.__BRT_FIXTURE__")
 fixture = (repo / "Experiments/PineTS/fixtures/uptrick-brt.pine").read_text()
 head = """
-const process = {exitCode:0};
+globalThis.process = {exitCode:0};
 const originalLog=console.log.bind(console);
 console.log=(...args)=>{
   originalLog(...args);
@@ -50,12 +50,12 @@ worker = "\n;\n".join(parts)
 (root / "worker-source.js").write_text("window.qihuiLabSource="+json.dumps(worker,ensure_ascii=True)+";\n")
 (root / "index.html").write_text("""<!doctype html><meta charset="utf-8"><title>PineTS isolation lab</title>
 <body><p>Independent PineTS parity test</p><script src="worker-source.js"></script><script>
-window.labState={done:false,pass:false,progress:[]};
+window.labState={done:false,pass:false,progressCount:0};
 try {
   const url=URL.createObjectURL(new Blob([window.qihuiLabSource],{type:'text/javascript'}));
   const worker=new Worker(url);
   worker.onmessage=e=>{
-    if(e.data.progress)window.labState.progress.push(e.data.progress);
+    if(e.data.progress)window.labState.progressCount++;
     if(e.data.done){window.labState={...window.labState,...e.data};worker.terminate();URL.revokeObjectURL(url);}
   };
   worker.onerror=e=>{window.labState={done:true,pass:false,error:String(e.message)};worker.terminate();URL.revokeObjectURL(url);};
