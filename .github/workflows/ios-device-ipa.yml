@@ -407,6 +407,7 @@ jobs:
           python3 scripts/check-chart-engines.py
           bash scripts/prepare-vela.sh
           bash scripts/prepare-pinets.sh
+          bash scripts/prepare-lightweight-worker-detail.sh
           swift scripts/generate-app-icon.swift
           brew install xcodegen
           xcodegen generate
@@ -415,15 +416,22 @@ jobs:
           udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for k,ds in sorted(json.load(sys.stdin)["devices"].items(),reverse=True) if "iOS" in k for d in ds if "iPhone" in d["name"]))')
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
-          xcodebuild test -project Futures.xcodeproj -scheme Futures -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO -only-testing:DetailPagerUITests/LightweightPreviewUITests -resultBundlePath "$RUNNER_TEMP/lightweight.xcresult"
+          xcodebuild test -project Futures.xcodeproj -scheme Futures -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO -only-testing:DetailPagerUITests/LightweightPreviewUITests/testActualDetailWorkerPort -only-testing:DetailPagerUITests/LightweightPreviewUITests/testActualDetailWorkerFourDrawingsAndRestore -resultBundlePath "$RUNNER_TEMP/lightweight.xcresult"
       - name: Build unsigned device preview
         run: |
-          xcodebuild -project Futures.xcodeproj -scheme Futures -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Futures.xcarchive" CODE_SIGNING_ALLOWED=NO archive
+          xcodebuild -project Futures.xcodeproj -scheme Futures -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Futures.xcarchive" CODE_SIGNING_ALLOWED=NO 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) QIHUI_LIGHTWEIGHT_WORKER' archive
           app="$RUNNER_TEMP/Futures.xcarchive/Products/Applications/Futures.app"
           test -n "$(find "$app" -name lightweight-charts.js -type f -print -quit)"
           test -z "$(find "$app" -iname '*TradingChart*' -print -quit)"
           test -d "$app/ChartAssets/Vela"
           python3 scripts/check-chart-engines.py "$app"
+          src="$PWD/ChartAssets/PineRuntime/LightweightWorker"
+          dst="$app/ChartAssets/PineRuntime/LightweightWorker"
+          for file in index.html host.js native-bridge.js vela-interaction.js vela-input-adapter.js vela-drawing-adapter.js lightweight-charts.js bundled-worker-source.js manifest.json Vela-interaction-LICENSE.txt Vela-interaction-NOTICE.txt PineTS-LICENSE.txt; do
+            test -s "$dst/$file"
+            cmp "$src/$file" "$dst/$file"
+          done
+          test "$(git hash-object "$dst/lightweight-charts.js")" = 83eb624abd19a1dd38584714f4bbd280d80abd67
           mkdir -p "$RUNNER_TEMP/ipa/Payload" "$RUNNER_TEMP/delivery"
           cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
           python3 - "$RUNNER_TEMP/ipa/Payload/Futures.app/Info.plist" <<'PY'
@@ -443,7 +451,7 @@ jobs:
           zip -qr "$RUNNER_TEMP/delivery/Futures-Lightweight-${GITHUB_SHA:0:8}-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}.ipa" Payload
           cd "$RUNNER_TEMP/delivery"
           shasum -a 256 *.ipa > ipa-sha256.txt
-          printf 'status=device-preview-not-final-acceptance\nsource=%s\ndefault-engine=Vela\npreview-engine=LightweightChartsIOS 5.2.0\n' "$GITHUB_SHA" > acceptance-source.txt
+          printf 'status=device-preview-not-final-acceptance\nsource=%s\ndefault-engine=Vela\npreview-engine=Lightweight 5.2.0 + Vela InputController + PineTS Worker\n' "$GITHUB_SHA" > acceptance-source.txt
       - uses: actions/upload-artifact@v4
         if: success()
         with:

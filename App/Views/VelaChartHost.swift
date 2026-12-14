@@ -94,8 +94,8 @@ struct VelaChartHost: View {
         VStack(spacing:0) {
             Group {
                 if lightweightPreview {
-                    #if DEBUG
-                    if viewportProbe && ProcessInfo.processInfo.arguments.contains("-lightweight-worker-detail") {
+                    #if DEBUG || QIHUI_LIGHTWEIGHT_WORKER
+                    if workerDrawingPreview {
                         LightweightWorkerDetailSurface(payload:payload,interactive:isInteractive,
                             onCrosshair:{if selectedCandleTime != $0 {selectedCandleTime=$0}},
                             onError:{if error != $0 {error=$0}},
@@ -310,7 +310,13 @@ struct VelaDrawingPopover: View {
     static var workerPreviewEnabled: Bool {
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
-        return args.contains("-detail-pager-ui-test") && args.contains("-lightweight-worker-detail")
+        // Keep the isolated legacy A/B tests on their explicit test routes.
+        if args.contains("-detail-pager-ui-test") {
+            return args.contains("-lightweight-worker-detail")
+        }
+        #endif
+        #if QIHUI_LIGHTWEIGHT_WORKER
+        return true
         #else
         return false
         #endif
