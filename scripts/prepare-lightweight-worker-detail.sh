@@ -9,8 +9,7 @@ export RUNNER_TEMP="$scratch"
 cp -R Experiments/LightweightWebWorker "$RUNNER_TEMP/lw-web"
 cp Experiments/PineTS/fixtures/uptrick-brt.pine "$RUNNER_TEMP/lw-web/"
 bash scripts/prepare-pinets.sh "$RUNNER_TEMP/lw-web/PineRuntime"
-curl -fsSL --retry 3 https://raw.githubusercontent.com/tradingview/LightweightChartsIOS/v5.2.0/Sources/LightweightCharts/Assets/lightweight-charts.js -o "$RUNNER_TEMP/lw-web/lightweight-charts.js"
-test "$(git hash-object "$RUNNER_TEMP/lw-web/lightweight-charts.js")" = 83eb624abd19a1dd38584714f4bbd280d80abd67
+bash scripts/prepare-lightweight-54.sh "$RUNNER_TEMP/lw-web"
 cd "$RUNNER_TEMP/lw-web"
 npm init -y
 npm install --save-exact esbuild@0.25.12

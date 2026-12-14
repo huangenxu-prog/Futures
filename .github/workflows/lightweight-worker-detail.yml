@@ -2,7 +2,7 @@ name: Lightweight Worker actual Futures detail and opt-in Release compile
 on:
   push:
     branches: [rebuild/lightweight-preview]
-    paths: ['App/Views/LightweightWorkerDetailSurface.swift','App/Views/VelaChartHost.swift','Tests/DetailPagerUITests/LightweightPreviewUITests.swift','scripts/prepare-lightweight-worker-detail.sh','Experiments/LightweightWebWorker/**','.github/workflows/lightweight-worker-detail.yml']
+    paths: ['App/Views/LightweightWorkerDetailSurface.swift','App/Views/VelaChartHost.swift','Tests/DetailPagerUITests/LightweightPreviewUITests.swift','scripts/prepare-lightweight-worker-detail.sh','scripts/prepare-lightweight-54.sh','Experiments/LightweightWebWorker/**','.github/workflows/lightweight-worker-detail.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -38,11 +38,11 @@ jobs:
           python3 scripts/check-chart-engines.py "$app"
           src="$PWD/ChartAssets/PineRuntime/LightweightWorker"
           dst="$app/ChartAssets/PineRuntime/LightweightWorker"
-          for file in index.html host.js native-bridge.js vela-interaction.js vela-input-adapter.js vela-drawing-adapter.js lightweight-charts.js bundled-worker-source.js manifest.json Vela-interaction-LICENSE.txt Vela-interaction-NOTICE.txt PineTS-LICENSE.txt; do
+          for file in index.html host.js native-bridge.js vela-interaction.js vela-input-adapter.js vela-drawing-adapter.js lightweight-charts.js bundled-worker-source.js manifest.json Vela-interaction-LICENSE.txt Vela-interaction-NOTICE.txt PineTS-LICENSE.txt LightweightCharts-LICENSE.txt; do
             test -s "$dst/$file"
             cmp "$src/$file" "$dst/$file"
           done
-          test "$(git hash-object "$dst/lightweight-charts.js")" = 83eb624abd19a1dd38584714f4bbd280d80abd67
+          test "$(shasum -a 256 "$dst/lightweight-charts.js" | awk '{print $1}')" = c46c8cf0ece6dbb2c827220ac3c4f530b839766b3f87ec604c6e4a4587f48cbd
           echo LW_RELEASE_WORKER_RESOURCES_OK
       - uses: actions/upload-artifact@v4
         if: always()

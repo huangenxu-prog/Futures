@@ -2,7 +2,7 @@ name: Lightweight Web Worker closed-loop prototype
 on:
   push:
     branches: [rebuild/lightweight-preview]
-    paths: ['Experiments/LightweightWebWorker/**','.github/workflows/lightweight-web-worker.yml']
+    paths: ['Experiments/LightweightWebWorker/**','scripts/prepare-lightweight-54.sh','.github/workflows/lightweight-web-worker.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,14 +29,7 @@ jobs:
             curl -fsSL --retry 3 https://raw.githubusercontent.com/tradingview/LightweightChartsIOS/v5.2.0/Sources/LightweightCharts/Assets/lightweight-charts.js -o "$RUNNER_TEMP/lw-web/lightweight-charts.js"
             test "$(git hash-object "$RUNNER_TEMP/lw-web/lightweight-charts.js")" = 83eb624abd19a1dd38584714f4bbd280d80abd67
           else
-            # Isolated official 5.4 candidate only; no device build change.
-            scratch="$(mktemp -d)"
-            tarball="$(npm pack lightweight-charts@5.4.0 --ignore-scripts --silent --pack-destination "$scratch")"
-            tar -xzf "$scratch/$tarball" -C "$scratch"
-            node -e 'if(require(process.argv[1]).version!=="5.4.0")process.exit(1)' "$scratch/package/package.json"
-            cp "$scratch/package/dist/lightweight-charts.standalone.production.js" "$RUNNER_TEMP/lw-web/lightweight-charts.js"
-            shasum -a 256 "$RUNNER_TEMP/lw-web/lightweight-charts.js"
-            rm -rf "$scratch"
+            bash scripts/prepare-lightweight-54.sh "$RUNNER_TEMP/lw-web"
           fi
           cd "$RUNNER_TEMP/lw-web"
           npm init -y

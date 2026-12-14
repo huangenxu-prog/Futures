@@ -32,6 +32,9 @@
     return {ready,error,range:api?.viewport(),pending:i?.pending,animation:i?.animation,
       crosshair:i?.crosshair,bars:ready?summary?.candleCount:0,
       studies:ready?summary?.studyCount:0,visuals:summary?.visuals,computeMs,
+      nativePaneFocus:i?.nativePaneFocus,focusedPane:i?.focusedPane,paneVisibility:i?.paneVisibility,panes:i?.panes,
+      paneWeights:api?.appearanceProbe().panes.map(p=>p.weight),workerJobs:api?.queueState().sentJobs,
+      engineVersion:LightweightCharts.version(),
       offline:location.protocol==='file:',cursorAttempts:i?.cursorAttempts,cursorActivations:i?.cursorActivations,cursorRejects:i?.cursorRejects,lastCursorReject:i?.lastCursorReject,activeTouches:contacts.size,trace:trace.slice(),...events};
   };
   // Observe the short-lived crosshair even if native XCTest queries after lift.

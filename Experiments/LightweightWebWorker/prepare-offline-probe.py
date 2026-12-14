@@ -16,6 +16,9 @@ scripts.append("native-bridge.js" if native else "ios-fixture.js")
 for filename in scripts + ["Vela-interaction-LICENSE.txt", "Vela-interaction-NOTICE.txt"]:
     shutil.copyfile(root / filename, dest / filename)
 shutil.copyfile(root / "PineRuntime" / "LICENSE", dest / "PineTS-LICENSE.txt")
+for filename in ["LightweightCharts-LICENSE.txt", "LightweightCharts-NOTICE.txt"]:
+    if (root / filename).is_file():
+        shutil.copyfile(root / filename, dest / filename)
 parts = ["PineRuntime/offline-runtime.js", "PineRuntime/pinets.js",
          "PineRuntime/lightweight-session-runtime.js", "projection.js", "model-delta.js"]
 source = (root / "worker.js").read_text()

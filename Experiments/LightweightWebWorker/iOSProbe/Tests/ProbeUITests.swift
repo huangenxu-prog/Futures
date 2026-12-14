@@ -54,6 +54,8 @@ final class ProbeUITests: XCTestCase {
         XCTAssertEqual(state()["bars"] as? Int, 3000)
         XCTAssertEqual(state()["studies"] as? Int, brt ? 1 : 2)
         XCTAssertEqual(state()["offline"] as? Bool, true)
+        XCTAssertEqual(state()["engineVersion"] as? String, "5.4.0")
+        XCTAssertEqual(state()["nativePaneFocus"] as? Bool, true)
         if brt {
             guard wait("BRT_PAINT", condition: { s in
                 guard let v = s["visuals"] as? [String: Any] else { return false }
@@ -92,6 +94,42 @@ final class ProbeUITests: XCTestCase {
         XCTAssertEqual(state()["bars"] as? Int, 3000)
         XCTAssertEqual(state()["studies"] as? Int, brt ? 1 : 2)
         XCTAssertEqual(state()["offline"] as? Bool, true)
+        if !brt {
+            let initialPaneState = state()
+            guard let heights = initialPaneState["panes"] as? [Double], heights.count == 2,
+                  let weights = initialPaneState["paneWeights"] as? [Double],
+                  let jobs = initialPaneState["workerJobs"] as? Int,
+                  let viewBefore = range(initialPaneState) else {
+                XCTFail("Missing actual two-pane geometry")
+                return
+            }
+            let main = web.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.20))
+            main.doubleTap()
+            guard wait("MAIN_FOCUS", condition: { s in
+                (s["focusedPane"] as? Int) == 0 && (s["paneVisibility"] as? [Bool]) == [true,false] &&
+                (s["panes"] as? [Double])?.last == 0
+            }) else { return }
+            main.doubleTap()
+            guard wait("MAIN_RESTORE", condition: { s in
+                (s["paneVisibility"] as? [Bool]) == [true,true] && (s["paneWeights"] as? [Double]) == weights
+            }) else { return }
+            let fraction = (heights[0]+heights[1]/2)/Double(web.frame.height)
+            let sub = web.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: min(0.96, max(0.55, fraction))))
+            sub.doubleTap()
+            guard wait("STUDY_FOCUS", condition: { s in
+                (s["focusedPane"] as? Int) == 1 && (s["paneVisibility"] as? [Bool]) == [false,true] &&
+                (s["panes"] as? [Double])?.first == 0
+            }) else { return }
+            main.doubleTap()
+            guard wait("STUDY_RESTORE", condition: { s in
+                (s["paneVisibility"] as? [Bool]) == [true,true] && (s["paneWeights"] as? [Double]) == weights
+            }) else { return }
+            XCTAssertEqual(state()["workerJobs"] as? Int, jobs)
+            if let after = range(state()) {
+                XCTAssertLessThan(abs(after.0-viewBefore.0),1)
+                XCTAssertLessThan(abs(after.1-viewBefore.1),1)
+            } else { XCTFail("Missing restored viewport") }
+        }
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "Actual iOS WKWebView Vela input probe"
         shot.lifetime = .keepAlways

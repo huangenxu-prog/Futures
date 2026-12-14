@@ -148,7 +148,7 @@
       zoomTo(target,logical,x){stopMotion();zoom=Math.max(0.5,Math.min(target,width()/2));anchor={logical,x};animator.start();},
       fling(v){stopMotion();velocity=v;animator.start();},
       onPointerMove:cursor,onClick:cursor,
-      drawingsClaim:(x,y)=>focus?.pane!==1&&drawings?.claim(x,y)===true,
+      drawingsClaim:(x,y)=>!(focus&&focus.pane!==0)&&drawings?.claim(x,y)===true,
       drawingsPointerDown:(...a)=>{stopMotion();drawings?.down(...a);},
       drawingsPointerMove:(...a)=>drawings?.move(...a),
       drawingsPointerUp:(...a)=>drawings?.up(...a),
