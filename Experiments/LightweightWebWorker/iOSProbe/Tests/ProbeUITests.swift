@@ -60,9 +60,14 @@ final class ProbeUITests: XCTestCase {
                 (s["maxTouches"] as? Int ?? 0) >= 2 &&
                 (s["touchMoves"] as? Int ?? 0) > countBefore && settled(s)
         }) else { return }
+        // A synchronous successful chart cursor commit is durable evidence;
+        // polling a transient flag can miss a real activation on a busy runner.
+        // Require a NEW activation for this hold, not a previous touch.
+        let beforeHold = state()["cursorActivations"] as? Int ?? 0
         let hold = web.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.20))
         hold.press(forDuration: 0.85)
-        _ = wait("LONG_PRESS", condition: { ($0["everCrosshair"] as? Bool) == true })
+        _ = wait("LONG_PRESS", condition: { ($0["cursorActivations"] as? Int ?? 0) > beforeHold })
+        _ = wait("LONG_PRESS_RELEASE", condition: { ($0["crosshair"] as? Bool) == false && ($0["activeTouches"] as? Int) == 0 })
         XCTAssertEqual(state()["errors"] as? Int, 0)
         XCTAssertEqual(state()["bars"] as? Int, 3000)
         XCTAssertEqual(state()["studies"] as? Int, brt ? 1 : 2)

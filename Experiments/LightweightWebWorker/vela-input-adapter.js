@@ -12,6 +12,7 @@
     chart.applyOptions({handleScroll:false,handleScale:false});
     let velocity=0,zoom=null,anchor=null,requests=0,applied=0,crosshair=false;
     let pending=null,raf=0,settleRAF=0,disposed=false,crosshairPane=null;
+    let cursorAttempts=0,cursorActivations=0,cursorRejects=0,lastCursorReject=null;
     const width=()=>scale.width();
     const count=barCount; // authoritative length, O(1); never materialize all chart rows during gestures
     function cancelPending(){pending=null;if(raf)cancelAnimationFrame(raf);if(settleRAF)cancelAnimationFrame(settleRAF);raf=settleRAF=0;}
@@ -88,15 +89,17 @@
       priceDrag={s,r,h:Math.max(1,p.h)};s.setAutoScale(false);return true;
     }
     function cursor(x,y){
-      if(x==null||y==null||x<0||x>width()){chart.clearCrosshairPosition();crosshair=false;crosshairPane=null;return;}
+      if(x==null||y==null){chart.clearCrosshairPosition();crosshair=false;crosshairPane=null;return;}
+      cursorAttempts++;
+      if(x<0||x>width()){cursorRejects++;lastCursorReject='outside-x';chart.clearCrosshairPosition();crosshair=false;crosshairPane=null;return;}
       const p=paneAt(y);
-      if(!p||y<0||y>coords.height){chart.clearCrosshairPosition();crosshair=false;crosshairPane=null;return;}
+      if(!p||y<0||y>coords.height){cursorRejects++;lastCursorReject='outside-pane';chart.clearCrosshairPosition();crosshair=false;crosshairPane=null;return;}
       // Use the selected pane's own official series/price geometry. No
       // translating indicator values using the main pane's price axis.
       const s=p.i===0?candles:p.p.getSeries().find(s=>s.options().visible!==false);
       const t=scale.coordinateToTime(x),v=s?.coordinateToPrice(y-p.top);
-      if(t==null||v==null||!Number.isFinite(v)){chart.clearCrosshairPosition();crosshair=false;crosshairPane=null;return;}
-      chart.setCrosshairPosition(v,t,s);crosshair=true;crosshairPane=p.i;
+      if(t==null||v==null||!Number.isFinite(v)){cursorRejects++;lastCursorReject=t==null?'no-time':'no-price';chart.clearCrosshairPosition();crosshair=false;crosshairPane=null;return;}
+      chart.setCrosshairPosition(v,t,s);crosshair=true;crosshairPane=p.i;cursorActivations++;
     }
     const input=new InputController({
       getCoords:()=>coords,apply(v){stopMotion();write(v);},
@@ -126,7 +129,7 @@
     // Axis menus and non-price-pane drawing tools are not part of this gate.
     input.drawings=!!drawings;
     input.attach(surface);
-    return {state:()=>({requests,applied,crosshair,crosshairPane,viewport:viewport(),animation:animator.active,pending:!!pending,
+    return {state:()=>({requests,applied,crosshair,crosshairPane,cursorAttempts,cursorActivations,cursorRejects,lastCursorReject,viewport:viewport(),animation:animator.active,pending:!!pending,
       width:width(),height:coords.height,panes:panes().map(p=>p.getHeight()),price:chart.priceScale('right',0).getVisibleRange()}),
       coordinate:i=>scale.logicalToCoordinate(i),
       reset(){input.detach();stopMotion();cancelPending();priceDrag=paneDrag=savedHeights=null;chart.clearCrosshairPosition();crosshair=false;crosshairPane=null;input.attach(surface);},

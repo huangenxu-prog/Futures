@@ -1,16 +1,29 @@
 // Simulator-only fixture; uses the identical shipped experiment host and Worker.
 // No synthetic DOM gestures are generated here.
 (()=>{
-  const events={maxTouches:0,touchMoves:0,errors:0,everCrosshair:false},contacts=new Set();
+  const events={maxTouches:0,touchMoves:0,errors:0,everCrosshair:false},contacts=new Set(),trace=[];
+  let activeStart=null;
   let ready=false,error=null,computeMs=null;
   const brt=new URLSearchParams(location.search).get('fixture')==='brt';
   window.addEventListener('error',e=>{events.errors++;error=String(e.message||e.error||'error');});
   window.addEventListener('unhandledrejection',e=>{events.errors++;error=String(e.reason);});
   const surface=document.getElementById('vela-input-surface');
   if(surface){
-    surface.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'){contacts.add(e.pointerId);events.maxTouches=Math.max(events.maxTouches,contacts.size);}},true);
-    surface.addEventListener('pointermove',e=>{if(e.pointerType==='touch')events.touchMoves++;},true);
-    for(const type of ['pointerup','pointercancel','lostpointercapture'])surface.addEventListener(type,e=>contacts.delete(e.pointerId),true);
+    const note=(e,extra={})=>{trace.push({event:e.type,id:e.pointerId,primary:e.isPrimary,x:Math.round(e.clientX),y:Math.round(e.clientY),at:Math.round(performance.now()),...extra});if(trace.length>18)trace.shift();};
+    surface.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'){
+      contacts.add(e.pointerId);events.maxTouches=Math.max(events.maxTouches,contacts.size);
+      if(contacts.size===1)activeStart={id:e.pointerId,x:e.clientX,y:e.clientY,at:performance.now(),maxTravel:0};
+      else activeStart=null;
+      note(e);
+    }},true);
+    surface.addEventListener('pointermove',e=>{if(e.pointerType==='touch'){
+      events.touchMoves++;if(activeStart?.id===e.pointerId)activeStart.maxTravel=Math.max(activeStart.maxTravel,Math.hypot(e.clientX-activeStart.x,e.clientY-activeStart.y));
+    }},true);
+    for(const type of ['pointerup','pointercancel','lostpointercapture'])surface.addEventListener(type,e=>{
+      if(e.pointerType!=='touch')return;
+      if(activeStart?.id===e.pointerId){note(e,{heldMs:Math.round(performance.now()-activeStart.at),maxTravel:activeStart.maxTravel});activeStart=null;}else note(e);
+      contacts.delete(e.pointerId);
+    },true);
   }
   window.qihuiIOSProbe=()=>{
     const api=window.qihuiWebProbe,i=api?.interaction();
@@ -19,7 +32,7 @@
     return {ready,error,range:api?.viewport(),pending:i?.pending,animation:i?.animation,
       crosshair:i?.crosshair,bars:ready?summary?.candleCount:0,
       studies:ready?summary?.studyCount:0,visuals:summary?.visuals,computeMs,
-      offline:location.protocol==='file:',...events};
+      offline:location.protocol==='file:',cursorAttempts:i?.cursorAttempts,cursorActivations:i?.cursorActivations,cursorRejects:i?.cursorRejects,lastCursorReject:i?.lastCursorReject,activeTouches:contacts.size,trace:trace.slice(),...events};
   };
   // Observe the short-lived crosshair even if native XCTest queries after lift.
   setInterval(()=>{if(window.qihuiWebProbe?.interaction()?.crosshair)events.everCrosshair=true;},40);
