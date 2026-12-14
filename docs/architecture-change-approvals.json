@@ -368,5 +368,44 @@
         "after": "100644 blob cc568f072011c7ae99a73c4f126c4b6c0a13d21c"
       }
     }
+  },
+  {
+    "owner_request": "图表就用vela一套啦！把刚才的十字线那个修改进去，然后，返回手势也修改进去，就是固定区域，然后构建！",
+    "scope": "Vela单引擎正式客户端；移除Lightweight生产资源、切换入口和加载分支；原有设置迁移至Vela；保留前序Vela十字线增强和左下角返回区及原价格标签；仅保留历史DEBUG TradingChart回归源码，不开放正式切换。",
+    "basis": "Lightweight完整源码保留于父提交c63530ec，不再打入IPA；原有PineRuntime继续服务公式编辑；校验器拒绝Candidates和Lightweight包资源。未触碰行情/交易、服务器、图表视觉布局。待编译及真机验收。",
+    "changes": {
+      "App/Views/ProfessionalChartHost.swift": {
+        "before": "100644 blob 4dac53e7312b5a6882c48e97567ff059a45e2f8c",
+        "after": "100644 blob 8369f2ada5b328700aaca62714144f69dd14cd8a"
+      },
+      "App/Views/QihuiSettingsView.swift": {
+        "before": "100644 blob feb36b14f69b5931e2bf97e1a099e8579c2ba9b3",
+        "after": "100644 blob 140b006db4bd8e735e609a4f881a71fdc2e69f35"
+      },
+      "App/Views/VelaChartHost.swift": {
+        "before": "100644 blob 7db7ae31286e2ebff7b5a7b857d92ff1bd7490b8",
+        "after": "100644 blob d474b2fe618c0ee9d0fd9d6b445de757619d5b0d"
+      },
+      "scripts/check-chart-engines.py": {
+        "before": "100644 blob 4c922c1e5a5050262c83f0545c6fcd72e8edca4a",
+        "after": "100644 blob 0df2f95d13863feb9662aaca1f5c7faf5be22468"
+      },
+      "scripts/prepare-pinets.sh": {
+        "before": "100644 blob a345b4aa75cd780ba2aa2807d950e9235e59d42f",
+        "after": "100644 blob 3ba5f73a2a07b0bbb165c23231fd1937ab7f5837"
+      },
+      "ChartAssets/Candidates/bridge.js": {
+        "before": "100644 blob 1b965cafa071b3c6687540fc5821af5424578dcd",
+        "after": null
+      },
+      "ChartAssets/Candidates/lightweight.html": {
+        "before": "100644 blob 7abb86ff41d60ed39c09dc24d9dab262a0763d69",
+        "after": null
+      },
+      "ChartAssets/Candidates/pine-output.js": {
+        "before": "100644 blob 1d3e6fe947cdf0d5c992ab96246c467ffd32313d",
+        "after": null
+      }
+    }
   }
 ]

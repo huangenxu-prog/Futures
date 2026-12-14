@@ -7,7 +7,6 @@ struct QihuiSettingsView: View {
     @Environment(\.qihuiInPageStack) private var inPageStack
     @AppStorage("qihui.change.basis.v1") private var changeBasis = "settlement"
     @AppStorage(QihuiInterfaceStyle.key) private var interfaceStyle = QihuiInterfaceStyle.defaultValue
-    @AppStorage(ChartEnginePreference.key) private var chartEngine = ChartEnginePreference.defaultValue
     let instruments: [FuturesInstrument]
     let favoriteIDs: [String]
     let mainCodes: [String:String]
@@ -95,12 +94,6 @@ struct QihuiSettingsView: View {
                         Picker("界面风格", selection: $interfaceStyle) {
                             Text("经典版").tag(QihuiInterfaceStyle.classic.rawValue)
                             Text("沉浸版").tag(QihuiInterfaceStyle.immersive.rawValue)
-                        }.pickerStyle(.segmented)
-                    }.listRowBackground(backgroundStyle.formRow)
-                    Section("图表引擎") {
-                        Picker("图表引擎", selection: Binding(get: { ChartEnginePreference.selected(chartEngine) }, set: { chartEngine = $0 })) {
-                            Text("Vela").tag("vela")
-                            Text("Lightweight").tag("lightweight")
                         }.pickerStyle(.segmented)
                     }.listRowBackground(backgroundStyle.formRow)
                     UnifiedAppearanceFields()
