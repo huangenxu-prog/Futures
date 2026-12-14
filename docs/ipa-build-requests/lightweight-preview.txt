@@ -1,4 +1,4 @@
 status=device-preview-not-final-acceptance
-source=e313d4447e60bf84eca97fe603db2c4147bd19b0
-engine=LightweightChartsIOS 5.2.0
+source=318ac1b708d17ee6b4c156d9c9e0d709a3979d63
+engine=Lightweight 5.2.0 + Vela InputController + PineTS Worker
 packaging=unsigned-device-ipa
