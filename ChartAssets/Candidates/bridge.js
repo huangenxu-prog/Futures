@@ -9,20 +9,6 @@ const finite=Number.isFinite;
 let payload, rows=[], chart, main, live, revision=0, studyKey='', drawID=null, selected=null, pending=null, historyId=0, historyRequests=new Map(), exhausted=false;
 let nativeStudies=[], renderers=[], seriesVolume=null, chartKey='', studyEpoch=0;
 let inspectorSelection=null,inspectorPlots=[],inspectorRevision=-1;
-let focusedPane=null,normalPaneFactors=null;
-function togglePane(index){
-  if(!chart||engine!=='lightweight'||!Number.isInteger(index))return;
-  const panes=chart.panes();if(panes.length<2||!panes[index])return;
-  if(normalPaneFactors&&normalPaneFactors.length!==panes.length){normalPaneFactors=null;focusedPane=null;}
-  if(focusedPane===index&&normalPaneFactors){
-    panes.forEach((pane,i)=>pane.setStretchFactor(normalPaneFactors[i]));
-    focusedPane=null;normalPaneFactors=null;
-  }else{
-    if(!normalPaneFactors)normalPaneFactors=panes.map(pane=>pane.getStretchFactor());
-    focusedPane=index;panes.forEach((pane,i)=>pane.setStretchFactor(i===index?1:0.001));
-  }
-  chart.clearCrosshairPosition();hideInspector();crosshair(null);
-}
 function refreshLastPriceColor(){
   if(engine!=='lightweight'||!main||!rows.length)return;
   const bar=rows.at(-1),color=bar.close>bar.open?'#ef5350':bar.close<bar.open?'#20a66a':'#858585';
@@ -106,7 +92,7 @@ window.qihuiHistory=(id,page,failed)=>{
 };
 function resetHistory(){for(const r of historyRequests.values())r.resolve([]);historyRequests.clear();exhausted=false;}
 function dispose(){
-  resetHistory();hideInspector();inspectorPlots=[];inspectorRevision=-1;focusedPane=null;normalPaneFactors=null;studyKey='';studyEpoch++;nativeStudies=[];renderers=[];seriesVolume=null;drawID=null;selected=null;pending=null;live=null;
+  resetHistory();hideInspector();inspectorPlots=[];inspectorRevision=-1;studyKey='';studyEpoch++;nativeStudies=[];renderers=[];seriesVolume=null;drawID=null;selected=null;pending=null;live=null;
   if(chart){if(engine==='klinechart')klinecharts.dispose(el);else chart.remove();}
   chart=null;main=null;
 }
@@ -140,7 +126,6 @@ function create(p){
       handleScroll:{vertTouchDrag:false,horzTouchDrag:true}});
     main=chart.addSeries(api.CandlestickSeries,{priceFormat:{type:'custom',minMove:finite(p.tick)&&p.tick>0?p.tick:0.01,formatter:compactPrice},lastValueVisible:true,priceLineVisible:true});
     main.setData(rows.map(lwBar));refreshLastPriceColor();
-    chart.subscribeDblClick(event=>togglePane(event.paneIndex));
     chart.subscribeCrosshairMove(s=>{
       const bar=s.seriesData.get(main);
       if(typeof s.time!=='number'||!bar||!s.point){hideInspector();crosshair(null);return;}

@@ -300,5 +300,16 @@
         "after": "100644 blob 90d75d3feac9a1fd6b79e3f2d2462a099db8c827"
       }
     }
+  },
+  {
+    "owner_request": "那双击功能主副图不做。哈哈哈",
+    "scope": "撤销Lightweight主副图双击比例放大，其他修改全部保留",
+    "basis": "用户不接受比例压缩，也不要求额外实现面板独占；恢复原生面板布局及默认交互。",
+    "changes": {
+      "ChartAssets/Candidates/bridge.js": {
+        "before": "100644 blob 468d97a866d726c33fda997327465f6a8523f1a5",
+        "after": "100644 blob 32643bf090cce9fe2a1edd1aa194089cc38cc83a"
+      }
+    }
   }
 ]
