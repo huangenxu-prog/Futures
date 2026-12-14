@@ -41,7 +41,51 @@ function canonicalDrawingHandles(frame){
   }
   return copy;
 }
+// Exercise host retry policy independently with a deterministic fake engine.
+// Real pinned Pine parity below remains mandatory and unchanged.
+async function retryPolicy(){
+  let now=100000, runs=0;
+  const ctx=vm.createContext({console});
+  ctx.clock=()=>now;
+  ctx.runCount=()=>++runs;
+  vm.runInContext(`
+    Date.now=clock;
+    globalThis.PineTSLib={
+      Indicator:class {constructor(source){this.source=source;this.input={}} getInputsMeta(){return []}},
+      PineTS:class {
+        setExecutionTimeout(){} setMaxLoops(){}
+        async run(indicator){
+          runCount();
+          if(indicator.source.includes("TIMEOUT"))throw Error("Script execution deadline exceeded.");
+          return {indicator:{title:"ok",overlay:false},plots:{}};
+        }
+      }
+    };
+  `,ctx);
+  vm.runInContext(read('lightweight-session-runtime.js'),ctx);
+  const snapshot={epoch:'retry',revision:'0',symbol:'SHFE:rb',timeframe:'1',symbolInfo:metadata,bars:bars.slice(0,3)};
+  ctx.qihuiLWInstall(snapshot);
+  const slow={id:'slow',source:source('// TIMEOUT'),cacheable:false};
+  const fast={id:'fast',source:source('plot(close)'),cacheable:true};
+  await assert.rejects(ctx.qihuiLWEvaluate(slow),/deadline/);
+  assert.equal(runs,1);
+  await assert.rejects(ctx.qihuiLWEvaluate(slow),/deferred/);
+  assert.equal(runs,1);
+  await ctx.qihuiLWEvaluate(fast);
+  assert.equal(runs,2);
+  now+=5001;
+  await assert.rejects(ctx.qihuiLWEvaluate(slow),/deadline/);
+  assert.equal(runs,3);
+  now+=5001;
+  await assert.rejects(ctx.qihuiLWEvaluate(slow),/deferred/);
+  assert.equal(runs,3);
+  ctx.qihuiLWInstall({...snapshot,epoch:'retry-new'});
+  await assert.rejects(ctx.qihuiLWEvaluate(slow),/deadline/);
+  assert.equal(runs,4);
+  console.log('LIGHTWEIGHT_TIMEOUT_BACKOFF_OK');
+}
 async function main(){
+  await retryPolicy();
   const multi=worker(true);
   let market={epoch,revision:'0',symbol:'SHFE:rb',timeframe:'1',symbolInfo:metadata,bars};
   async function compare(label, subset=studies){

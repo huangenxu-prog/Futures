@@ -20,6 +20,9 @@ struct OfficialLightweightSurface: UIViewRepresentable {
     func makeUIView(context: Context) -> LightweightCharts {
         let chart=LightweightCharts(options: Coordinator.options(payload),loadDelegate:context.coordinator)
         chart.accessibilityIdentifier="lightweight.chart.surface"
+        #if DEBUG
+        if payload.viewportProbe {NSLog("LW_ROUTE_CREATE symbol=\(payload.symbol) bars=\(payload.bars.count) active=\(interactive)")}
+        #endif
         chart.clearWebViewBackground()
         context.coordinator.attach(chart)
         return chart
@@ -122,7 +125,7 @@ struct OfficialLightweightSurface: UIViewRepresentable {
         func lightweightChartsDidLoad(_ chart:LightweightCharts) {
             guard !closed,!ready else{return}
             #if DEBUG
-            if parent.payload.viewportProbe {print("LW_ROUTE_LOAD symbol=\(parent.payload.symbol) bars=\(parent.payload.bars.count) active=\(parent.interactive)")}
+            if parent.payload.viewportProbe {NSLog("LW_ROUTE_LOAD symbol=\(parent.payload.symbol) bars=\(parent.payload.bars.count) active=\(parent.interactive)") }
             #endif
             self.chart=chart
             candles=chart.addCandlestickSeries(options:candleOptions(parent.payload))
@@ -141,12 +144,17 @@ struct OfficialLightweightSurface: UIViewRepresentable {
             }
             ready=true;flush()
         }
-        func lightweightCharts(_ chart:LightweightCharts,didFailLoadWithError error:Error) { parent.onError(error.localizedDescription) }
+        func lightweightCharts(_ chart:LightweightCharts,didFailLoadWithError error:Error) {
+            #if DEBUG
+            if parent.payload.viewportProbe {NSLog("LW_ROUTE_BOOTSTRAP_ERROR \(String(describing:error))")}
+            #endif
+            parent.onError(error.localizedDescription)
+        }
         func didFailEvaluateScript(_ script:String,withError error:Error) {
             guard !closed else{return}
             parent.onError(error.localizedDescription)
             #if DEBUG
-            if parent.payload.viewportProbe {print("LW_ROUTE_BRIDGE_ERROR \(error.localizedDescription)")}
+            if parent.payload.viewportProbe {NSLog("LW_ROUTE_BRIDGE_ERROR \(String(describing:error))")}
             #endif
             DevicePerformanceCapture.shared.record("LIGHTWEIGHT_OFFICIAL_BRIDGE_ERROR "+error.localizedDescription)
         }
@@ -251,7 +259,7 @@ struct OfficialLightweightSurface: UIViewRepresentable {
             if first {
                 scale?.setVisibleLogicalRange(range:.init(from:Double(max(0,rows.count-52)),to:Double(rows.count+1)))
                 #if DEBUG
-                if p.viewportProbe {print("LW_ROUTE_FIRST symbol=\(p.symbol) bars=\(rows.count) active=\(parent.interactive)")}
+                if p.viewportProbe {NSLog("LW_ROUTE_FIRST symbol=\(p.symbol) bars=\(rows.count) active=\(parent.interactive)")}
                 #endif
             }
             if sourceChanged {
@@ -448,7 +456,7 @@ struct OfficialLightweightSurface: UIViewRepresentable {
         func didVisibleTimeRangeChange(onTimeScale timeScale:any TimeScaleApi,parameters:TimeRange?) {
             guard let p=parameters,case let .utc(a)=p.from,case let .utc(b)=p.to,let x=Int64(exactly:a*1000),let y=Int64(exactly:b*1000),x<y else{return}
             #if DEBUG
-            if parent.payload.viewportProbe {print("LW_ROUTE_VIEWPORT \(x),\(y)")}
+            if parent.payload.viewportProbe {NSLog("LW_ROUTE_VIEWPORT \(x),\(y)")}
             #endif
             parent.onViewport(x,y)
         }

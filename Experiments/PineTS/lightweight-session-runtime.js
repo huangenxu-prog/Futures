@@ -3,7 +3,8 @@
 (() => {
   let market, identity;
   const sessions = new Map();
-  const stats = {installs:0, compiled:0, full:0, tail:0, hits:0, fallback:0};
+  const failures = new Map();
+  const stats = {installs:0, compiled:0, full:0, tail:0, hits:0, fallback:0, deferred:0};
   const fields = ['openTime','closeTime','open','high','low','close','volume'];
   const equalBar = (a,b) => fields.every(k => a[k] === b[k]);
   const sameBars = (a,b) => a.length === b.length && a.every((v,i)=>equalBar(v,b[i]));
@@ -23,8 +24,8 @@
     if (!metadata || !Number.isFinite(metadata.mintick) || metadata.mintick<=0 ||
         typeof metadata.timezone!=='string' || !metadata.timezone) throw Error('Invalid symbol metadata');
     const key=JSON.stringify([next.epoch,next.symbol,next.timeframe,metadata]);
-    if (identity!==key) { sessions.clear(); identity=key; }
-    if (market && market.revision===next.revision && !sameBars(market.bars,next.bars)) sessions.clear();
+    if (identity!==key) { sessions.clear(); failures.clear(); identity=key; }
+    if (market && market.revision===next.revision && !sameBars(market.bars,next.bars)) { sessions.clear(); failures.clear(); }
     market=next; stats.installs++;
   };
   function eligible(s,bars) {
@@ -33,6 +34,7 @@
       old[n-1].openTime===bars[n-1].openTime &&
       old.every((b,i)=>i===n-1 || equalBar(b,bars[i]));
   }
+  function isDeadline(error) {return /execution deadline exceeded|execution timed out|execution timeout/i.test(String(error));}
   function rollback(s) {
     const from=s.bars.at(-1).openTime;
     for (const [id,plot] of Object.entries(s.ctx.plots)) {
@@ -73,6 +75,12 @@
     const key=JSON.stringify([study.id,study.source,inputs]);
     // Parameter/source changes invalidate only the corresponding study.
     for(const [k,v] of sessions) if(v.id===study.id && k!==key)sessions.delete(k);
+    for(const [k,v] of failures) if(v.id===study.id && k!==key)failures.delete(k);
+    const previousFailure=failures.get(key);
+    if(previousFailure && Date.now()<previousFailure.retryAt) {
+      stats.deferred++;
+      throw Error('Pine execution deadline exceeded; retry temporarily deferred');
+    }
     let s=sessions.get(key);
     try {
       if(s && study.cacheable && s.revision===snapshot.revision && sameBars(s.bars,snapshot.bars)) {
@@ -89,17 +97,35 @@
         } catch(error) {
           // Discard all mutated state from this study before fallback.
           sessions.delete(key);s=null;indicator=null;stats.fallback++;
+          // A timed-out tail must not immediately burn a second full budget.
+          // The next permitted attempt rebuilds exactly the same script.
+          if(isDeadline(error))throw error;
         }
       } else {s=null;}
       if(!s)s=await full(study,snapshot,indicator || compiled(study));
       const declaration=s.ctx.indicator;
       const result=JSON.stringify({entries:Object.entries(s.ctx.plots).map(([id,payload])=>({id,payload})),
         metadata:{title:declaration.title,overlay:declaration.overlay===true,inputs:s.indicator.getInputsMeta()}});
-      s.id=study.id;s.revision=snapshot.revision;s.result=result;
+      s.id=study.id;s.revision=snapshot.revision;
+      // Dynamic custom Pine does not use result caching. Avoid retaining a
+      // second large serialized BRT frame in addition to its execution state.
+      s.result=study.cacheable ? result : undefined;
+      failures.delete(key);
       sessions.delete(key);sessions.set(key,s);
       while(sessions.size>limit)sessions.delete(sessions.keys().next().value);
       return result;
-    } catch(error) {sessions.delete(key);throw error;}
+    } catch(error) {
+      sessions.delete(key);
+      if(isDeadline(error)) {
+        const attempts=Math.min(3,(previousFailure?.attempts ?? 0)+1);
+        // Bounded 5/10/20s backoff for the same configuration. New epoch
+        // or changed parameters clears this failure state; no fake output.
+        failures.delete(key);
+        failures.set(key,{id:study.id,attempts,retryAt:Date.now()+5000*2**(attempts-1)});
+        while(failures.size>limit)failures.delete(failures.keys().next().value);
+      } else {failures.delete(key);}
+      throw error;
+    }
   };
-  globalThis.qihuiLWStats=()=>({...stats,sessions:sessions.size});
+  globalThis.qihuiLWStats=()=>({...stats,sessions:sessions.size,failedSessions:failures.size});
 })();
