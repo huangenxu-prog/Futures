@@ -195,7 +195,7 @@ window.startKLineChartPreview = function({element, symbol, period, loadHistory, 
           }else{
             const shape=String(opt(plot,point,'shape')??'').toLowerCase().replace(/^shape[._]/,'');
             const text=opt(plot,point,'text'),textcolor=opt(plot,point,'textcolor');
-            if(!['labelup','labeldown'].includes(shape)||typeof text!=='string'||typeof textcolor!=='string')
+            if(!['labelup','labeldown','label_up','label_down'].includes(shape)||typeof text!=='string'||typeof textcolor!=='string')
               throw Error('Unsupported Pine label '+name+' '+shape);
             row.labels.push({y:point.value,text,style:shape,color,textcolor,name});
           }

@@ -1449,3 +1449,5 @@ App 版本号 / 内部构建号：
 - 用户完整MACD流焰源码与Vela实验使用完全相同Git blob 8ddb82c355eca5a24d50225f457afc4b8b27c256。KLineChart独立实验新增官方registerIndicator的normal副图line/bar，将Pine输出按原生timestamp对齐；11项数值与独立PineTS全量参考对照贯穿初始、同根、换根、401根历史。原BRT及锚点测试不删除。流焰渐变、信号、纹理宽度与数据窗口实际视觉尚未验收；无正式App、上游或门禁变更。待CI。
 
 - KLineChart 流焰数值CI 49338503786 双浏览器通过，历史前插仍0px偏移。续接用户继续，复用原BRT官方draw回调内渐变/标签视觉逻辑，增加Pine原始Fire/Ice、absolute信号与字符字段映射；测试逐项比对原始信号与原生结果行，滚动至实际有值的事件并要求绘制计数，保存截图与事件覆盖。未触发的背离/红二波明确为未覆盖。原公式和既有数值/锚点断言不变，仍独立实验，无生产、上游及门禁改动。待CI。
+
+- 同步Lightweight CI 49338970513 实际观察到的PineTS label_down枚举，接受label_up/label_down，不改公式与上游；KLineChart双浏览器待验。

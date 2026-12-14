@@ -189,5 +189,16 @@
         "after": "100644 blob cd816f024a47926cba199c71822da1fe30fd2753"
       }
     }
+  },
+  {
+    "owner_request": "继续",
+    "scope": "独立KLineChart实验同步已观察到的PineTS标签枚举拼写",
+    "basis": "Lightweight CI 49338970513 相同PineTS 0.14.0及相同公式实际产生label_down；KLineChart标签映射接受该拼写，不改变绘制方向或公式",
+    "changes": {
+      "Experiments/KLineChartPreview/pilot.js": {
+        "before": "100644 blob 8bc607b3c7d59cbadec38db1b22d9b611788745a",
+        "after": "100644 blob 23620134644f93341f64ac8129b4c16c84b16156"
+      }
+    }
   }
 ]
