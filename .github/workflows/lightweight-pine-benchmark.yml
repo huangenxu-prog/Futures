@@ -27,9 +27,11 @@ jobs:
       - name: Compare isolated processes (no IPA or production dual workers)
         run: |
           set -euo pipefail
+          failed=0
           for mode in old single dual; do
-            /usr/bin/time -l "$RUNNER_TEMP/bench" "$RUNNER_TEMP/PineRuntime" Experiments/PineTS/fixtures/uptrick-brt.pine "$mode" ${{ matrix.bars }} 6 2>&1 | tee "$RUNNER_TEMP/bench-$mode.txt"
+            if ! /usr/bin/time -l "$RUNNER_TEMP/bench" "$RUNNER_TEMP/PineRuntime" Experiments/PineTS/fixtures/uptrick-brt.pine "$mode" ${{ matrix.bars }} 6 2>&1 | tee "$RUNNER_TEMP/bench-$mode.txt"; then failed=1; fi
           done
+          exit "$failed"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

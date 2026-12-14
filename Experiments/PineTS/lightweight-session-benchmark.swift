@@ -31,6 +31,8 @@ import Foundation
         let second=mode=="dual" ? LightweightPineWorker(assetDirectory:assets):nil
         let epoch=UUID()
         var elapsed:[Double]=[],first:[Double]=[]
+        var failed=0, attempts=0
+        var studyTimes:[String:[Double]]=[:],studyFailures:[String:Int]=[:]
         func ms(_ start:Double)->Double {(ProcessInfo.processInfo.systemUptime-start)*1000}
         func percentile(_ values:[Double],_ p:Double)->Double {
             let ordered=values.sorted()
@@ -46,42 +48,70 @@ import Foundation
             let request=PineRuntimeRequest(source:definitions[0].source,symbol:"SHFE:rb",timeframe:"1",bars:bars,symbolInfo:info)
             let market=LightweightPineWorker.Market(request,epoch:epoch,revision:UInt64(revision))
             var firstTime:Double?
+            var batchFailures=0
+            func record(_ id:String,_ error:String?,_ duration:Double) {
+                attempts+=1
+                if let error {
+                    failed+=1;batchFailures+=1;studyFailures[id,default:0]+=1
+                    print("LW_BENCH_STUDY_ERROR mode=\(mode) bars=\(count) revision=\(revision) id=\(id) elapsed_ms=\(duration) error=\(error)")
+                } else {
+                    if revision>0 {studyTimes[id,default:[]].append(duration)}
+                    if firstTime==nil {firstTime=ms(start)}
+                    print("LW_BENCH_STUDY_OK mode=\(mode) bars=\(count) revision=\(revision) id=\(id) elapsed_ms=\(duration)")
+                }
+            }
             if let old {
                 for study in definitions {
-                    let frame=try await old.evaluate(.init(source:study.source,symbol:request.symbol,timeframe:request.timeframe,bars:bars,inputJSON:study.inputJSON,symbolInfo:info))
-                    guard !frame.entries.isEmpty else{throw PineRuntimeFailure(message:"empty old "+study.id)}
-                    // Old adapter returned the entire batch, not individual studies.
+                    let began=ProcessInfo.processInfo.systemUptime
+                    do {
+                        let frame=try await old.evaluate(.init(source:study.source,symbol:request.symbol,timeframe:request.timeframe,bars:bars,inputJSON:study.inputJSON,symbolInfo:info))
+                        record(study.id,frame.entries.isEmpty ? "empty output":nil,ms(began))
+                    } catch {record(study.id,error.localizedDescription,ms(began))}
                 }
-                firstTime=ms(start)
+                // Old adapter waited for the entire batch before publishing.
+                if firstTime != nil {firstTime=ms(start)}
             } else if let single {
                 if let second {
                     async let slow=second.evaluate(market,studies:[definitions[3]])
-                    for try await value in single.stream(market,studies:Array(definitions.prefix(3))) {
-                        guard value.error==nil,let frame=value.frame,!frame.entries.isEmpty else {
-                            throw PineRuntimeFailure(message:value.error ?? "empty fast study")
+                    var completed=Set<String>()
+                    do {
+                        for try await value in single.stream(market,studies:Array(definitions.prefix(3))) {
+                            completed.insert(value.id)
+                            record(value.id,value.error ?? (value.frame?.entries.isEmpty != false ? "empty output":nil),ms(start))
                         }
-                        if firstTime==nil {firstTime=ms(start)}
+                    } catch {
+                        for study in definitions.prefix(3) where !completed.contains(study.id) {record(study.id,error.localizedDescription,ms(start))}
                     }
-                    let outputs=try await slow
-                    guard outputs.count==1,outputs[0].error==nil,let frame=outputs[0].frame,!frame.entries.isEmpty else {
-                        throw PineRuntimeFailure(message:outputs.first?.error ?? "empty slow study")
-                    }
+                    do {
+                        let outputs=try await slow
+                        if let value=outputs.first {record(value.id,value.error ?? (value.frame?.entries.isEmpty != false ? "empty output":nil),ms(start))}
+                        else {record("BRT","missing output",ms(start))}
+                    } catch {record("BRT",error.localizedDescription,ms(start))}
                 } else {
-                    var completed=0
-                    for try await value in single.stream(market,studies:definitions) {
-                        guard value.error==nil,let frame=value.frame,!frame.entries.isEmpty else {
-                            throw PineRuntimeFailure(message:value.error ?? "empty study")
+                    var completed=Set<String>()
+                    do {
+                        for try await value in single.stream(market,studies:definitions) {
+                            completed.insert(value.id)
+                            record(value.id,value.error ?? (value.frame?.entries.isEmpty != false ? "empty output":nil),ms(start))
                         }
-                        if firstTime==nil {firstTime=ms(start)}
-                        completed+=1
+                    } catch {
+                        for study in definitions where !completed.contains(study.id) {record(study.id,error.localizedDescription,ms(start))}
                     }
-                    guard completed==definitions.count else{throw PineRuntimeFailure(message:"incomplete batch")}
                 }
             }
-            let total=ms(start), initial=firstTime ?? total
-            print("LW_BENCH_SAMPLE mode=\(mode) bars=\(count) revision=\(revision) first_ms=\(initial) total_ms=\(total)")
-            if revision>0 {elapsed.append(total);first.append(initial)}
+            let total=ms(start)
+            print("LW_BENCH_SAMPLE mode=\(mode) bars=\(count) revision=\(revision) first_ms=\(firstTime.map{String($0)} ?? "none") total_ms=\(total) failures=\(batchFailures)")
+            if revision>0 {
+                if let firstTime {first.append(firstTime)}
+                if batchFailures==0 {elapsed.append(total)}
+            }
         }
-        print("LW_BENCH_SUMMARY mode=\(mode) bars=\(count) samples=\(rounds) first_p50_ms=\(percentile(first,0.5)) first_p95_ms=\(percentile(first,0.95)) total_p50_ms=\(percentile(elapsed,0.5)) total_p95_ms=\(percentile(elapsed,0.95))")
+        func summary(_ values:[Double],_ p:Double)->String {values.isEmpty ? "unavailable":String(percentile(values,p))}
+        for study in definitions {
+            let samples=studyTimes[study.id] ?? []
+            print("LW_BENCH_STUDY_SUMMARY mode=\(mode) bars=\(count) id=\(study.id) success_samples=\(samples.count) failures=\(studyFailures[study.id] ?? 0) p50_ms=\(summary(samples,0.5)) p95_ms=\(summary(samples,0.95))")
+        }
+        print("LW_BENCH_SUMMARY mode=\(mode) bars=\(count) requested_rounds=\(rounds) valid_full_rounds=\(elapsed.count) attempts=\(attempts) failures=\(failed) first_p50_ms=\(summary(first,0.5)) first_p95_ms=\(summary(first,0.95)) total_p50_ms=\(summary(elapsed,0.5)) total_p95_ms=\(summary(elapsed,0.95))")
+        if failed>0 {throw PineRuntimeFailure(message:"Benchmark recorded \(failed) study failures; see per-study results")}
     }
 }
