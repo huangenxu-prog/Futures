@@ -66,7 +66,7 @@ struct OfficialLightweightSurface: UIViewRepresentable {
             let stamp="(()=>{const f=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});return t=>f.format(new Date(t*1000))})()"
             let tick="(()=>{const f=[{year:'numeric'},{month:'2-digit'},{month:'2-digit',day:'2-digit'},{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}].map(o=>new Intl.DateTimeFormat('zh-CN',{...o,timeZone:'Asia/Shanghai'}));return (t,k)=>f[Math.min(3,k)].format(new Date(t*1000))})()"
             return ChartOptions(autoSize:true,
-                layout:LayoutOptions(background:.solid(p.background),textColor:ink,fontSize:10,attributionLogo:true),
+                layout:.init(background:.solid(p.background),textColor:ink,fontSize:10,attributionLogo:true),
                 timeScale:TimeScaleOptions(rightOffset:1,barSpacing:6,minBarSpacing:0.5,borderVisible:false,
                     timeVisible:true,secondsVisible:false,tickMarkFormatter:.javaScript(tick)),
                 localization:LocalizationOptions(locale:"zh-CN",timeFormatter:.javaScript(stamp)),
