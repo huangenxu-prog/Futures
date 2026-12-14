@@ -285,5 +285,20 @@
         "after": "100644 blob feb36b14f69b5931e2bf97e1a099e8579c2ba9b3"
       }
     }
+  },
+  {
+    "owner_request": "1，增加双击主图，放大主图，双击副图，放大副图。这个你刚才改过的。2，上下滑，切换合约。右滑返回，好像它也不太灵，哈哈哈。3，价格标签，改成：最后一根k变色，红涨，绿跌，灰，不涨不跌。",
+    "scope": "Lightweight官方双击回调/面板伸缩比例；现有宿主垂直换合约手势方向及边缘保留；官方priceLineColor按最后K线收盘与开盘对比。Vela及交易不修改。",
+    "basis": "官方Lightweight v5.2.1 subscribeDblClick、paneIndex、getStretchFactor/setStretchFactor、handleScroll.vertTouchDrag、priceLineColor；原生面板有最小高度，不声称完全隐藏。复用现有左缘返回及合约翻页，不新增导航代理或边缘识别器。十字线触控状态用于避免长按检查时切换。红#ef5350绿#20a66a灰#858585为首轮取值。真机验证待定。",
+    "changes": {
+      "ChartAssets/Candidates/bridge.js": {
+        "before": "100644 blob ef385505d4cf36457fd4c952dde8484997bfd02c",
+        "after": "100644 blob 468d97a866d726c33fda997327465f6a8523f1a5"
+      },
+      "App/Views/VelaChartHost.swift": {
+        "before": "100644 blob 25d24f4c1ea4043bdf400f1609df0b23999c0c9d",
+        "after": "100644 blob 90d75d3feac9a1fd6b79e3f2d2462a099db8c827"
+      }
+    }
   }
 ]

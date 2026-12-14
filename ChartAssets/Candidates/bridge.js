@@ -9,6 +9,25 @@ const finite=Number.isFinite;
 let payload, rows=[], chart, main, live, revision=0, studyKey='', drawID=null, selected=null, pending=null, historyId=0, historyRequests=new Map(), exhausted=false;
 let nativeStudies=[], renderers=[], seriesVolume=null, chartKey='', studyEpoch=0;
 let inspectorSelection=null,inspectorPlots=[],inspectorRevision=-1;
+let focusedPane=null,normalPaneFactors=null;
+function togglePane(index){
+  if(!chart||engine!=='lightweight'||!Number.isInteger(index))return;
+  const panes=chart.panes();if(panes.length<2||!panes[index])return;
+  if(normalPaneFactors&&normalPaneFactors.length!==panes.length){normalPaneFactors=null;focusedPane=null;}
+  if(focusedPane===index&&normalPaneFactors){
+    panes.forEach((pane,i)=>pane.setStretchFactor(normalPaneFactors[i]));
+    focusedPane=null;normalPaneFactors=null;
+  }else{
+    if(!normalPaneFactors)normalPaneFactors=panes.map(pane=>pane.getStretchFactor());
+    focusedPane=index;panes.forEach((pane,i)=>pane.setStretchFactor(i===index?1:0.001));
+  }
+  chart.clearCrosshairPosition();hideInspector();crosshair(null);
+}
+function refreshLastPriceColor(){
+  if(engine!=='lightweight'||!main||!rows.length)return;
+  const bar=rows.at(-1),color=bar.close>bar.open?'#ef5350':bar.close<bar.open?'#20a66a':'#858585';
+  if(main.options().priceLineColor!==color)main.applyOptions({priceLineColor:color});
+}
 const inspector=document.getElementById('qihui-ohlc');
 const inspectorPrice=new Intl.NumberFormat('en-US',{useGrouping:false,maximumFractionDigits:8});
 const inspectorDate=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
@@ -87,7 +106,7 @@ window.qihuiHistory=(id,page,failed)=>{
 };
 function resetHistory(){for(const r of historyRequests.values())r.resolve([]);historyRequests.clear();exhausted=false;}
 function dispose(){
-  resetHistory();hideInspector();inspectorPlots=[];inspectorRevision=-1;studyKey='';studyEpoch++;nativeStudies=[];renderers=[];seriesVolume=null;drawID=null;selected=null;pending=null;live=null;
+  resetHistory();hideInspector();inspectorPlots=[];inspectorRevision=-1;focusedPane=null;normalPaneFactors=null;studyKey='';studyEpoch++;nativeStudies=[];renderers=[];seriesVolume=null;drawID=null;selected=null;pending=null;live=null;
   if(chart){if(engine==='klinechart')klinecharts.dispose(el);else chart.remove();}
   chart=null;main=null;
 }
@@ -116,9 +135,12 @@ function create(p){
       grid:{vertLines:{visible:false},horzLines:{visible:true,color:p.dark?'rgba(255,255,255,0.07)':'rgba(0,0,0,0.06)'}},
       // Official v5.2.1 CrosshairMode.Normal=0; TrackingModeExitMode.OnTouchEnd=0.
       // Long press tracks; release restores browsing without another tap.
-      crosshair:{mode:0,vertLine:{labelVisible:false}},trackingMode:{exitMode:0}});
+      crosshair:{mode:0,vertLine:{labelVisible:false}},trackingMode:{exitMode:0},
+      // The existing native host owns vertical contract paging; the chart retains horizontal pan and pinch.
+      handleScroll:{vertTouchDrag:false,horzTouchDrag:true}});
     main=chart.addSeries(api.CandlestickSeries,{priceFormat:{type:'custom',minMove:finite(p.tick)&&p.tick>0?p.tick:0.01,formatter:compactPrice},lastValueVisible:true,priceLineVisible:true});
-    main.setData(rows.map(lwBar));
+    main.setData(rows.map(lwBar));refreshLastPriceColor();
+    chart.subscribeDblClick(event=>togglePane(event.paneIndex));
     chart.subscribeCrosshairMove(s=>{
       const bar=s.seriesData.get(main);
       if(typeof s.time!=='number'||!bar||!s.point){hideInspector();crosshair(null);return;}
@@ -319,6 +341,7 @@ window.qihuiUpdate=async p=>{
     }
     if(JSON.stringify([p.dark,p.hollow,p.up,p.down,p.background])!==JSON.stringify([previous?.dark,previous?.hollow,previous?.up,previous?.down,previous?.background]))style(p);
   }
+  refreshLastPriceColor();
   await updateStudies(token);if(token===revision)drawing(p.drawingCommand);
   return true;
 };
@@ -326,7 +349,7 @@ window.qihuiUpdateTail=async(identity,bar)=>{
   if(!payload||identity[0]!==payload.symbol||identity[1]!==payload.timeframe||!rows.length||bar.time!==rows.at(-1).time)return false;
   const token=++revision;rows[rows.length-1]=bar;
   if(engine==='klinechart'){if(live)live(klBar(bar));else chart.resetData();}
-  else main.update(lwBar(bar));
+  else {main.update(lwBar(bar));refreshLastPriceColor();}
   await updateStudies(token);return true;
 };
 window.qihuiExternalCrosshair=()=>false;

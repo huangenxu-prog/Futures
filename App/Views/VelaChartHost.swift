@@ -676,7 +676,7 @@ struct VelaSurface:UIViewRepresentable {
                 (old.historyLimit > 0 && new.historyLimit <= 0) ||
                 (parent.interactive && !next.interactive)
             parent=next
-            if invalidated { cancelHistory() }
+            if invalidated { cancelHistory(); candidateTracking = false }
         }
 
         func cancelHistory() {
@@ -707,9 +707,21 @@ struct VelaSurface:UIViewRepresentable {
                                shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
             true
         }
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            // Only Lightweight needs explicit direction arbitration; Vela remains unchanged.
+            guard parent.renderer == "lightweight", let pan = contractPan,
+                  gestureRecognizer === pan, let view = pan.view else { return true }
+            let velocity = pan.velocity(in: view)
+            let location = pan.location(in: view)
+            // Leave the left edge to the existing page-local back gesture, and
+            // horizontal pans/pinches to the official chart. Do not replace navigation.
+            return location.x > 24 && abs(velocity.y) >= 2 * abs(velocity.x) && abs(velocity.y) > 0 && !candidateTracking
+        }
+        private var candidateTracking = false
         @objc private func contractPanned(_ recognizer: UIPanGestureRecognizer) {
             guard recognizer.state == .ended, ready, !closed, parent.interactive, parent.contractPaging,
                   let direction = ContractPageSwipe.direction(recognizer.translation(in: recognizer.view)) else { return }
+            if parent.renderer == "lightweight" && candidateTracking { return }
             parent.onSwipe(direction)
         }
         // Official renderer ghost cursor, independent of the candle payload.
@@ -789,7 +801,10 @@ struct VelaSurface:UIViewRepresentable {
         func userContentController(_ controller:WKUserContentController,didReceive message:WKScriptMessage){
             guard !closed,message.frameInfo.isMainFrame,let event=message.body as? [String:Any],let type=event["type"] as? String else{return}
             switch type {
-            case "crosshair":parent.onCrosshair((event["time"] as? NSNumber).map{$0.int64Value/1000})
+            case "crosshair":
+                let time = (event["time"] as? NSNumber).map{$0.int64Value/1000}
+                if parent.renderer == "lightweight" { candidateTracking = time != nil }
+                parent.onCrosshair(time)
             case "viewport":
                 guard parent.payload.viewportProbe,
                       let from=event["from"] as? NSNumber,let to=event["to"] as? NSNumber,
