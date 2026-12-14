@@ -1488,3 +1488,8 @@ cf896c1a 渐变及 NOTICE 双浏览器 49271484506 通过。已集成 Vela Drawi
 
 用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
 F288a7e2 完整 Chromium 本地及 CI 49272018963 双浏览器通过，3000 根 BRT 冷算 4441 ms、投影 111 ms，突发 20 次最终精确，最长帧间隔 117 ms。iOS 49272018978 因新增 NOTICE 未登记失败，86906488 已登记并强制校验，62 文件基线通过。新增 scripts/lightweight-preview-matrix.cjs，模拟 15 分钟 17 项中 15 项通过更新、分窗、前补 100 根的时间锚点检查。PineTS 0.14 缺 ta.dema/tema，未改公式。30 分钟 3000 根四均线回补通过，极限视图被 Vela 与 Lightweight 的 0.5px 下限截断，下一步处理缩放并重验 iOS、打包；真机待验。
+
+## Lightweight 2026-12-14 · Work 接管 · afd018ed955fab32e9b4ad6f4886eb693d50161e
+
+用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
+Vela 间距倍率适配与 Lightweight 公开 minBarSpacing 选项已推送。Chromium 复测 15 个可算指标及 30 分钟 3000 根四均线场景，首尾时间、注入历史高低 160/40 的自动价格范围、回补和更新前后锚点全部通过。四线 30 轮两帧中位 33 ms，非真机帧率。矩阵仍因 ta.dema/tema 两项退出 1。等待新提交双浏览器和 iOS 回归，尚未打包。纯副图无锚点与部分字符定位待处理，真机待验。
