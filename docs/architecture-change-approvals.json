@@ -271,5 +271,28 @@
         "after": "100644 blob f022f3713c85c1f818db4ad14d0d4230ec5a9014"
       }
     }
+  },
+  {
+    "owner_request": "继续",
+    "scope": "仅Lightweight独立实验分支新增离线iOS设备预览宿主及候选独立未签名IPA构建，复用已验收渲染器和原始Pine；不修改正式App、门禁、Vela、服务端或交易",
+    "basis": "CI 49341031766完整信号通过，延续KLineChart独立设备预览交付。锁定上游renderer、Lightweight、Oakscript与PineTS版本，原生crosshair/缩放/拖动、显式历史按钮；不实现或伪造交互画线。预览只使用合成样本，两个renderer同屏及真机交互仍待验收。",
+    "changes": {
+      "Experiments/LightweightDevicePreview/Demo.swift": {
+        "before": null,
+        "after": "100644 blob 15f9b3e3f710a16bbd02d669ac15831dea2ccc67"
+      },
+      "Experiments/LightweightDevicePreview/project.yml": {
+        "before": null,
+        "after": "100644 blob 1d4e5c47bc769a3b58ac7d24a55cd7e94a245276"
+      },
+      "Experiments/LightweightDevicePreview/Web/index.html": {
+        "before": null,
+        "after": "100644 blob d48b944caf1ad4d89216e18365747ab9d971fa04"
+      },
+      "Experiments/LightweightDevicePreview/Web/device-bridge.js": {
+        "before": null,
+        "after": "100644 blob 2cf4ab0fa0cee3d617c05062a095d32f1ee414ef"
+      }
+    }
   }
 ]

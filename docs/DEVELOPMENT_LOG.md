@@ -1473,3 +1473,5 @@ App 版本号 / 内部构建号：
 - Lightweight CI 49338970513 初始与两次形成根数值/BRT实绘通过，换根失败证据显示主图新根OHLC正确但time仍旧值；渲染前后相同。查官方v5.2.1 data-layer.ts：updateSeriesData调用saveOriginalTime并将其传给createPlotRow，复用上一根对象会带入引擎写入的旧originalTime。测试权威行情与官方series输入改为显式字段新对象，保留全量主图断言，新增元数据不泄漏检查；修复流焰实际报错label_down/label_up枚举。无上游、公式、生产或门禁改动，双浏览器待重验。
 
 - 用户明确冻结Vela专项；Lightweight CI 49339983690通过，追加与KLineChart相同800根低价合成信号行情，保留400根测试并要求五类原始信号逐点映射及实际paint。未更改公式、运行代码、上游或生产。待CI。
+
+- Lightweight CI 49341031766 完整信号通过。继续独立设备预览，新增WKWebView宿主、官方十字线和时间轴交互，主图BRT/副图流焰使用两个已锁定上游renderer实例，明确历史前插按钮，保留OHLC断言。未实现交互画线，不宣称完成。单独构建未签名IPA及校验值，仅合成行情。无正式App、生产门禁、Vela、服务端、交易改动；构建与同屏/真机交互待验证。
