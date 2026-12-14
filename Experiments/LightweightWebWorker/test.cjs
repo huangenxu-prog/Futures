@@ -1,4 +1,4 @@
-const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),http=require('node:http'),vm=require('node:vm');
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),http=require('node:http');
 const {chromium,webkit}=require('playwright');
 const root=process.argv[2],kind=process.argv[3]||'chromium';
 const read=p=>fs.readFileSync(path.join(root,p),'utf8');
@@ -12,16 +12,42 @@ const jobs=[{id:'ema',source:src('plot(ta.ema(close,20),title="EMA")'),cacheable
 {id:'roc',source:src('plot(ta.roc(close,12),title="ROC")'),cacheable:true,placement:'pane'}];
 const market={epoch:'first',revision:'0',symbol:'SHFE:rb',timeframe:'1',symbolInfo:metadata,bars};
 const changed=(m,revision,price)=>({...m,revision,bars:m.bars.map((b,i)=>i===m.bars.length-1?{...b,close:b.open+price,volume:b.volume+1}:b)});
+// Independent official cold replay in a fresh V8 isolate. A contextified
+// VM global can make the large BRT reference miss its unchanged 5s deadline.
+// No browser/session/renderer reuse, no timeout or precision relaxation.
+function nodeColdReplay(){
+  const {parentPort,workerData}=require('node:worker_threads');
+  const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+  const {root,m,study}=workerData;
+  // Load exactly the same browser distribution in the worker's native realm.
+  // Prevent its UMD loader selecting CommonJS instead of the browser global.
+  globalThis.module=globalThis.exports=globalThis.define=globalThis.require=undefined;
+  (async()=>{
+    for(const file of ['PineRuntime/offline-runtime.js','PineRuntime/pinets.js','projection.js'])
+      vm.runInThisContext(fs.readFileSync(path.join(root,file),'utf8'),{filename:file});
+    const ind=new globalThis.PineTSLib.Indicator(study.source);
+    if(study.inputJSON)for(const [k,v] of Object.entries(JSON.parse(study.inputJSON)))ind.input[k]=v;
+    const engine=new globalThis.PineTSLib.PineTS({async getMarketData(){return m.bars;},async getSymbolInfo(){return {...m.symbolInfo,tickerid:m.symbol};}},m.symbol,m.timeframe,m.bars.length);
+    engine.setExecutionTimeout(5000);engine.setMaxLoops(500000);
+    const result=await engine.run(ind,undefined,undefined,{sourceMode:'nativePine'});
+    const model=globalThis.QihuiProject({entries:Object.entries(result.plots).map(([id,payload])=>({id,payload})),metadata:{title:result.indicator.title,overlay:result.indicator.overlay===true}},m.bars);
+    parentPort.postMessage({kind:'ok',model:JSON.parse(JSON.stringify(model))});
+  })().catch(e=>parentPort.postMessage({kind:'error',error:e.stack||String(e)}));
+}
 async function reference(m,study){
-  // Independent official full execution. No incremental state or renderer.
-  const ctx=vm.createContext({console});
-  for(const file of ['PineRuntime/offline-runtime.js','PineRuntime/pinets.js','projection.js'])vm.runInContext(read(file),ctx);
-  const ind=new ctx.PineTSLib.Indicator(study.source);
-  if(study.inputJSON)for(const [k,v] of Object.entries(JSON.parse(study.inputJSON)))ind.input[k]=v;
-  const engine=new ctx.PineTSLib.PineTS({async getMarketData(){return m.bars;},async getSymbolInfo(){return {...m.symbolInfo,tickerid:m.symbol};}},m.symbol,m.timeframe,m.bars.length);
-  engine.setExecutionTimeout(5000);engine.setMaxLoops(500000);
-  const result=await engine.run(ind,undefined,undefined,{sourceMode:'nativePine'});
-  return JSON.parse(JSON.stringify(ctx.QihuiProject({entries:Object.entries(result.plots).map(([id,payload])=>({id,payload})),metadata:{title:result.indicator.title,overlay:result.indicator.overlay===true}},m.bars)));
+  const {Worker}=require('node:worker_threads');
+  return new Promise((resolve,reject)=>{
+    const worker=new Worker('('+nodeColdReplay.toString()+')()',{eval:true,workerData:{root,m,study}});
+    let done=false;
+    const finish=(error,model)=>{
+      if(done)return;done=true;clearTimeout(timer);void worker.terminate();
+      if(error)reject(error);else resolve(model);
+    };
+    const timer=setTimeout(()=>finish(Error('Node cold reference watchdog')),20000);
+    worker.once('message',data=>data.kind==='ok'?finish(null,data.model):finish(Error(data.error)));
+    worker.once('error',error=>finish(error));
+    worker.once('exit',code=>finish(Error('Node cold reference exited before a result: '+code)));
+  });
 }
 const mime={'.html':'text/html','.js':'application/javascript'};
 const server=http.createServer((req,res)=>{
