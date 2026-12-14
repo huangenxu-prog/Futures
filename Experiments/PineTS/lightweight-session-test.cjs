@@ -84,8 +84,34 @@ async function retryPolicy(){
   assert.equal(runs,4);
   console.log('LIGHTWEIGHT_TIMEOUT_BACKOFF_OK');
 }
+async function arrayReplayPolicy(){
+  const multi=worker(true);
+  const history=bars.slice(0,32).map(b=>({...b}));
+  const snapshot={epoch:'array-safe',revision:'0',symbol:'SHFE:rb',timeframe:'1',symbolInfo:metadata,bars:history};
+  const script={id:'mutable',source:source([
+    'var array<float> state = array.new_float(1, 0.0)',
+    'if bar_index == 31 and close <= open',
+    '    array.set(state, 0, 1.0)',
+    'plot(array.get(state, 0), title="State")'
+  ].join('\n')),cacheable:false};
+  multi.qihuiLWInstall(structuredClone(snapshot));
+  const value=f=>JSON.parse(f).entries.find(e=>e.payload.title==='State').payload.data.at(-1).value;
+  assert.equal(value(await multi.qihuiLWEvaluate(script)),1);
+  const last=history.at(-1);
+  history[history.length-1]={...last,close:last.open+0.1,volume:last.volume+1};
+  snapshot.revision='1';
+  multi.qihuiLWInstall(structuredClone(snapshot));
+  assert.equal(value(await multi.qihuiLWEvaluate(script)),0);
+  const stats=multi.qihuiLWStats();
+  assert.equal(stats.tail,0);
+  assert.equal(stats.full,2);
+  assert.equal(stats.exactReplay,1);
+  assert.equal(stats.compiled,1);
+  console.log('LIGHTWEIGHT_MUTABLE_ARRAY_EXACT_REPLAY_OK');
+}
 async function main(){
   await retryPolicy();
+  await arrayReplayPolicy();
   const multi=worker(true);
   let market={epoch,revision:'0',symbol:'SHFE:rb',timeframe:'1',symbolInfo:metadata,bars};
   async function compare(label, subset=studies){

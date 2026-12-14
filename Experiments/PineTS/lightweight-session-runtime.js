@@ -4,7 +4,7 @@
   let market, identity, wire;
   const sessions = new Map();
   const failures = new Map();
-  const stats = {installs:0, compiled:0, full:0, tail:0, hits:0, fallback:0, deferred:0};
+  const stats = {installs:0, compiled:0, full:0, tail:0, hits:0, fallback:0, deferred:0, exactReplay:0};
   const fields = ['openTime','closeTime','open','high','low','close','volume'];
   const equalBar = (a,b) => fields.every(k => a[k] === b[k]);
   const sameBars = (a,b) => a.length === b.length && a.every((v,i)=>equalBar(v,b[i]));
@@ -71,7 +71,7 @@
     return {entries:Object.entries(s.ctx.plots).map(([id,payload])=>({id,payload})),
       metadata:{title:declaration.title,overlay:declaration.overlay===true,inputs:s.indicator.getInputsMeta()}};
   }
-  globalThis.qihuiLWEvaluate = async function(study,raw=false) {
+  globalThis.qihuiLWEvaluate = async function(study,raw=false,diagnosticTail=false) {
     if (!market || !study || typeof study.source!=='string' || study.source.length>65536 ||
         !/^\s*(?:(?:\/\/[^\r\n]*)(?:\r?\n|\r)\s*)*\/\/@version\s*=\s*[56]\b/.test(study.source)) throw Error('Versioned Pine v5/v6 source required');
     const snapshot=market;
@@ -93,7 +93,15 @@
         return raw ? frame(s) : (s.result ?? JSON.stringify(frame(s)));
       }
       let indicator=s?.indicator;
-      if(s && eligible(s,snapshot.bars)) {
+      // The 0.14.0 native snapshot retains references to mutable Pine
+      // arrays. Independent full-history parity found incorrect TP markers
+      // and reproduced the fault with a minimal persistent-array formula.
+      // Only host-generated built-ins opt into the current verified fast
+      // path. Arbitrary custom Pine must use an exact full replay. The
+      // diagnostic flag is never passed by qihuiLWStream / Swift.
+      const tailAllowed=study.cacheable===true || diagnosticTail===true;
+      if(s && !tailAllowed)stats.exactReplay++;
+      if(s && tailAllowed && eligible(s,snapshot.bars)) {
         try {
           rollback(s);s.bars=snapshot.bars;
           s.engine.setExecutionTimeout(5000);

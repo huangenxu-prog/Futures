@@ -66,6 +66,32 @@ import Foundation
         guard fresh.count==studies.count,fresh.allSatisfy({$0.error==nil && !$0.wireDelta}) else {
             throw PineRuntimeFailure(message:"Wire epoch isolation failed")
         }
+        // Production Swift path must not use the known incorrect mutable
+        // array rollback, even though its output can be delta-encoded.
+        let array=LightweightPineWorker.Study(id:"array-rollback",source:[
+            "//@version=6","indicator(\"Array rollback\")",
+            "var array<float> state = array.new_float(1, 0.0)",
+            "if bar_index == 31 and close <= open",
+            "    array.set(state, 0, 1.0)",
+            "plot(array.get(state, 0), title=\"State\")"
+        ].joined(separator:"\n"),inputJSON:nil,cacheable:false)
+        var tiny=Array(bars.prefix(32))
+        let arrayEpoch=UUID()
+        for revision in 0...1 {
+            if revision==1 {
+                let b=tiny.removeLast()
+                tiny.append(.init(open:b.open,high:b.high,low:b.low,close:b.open+0.1,
+                    volume:b.volume+1,openTime:b.openTime,closeTime:b.closeTime))
+            }
+            let r=PineRuntimeRequest(source:array.source,symbol:request.symbol,timeframe:request.timeframe,bars:tiny,symbolInfo:info)
+            let result=try await worker.evaluate(.init(r,epoch:arrayEpoch,revision:UInt64(revision)),studies:[array])
+            guard let output=result.first,output.error==nil,
+                  output.frame?.entry("State")?.points.last?.value.number == (revision==0 ? 1.0:0.0),
+                  output.wireDelta == (revision==1) else {
+                throw PineRuntimeFailure(message:"Mutable array exact replay failed")
+            }
+        }
+        print("LIGHTWEIGHT_JSC_MUTABLE_ARRAY_EXACT_REPLAY_OK")
         print("LIGHTWEIGHT_JSC_WIRE_RECONSTRUCTION_OK")
         print("LIGHTWEIGHT_JSC_STREAM_ISOLATION_OK")
         print("LIGHTWEIGHT_JSC_MULTI_SESSION_OK")
