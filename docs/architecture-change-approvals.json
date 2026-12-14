@@ -118,5 +118,20 @@
         "after": "100644 blob 3572e1ac650b20f05a9e7b8482a4c1067657ad69"
       }
     }
+  },
+  {
+    "owner_request": "继续",
+    "scope": "KLineChart 独立试验 BRT 视觉映射：原始 PineTS 输出至原生指标行、动态线色、官方 draw 渐变及标签/TP绘图；加强浏览器实际绘制断言",
+    "basis": "KLineChart v10.1.1 src/view/IndicatorView.ts 与 src/component/Indicator.ts 使用 result[dataIndex] 和公开 draw 回调；不修改公式、SDK、上游或生产资源；保留缺项为待验",
+    "changes": {
+      "Experiments/KLineChartPreview/pilot.js": {
+        "before": "100644 blob 9305f4941e7a2089220475161d9a4a48cff07a4d",
+        "after": "100644 blob 71f3b326c17e948ebe8c2c2aac6c268ccc145ab4"
+      },
+      "Experiments/KLineChartPreview/browser-test.cjs": {
+        "before": "100644 blob 3572e1ac650b20f05a9e7b8482a4c1067657ad69",
+        "after": "100644 blob 16fa37efe18411e444cc32f691f80546bb5ea2ed"
+      }
+    }
   }
 ]

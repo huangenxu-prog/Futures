@@ -30,13 +30,27 @@ async function main(){
       subscribe(callback){window.pushBar=callback;return ()=>{window.pushBar=undefined;};}});
    },{source});
    await page.waitForFunction(()=>window.pushBar&&preview.plots()&&preview.chart.getDataList().length>=200,{},{timeout:60000});
-   const first=await page.evaluate(()=>({count:preview.chart.getDataList().length,keys:Object.keys(preview.plots()),last:preview.chart.getDataList().at(-1).close}));
+   // A computed Pine context alone is not a render pass. Require actual
+   // native indicator rows and non-empty visible gradient drawing.
+   await page.waitForFunction(()=>{
+    const ind=preview.chart.getIndicators({name:'QIHUI_BRT_PREVIEW'})[0];
+    return ind?.result?.length===preview.chart.getDataList().length &&
+      preview.visualCounts().lines>0 && preview.visualCounts().gradients>0;
+   },{},{timeout:60000});
+   const first=await page.evaluate(()=>({count:preview.chart.getDataList().length,keys:Object.keys(preview.plots()),last:preview.chart.getDataList().at(-1).close,visuals:preview.visualCounts(),
+    values:preview.chart.getIndicators({name:'QIHUI_BRT_PREVIEW'})[0].result.filter(r=>Object.keys(r.lineStyles).length).length}));
+   assert(first.values>0);assert(first.visuals.gradients>0);
    assert(first.keys.includes('Trend State'));assert(first.keys.includes('Bayesian Trend Score'));
    const next=await page.evaluate(()=>{const bar=rows.at(-1);const update={...bar,close:bar.close+1,high:bar.high+1};pushBar(update);return update.close;});
    await page.waitForFunction(close=>preview.chart.getDataList().at(-1).close===close,next);
    await page.evaluate(()=>{const bar=rows.at(-1);pushBar({...bar,time:bar.time+900});});
    await page.waitForFunction(()=>preview.chart.getDataList().at(-1).timestamp===(rows.at(-1).time+900)*1000);
-   await page.screenshot({path:'artifacts/'+name+'-brt-line-preview.png'});
+   await page.waitForFunction(()=>{
+    const ind=preview.chart.getIndicators({name:'QIHUI_BRT_PREVIEW'})[0];
+    return ind?.result?.length===preview.chart.getDataList().length &&
+      preview.visualCounts().gradients>0;
+   },{},{timeout:60000});
+   await page.screenshot({path:'artifacts/'+name+'-brt-visual-preview.png'});
    console.log(name,JSON.stringify(first), 'KLINECHART_NATIVE_TAIL_AND_NEW_BAR_OK');
    assert.deepEqual(errors,[]);
   }finally{await browser.close();}
