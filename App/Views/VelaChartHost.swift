@@ -75,11 +75,8 @@ struct VelaChartHost: View {
             down:VelaColor.css(candleAppearance.down,dark:dark),
             background:VelaColor.css(chartBackground,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay && !lightweightPreview,drawingDocument:isReplay || lightweightPreview ? nil : VelaDrawingStore.load(symbol),viewportProbe:viewportProbe,historyLimit:allowHistory ? 1 : 0,hostAttribution:true,drawingCommand:externalDrawingCommand ?? drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode,immersiveNavigation:immersiveControls != nil, paneWeights: immersiveControls == nil ? nil : VelaPanePreferences.load(studies), sourceRevision: isReplay ? nil : sourceRevision, sourceKey:feedKey, paneResizeEnabled:settings.paneResizeEnabled)
     }
-    var body:some View {
-        VStack(spacing:0) {
-            Group {
-                if lightweightPreview {
-                    OfficialLightweightSurface(payload:payload,interactive:isInteractive,
+    private var officialLightweight: some View {
+        OfficialLightweightSurface(payload:payload,interactive:isInteractive,
                         onCrosshair:{if selectedCandleTime != $0 {selectedCandleTime=$0}},
                         onError:{if error != $0 {error=$0}},
                         onHistory:{before,count in try await older(before:before,count:count)},
@@ -88,6 +85,25 @@ struct VelaChartHost: View {
                         onViewport:{from,to in testViewport="\(from),\(to)"},
                         onInputProbe:{testInputProbe=$0},
                         contractPaging:onVerticalSwipe != nil)
+    }
+    var body:some View {
+        VStack(spacing:0) {
+            Group {
+                if lightweightPreview {
+                    #if DEBUG
+                    if viewportProbe && ProcessInfo.processInfo.arguments.contains("-lightweight-worker-detail") {
+                        LightweightWorkerDetailSurface(payload:payload,interactive:isInteractive,
+                            onCrosshair:{if selectedCandleTime != $0 {selectedCandleTime=$0}},
+                            onError:{if error != $0 {error=$0}},
+                            onApplied:{_,_ in if appliedKey != feedKey {appliedKey=feedKey}},
+                            onViewport:{from,to in testViewport="\(from),\(to)"},
+                            onInputProbe:{testInputProbe=$0})
+                    } else {
+                        officialLightweight
+                    }
+                    #else
+                    officialLightweight
+                    #endif
                 } else {
             VelaSurface(payload:payload,interactive:isInteractive || isReplay,
                 onCrosshair:{if selectedCandleTime != $0 {selectedCandleTime=$0}},onError:{if error != $0 {error=$0}},

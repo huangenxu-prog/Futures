@@ -6,10 +6,14 @@ final class LightweightPreviewUITests: XCTestCase {
     func testOfficialPinchWithoutAdditionalObserver() {
         exercise(disablePinchObserver:true)
     }
-    private func exercise(disablePinchObserver:Bool) {
+    func testActualDetailWorkerPort() {
+        exercise(disablePinchObserver:false,worker:true)
+    }
+    private func exercise(disablePinchObserver:Bool,worker:Bool=false) {
         let app=XCUIApplication()
         app.launchArguments=["-detail-pager-ui-test","-qihui.chart.engine.v1","lightweight","-lightweight-formula-probe"]
         if disablePinchObserver {app.launchArguments.append("-lightweight-no-pinch-observer")}
+        if worker {app.launchArguments.append("-lightweight-worker-detail")}
         app.launch()
         defer {app.terminate()}
         app.buttons["全部品种"].tap()

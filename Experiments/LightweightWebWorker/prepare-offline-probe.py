@@ -4,12 +4,15 @@ import json
 import pathlib
 import re
 import shutil
+import sys
 
 root = pathlib.Path(__file__).resolve().parent
-dest = root / "iOSProbe" / "ChartProbe"
+native = len(sys.argv) == 2
+dest = pathlib.Path(sys.argv[1]).resolve() if native else root / "iOSProbe" / "ChartProbe"
 dest.mkdir(parents=True, exist_ok=True)
 scripts = ["lightweight-charts.js", "projection.js", "visual-primitive.js",
-           "vela-interaction.js", "vela-input-adapter.js", "model-delta.js", "host.js", "ios-fixture.js"]
+           "vela-interaction.js", "vela-input-adapter.js", "model-delta.js", "host.js"]
+scripts.append("native-bridge.js" if native else "ios-fixture.js")
 for filename in scripts + ["Vela-interaction-LICENSE.txt", "Vela-interaction-NOTICE.txt"]:
     shutil.copyfile(root / filename, dest / filename)
 shutil.copyfile(root / "PineRuntime" / "LICENSE", dest / "PineTS-LICENSE.txt")
@@ -21,11 +24,19 @@ assert count == 1, "Unexpected worker import list"
 # Each unchanged upstream script is isolated by a statement separator.
 bundle = "\n;\n".join((root / p).read_text() for p in parts) + "\n;\n" + source
 (dest / "bundled-worker-source.js").write_text("globalThis.QihuiBundledWorkerSource=" + json.dumps(bundle) + ";\n")
-(dest / "brt-fixture-source.js").write_text("globalThis.QihuiBRTFixtureSource=" + json.dumps((root / "uptrick-brt.pine").read_text()) + ";\n")
+if not native:
+    (dest / "brt-fixture-source.js").write_text("globalThis.QihuiBRTFixtureSource=" + json.dumps((root / "uptrick-brt.pine").read_text()) + ";\n")
 html = (root / "index.html").read_text()
 assert "worker-src 'self'" in html
 html = html.replace("worker-src 'self'", "worker-src blob:")
-html = html.replace('<script src="host.js"></script>', '<script src="bundled-worker-source.js"></script><script src="brt-fixture-source.js"></script><script src="host.js"></script><script src="ios-fixture.js"></script>')
+if native:
+    html = html.replace('<script src="host.js"></script>', '<script src="bundled-worker-source.js"></script><script src="host.js"></script><script src="native-bridge.js"></script>')
+    # Actual page activates the verified Vela controller without URL flags.
+    host = (dest / "host.js").read_text()
+    host = host.replace("new URLSearchParams(location.search).get('interaction')==='vela'?", "true?")
+    (dest / "host.js").write_text(host)
+else:
+    html = html.replace('<script src="host.js"></script>', '<script src="bundled-worker-source.js"></script><script src="brt-fixture-source.js"></script><script src="host.js"></script><script src="ios-fixture.js"></script>')
 (dest / "index.html").write_text(html)
 manifest = {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
             for p in [root / s for s in parts + ["worker.js", "uptrick-brt.pine", "lightweight-charts.js", "vela-interaction.js"]]}

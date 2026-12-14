@@ -1,0 +1,168 @@
+#if DEBUG
+import SwiftUI
+import WebKit
+import UIKit
+
+/// Opt-in actual detail route. Existing transport, settings, header and
+/// surrounding UI remain in VelaChartHost. Never enabled in Release.
+struct LightweightWorkerDetailSurface: UIViewRepresentable {
+    let payload: VelaPayload
+    let interactive: Bool
+    let onCrosshair: (Int64?) -> Void
+    let onError: (String?) -> Void
+    let onApplied: (Int64, Double) -> Void
+    let onViewport: (Int64, Int64) -> Void
+    let onInputProbe: (String) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.userContentController.add(context.coordinator, name: "qihuiLightweight")
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.navigationDelegate = context.coordinator
+        view.accessibilityIdentifier = "lightweight.chart.surface"
+        view.scrollView.isScrollEnabled = false
+        view.scrollView.bounces = false
+        view.scrollView.contentInsetAdjustmentBehavior = .never
+        view.isOpaque = false
+        view.backgroundColor = .clear
+        context.coordinator.web = view
+        if let page = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "ChartAssets/PineRuntime/LightweightWorker") {
+            view.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
+        } else {
+            DispatchQueue.main.async { onError("Lightweight Worker 验收资源缺失") }
+        }
+        return view
+    }
+    func updateUIView(_ view: WKWebView, context: Context) {
+        context.coordinator.parent = self
+        context.coordinator.flush()
+    }
+    static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
+        coordinator.closed = true
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "qihuiLightweight")
+        view.stopLoading()
+    }
+
+    @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+        var parent: LightweightWorkerDetailSurface
+        weak var web: WKWebView?
+        var closed = false
+        private var ready = false, sending = false
+        private var sent: VelaPayload?
+        private var epoch = UUID()
+        private var revision: UInt64 = 0
+        private var lastCrosshair: Int64?
+        init(_ parent: LightweightWorkerDetailSurface) { self.parent = parent }
+
+        private struct Job: Encodable {
+            let id, source, placement: String
+            let inputJSON: String?
+            let cacheable: Bool
+        }
+        private struct Theme: Encodable {
+            let dark, hollow: Bool
+            let up, down, background: String
+            let tick: Double?
+        }
+        private struct Envelope: Encodable {
+            let market: LightweightPineWorker.Market
+            let studies: [Job]
+            let theme: Theme
+            let warnings: [String]
+        }
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard !closed else { return }
+            ready = true
+            NSLog("LW_ROUTE_WORKER_READY")
+            flush()
+        }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            parent.onError(error.localizedDescription)
+        }
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            ready = false; sending = false; sent = nil
+            parent.onError("Lightweight WebContent 进程已终止")
+        }
+        func flush() {
+            guard !closed, ready, !sending, let web else { return }
+            let p = parent.payload
+            guard !p.bars.isEmpty, sent?.matches(p) != true else { return }
+            if let old = sent, old.sourceKey != p.sourceKey || old.symbol != p.symbol || old.timeframe != p.timeframe {
+                epoch = UUID(); revision = 0
+            }
+            do {
+                let period: Int
+                switch p.timeframe {
+                case "1D": period = 86400
+                case "1W": period = 604800
+                default: period = (Int(p.timeframe) ?? 0)*60
+                }
+                // Reuse the existing exact native preview request conversion.
+                // This placeholder is used only to obtain metadata/market;
+                // it is never evaluated or passed as a study.
+                let placeholder = FormulaDefinition(name: "Market envelope", source: "", overlay: false, enabled: true, parameters: nil, pine: true)
+                let request = try PineChartSnapshot(symbol: p.symbol, period: period, tick: p.tick,
+                    multiplier: p.multiplier, bars: p.bars).request(for: placeholder)
+                var jobs: [Job] = [], warnings: [String] = []
+                for s in p.studies {
+                    guard let source = s.nativeType == nil ? s.source : LightweightPreviewStudies.nativeSource(s) else {
+                        warnings.append(s.title + ": 暂未适配"); continue
+                    }
+                    jobs.append(.init(id: s.id, source: source, placement: s.placement,
+                        inputJSON: s.nativeType == nil ? s.inputJSON : nil, cacheable: s.nativeType != nil))
+                }
+                revision &+= 1
+                let envelope = Envelope(market: .init(request, epoch: epoch, revision: revision), studies: jobs,
+                    theme: .init(dark: p.dark, hollow: p.hollow, up: p.up, down: p.down, background: p.background, tick: p.tick), warnings: warnings)
+                let json = try JSONEncoder().encode(envelope)
+                guard let object = try JSONSerialization.jsonObject(with: json) as? [String: Any] else { throw PineRuntimeFailure(message: "图表数据编码失败") }
+                sending = true; sent = p
+                // No full indicator output crosses the Swift/JS boundary.
+                // This short call only acknowledges authoritative input.
+                web.callAsyncJavaScript("return window.qihuiNativeSubmit(envelope)", arguments: ["envelope": object],
+                    in: nil, in: .page) { [weak self] result in
+                    guard let self, !closed else { return }
+                    sending = false
+                    if case let .failure(error) = result {
+                        parent.onError(error.localizedDescription); sent = nil; return
+                    }
+                    flush()
+                }
+            } catch {
+                parent.onError(error.localizedDescription)
+            }
+        }
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard !closed, let b = message.body as? [String: Any], let type = b["type"] as? String else { return }
+            if type != "error", (b["epoch"] as? String) != epoch.uuidString { return }
+            switch type {
+            case "applied":
+                guard let t = b["time"] as? NSNumber,
+                      sent?.sourceKey == parent.payload.sourceKey, sent?.symbol == parent.payload.symbol,
+                      sent?.timeframe == parent.payload.timeframe else { return }
+                parent.onApplied(t.int64Value, 0)
+            case "viewport":
+                if let a = b["from"] as? NSNumber, let z = b["to"] as? NSNumber, a.int64Value < z.int64Value {
+                    parent.onViewport(a.int64Value, z.int64Value)
+                }
+            case "crosshair":
+                guard parent.interactive else { return }
+                let t = (b["time"] as? NSNumber)?.int64Value
+                if t != lastCrosshair { lastCrosshair = t; parent.onCrosshair(t) }
+            case "studies":
+                guard b["revision"] as? String == String(revision) else { return }
+                let warning = b["warning"] as? String ?? ""
+                let count = (b["count"] as? NSNumber)?.intValue ?? 0
+                let rows = (b["rows"] as? NSNumber)?.intValue ?? 0
+                parent.onError(warning.isEmpty ? nil : warning)
+                parent.onInputProbe("rows=\(rows) lightweight studies=\(count) painted=0 pending=\(warning)")
+                NSLog("LW_ROUTE_WORKER_STUDIES rows=%d studies=%d", rows, count)
+            case "error": parent.onError(b["message"] as? String ?? "Lightweight Worker 错误")
+            default: break
+            }
+        }
+    }
+}
+#endif

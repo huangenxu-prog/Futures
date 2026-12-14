@@ -30,7 +30,13 @@
   const compatible=(item,job)=>item&&job&&item.structure===job.structure&&item.epoch===job.market.epoch&&item.jobId<=job.id;
   const accepted=(item,job)=>compatible(item,job)&&item.jobId>=(models.get(item.studyId)?.jobId??0);
   let renderedCandles=[],candleSets=0,candleUpdates=0,visualsDirty=false;
-  const candle=b=>({time:b.openTime/1000,open:b.open,high:b.high,low:b.low,close:b.close});
+  let theme=null;
+  const candle=b=>{
+    const row={time:b.openTime/1000,open:b.open,high:b.high,low:b.low,close:b.close};
+    if(!theme)return row;
+    const up=b.close>b.open,neutral=b.close===b.open,tone=neutral?(theme.dark?'#eeeeee':'#777777'):up?theme.up:theme.down;
+    return {...row,color:up&&theme.hollow?'transparent':tone,borderColor:tone,wickColor:tone};
+  };
   const sameBar=(a,b)=>a&&b&&['openTime','closeTime','open','high','low','close','volume'].every(k=>a[k]===b[k]);
   // Own the exact renderer baseline. Never compare/mutate private fields
   // attached to user inputs by the upstream chart implementation.
@@ -229,6 +235,20 @@
         send();
       });
     },
+    applyAppearance(next){
+      if(QihuiModelDelta.equal(theme,next))return;
+      theme=next;
+      chart.applyOptions({layout:{background:{type:'solid',color:theme.background},textColor:theme.dark?'#a8adb8':'#666c78',fontSize:10}});
+      const options={upColor:theme.hollow?'transparent':theme.up,downColor:theme.down,borderUpColor:theme.up,borderDownColor:theme.down,wickUpColor:theme.up,wickDownColor:theme.down};
+      if(Number.isFinite(theme.tick)&&theme.tick>0)options.priceFormat={type:'price',minMove:theme.tick};
+      candles.applyOptions(options);
+      if(current){visualsDirty=true;requestRender();}
+    },
+    installNativeCallbacks(callbacks){
+      chart.timeScale().subscribeVisibleTimeRangeChange(r=>{if(r)callbacks.viewport(r);});
+      chart.subscribeCrosshairMove(e=>callbacks.crosshair(typeof e.time==='number'?e.time:null));
+    },
+    visibleTimeRange:()=>chart.timeScale().getVisibleRange(),
     queueState:()=>({sentJobs,completedJobs,coalescedJobs,peakOutstanding,monotonicAccepted,structure,active:active?.market.revision??null,queued:queued?.market.revision??null,current:current?.market.revision??null,terminalError:terminalError?.message??null}),
     viewport:()=>chart.timeScale().getVisibleLogicalRange(),
     setViewport:r=>chart.timeScale().setVisibleLogicalRange(r),

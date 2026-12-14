@@ -73,7 +73,7 @@ enum LightweightPreviewStudies {
         }
     }
 
-    private static func nativeSource(_ study:VelaStudy)->String? {
+    static func nativeSource(_ study:VelaStudy)->String? {
         let args=(study.inputJSON.flatMap{ $0.data(using:.utf8) }.flatMap{ try? JSONSerialization.jsonObject(with:$0) } as? [String:Any]) ?? [:]
         func integer(_ key:String,_ fallback:Int)->Int { min(10000,max(1,args[key] as? Int ?? fallback)) }
         func number(_ key:String,_ fallback:Double)->Double {
