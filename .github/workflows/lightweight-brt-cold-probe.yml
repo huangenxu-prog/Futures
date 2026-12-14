@@ -1,0 +1,27 @@
+name: Lightweight full-history BRT cold-path diagnostic
+on:
+  push:
+    branches: [rebuild/lightweight-preview]
+    paths: ['Experiments/PineTS/brt-cold-budget-probe.swift','.github/workflows/lightweight-brt-cold-probe.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-26
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        bars: [3000, 5000, 8964]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify pinned official PineTS
+        run: bash scripts/prepare-pinets.sh "$RUNNER_TEMP/PineRuntime"
+      - name: Run isolated cold-budget diagnostic (not production configuration)
+        run: |
+          swiftc -swift-version 5 -O Experiments/PineTS/brt-cold-budget-probe.swift -framework JavaScriptCore -o "$RUNNER_TEMP/probe"
+          /usr/bin/time -l "$RUNNER_TEMP/probe" "$RUNNER_TEMP/PineRuntime" Experiments/PineTS/fixtures/uptrick-brt.pine ${{ matrix.bars }}

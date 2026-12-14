@@ -2,7 +2,7 @@ name: Lightweight Pine session parity
 on:
   push:
     branches: [rebuild/lightweight-preview]
-    paths: ['Experiments/PineTS/lightweight-session-*','App/Models/LightweightPineWorker.swift','App/Models/LightweightPreviewStudies.swift','App/Views/OfficialLightweightSurface.swift','scripts/prepare-pinets.sh','.github/workflows/lightweight-pine-sessions.yml']
+    paths: ['Experiments/PineTS/lightweight-session-runtime.js','Experiments/PineTS/lightweight-session-test.cjs','Experiments/PineTS/lightweight-session-test.swift','App/Models/LightweightPineWorker.swift','App/Models/LightweightPreviewStudies.swift','App/Views/OfficialLightweightSurface.swift','scripts/prepare-pinets.sh','.github/workflows/lightweight-pine-sessions.yml']
 permissions:
   contents: read
 jobs:
