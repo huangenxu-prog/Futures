@@ -29,7 +29,10 @@ final class ProbeController: UIViewController, WKNavigationDelegate {
         status.numberOfLines = 2
         web.accessibilityIdentifier = "probe.web"
         web.navigationDelegate = self
+        // Match the actual detail surface; scrolling belongs to Vela's controller.
+        web.scrollView.isScrollEnabled = false
         web.scrollView.bounces = false
+        web.scrollView.contentInsetAdjustmentBehavior = .never
         web.translatesAutoresizingMaskIntoConstraints = false
         status.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(status)
@@ -58,9 +61,12 @@ final class ProbeController: UIViewController, WKNavigationDelegate {
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+        let pollTimer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
             self?.poll()
         }
+        timer = pollTimer
+        RunLoop.main.add(pollTimer, forMode: .common)
+        poll()
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         status.text = "navigation error: \(error.localizedDescription)"
@@ -73,8 +79,10 @@ final class ProbeController: UIViewController, WKNavigationDelegate {
             guard let self else { return }
             self.reading = false
             if let json = value as? String {
-                self.status.text = json
-                self.status.accessibilityLabel = json
+                // Keep the JSON accessibility contract without laying out
+                // a growing event trace on every poll.
+                if self.status.text != "probe state" { self.status.text = "probe state" }
+                if self.status.accessibilityLabel != json { self.status.accessibilityLabel = json }
             } else if let error {
                 self.status.text = "poll error: \(error.localizedDescription)"
             }

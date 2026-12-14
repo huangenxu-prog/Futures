@@ -12,11 +12,12 @@ final class ProbeUITests: XCTestCase {
         XCTAssertTrue(status.waitForExistence(timeout: 15))
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.waitForExistence(timeout: 20))
-        func state() -> [String: Any] {
-            guard let data = status.label.data(using: .utf8),
+        func decode(_ raw: String) -> [String: Any] {
+            guard let data = raw.data(using: .utf8),
                   let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
             return object
         }
+        func state() -> [String: Any] { decode(status.label) }
         func range(_ s: [String: Any]) -> (Double, Double)? {
             guard let r = s["range"] as? [String: Any],
                   let a = r["from"] as? Double, let b = r["to"] as? Double, b > a else { return nil }
@@ -25,11 +26,27 @@ final class ProbeUITests: XCTestCase {
         func settled(_ s: [String: Any]) -> Bool {
             (s["pending"] as? Bool) == false && (s["animation"] as? Bool) == false
         }
-        func wait(_ name: String, timeout: TimeInterval = 20, condition: @escaping ([String: Any]) -> Bool) -> Bool {
-            let p = NSPredicate { _,_ in condition(state()) }
-            let ok = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: p, object: nil)], timeout: timeout) == .completed
-            print("LW_IOS_INPUT_\(name) \(status.label)")
-            XCTAssertTrue(ok, "\(name): \(status.label)")
+        func wait(_ name: String, timeout: TimeInterval = 20, condition: ([String: Any]) -> Bool) -> Bool {
+            // XCUI accessibility reads can themselves block on runner idleness.
+            // Judge and log the exact same snapshot, with an unchanged monotonic
+            // deadline. A snapshot returned after the deadline is not a pass.
+            let start = ProcessInfo.processInfo.systemUptime
+            let deadline = start + timeout
+            var raw = ""
+            var ok = false
+            var reads = 0
+            while ProcessInfo.processInfo.systemUptime < deadline {
+                raw = status.label
+                reads += 1
+                let matches = condition(decode(raw))
+                if ProcessInfo.processInfo.systemUptime > deadline { break }
+                if matches { ok = true; break }
+                Thread.sleep(forTimeInterval: 0.1)
+            }
+            let elapsed = ProcessInfo.processInfo.systemUptime - start
+            print("LW_IOS_INPUT_\(name) \(raw)")
+            print("LW_IOS_WAIT \(name) success=\(ok) reads=\(reads) elapsed=\(elapsed)")
+            XCTAssertTrue(ok, "\(name): \(raw)")
             return ok
         }
         guard wait("READY", timeout: 45, condition: { ($0["ready"] as? Bool) == true && range($0) != nil && settled($0) }),
@@ -63,7 +80,10 @@ final class ProbeUITests: XCTestCase {
         // A synchronous successful chart cursor commit is durable evidence;
         // polling a transient flag can miss a real activation on a busy runner.
         // Require a NEW activation for this hold, not a previous touch.
-        let beforeHold = state()["cursorActivations"] as? Int ?? 0
+        guard let beforeHold = state()["cursorActivations"] as? Int else {
+            XCTFail("Missing pre-hold cursor activation counter")
+            return
+        }
         let hold = web.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.20))
         hold.press(forDuration: 0.85)
         _ = wait("LONG_PRESS", condition: { ($0["cursorActivations"] as? Int ?? 0) > beforeHold })
