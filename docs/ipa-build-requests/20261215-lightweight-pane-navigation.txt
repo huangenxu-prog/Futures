@@ -1,0 +1,6 @@
+source=7255427e57f66f5ada3874891944fec40b87fe3a
+status=device-preview-not-final-acceptance
+default-engine=Vela
+second-engine=Lightweight
+owner-request=双击主副图放大、上下滑切换合约、右滑返回、最后K线红涨绿跌灰平
+server-deployment=unchanged
