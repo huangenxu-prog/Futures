@@ -123,16 +123,20 @@ struct OfficialLightweightSurface: UIViewRepresentable {
             DevicePerformanceCapture.shared.record("LIGHTWEIGHT_OFFICIAL_BRIDGE_ERROR "+error.localizedDescription)
         }
         func update(_ next:OfficialLightweightSurface) {
-            let old=parent.payload
+            let old=parent.payload, wasInteractive=parent.interactive
             parent=next;pan?.isEnabled=next.interactive
-            if old.sourceKey != next.payload.sourceKey || old.symbol != next.payload.symbol || old.timeframe != next.payload.timeframe {
+            if old.sourceKey != next.payload.sourceKey || old.symbol != next.payload.symbol || old.timeframe != next.payload.timeframe || (!old.bars.isEmpty && next.payload.bars.isEmpty) {
                 epoch=UUID();historyTask?.cancel();historyTask=nil;formulaTask?.cancel();formulaTask=nil
                 rows=[];sent=nil;range=nil;paints=[:];exhausted=false;pendingFormula=false;initialStudies=true
                 auditTask?.cancel();auditTask=nil;lastAudit = -Double.infinity
                 clearStudies();candles?.setData(data:[CandlestickData]())
             }
             if !next.interactive || next.payload.historyLimit==0 {historyTask?.cancel();historyTask=nil}
+            if old.studies != next.payload.studies {initialStudies=true}
             flush()
+            // A preloaded neighbor may already have submitted identical bars.
+            // Activation must resume its pending studies even when flush is a no-op.
+            if !wasInteractive && next.interactive && pendingFormula {scheduleStudies()}
         }
         private func flush() {
             guard ready,!closed,let candles,let chart else{return}
@@ -160,16 +164,19 @@ struct OfficialLightweightSurface: UIViewRepresentable {
                 rows=next
             }
             if first {scale?.setVisibleLogicalRange(range:.init(from:Double(max(0,rows.count-52)),to:Double(rows.count+1)))}
-            let latest=rows.last!.time
+            let latest=rows.last!.time, token=epoch
             DispatchQueue.main.async { [weak self] in
-                guard let self,!closed,parent.payload.sourceKey==p.sourceKey else{return}
+                guard let self,!closed,epoch==token,parent.payload.sourceKey==p.sourceKey,!parent.payload.bars.isEmpty else{return}
                 parent.onApplied(latest,(ProcessInfo.processInfo.systemUptime-started)*1000)
             }
             if let cmd=p.drawingCommand,cmd.id != drawingCommand {
                 drawingCommand=cmd.id
                 parent.onError("官方封装对照版：画线工具尚未适配")
             }
-            scheduleStudies()
+            // Viewport/drawing-only updates do not require another Pine pass.
+            if previous == nil || previous?.studies != p.studies || previous?.sourceRevision != p.sourceRevision || previous?.bars != p.bars || previous?.tick != p.tick || previous?.multiplier != p.multiplier {
+                scheduleStudies()
+            }
             sampleOfficialTail()
         }
         // The official wrapper owns rendering. Read its own series only when
@@ -213,11 +220,12 @@ struct OfficialLightweightSurface: UIViewRepresentable {
                 defer {if epoch==token {formulaTask=nil;if pendingFormula && !dragging {scheduleStudies()}}}
                 // Initial load/contract change is not a high-frequency tick.
                 if !initialStudies {do {try await Task.sleep(for:.milliseconds(200))}catch{return}}
-                while pendingFormula && !Task.isCancelled && epoch==token && !dragging {
+                while pendingFormula && !Task.isCancelled && epoch==token && !dragging && parent.interactive {
                     pendingFormula=false
                     let payload=parent.payload,snapshot=rows
                     let results=await LightweightPreviewStudies.evaluate(payload,rows:snapshot)
                     guard !Task.isCancelled,epoch==token else{return}
+                    if !parent.interactive {pendingFormula=true;return}
                     if dragging || payload.studies != parent.payload.studies || snapshot.first?.time != rows.first?.time || snapshot.last?.time != rows.last?.time {
                         pendingFormula=true;continue
                     }
