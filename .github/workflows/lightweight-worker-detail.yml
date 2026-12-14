@@ -2,7 +2,7 @@ name: Lightweight Worker actual Futures detail route (DEBUG only)
 on:
   push:
     branches: [rebuild/lightweight-preview]
-    paths: ['App/Views/LightweightWorkerDetailSurface.swift','App/Views/VelaChartHost.swift','.github/workflows/lightweight-worker-detail.yml']
+    paths: ['App/Views/LightweightWorkerDetailSurface.swift','App/Views/VelaChartHost.swift','Tests/DetailPagerUITests/LightweightPreviewUITests.swift','scripts/prepare-lightweight-worker-detail.sh','Experiments/LightweightWebWorker/**','.github/workflows/lightweight-worker-detail.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,31 +15,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Prepare exact unchanged libraries
-        run: |
-          cp -R Experiments/LightweightWebWorker "$RUNNER_TEMP/lw-web"
-          cp Experiments/PineTS/fixtures/uptrick-brt.pine "$RUNNER_TEMP/lw-web/"
-          bash scripts/prepare-pinets.sh "$RUNNER_TEMP/lw-web/PineRuntime"
-          curl -fsSL --retry 3 https://raw.githubusercontent.com/tradingview/LightweightChartsIOS/v5.2.0/Sources/LightweightCharts/Assets/lightweight-charts.js -o "$RUNNER_TEMP/lw-web/lightweight-charts.js"
-          test "$(git hash-object "$RUNNER_TEMP/lw-web/lightweight-charts.js")" = 83eb624abd19a1dd38584714f4bbd280d80abd67
-          cd "$RUNNER_TEMP/lw-web"
-          npm init -y
-          npm install --save-exact esbuild@0.25.12
-          git init -q "$RUNNER_TEMP/vela-input-src"
-          git -C "$RUNNER_TEMP/vela-input-src" fetch --depth=1 https://github.com/LuxAlgo/Vela.git 3f2e31d42d96a87a064eacecf33cca4c881669ad
-          git -C "$RUNNER_TEMP/vela-input-src" checkout --detach -q FETCH_HEAD
-          test "$(git -C "$RUNNER_TEMP/vela-input-src" rev-parse HEAD)" = 3f2e31d42d96a87a064eacecf33cca4c881669ad
-          cp vela-entry.ts "$RUNNER_TEMP/vela-input-src/qihui-entry.ts"
-          npx esbuild "$RUNNER_TEMP/vela-input-src/qihui-entry.ts" --bundle --format=iife --global-name=QihuiVelaInteraction --outfile=vela-interaction.js
-          cp "$RUNNER_TEMP/vela-input-src/LICENSE" Vela-interaction-LICENSE.txt
-          cp "$RUNNER_TEMP/vela-input-src/NOTICE" Vela-interaction-NOTICE.txt
       - name: Prepare the actual Futures app resources (DEBUG)
         run: |
           python3 scripts/check-client-baseline.py
           python3 scripts/check-chart-engines.py
           bash scripts/prepare-vela.sh
           bash scripts/prepare-pinets.sh
-          python3 "$RUNNER_TEMP/lw-web/prepare-offline-probe.py" "$PWD/ChartAssets/PineRuntime/LightweightWorker"
+          bash scripts/prepare-lightweight-worker-detail.sh
           swift scripts/generate-app-icon.swift
           brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
           xcodegen generate
