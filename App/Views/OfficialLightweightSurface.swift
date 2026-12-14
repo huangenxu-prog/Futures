@@ -44,6 +44,7 @@ struct OfficialLightweightSurface: UIViewRepresentable {
         private var range:LogicalRange?
         private var epoch=UUID()
         private var historyTask:Task<Void,Never>?
+        private var historyRun:UUID?
         private var formulaTask:Task<Void,Never>?
         private var crosshairTask:Task<Void,Never>?
         private var pendingFormula=false
@@ -126,12 +127,12 @@ struct OfficialLightweightSurface: UIViewRepresentable {
             let old=parent.payload, wasInteractive=parent.interactive
             parent=next;pan?.isEnabled=next.interactive
             if old.sourceKey != next.payload.sourceKey || old.symbol != next.payload.symbol || old.timeframe != next.payload.timeframe || (!old.bars.isEmpty && next.payload.bars.isEmpty) {
-                epoch=UUID();historyTask?.cancel();historyTask=nil;formulaTask?.cancel();formulaTask=nil
+                epoch=UUID();cancelHistory();formulaTask?.cancel();formulaTask=nil
                 rows=[];sent=nil;range=nil;paints=[:];exhausted=false;pendingFormula=false;initialStudies=true
                 auditTask?.cancel();auditTask=nil;lastAudit = -Double.infinity
                 clearStudies();candles?.setData(data:[CandlestickData]())
             }
-            if !next.interactive || next.payload.historyLimit==0 {historyTask?.cancel();historyTask=nil}
+            if !next.interactive || next.payload.historyLimit==0 {cancelHistory()}
             if old.studies != next.payload.studies {initialStudies=true}
             flush()
             // A preloaded neighbor may already have submitted identical bars.
@@ -302,28 +303,35 @@ struct OfficialLightweightSurface: UIViewRepresentable {
             parent.onViewport(x,y)
         }
         func didReceiveTimeScaleSizeChangeWithParameters(onTimeScale timeScale:any TimeScaleApi,parameters:Rectangle?) {}
+        private func cancelHistory() {
+            historyRun=nil
+            historyTask?.cancel();historyTask=nil
+        }
         private func loadHistory() {
             guard !closed,!exhausted,historyTask==nil,parent.interactive,parent.payload.historyLimit>0,
                   let first=rows.first?.time,rows.count<8964 else{return}
-            let token=epoch,request=parent.onHistory
+            let token=epoch,request=parent.onHistory,run=UUID()
+            historyRun=run
             historyTask=Task { @MainActor [weak self] in
                 guard let self else{return}
-                defer{if epoch==token {historyTask=nil}}
+                defer{if epoch==token && historyRun==run {historyRun=nil;historyTask=nil}}
                 do{
                     let page=try await request(first,min(2000,8964-rows.count))
-                    guard !Task.isCancelled,epoch==token,rows.first?.time==first else{return}
+                    guard !Task.isCancelled,epoch==token,historyRun==run,parent.interactive,parent.payload.historyLimit>0,rows.first?.time==first else{return}
                     let older=page.filter{$0.time/1000<first}.map{b in MarketBar(time:b.time/1000,open:b.open,high:b.high,low:b.low,close:b.close,preSettlement:nil,volume:b.volume,openInterest:b.openInterest,closeInterest:b.closeInterest)}
                     if older.isEmpty {exhausted=true;return}
                     // Official time-scale API: preserve the viewport using
                     // logical index shift, not repeated get/set time ranges.
                     while dragging && !Task.isCancelled {try await Task.sleep(for:.milliseconds(60))}
-                    guard !Task.isCancelled,epoch==token,rows.first?.time==first else{return}
+                    guard !Task.isCancelled,epoch==token,historyRun==run,parent.interactive,parent.payload.historyLimit>0,rows.first?.time==first else{return}
                     let view=range
                     rows=older+rows
                     candles?.setData(data:rows.map(data))
                     if let view {scale?.setVisibleLogicalRange(range:.init(from:view.from+Double(older.count),to:view.to+Double(older.count)))}
                     scheduleStudies()
-                }catch is CancellationError {} catch {parent.onError(error.localizedDescription)}
+                }catch is CancellationError {} catch {
+                    if !Task.isCancelled,epoch==token,historyRun==run {parent.onError(error.localizedDescription)}
+                }
             }
         }
         func gestureRecognizer(_ gestureRecognizer:UIGestureRecognizer,shouldRecognizeSimultaneouslyWith otherGestureRecognizer:UIGestureRecognizer)->Bool {true}
@@ -338,7 +346,7 @@ struct OfficialLightweightSurface: UIViewRepresentable {
             }
         }
         func stop() {
-            closed=true;epoch=UUID();historyTask?.cancel();formulaTask?.cancel();crosshairTask?.cancel();auditTask?.cancel()
+            closed=true;epoch=UUID();cancelHistory();formulaTask?.cancel();crosshairTask?.cancel();auditTask?.cancel()
             if let pan {chart?.removeGestureRecognizer(pan)}
             chart?.errorDelegate=nil
             scale?.delegate=nil;scale=nil
