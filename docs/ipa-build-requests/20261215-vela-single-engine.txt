@@ -1,0 +1,5 @@
+source=3bfc064a7d540f0431ad5678425f0aed89026d46
+status=device-preview-not-final-acceptance
+engine=Vela
+owner-request=Vela唯一正式图表、彩色十字线圆点、指标信息框、左下固定返回区、原价格标签
+server-deployment=unchanged
