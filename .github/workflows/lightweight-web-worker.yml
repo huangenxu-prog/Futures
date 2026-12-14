@@ -14,6 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         browser: [chromium, webkit]
+        engine: ['5.2.0', '5.4.0']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,8 +25,19 @@ jobs:
           cp -R Experiments/LightweightWebWorker "$RUNNER_TEMP/lw-web"
           cp Experiments/PineTS/fixtures/uptrick-brt.pine "$RUNNER_TEMP/lw-web/"
           bash scripts/prepare-pinets.sh "$RUNNER_TEMP/lw-web/PineRuntime"
-          curl -fsSL --retry 3 https://raw.githubusercontent.com/tradingview/LightweightChartsIOS/v5.2.0/Sources/LightweightCharts/Assets/lightweight-charts.js -o "$RUNNER_TEMP/lw-web/lightweight-charts.js"
-          test "$(git hash-object "$RUNNER_TEMP/lw-web/lightweight-charts.js")" = 83eb624abd19a1dd38584714f4bbd280d80abd67
+          if [ "${{ matrix.engine }}" = '5.2.0' ]; then
+            curl -fsSL --retry 3 https://raw.githubusercontent.com/tradingview/LightweightChartsIOS/v5.2.0/Sources/LightweightCharts/Assets/lightweight-charts.js -o "$RUNNER_TEMP/lw-web/lightweight-charts.js"
+            test "$(git hash-object "$RUNNER_TEMP/lw-web/lightweight-charts.js")" = 83eb624abd19a1dd38584714f4bbd280d80abd67
+          else
+            # Isolated official 5.4 candidate only; no device build change.
+            scratch="$(mktemp -d)"
+            tarball="$(npm pack lightweight-charts@5.4.0 --ignore-scripts --silent --pack-destination "$scratch")"
+            tar -xzf "$scratch/$tarball" -C "$scratch"
+            node -e 'if(require(process.argv[1]).version!=="5.4.0")process.exit(1)' "$scratch/package/package.json"
+            cp "$scratch/package/dist/lightweight-charts.standalone.production.js" "$RUNNER_TEMP/lw-web/lightweight-charts.js"
+            shasum -a 256 "$RUNNER_TEMP/lw-web/lightweight-charts.js"
+            rm -rf "$scratch"
+          fi
           cd "$RUNNER_TEMP/lw-web"
           npm init -y
           npm install --save-exact playwright@1.56.1 esbuild@0.25.12
@@ -39,10 +51,12 @@ jobs:
           cp "$RUNNER_TEMP/vela-input-src/NOTICE" Vela-interaction-NOTICE.txt
           npx playwright install --with-deps ${{ matrix.browser }}
       - name: Real browser Worker, chart viewport and formula parity
+        env:
+          LW_REQUIRE_NATIVE_PANE_FOCUS: ${{ matrix.engine == '5.4.0' && '1' || '0' }}
         run: node "$RUNNER_TEMP/lw-web/test.cjs" "$RUNNER_TEMP/lw-web" ${{ matrix.browser }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Lightweight-web-${{ matrix.browser }}
+          name: Lightweight-web-${{ matrix.browser }}-${{ matrix.engine }}
           path: ${{ runner.temp }}/lw-web/*.png
           if-no-files-found: ignore

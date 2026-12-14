@@ -375,10 +375,28 @@ async function main(){
     const paneAfter=await page.evaluate(()=>qihuiWebProbe.interaction().panes);
     assert.ok(Math.abs(paneAfter[0]-paneBefore[0]-50)<5,'Pane divider should follow 50px drag');
     assert.ok(Math.abs(paneAfter[0]+paneAfter[1]-paneBefore[0]-paneBefore[1])<3,'Combined pane height preserved');
+    const nativeFocus=await page.evaluate(()=>qihuiWebProbe.interaction().nativePaneFocus);
+    if(process.env.LW_REQUIRE_NATIVE_PANE_FOCUS==='1')assert.equal(nativeFocus,true,'Candidate must provide the native hide/show API');
+    const beforeFocus=await page.evaluate(()=>({jobs:qihuiWebProbe.queueState().sentJobs,range:qihuiWebProbe.viewport(),weights:qihuiWebProbe.appearanceProbe().panes.map(p=>p.weight)}));
     await page.mouse.dblclick(150,120);
-    await page.waitForFunction(()=>qihuiWebProbe.interaction().panes[1]<65);
+    if(nativeFocus){
+      await page.waitForFunction(()=>{const s=qihuiWebProbe.interaction();return s.focusedPane===0&&s.panes[1]===0&&s.paneVisibility[1]===false;});
+      await page.screenshot({path:path.join(root,kind+'-main-maximized.png')});
+    }else await page.waitForFunction(()=>qihuiWebProbe.interaction().panes[1]<65);
     await page.mouse.dblclick(150,120);
     await page.waitForFunction(h=>Math.abs(qihuiWebProbe.interaction().panes[0]-h)<5,paneAfter[0]);
+    if(nativeFocus){
+      await page.mouse.dblclick(150,paneAfter[0]+Math.floor(paneAfter[1]/2));
+      await page.waitForFunction(()=>{const s=qihuiWebProbe.interaction();return s.focusedPane===1&&s.panes[0]===0&&s.paneVisibility[0]===false;});
+      await page.screenshot({path:path.join(root,kind+'-study-maximized.png')});
+      await page.mouse.dblclick(150,120);
+      await page.waitForFunction(h=>{const s=qihuiWebProbe.interaction();return s.focusedPane===null&&s.paneVisibility.every(Boolean)&&Math.abs(s.panes[0]-h)<5;},paneAfter[0]);
+      const afterFocus=await page.evaluate(()=>({jobs:qihuiWebProbe.queueState().sentJobs,range:qihuiWebProbe.viewport(),weights:qihuiWebProbe.appearanceProbe().panes.map(p=>p.weight)}));
+      assert.equal(afterFocus.jobs,beforeFocus.jobs,'Focus/restore must not recalculate indicators');
+      assert.deepEqual(afterFocus.weights,beforeFocus.weights,'Restore exact original stretch factors');
+      assert.ok(Math.abs(afterFocus.range.from-beforeFocus.range.from)<1&&Math.abs(afterFocus.range.to-beforeFocus.range.to)<1,'Retain horizontal viewport');
+      console.log('LW_NATIVE_PANE_FOCUS_OK',JSON.stringify({browser:kind,beforeFocus,afterFocus}));
+    }
     const restored=await page.evaluate(()=>qihuiWebProbe.interaction().panes);
     console.log('LW_VELA_PANE_SCALE_OK',JSON.stringify({browser:kind,priceSpan,priceAfter,paneBefore,paneAfter,restored,subpaneCrosshair:true}));
     // Real pointer placement, selection, drag, delete and undo using the

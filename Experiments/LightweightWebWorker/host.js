@@ -102,6 +102,7 @@
     renderedCandles=next;
   }
   function clearStudies(){
+    interaction?.restorePaneFocus();
     for(const s of handles.values())chart.removeSeries(s.api);
     handles.clear();models.clear();paneVisuals.clear();paneLayoutCount=0;
     for(const visual of [fills,markers,labels,tables])visual.setModels([]);
@@ -120,8 +121,9 @@
         const key=JSON.stringify([id,line.id]);alive.add(key);
         const hist=line.style==='style_histogram'||line.style==='style_columns';
         let s=handles.get(key);
-        if(s&&(s.style!==line.style||s.pane!==pane||s.base!==line.base)){chart.removeSeries(s.api);handles.delete(key);s=null;}
+        if(s&&(s.style!==line.style||s.pane!==pane||s.base!==line.base)){interaction?.restorePaneFocus();chart.removeSeries(s.api);handles.delete(key);s=null;}
         if(!s){
+          interaction?.restorePaneFocus();
           const options=hist?{base:line.base,color:line.color||'#b0b0b0',priceLineVisible:false,lastValueVisible:false}:{
             color:line.color||'#b0b0b0',lineWidth:Math.max(1,Math.min(4,Math.round(line.width))),
             lineType:line.style.includes('stepline')?lw.LineType.WithSteps:lw.LineType.Simple,
@@ -140,7 +142,7 @@
         // Keep the worker's accepted model and our comparison baseline isolated.
         s.points=next;
       }
-      for(const [key,s] of handles)if(s.id===id&&!alive.has(key)){chart.removeSeries(s.api);handles.delete(key);}
+      for(const [key,s] of handles)if(s.id===id&&!alive.has(key)){interaction?.restorePaneFocus();chart.removeSeries(s.api);handles.delete(key);}
     }
     // Exact formula-candle match before applying its visual colors.
     if(dirty.length||visualsDirty){
@@ -290,7 +292,7 @@
       candleCount=market.bars.length;
       const enabled=new Set(studies.map(s=>s.id));
       for(const [id] of models)if(!enabled.has(id)){models.delete(id);visualsDirty=true;}
-      for(const [key,s] of handles)if(!enabled.has(s.id)){chart.removeSeries(s.api);handles.delete(key);}
+      for(const [key,s] of handles)if(!enabled.has(s.id)){interaction?.restorePaneFocus();chart.removeSeries(s.api);handles.delete(key);}
       const onlyTail=!newIdentity&&n&&market.bars.length>=n&&before.bars[n-1].openTime===market.bars[n-1].openTime&&before.bars.slice(0,-1).every((b,i)=>sameBar(b,market.bars[i]));
       // Preserve the current exchange-time anchor when prepending history.
       const prepend=!newIdentity&&n&&market.bars.length>=n?market.bars.findIndex(b=>b.openTime===before.bars[0].openTime):0;

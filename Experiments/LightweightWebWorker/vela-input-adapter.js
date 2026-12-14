@@ -77,10 +77,52 @@
       getViewport:viewport,pxPerBar:()=>viewport().barSpacing,
       xToLogical(x){const v=viewport();return count()-1+v.rightOffset-(width()-x)/v.barSpacing;}
     };
-    let priceDrag=null,paneDrag=null,savedHeights=null;
+    let priceDrag=null,paneDrag=null,savedHeights=null,focus=null;
     function panes(){return chart.panes();}
-    function paneAt(y){let top=0;const ps=panes();for(let i=0;i<ps.length;i++){const h=ps[i].getHeight();if(y<=top+h||i===ps.length-1)return {i,top,h,p:ps[i]};top+=h;}return null;}
-    function separator(y){let top=0;const ps=panes();for(let i=0;i<ps.length-1;i++){top+=ps[i].getHeight();if(Math.abs(y-top)<=4)return i;}return -1;}
+    const supportsFocus=()=>panes().every(p=>typeof p.setVisible==='function'&&typeof p.visible==='function');
+    function paneAt(y){
+      let top=0;const ps=panes();
+      for(let i=0;i<ps.length;i++){
+        const p=ps[i],h=p.getHeight();
+        if(h<=0||p.visible?.()===false)continue;
+        if(y>=top&&y<=top+h)return {i,top,h,p};
+        top+=h;
+      }
+      return null;
+    }
+    function separator(y){
+      if(focus)return -1;
+      let top=0;const ps=panes();for(let i=0;i<ps.length-1;i++){top+=ps[i].getHeight();if(Math.abs(y-top)<=4)return i;}return -1;
+    }
+    function restoreFocus(){
+      if(!focus)return;
+      const previous=focus;focus=null;
+      // Show originally visible panes first; the upstream library forbids
+      // hiding the last visible pane. Native stretch factors are retained.
+      for(const [p,visible] of previous.entries)if(visible)p.setVisible(true);
+      for(const [p,visible] of previous.entries)if(!visible)p.setVisible(false);
+      chart.clearCrosshairPosition();crosshair=false;crosshairPane=null;
+    }
+    function toggleFocus(y){
+      const ps=panes(),p=paneAt(y);if(!p||ps.length<2)return;
+      if(focus){restoreFocus();return;}
+      if(supportsFocus()){
+        const entries=ps.map(q=>[q,q.visible()]);
+        if(entries.filter(([,visible])=>visible).length<2)return;
+        chart.clearCrosshairPosition();crosshair=false;crosshairPane=null;
+        focus={pane:p.i,entries};
+        p.p.setVisible(true);
+        for(const q of ps)if(q!==p.p)q.setVisible(false);
+        return;
+      }
+      // Locked 5.2 compatibility baseline only; its compressed pane is not
+      // accepted as true fullscreen in the 5.4 candidate regression.
+      if(savedHeights?.length===ps.length){ps.forEach((q,i)=>q.setStretchFactor(savedHeights[i]));savedHeights=null;return;}
+      savedHeights=ps.map(q=>q.getStretchFactor());
+      const weight=savedHeights.reduce((a,b)=>a+b,0),height=ps.reduce((sum,q)=>sum+q.getHeight(),0);
+      if(height<=ps.length*30){savedHeights=null;return;}
+      const small=weight*30/height;ps.forEach((q,i)=>q.setStretchFactor(i===p.i?weight-(ps.length-1)*small:small));
+    }
     function beginPrice(y,unlock){
       const p=paneAt(y);if(!p)return false;
       const s=chart.priceScale('right',p.i);
@@ -106,13 +148,13 @@
       zoomTo(target,logical,x){stopMotion();zoom=Math.max(0.5,Math.min(target,width()/2));anchor={logical,x};animator.start();},
       fling(v){stopMotion();velocity=v;animator.start();},
       onPointerMove:cursor,onClick:cursor,
-      drawingsClaim:(x,y)=>drawings?.claim(x,y)===true,
+      drawingsClaim:(x,y)=>focus?.pane!==1&&drawings?.claim(x,y)===true,
       drawingsPointerDown:(...a)=>{stopMotion();drawings?.down(...a);},
       drawingsPointerMove:(...a)=>drawings?.move(...a),
       drawingsPointerUp:(...a)=>drawings?.up(...a),
       drawingsCursor:(x,y)=>drawings?.cursor(x,y)??null,
       drawingsCancelPlacement:()=>drawings?.cancel()===true,
-      drawingsDblClick:(x,y)=>drawings?.doubleClick(x,y)===true,
+      drawingsDblClick:(x,y)=>!(focus&&focus.pane!==0)&&drawings?.doubleClick(x,y)===true,
       beginPriceScale(x,y){beginPrice(y,true);},
       priceScaleBy(dy){if(!priceDrag)return;const {s,r}=priceDrag,m=(r.from+r.to)/2,d=(r.to-r.from)/2*Math.exp(dy*0.004);s.setVisibleRange({from:m-d,to:m+d});},
       beginPricePan(y,unlock){return beginPrice(y,unlock===true);},
@@ -123,16 +165,18 @@
       paneResizeBy(dy){if(!paneDrag)return;const {a,b,h,sum,weight}=paneDrag,n=Math.max(30,Math.min(sum-30,h+dy));if(sum<=60)return;const first=weight*n/sum;a.setStretchFactor(first);b.setStretchFactor(weight-first);},
       endPaneResize(){paneDrag=null;},
       resetPaneSize(y){const i=separator(y),ps=panes();if(i>=0){const h=(ps[i].getStretchFactor()+ps[i+1].getStretchFactor())/2;ps[i].setStretchFactor(h);ps[i+1].setStretchFactor(h);}},
-      dataDblClick(x,y){const ps=panes(),p=paneAt(y);if(!p||ps.length<2)return;if(savedHeights?.length===ps.length){ps.forEach((q,i)=>q.setStretchFactor(savedHeights[i]));savedHeights=null;}else{savedHeights=ps.map(q=>q.getStretchFactor());const weight=savedHeights.reduce((a,b)=>a+b,0),height=ps.reduce((sum,q)=>sum+q.getHeight(),0);if(height<=ps.length*30){savedHeights=null;return;}const small=weight*30/height;ps.forEach((q,i)=>q.setStretchFactor(i===p.i?weight-(ps.length-1)*small:small));}},
+      dataDblClick(x,y){stopMotion();cancelPending();toggleFocus(y);},
       resetView(){stopMotion();cancelPending();scale.fitContent();}
     });
     // Axis menus and non-price-pane drawing tools are not part of this gate.
     input.drawings=!!drawings;
     input.attach(surface);
     return {state:()=>({requests,applied,crosshair,crosshairPane,cursorAttempts,cursorActivations,cursorRejects,lastCursorReject,viewport:viewport(),animation:animator.active,pending:!!pending,
-      width:width(),height:coords.height,panes:panes().map(p=>p.getHeight()),price:chart.priceScale('right',0).getVisibleRange()}),
+      width:width(),height:coords.height,panes:panes().map(p=>p.getHeight()),paneVisibility:panes().map(p=>p.visible?.()??true),
+      nativePaneFocus:supportsFocus(),focusedPane:focus?.pane??null,price:chart.priceScale('right',0).getVisibleRange()}),
       coordinate:i=>scale.logicalToCoordinate(i),
-      reset(){input.detach();stopMotion();cancelPending();priceDrag=paneDrag=savedHeights=null;chart.clearCrosshairPosition();crosshair=false;crosshairPane=null;input.attach(surface);},
+      restorePaneFocus:restoreFocus,
+      reset(){restoreFocus();input.detach();stopMotion();cancelPending();priceDrag=paneDrag=savedHeights=null;chart.clearCrosshairPosition();crosshair=false;crosshairPane=null;input.attach(surface);},
       destroy(){disposed=true;input.detach();stopMotion();cancelPending();surface.remove();}};
   };
 })();
