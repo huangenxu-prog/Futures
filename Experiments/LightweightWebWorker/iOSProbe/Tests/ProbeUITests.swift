@@ -95,6 +95,20 @@ final class ProbeUITests: XCTestCase {
         XCTAssertEqual(state()["studies"] as? Int, brt ? 1 : 2)
         XCTAssertEqual(state()["offline"] as? Bool, true)
         if !brt {
+            // Use the actual iOS touch path to drag the separator, not JS.
+            guard let beforeDrag = state()["panes"] as? [Double], beforeDrag.count == 2,
+                  beforeDrag[0] > 100, beforeDrag[1] > 40 else {
+                XCTFail("Missing initial pane geometry")
+                return
+            }
+            let divider = web.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: beforeDrag[0]/Double(web.frame.height)))
+            let target = web.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: (beforeDrag[0]-40)/Double(web.frame.height)))
+            divider.press(forDuration: 0.05, thenDragTo: target)
+            guard wait("DIVIDER_DRAG", condition: { s in
+                guard let h = s["panes"] as? [Double], h.count == 2 else { return false }
+                return abs(h[0]-beforeDrag[0]+40) < 8 && abs(h[1]-beforeDrag[1]-40) < 8 &&
+                    abs(h.reduce(0,+)-beforeDrag.reduce(0,+)) < 3
+            }) else { return }
             let initialPaneState = state()
             guard let heights = initialPaneState["panes"] as? [Double], heights.count == 2,
                   let weights = initialPaneState["paneWeights"] as? [Double],
@@ -111,7 +125,10 @@ final class ProbeUITests: XCTestCase {
             }) else { return }
             main.doubleTap()
             guard wait("MAIN_RESTORE", condition: { s in
-                (s["paneVisibility"] as? [Bool]) == [true,true] && (s["paneWeights"] as? [Double]) == weights
+                guard let actual = s["panes"] as? [Double], actual.count == heights.count else { return false }
+                return (s["paneVisibility"] as? [Bool]) == [true,true] && (s["paneWeights"] as? [Double]) == weights &&
+                    zip(actual,heights).allSatisfy { abs($0.0-$0.1) < 5 } &&
+                    abs(actual.reduce(0,+)-heights.reduce(0,+)) < 3
             }) else { return }
             let fraction = (heights[0]+heights[1]/2)/Double(web.frame.height)
             let sub = web.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: min(0.96, max(0.55, fraction))))
@@ -122,7 +139,10 @@ final class ProbeUITests: XCTestCase {
             }) else { return }
             main.doubleTap()
             guard wait("STUDY_RESTORE", condition: { s in
-                (s["paneVisibility"] as? [Bool]) == [true,true] && (s["paneWeights"] as? [Double]) == weights
+                guard let actual = s["panes"] as? [Double], actual.count == heights.count else { return false }
+                return (s["paneVisibility"] as? [Bool]) == [true,true] && (s["paneWeights"] as? [Double]) == weights &&
+                    zip(actual,heights).allSatisfy { abs($0.0-$0.1) < 5 } &&
+                    abs(actual.reduce(0,+)-heights.reduce(0,+)) < 3
             }) else { return }
             XCTAssertEqual(state()["workerJobs"] as? Int, jobs)
             if let after = range(state()) {

@@ -436,14 +436,16 @@ async function main(){
       await page.waitForFunction(()=>{const s=qihuiWebProbe.interaction();return s.focusedPane===0&&s.panes[1]===0&&s.paneVisibility[1]===false;});
       await page.screenshot({path:path.join(root,kind+'-main-maximized.png')});
     }
+    const fullyRestored=heights=>{const s=qihuiWebProbe.interaction();return s.focusedPane===null&&s.paneVisibility.every(Boolean)&&s.panes.length===heights.length&&s.panes.every((h,i)=>Math.abs(h-heights[i])<5);};
     await page.mouse.dblclick(150,120);
-    await page.waitForFunction(h=>Math.abs(qihuiWebProbe.interaction().panes[0]-h)<5,paneAfter[0]);
+    await page.waitForFunction(fullyRestored,paneAfter);
     if(nativeFocus){
       await page.mouse.dblclick(150,paneAfter[0]+Math.floor(paneAfter[1]/2));
       await page.waitForFunction(()=>{const s=qihuiWebProbe.interaction();return s.focusedPane===1&&s.panes[0]===0&&s.paneVisibility[0]===false;});
       await page.screenshot({path:path.join(root,kind+'-study-maximized.png')});
       await page.mouse.dblclick(150,120);
-      await page.waitForFunction(h=>{const s=qihuiWebProbe.interaction();return s.focusedPane===null&&s.paneVisibility.every(Boolean)&&Math.abs(s.panes[0]-h)<5;},paneAfter[0]);
+      await page.waitForFunction(fullyRestored,paneAfter);
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       const afterFocus=await page.evaluate(()=>({jobs:qihuiWebProbe.queueState().sentJobs,range:qihuiWebProbe.viewport(),weights:qihuiWebProbe.appearanceProbe().panes.map(p=>p.weight)}));
       assert.equal(afterFocus.jobs,beforeFocus.jobs,'Focus/restore must not recalculate indicators');
       assert.deepEqual(afterFocus.weights,beforeFocus.weights,'Restore exact original stretch factors');
@@ -451,6 +453,8 @@ async function main(){
       console.log('LW_NATIVE_PANE_FOCUS_OK',JSON.stringify({browser:kind,beforeFocus,afterFocus}));
     }
     const restored=await page.evaluate(()=>qihuiWebProbe.interaction().panes);
+    assert.ok(restored.every((h,i)=>Math.abs(h-paneAfter[i])<5),'Both pane heights must restore, not just the main pane');
+    assert.ok(Math.abs(restored.reduce((a,b)=>a+b,0)-paneAfter.reduce((a,b)=>a+b,0))<3,'Restored combined pane height');
     console.log('LW_VELA_PANE_SCALE_OK',JSON.stringify({browser:kind,priceSpan,priceAfter,paneBefore,paneAfter,restored,subpaneCrosshair:true}));
     // Real pointer placement, selection, drag, delete and undo using the
     // pinned Vela drawing state machine + painter on an official primitive.
@@ -519,7 +523,7 @@ async function main(){
       await native.waitForFunction(rasterOK);
       const styles=await native.evaluate(()=>{
         const el=document.getElementById('vela-input-surface'),style=getComputedStyle(el);
-        return {touch:style.touchAction,select:style.userSelect,callout:style.getPropertyValue('-webkit-touch-callout'),supportsCallout:CSS.supports('-webkit-touch-callout','none'),dpr:devicePixelRatio};});
+        return {touch:style.getPropertyValue('touch-action'),select:style.getPropertyValue('user-select')||style.getPropertyValue('-webkit-user-select'),callout:style.getPropertyValue('-webkit-touch-callout'),supportsCallout:CSS.supports('-webkit-touch-callout','none'),dpr:devicePixelRatio};});
       assert.equal(styles.touch,'none');assert.equal(styles.select,'none');if(styles.supportsCallout)assert.equal(styles.callout,'none');
       await native.setViewportSize({width:430,height:720});
       await native.waitForFunction(()=>document.getElementById('chart').clientWidth===430&&document.getElementById('chart').clientHeight===720);
