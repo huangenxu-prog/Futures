@@ -211,5 +211,28 @@
         "after": "100644 blob 5c3947dc3bd488c5a8d0f6201bfc8d68cca96b0e"
       }
     }
+  },
+  {
+    "owner_request": "继续",
+    "scope": "仅KLineChart独立实验分支新增离线iOS设备预览宿主及候选独立未签名IPA构建；复用已验收pilot及Pine源码，官方交互、十字线和Overlay，不接实盘，不修改正式App或门禁",
+    "basis": "KLineChart CI 49340911953完整流焰信号通过；用户要求停止Vela重复测试并推进交付。docs/KLINECHART_PREVIEW.md要求独立试验、不改变当前正式IPA；沿用既有VelaDemo独立XcodeGen/WKWebView构建模式，不调用Vela构建，不将候选资源加入正式App。设备预览仅合成行情，不代表正式集成或真机通过。",
+    "changes": {
+      "Experiments/KLineChartDevicePreview/Demo.swift": {
+        "before": null,
+        "after": "100644 blob d255b53c5bbec4c368301a936ccaab90c36b9ec9"
+      },
+      "Experiments/KLineChartDevicePreview/project.yml": {
+        "before": null,
+        "after": "100644 blob 13f7822c1f5d57dab16b78a74d44f4ecfecd6691"
+      },
+      "Experiments/KLineChartDevicePreview/Web/index.html": {
+        "before": null,
+        "after": "100644 blob 8d0aa21d8f0e23bca6d18c7d75b454209062e8bf"
+      },
+      "Experiments/KLineChartDevicePreview/Web/device-bridge.js": {
+        "before": null,
+        "after": "100644 blob 5b381e7e21e85928860cfb9d3afe7204d2ba620e"
+      }
+    }
   }
 ]

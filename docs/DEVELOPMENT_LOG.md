@@ -1453,3 +1453,5 @@ App 版本号 / 内部构建号：
 - 同步Lightweight CI 49338970513 实际观察到的PineTS label_down枚举，接受label_up/label_down，不改公式与上游；KLineChart双浏览器待验。
 
 - 用户明确冻结Vela专项；KLineChart原CI 49340061563通过，补充独立800根低价合成信号样本，以原始Pine自然触发五类信号并要求三类标签实际绘制。不改变既有401根/BRT测试、公式、运行代码或生产分支。待CI。
+
+- KLineChart完整信号CI 49340911953已通过。用户继续要求推进接入，新增Experiments/KLineChartDevicePreview独立WKWebView设备预览、原生十字线回传与官方Overlay交互，复用已验收pilot及原始BRT/流焰，独立构建未签名IPA与校验值。仅离线合成数据；不更改正式App、生产门禁、服务端、交易或Vela。构建和设备交互待验证。

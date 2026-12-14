@@ -1,0 +1,61 @@
+name: KLineChart standalone device preview IPA
+on:
+  push:
+    branches: [rebuild/klinechart-preview]
+    paths:
+      - 'Experiments/KLineChartDevicePreview/**'
+      - '.github/workflows/klinechart-device-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/rebuild/klinechart-preview'
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Preserve production architecture boundaries
+        run: |
+          python3 scripts/check-owner-change-scope.py
+          python3 scripts/check-architecture-boundaries.py --before "${{ github.event.before }}"
+          python3 scripts/check-chart-engines.py
+      - name: Bundle exact reviewed offline assets
+        run: |
+          set -euo pipefail
+          web=Experiments/KLineChartDevicePreview/Web
+          tmp="$(mktemp -d)"
+          archive="$(npm pack klinecharts@10.1.1 --ignore-scripts --silent --pack-destination "$tmp")"
+          tar -xzf "$tmp/$archive" -C "$tmp"
+          node -e 'const fs=require("fs"),p=require("path"),base=process.argv[1],dest=process.argv[2],m=require(p.resolve(base,"package.json"));if(m.version!=="10.1.1")throw Error("version mismatch");fs.copyFileSync(p.join(base,m.unpkg),p.join(dest,"klc.umd.js"));for(const n of ["LICENSE","NOTICE","package.json"]){if(fs.existsSync(p.join(base,n)))fs.copyFileSync(p.join(base,n),p.join(dest,"KLC-"+n));}' "$tmp/package" "$web"
+          bash scripts/prepare-pinets.sh "$web/pine"
+          cp Experiments/KLineChartPreview/pilot.js "$web/pilot.js"
+          node -e 'const fs=require("fs");fs.writeFileSync(process.argv[1],"window.BRT_SOURCE="+JSON.stringify(fs.readFileSync("Experiments/PineTS/fixtures/uptrick-brt.pine","utf8"))+";\nwindow.FLAME_SOURCE="+JSON.stringify(fs.readFileSync("Experiments/PineTS/fixtures/macd-flow-flame.pine","utf8"))+";\n")' "$web/fixture.js"
+          for f in "$web"/*.js "$web"/pine/pinets.js; do node --check "$f"; done
+          shasum -a 256 "$web"/*.js "$web"/pine/pinets.js
+      - name: Build standalone unsigned device IPA
+        working-directory: Experiments/KLineChartDevicePreview
+        run: |
+          set -euo pipefail
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          xcodegen generate
+          xcodebuild -project KLCDevicePreview.xcodeproj -scheme KLCDevicePreview -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/klc-preview-build" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          mkdir -p "$RUNNER_TEMP/klc-preview-package/Payload"
+          cp -R "$RUNNER_TEMP/klc-preview-build/Build/Products/Release-iphoneos/KLCDevicePreview.app" "$RUNNER_TEMP/klc-preview-package/Payload/"
+          cd "$RUNNER_TEMP/klc-preview-package"
+          for f in index.html klc.umd.js pine/pinets.js pilot.js fixture.js device-bridge.js; do test -s "Payload/KLCDevicePreview.app/Web/$f"; done
+          zip -qr KLCDevicePreview-unsigned.ipa Payload
+          shasum -a 256 KLCDevicePreview-unsigned.ipa > SHA256SUMS.txt
+          printf '%s\n' "${GITHUB_SHA}" > SOURCE-COMMIT.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KLCDevicePreview-unsigned-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/klc-preview-package/KLCDevicePreview-unsigned.ipa
+            ${{ runner.temp }}/klc-preview-package/SHA256SUMS.txt
+            ${{ runner.temp }}/klc-preview-package/SOURCE-COMMIT.txt
