@@ -158,7 +158,8 @@ async function main(){
       'plotshape(close,title="Cross",style=shape.xcross,location=location.absolute,color=color.yellow)',
       'if bar_index == 115','    label.new(bar_index, close, "Up", style=label.style_label_up,color=color.green,textcolor=color.white)',
       'var table board = table.new(position.top_right,2,1,bgcolor=color.black)',
-      'if barstate.islast','    table.cell(board,0,0,"Trend",text_color=color.white)','    table.cell(board,1,0,"Up",text_color=color.green)'
+      'if barstate.islast','    table.cell(board,0,0,"Trend",text_color=color.white)','    table.cell(board,1,0,"Up",text_color=color.white,bgcolor=color.red)',
+      'plot(bar_index % 5 < 2 ? close : na,title="Broken",style=plot.style_linebr,color=color.yellow)'
     ].join('\n'))};
     const visualMarket={...market,epoch:'visual',bars:bars.slice(0,120)};
     const vr=await submit(visualMarket,[visual]);await compare(visualMarket,[visual],vr);
@@ -169,6 +170,14 @@ async function main(){
     assert.equal(model.labels.length,1,JSON.stringify(model.unsupported));assert.equal(model.labels[0].text,'Up');
     assert.equal(model.tables.length,1,JSON.stringify(model.unsupported));assert.equal(model.tables[0].cells[0][1].text,'Up');
     assert.equal(model.markers.at(-1).value,visualMarket.bars.at(-1).close);
+    assert.notEqual(model.tables[0].cells[0][1].background,'transparent','Pine semantic cell background must survive');
+    const broken=model.series.find(s=>s.style==='style_linebr');
+    assert.equal(broken.data.length,120);
+    assert.equal(broken.data[2].value,undefined);
+    await page.waitForFunction(()=>qihuiWebProbe.appearanceProbe().gapLines.some(s=>s.painted>0&&!s.lineVisible));
+    const gaps=await page.evaluate(()=>qihuiWebProbe.appearanceProbe().gapLines[0]);
+    assert.ok(gaps.painted<=24,'24 two-point runs, never draw across the 23 gaps');
+    console.log('LW_VELA_TABLE_AND_GAP_PAINT_OK',JSON.stringify({segments:gaps.painted,sourceRuns:24}));
     await page.waitForFunction(()=>{const v=qihuiWebProbe.state().visuals;return v.paintedFills>0&&v.paintedMarkers>0&&v.paintedLabels>0&&v.paintedCells===2;});
     console.log('LW_WEB_ADVANCED_VISUAL_OK',JSON.stringify(await page.evaluate(()=>qihuiWebProbe.state().visuals)));
     await page.screenshot({path:path.join(root,kind+'-advanced-visual.png')});
@@ -180,6 +189,7 @@ async function main(){
     const subResult=await submit(styled,[subVisual]);await compare(styled,[subVisual],subResult);
     await page.waitForFunction(()=>qihuiWebProbe.appearanceProbe().subpaneVisuals.some(v=>v.fills.painted>0));
     const appearance=await page.evaluate(()=>qihuiWebProbe.appearanceProbe());
+    assert.equal(appearance.layout.attributionLogo,false);
     assert.equal(appearance.grid.vertLines.visible,false);
     assert.equal(appearance.grid.horzLines.color,'#1e1e1e');
     assert.equal(appearance.right.minimumWidth,0);

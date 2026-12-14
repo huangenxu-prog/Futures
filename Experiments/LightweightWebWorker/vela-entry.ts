@@ -6,3 +6,7 @@ export {topDrawingAt} from "./src/renderers/native/drawings/DrawingHitTester";
 export {DrawingStore} from "./src/core/drawings/DrawingStore";
 export {DrawingHistory} from "./src/core/drawings/DrawingHistory";
 export {deserializeDrawing} from "./src/core/drawings/registry";
+
+// Pinned Vela indicator presentation modules; no second chart or coordinate system.
+export {paintTable} from "./src/renderers/shared/TableCanvasRenderer";
+export {closeRuns} from "./src/renderers/native/backend/close-styles";

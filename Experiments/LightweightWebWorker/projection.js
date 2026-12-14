@@ -37,15 +37,27 @@
           for(const o of live){
             if(!Array.isArray(o.cells)||!o.cells.some(row=>row?.some(c=>c!=null)))continue;
             const position=String(o.position??'top_right');
-            if(!/^(top|middle|bottom)_(left|center|right)$/.test(position)||o.merges?.length||
-               o.cells.some(row=>row.some(c=>c&&(c._merged||c.width||c.height)))){unsupported.add('table layout:'+position);continue;}
+            if(!/^(top|middle|bottom)_(left|center|right)$/.test(position)){unsupported.add('table layout:'+position);continue;}
+            const rows=o.cells.length,columns=Math.max(0,...o.cells.map(r=>r.length));
+            const merges=[],seen=new Set();
+            for(const m of Array.isArray(o.merges)?o.merges:[]){
+              const sc=m.startCol??m.start_column??m.startColumn,sr=m.startRow??m.start_row,ec=m.endCol??m.end_column??m.endColumn,er=m.endRow??m.end_row;
+              if(![sc,sr,ec,er].every(Number.isInteger)||Math.min(sc,ec)<0||Math.min(sr,er)<0||Math.max(sc,ec)>=columns||Math.max(sr,er)>=rows){unsupported.add('table merge coordinates');continue;}
+              const region={startCol:Math.min(sc,ec),startRow:Math.min(sr,er),endCol:Math.max(sc,ec),endRow:Math.max(sr,er)};
+              const key=JSON.stringify(region);if(!seen.has(key)){seen.add(key);merges.push(region);}
+            }
             // Preserve Pine's own final cell text/color/alignment, never derive
             // the displayed trade state from candle prices in the UI.
             tables.push({position,background:color(o.bgcolor)||'transparent',frameColor:color(o.frame_color)||'transparent',
               frameWidth:finite(o.frame_width)?o.frame_width:0,borderColor:color(o.border_color)||'transparent',
               borderWidth:finite(o.border_width)?o.border_width:0,
-              cells:o.cells.map(row=>row.map(c=>c?{text:String(c.text??''),color:color(c.text_color)||'#ffffff',
-                background:color(c.bgcolor)||'transparent',align:c.text_halign??'center',size:c.text_size??'normal'}:null))});
+              rows,columns,merges,
+              cells:o.cells.map((row,r)=>row.map((c,k)=>c?{text:String(c.text??''),color:color(c.text_color)||'#ffffff',
+                background:color(c.bgcolor)||'transparent',align:c.text_halign??'center',size:c.text_size??'normal',
+                valign:c.text_valign??'center',fontFamily:c.text_font_family??'default',
+                bold:String(c.text_formatting??'').toLowerCase().includes('bold'),italic:String(c.text_formatting??'').toLowerCase().includes('italic'),
+                width:finite(c.width)&&c.width>0?c.width:0,height:finite(c.height)&&c.height>0?c.height:0,
+                merged:c._merged===true&&!merges.some(m=>m.startRow===r&&m.startCol===k),tooltip:String(c.tooltip??'')}:null))});
           }
         }else if(live.length)unsupported.add(e.id);
         continue;
@@ -71,7 +83,9 @@
             byTime.set(time,point);
           }else if(style!=='style_line')byTime.set(time,{time});
         }
-        const data=[...byTime.values()].sort((a,b)=>a.time-b.time);
+        // linebr must also break when the runtime omits the na row entirely.
+        const broken=style==='style_linebr'||style==='style_steplinebr';
+        const data=broken?bars.map(b=>byTime.get(b.openTime/1000)||{time:b.openTime/1000}):[...byTime.values()].sort((a,b)=>a.time-b.time);
         series.push({id:e.id,style,title:p.title||e.id,color:color(options.color),width:finite(options.linewidth)?options.linewidth:1,
           base:finite(options.histbase)?options.histbase:0,lineStyle:options.linestyle,data});
       }else if(style==='fill'){

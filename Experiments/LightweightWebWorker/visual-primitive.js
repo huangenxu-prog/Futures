@@ -41,39 +41,41 @@
               c.restore();painted++;
             }
           }
+        }else if(this.kind==='brokenLine'){
+          // Native Lightweight series owns the axis/autoscale. Vela's pinned
+          // contiguous-run helper owns gap geometry; never bridge missing rows.
+          for(const line of this.models){
+            const a=line.data,l=Math.max(0,lower(a,range.from)-1),r=Math.min(a.length-1,lower(a,range.to)+1);
+            const runs=QihuiVelaInteraction.closeRuns(l,r,i=>{
+              const p=a[i],px=x(p.time),py=typeof p.value==='number'?y(p.value):null;
+              return valid(px,py)?{x:px,y:py,color:p.color||line.color||'#b0b0b0'}:null;
+            });
+            c.lineWidth=Math.max(1,Math.min(4,Math.round(line.width)));c.lineJoin='round';
+            c.setLineDash(line.lineStyle?.includes('dash')?[6,4]:line.lineStyle?.includes('dot')?[2,2]:[]);
+            for(const run of runs)for(let i=1;i<run.length;i++){
+              const a=run[i-1],b=run[i];
+              c.strokeStyle=b.color;c.beginPath();c.moveTo(a.x,a.y);
+              if(line.style==='style_steplinebr')c.lineTo(b.x,a.y);
+              c.lineTo(b.x,b.y);c.stroke();painted++;
+            }
+          }
         }else if(this.kind==='tables'){
+          // Reuse Vela's actual Canvas table painter, not a visual imitation.
           for(const table of this.models){
-            const rows=table.cells,cols=Math.max(0,...rows.map(r=>r.length));
-            if(!cols||!rows.length)continue;
-            const widths=Array(cols).fill(8),heights=Array(rows.length).fill(8);
-            for(let j=0;j<rows.length;j++)for(let k=0;k<rows[j].length;k++){
-              const cell=rows[j][k];if(!cell)continue;
-              const size=fontSize(cell.size);c.font=size+'px sans-serif';
-              widths[k]=Math.max(widths[k],c.measureText(cell.text).width+10);heights[j]=Math.max(heights[j],size+6);
-            }
-            const w=widths.reduce((a,b)=>a+b,0),h=heights.reduce((a,b)=>a+b,0);
-            const [vertical,horizontal]=table.position.split('_');
-            const left=horizontal==='left'?4:horizontal==='center'?(mediaSize.width-w)/2:mediaSize.width-w-4;
-            const top=vertical==='top'?4:vertical==='middle'?(mediaSize.height-h)/2:mediaSize.height-h-4;
-            c.fillStyle=table.background;c.fillRect(left,top,w,h);
-            let py=top;
-            for(let j=0;j<rows.length;j++){
-              let px=left;
-              for(let k=0;k<cols;k++){
-                const cell=rows[j][k];
-                if(cell){
-                  c.fillStyle=cell.background;c.fillRect(px,py,widths[k],heights[j]);
-                  if(table.borderWidth>0){c.strokeStyle=table.borderColor;c.lineWidth=table.borderWidth;c.strokeRect(px,py,widths[k],heights[j]);}
-                  c.font=fontSize(cell.size)+'px sans-serif';c.fillStyle=cell.color;c.textBaseline='middle';
-                  c.textAlign=['left','right','center'].includes(cell.align)?cell.align:'center';
-                  const tx=c.textAlign==='left'?px+5:c.textAlign==='right'?px+widths[k]-5:px+widths[k]/2;
-                  c.fillText(cell.text,tx,py+heights[j]/2);painted++;
-                }
-                px+=widths[k];
-              }
-              py+=heights[j];
-            }
-            if(table.frameWidth>0){c.strokeStyle=table.frameColor;c.lineWidth=table.frameWidth;c.strokeRect(left,top,w,h);}
+            const cells=table.cells.map(row=>row.map(cell=>cell?{
+              text:cell.text,textColor:cell.color,bgColor:cell.background,
+              hAlign:['left','right','center'].includes(cell.align)?cell.align:'center',
+              vAlign:['top','bottom'].includes(cell.valign)?cell.valign:'center',
+              textSize:cell.size,fontFamily:cell.fontFamily==='monospace'?'monospace':'default',
+              bold:cell.bold,italic:cell.italic,width:cell.width,height:cell.height,
+              merged:cell.merged,tooltip:cell.tooltip
+            }:null));
+            const model={id:'table',paneId:'price',position:table.position,rows:table.rows,columns:table.columns,
+              bgColor:table.background,frameColor:table.frameColor,frameWidth:table.frameWidth,
+              borderColor:table.borderColor,borderWidth:table.borderWidth,cells,merges:table.merges};
+            QihuiVelaInteraction.paintTable(c,model,{paneHeight:mediaSize.height,plotWidth:mediaSize.width,
+              theme:{fontFamily:'-apple-system, BlinkMacSystemFont, sans-serif',textColor:'#ffffff'}},[]);
+            painted+=cells.flat().filter(cell=>cell&&!cell.merged).length;
           }
         }else{
           const a=this.models,l=Math.max(0,lower(a,range.from)),r=Math.min(a.length,lower(a,range.to)+1);

@@ -1,0 +1,3 @@
+# Lightweight renderer port — candidate
+
+Base 901b664caaa8427a89e0251270ed1f762492e55c; authorized branch only. Keep Lightweight 5.4 and existing time axis/geometry. Reuse pinned Vela paintTable and closeRuns; table colors are taken from Pine, not inferred. For linebr/steplinebr retain whitespace for every market bar, use hidden native series for price scale and Vela run geometry in its primitive. Plain plot line behavior unchanged. Hide private preview attribution logo, retain upstream license/NOTICE packaging. Browser tests add real Pine table background, gap segments, and attribution regression. Native edge/pinch conflict and full drawing-object/gradient migration remain open; no full Pine compatibility claim. No market/trade/server changes. CI pending.

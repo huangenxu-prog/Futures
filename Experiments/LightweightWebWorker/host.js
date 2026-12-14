@@ -6,7 +6,7 @@
   const formatTime=t=>typeof t==='number'?shanghai(t).slice(0,16).replace('T',' '):`${t.year}-${String(t.month).padStart(2,'0')}-${String(t.day).padStart(2,'0')}`;
   const formatTick=(t,type)=>{const s=formatTime(t);return type===0?s.slice(0,4):type===1?s.slice(0,7):type===2?s.slice(5,10):s.slice(11,16);};
   const chart=lw.createChart(document.getElementById('chart'),{
-    autoSize:true,layout:{background:{type:'solid',color:'#14161a'},textColor:'#b6bac4'},
+    autoSize:true,layout:{attributionLogo:false,background:{type:'solid',color:'#14161a'},textColor:'#b6bac4'},
     localization:{locale:'zh-CN',timeFormatter:formatTime},
     grid:{vertLines:{visible:false,color:'#25272b'},horzLines:{visible:true,color:'#25272b'}},
     rightPriceScale:{borderVisible:false,alignLabels:true,minimumWidth:0,tickMarkDensity:3.5,scaleMargins:{top:0.08,bottom:0.08}},
@@ -138,6 +138,7 @@
       for(const line of item.model?.series||[]){
         const key=JSON.stringify([id,line.id]);alive.add(key);
         const hist=line.style==='style_histogram'||line.style==='style_columns';
+        const broken=line.style==='style_linebr'||line.style==='style_steplinebr';
         let s=handles.get(key);
         if(s&&(s.style!==line.style||s.placement!==placement||s.base!==line.base)){interaction?.restorePaneFocus();chart.removeSeries(s.api);handles.delete(key);s=null;}
         if(!s){
@@ -150,9 +151,12 @@
           };
           if(placement==='attached'){options.priceScaleId='attached:'+id;options.priceFormat={type:'volume'};}
           if(line.style==='style_circles'){options.lineVisible=false;options.pointMarkersVisible=true;options.pointMarkersRadius=Math.max(1,Math.min(4,line.width));}
+          if(broken)options.lineVisible=false;
           const api=chart.addSeries(hist?lw.HistogramSeries:lw.LineSeries,options,studyPane(id));
           if(placement==='attached')api.priceScale().applyOptions({scaleMargins:{top:0.8,bottom:0},visible:false});
-          s={api,style:line.style,placement,base:line.base,id,points:[]};handles.set(key,s);
+          const gapPainter=broken?new QihuiVisualPrimitive('brokenLine'):null;
+          if(gapPainter)api.attachPrimitive(gapPainter);
+          s={api,style:line.style,placement,base:line.base,id,points:[],gapPainter};handles.set(key,s);
         }
         const old=s.points,n=old.length,next=line.data;
         const eq=(a,b)=>a&&b&&a.time===b.time&&a.value===b.value&&a.color===b.color;
@@ -162,6 +166,7 @@
         // The official renderer may attach internal time fields to its input.
         // Keep the worker's accepted model and our comparison baseline isolated.
         s.points=next;
+        s.gapPainter?.setModels([line]);
       }
       for(const [key,s] of handles)if(s.id===id&&!alive.has(key)){interaction?.restorePaneFocus();chart.removeSeries(s.api);handles.delete(key);}
     }
@@ -371,7 +376,7 @@
       chart.subscribeCrosshairMove(e=>callbacks.crosshair(typeof e.time==='number'?e.time:null));
       interaction?.onPaneWeights(callbacks.paneWeights);
     },
-    appearanceProbe:()=>({grid:chart.options().grid,layout:chart.options().layout,right:chart.options().rightPriceScale,
+    appearanceProbe:()=>({gapLines:[...handles.values()].filter(s=>s.gapPainter).map(s=>({painted:s.gapPainter.painted,lineVisible:s.api.options().lineVisible,points:s.points})),grid:chart.options().grid,layout:chart.options().layout,right:chart.options().rightPriceScale,
       priceFormat:candles.options().priceFormat,latest:latestPriceLine?.options(),axisWidth:chart.priceScale('right',0).width(),
       timeSample:formatTime(1700000000),studyAxes:[...handles.values()].map(s=>({id:s.id,pane:paneOf(s.api),scale:s.api.options().priceScaleId})),
       panes:chart.panes().map(p=>({height:p.getHeight(),weight:p.getStretchFactor()})),
