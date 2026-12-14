@@ -7,7 +7,9 @@ from tempfile import TemporaryDirectory
 
 
 def check(root, app=None):
-    retired = ("Vendor/TradingChart", ".native-chart-deps", "Experiments/ChartEngines",
+    retired = ("Experiments/CandleKitIntegration", "scripts/prepare-candlekit.sh",
+               "scripts/patch-candlekit-custom-drawing.py", "docs/candlekit-custom-drawing-contract.md",
+               "Vendor/TradingChart", ".native-chart-deps", "Experiments/ChartEngines",
                "ChartAssets/chart.html", "ChartAssets/chart.css", "ChartAssets/chart.js",
                "ChartAssets/native-tools.js", "ChartAssets/indicators.js", "ChartAssets/klinecharts.js",
                "scripts/prepare-native-charts.sh", "scripts/prepare-klinechart.sh",

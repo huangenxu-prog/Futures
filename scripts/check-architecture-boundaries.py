@@ -62,15 +62,12 @@ APPROVED_PATCHES = {
     "scripts/patch-vela-directional-candles.py",
     "scripts/patch-vela-adaptive-axis.py",
     "scripts/patch-vela-touch-series-anchor.py",
-    "scripts/patch-candlekit-custom-drawing.py",
 }
 # Owner 2026-12-13: exact verified temporary native touch anchor correction.
 # Pin its Git blob digest; all other new/changed patches still fail closed.
 # Remove the exception and prepare step when upstream fixes the same bug.
 APPROVED_EXACT_PATCH = {
     "scripts/patch-vela-touch-series-anchor.py": "ea350f88517fb6a140e7fea453b11bc3c4a7ce5c",
-    # Owner 2026-12-13: approved visual-only custom drawing extension; no app activation yet.
-    "scripts/patch-candlekit-custom-drawing.py": "7119b4d2c030de61953b525fd4469df789b9540e",
 }
 def exact_patch_allowed(path, data):
     digest = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
