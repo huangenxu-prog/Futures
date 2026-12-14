@@ -23,7 +23,7 @@ assert 'action: "order"' not in view
 assert 'action: "funding"' not in view
 assert 'session.submit(' not in view
 for required in ('session.followSnapshots()', 'session.followTicket(previewTicketInput)',
-                 'await followQuote(c, request: request)', 'await followHoldingQuotes(symbols)'):
+                 'await followQuote(c, request: request)'):
     assert required in view, required
 for retired in ('shouldPoll(', 'reconcileSoon(', 'mutationRefreshTask', 'lastPollStarted',
                 'session.refresh()', 'warmHoldingQuotes(', 'refreshQuote('):
@@ -135,10 +135,13 @@ assert "previewTicketInput" not in prepare
 opening = view.split("private func tradeButton(",1)[1].split("private var canStepPrice:",1)[0]
 assert "ConfirmedOpenIntent" in opening and "prepare(action:" not in opening
 submission = view.split("func submitOpen(",1)[1].split("func cancel(_ id:",1)[0]
-assert "generation == intent.generation" in submission and "direct_open_supported == true" in submission
+assert "generation == intent.generation" in submission and "directOpenSupported" in submission
 assert "intent.matches(draft)" in submission and "feedbackTracker.trackOrder(oid)" in submission
 assert "route = intent.isClose ? .submitClose : .submitOpen" in submission and "route = .confirm" in submission
-assert "direct_close_supported == true" in submission
+assert "directCloseSupported" in submission
+assert "snapshotUsable" not in submission and "order_submission_enabled" not in submission
+for retired in ("followHoldingQuotes(", "recentTradeQuotes", "seedHoldingQuote(", "TradeQuotePolicy.accepts(", "qihuiLiveQuotes"):
+    assert retired not in view, retired
 assert "catch {" in submission and "request(" not in submission.split("catch {",1)[1]
 print("TRADE_CLIENT_EVENT_ONLY_OK")
 
