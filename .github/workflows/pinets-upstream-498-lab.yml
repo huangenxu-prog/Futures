@@ -1,0 +1,48 @@
+name: PineTS upstream 498 isolated cold A-B
+on:
+  push:
+    branches: [rebuild/lightweight-preview]
+    paths:
+      - 'Experiments/PineTS/isolation/UpstreamColdAB.swift'
+      - '.github/workflows/pinets-upstream-498-lab.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare pinned stock and upstream candidate in scratch only
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/pinets-ab"
+          mkdir -p "$root/stock" "$root/candidate"
+          bash scripts/prepare-pinets.sh "$root/stock"
+          cp Experiments/LightweightWebWorker/{vela-objects,projection}.js "$root/"
+          git init -q "$root/upstream"
+          git -C "$root/upstream" fetch --depth=1 https://github.com/LuxAlgo/PineTS.git bfa34d7a3dc08626696aec350ca3c8ecf15786c1
+          git -C "$root/upstream" checkout --detach -q FETCH_HEAD
+          test "$(git -C "$root/upstream" rev-parse HEAD)" = bfa34d7a3dc08626696aec350ca3c8ecf15786c1
+          (
+            cd "$root/upstream"
+            npm ci --ignore-scripts
+            npm run build:prod:browser
+          )
+          cp "$root/upstream/dist/pinets.min.browser.js" "$root/candidate/pinets.js"
+          shasum -a 256 "$root/"{stock,candidate}/pinets.js | tee "$root/bundle-sha256.txt"
+      - name: Same-host cold BRT comparison with unchanged strict deadline
+        run: |
+          swiftc -parse-as-library -swift-version 5 -O Experiments/PineTS/isolation/UpstreamColdAB.swift -framework JavaScriptCore -o "$RUNNER_TEMP/upstream-ab"
+          "$RUNNER_TEMP/upstream-ab" "$RUNNER_TEMP/pinets-ab" Experiments/PineTS/fixtures/uptrick-brt.pine "$RUNNER_TEMP/pinets-ab/report.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pinets-upstream-498-lab-evidence
+          path: |
+            ${{ runner.temp }}/pinets-ab/report.json
+            ${{ runner.temp }}/pinets-ab/bundle-sha256.txt
