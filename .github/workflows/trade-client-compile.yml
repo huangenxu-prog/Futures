@@ -3,6 +3,7 @@ on:
   push:
     branches: [rebuild/pinets-pilot, rebuild/ipad-adaptive, rebuild/native-chart-dual]
     paths:
+      - 'App/DetailPagerFixture.swift'
       - 'App/Views/CloudTradingAccountView.swift'
       - 'App/Models/MarketDataService.swift'
       - 'App/Models/TradeQuotePolicy.swift'

@@ -3,6 +3,7 @@ on:
   push:
     branches: [rebuild/native-chart-dual]
     paths:
+      - 'App/DetailPagerFixture.swift'
       - 'App/Views/TradingChartDetailHost.swift'
       - 'App/Views/ProfessionalChartHost.swift'
       - 'Experiments/TradingChartIntegration/**'

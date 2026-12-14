@@ -144,7 +144,7 @@ final class ChartInputView: UIView, UIGestureRecognizerDelegate {
         case .began:
             let v = gesture.velocity(in: self)
             verticalPan = model.onVerticalSwipe != nil && model.activeDrawingTool == nil
-                && model.selectedDrawingID == nil && abs(v.y) > abs(v.x) * 1.2
+                && model.selectedDrawingID == nil && abs(v.y) >= abs(v.x) * 2 && abs(v.y) > 0
             if !verticalPan { model.beginTouchScroll() }
         case .changed:
             if !verticalPan { model.touchScroll(translation: gesture.translation(in: self).x, plotWidth: bounds.width) }
@@ -152,8 +152,8 @@ final class ChartInputView: UIView, UIGestureRecognizerDelegate {
             if verticalPan {
                 let t = gesture.translation(in: self)
                 verticalPan = false
-                let v = gesture.velocity(in: self)
-                if (abs(t.y) >= 36 || (abs(t.y) >= 18 && abs(v.y) >= 450)) && abs(t.y) > abs(t.x) * 1.2 {
+                // Match the existing detail contract: deliberate 100pt vertical travel, at least 2:1.
+                if abs(t.y) >= 100 && abs(t.y) >= abs(t.x) * 2 {
                     model.onVerticalSwipe?(t.y < 0 ? 1 : -1)
                 }
             } else {

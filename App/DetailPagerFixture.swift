@@ -9,7 +9,20 @@ struct DetailPagerFixture: View {
     @State private var quotes = Self.marketQuotes(tick: 0)
 
     static func candles(period: Int, count: Int) -> [MarketBar] {
-        (0..<count).map { i in
+        // BRT visual acceptance uses the same oscillating synthetic data as
+        // the passing standalone pilot, so both trend regimes and TP labels
+        // are actually exercised. Ordinary UI regression data is unchanged.
+        if ProcessInfo.processInfo.arguments.contains("-tradingchart-formula-probe"),
+           ProcessInfo.processInfo.environment["QIHUI_TEST_PINE_SOURCE"] != nil {
+            return (0..<count).map { i in
+                let close = ((100 + 0.025 * Double(i) + 8 * sin(Double(i) * 0.23) + 2 * sin(Double(i) * 0.61)) * 100).rounded() / 100
+                let open = ((close + 0.4 * cos(Double(i))) * 100).rounded() / 100
+                let time = Int64(1_700_000_000) + Int64(i) * Int64(period) + Int64(i / 24) * 3600 + Int64(i / 120) * 86400
+                return MarketBar(time: time, open: open, high: close + 1, low: close - 1,
+                    close: close, preSettlement: nil, volume: Int64(100 + i))
+            }
+        }
+        return (0..<count).map { i in
             let price = 3000 + Double(i % 37)
             return MarketBar(time: 1_735_700_400 + Int64(i * period), open: price, high: price + 4,
                              low: price - 2, close: price + 2, preSettlement: nil, volume: Int64(100 + i))

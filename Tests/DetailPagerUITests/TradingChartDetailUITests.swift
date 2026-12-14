@@ -38,7 +38,8 @@ final class TradingChartDetailUITests: XCTestCase {
         cell.coordinate(withNormalizedOffset: CGVector(dx: 0.19, dy: 0.5)).tap()
         let visual = app.staticTexts["tradingchart.detail.visual"]
         let published = NSPredicate { _, _ in visual.exists && visual.label.hasPrefix("tables=1 gradients=2 candles=") && visual.label.hasSuffix("pending=") }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: published, object: nil)], timeout: 30), .completed)
+        let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: published, object: nil)], timeout: 30)
+        XCTAssertEqual(result, .completed, "BRT actual output: \(visual.exists ? visual.label : "missing")")
         XCTAssertFalse(visual.label.contains("candles=0 "), visual.label)
         XCTAssertFalse(visual.label.contains("labels=0 "), visual.label)
         XCTAssertFalse(visual.label.contains("markers=0 "), visual.label)
