@@ -242,6 +242,8 @@
     },
     drawingCommand:action=>drawings.command(action),
     drawingState:()=>drawings.state(),
+    loadDrawings:doc=>drawings.load(doc),
+    onDrawingDocument:cb=>drawings.onDocument(cb),
     applyAppearance(next){
       if(QihuiModelDelta.equal(theme,next))return;
       theme=next;

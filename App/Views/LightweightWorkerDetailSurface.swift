@@ -80,6 +80,10 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
             let studies: [Job]
             let theme: Theme
             let warnings: [String]
+            let drawingPersistence: Bool
+            let drawingDocument: String?
+            let drawingCommand: VelaDrawingCommand?
+            let drawingSymbol: String
         }
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             guard !closed else { return }
@@ -131,7 +135,9 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
                 }
                 revision &+= 1
                 let envelope = Envelope(market: .init(request, epoch: epoch, revision: revision), studies: jobs,
-                    theme: .init(dark: p.dark, hollow: p.hollow, up: p.up, down: p.down, background: p.background, tick: p.tick), warnings: warnings)
+                    theme: .init(dark: p.dark, hollow: p.hollow, up: p.up, down: p.down, background: p.background, tick: p.tick), warnings: warnings,
+                    drawingPersistence: p.drawingPersistence, drawingDocument: VelaDrawingStore.load(p.symbol),
+                    drawingCommand: p.drawingCommand, drawingSymbol: p.symbol)
                 let json = try JSONEncoder().encode(envelope)
                 guard let object = try JSONSerialization.jsonObject(with: json) as? [String: Any] else { throw PineRuntimeFailure(message: "图表数据编码失败") }
                 sending = true; sent = p; submittedRows = rows; sentHistoryVersion = historyVersion
@@ -206,6 +212,10 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
                 guard parent.interactive else { return }
                 let t = (b["time"] as? NSNumber)?.int64Value
                 if t != lastCrosshair { lastCrosshair = t; parent.onCrosshair(t) }
+            case "drawings":
+                guard parent.payload.drawingPersistence, let symbol = b["symbol"] as? String,
+                      symbol == parent.payload.symbol, let document = b["document"] as? String else { return }
+                VelaDrawingStore.save(document, symbol: symbol)
             case "studies":
                 guard b["revision"] as? String == String(revision) else { return }
                 let warning = b["warning"] as? String ?? ""

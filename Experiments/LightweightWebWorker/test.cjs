@@ -329,18 +329,29 @@ async function main(){
     await page.evaluate(()=>qihuiWebProbe.drawingCommand('undo'));
     assert.deepEqual(await page.evaluate(()=>qihuiWebProbe.drawingState().document.drawings[0].anchors),hline.anchors);
     await page.evaluate(()=>qihuiWebProbe.drawingCommand('clear'));
-    for(const tool of ['trendline','ray','box','vline']){
+    for(const tool of ['trendline','box']){
       await page.evaluate(t=>qihuiWebProbe.drawingCommand(t),tool);
-      await page.mouse.click(85,110);
-      if(tool!=='vline')await page.mouse.click(205,180);
+      await page.mouse.click(85,110);await page.mouse.click(205,180);
       await page.waitForFunction(t=>qihuiWebProbe.drawingState().document.drawings.some(d=>d.type===t),tool);
     }
+    await page.evaluate(()=>qihuiWebProbe.drawingCommand('polyline'));
+    await page.mouse.click(70,90);await page.mouse.click(145,190);await page.mouse.dblclick(235,95);
+    await page.waitForFunction(()=>qihuiWebProbe.drawingState().document.drawings.some(d=>d.type==='polyline'));
+    const poly=await page.evaluate(()=>qihuiWebProbe.drawingState().document.drawings.find(d=>d.type==='polyline'));
+    assert.equal(poly.anchors.length,3);
+    await page.evaluate(()=>qihuiWebProbe.drawingCommand('hline'));
+    await page.mouse.click(120,230);
+    await page.waitForFunction(()=>qihuiWebProbe.drawingState().count===4);
+    assert.equal(await page.evaluate(()=>qihuiWebProbe.drawingCommand('ray')),false);
+    assert.equal(await page.evaluate(()=>qihuiWebProbe.drawingCommand('vline')),false);
     const drawn=await page.evaluate(()=>qihuiWebProbe.drawingState());
     assert.equal(drawn.count,4);
     await page.waitForFunction(()=>qihuiWebProbe.drawingState().painted===4);
     await page.screenshot({path:path.join(root,kind+'-vela-drawings.png')});
     await page.evaluate(()=>qihuiWebProbe.drawingCommand('clear'));
     await page.waitForFunction(()=>qihuiWebProbe.drawingState().count===0);
+    await page.evaluate(doc=>qihuiWebProbe.loadDrawings(doc),drawn.document);
+    assert.deepEqual(await page.evaluate(()=>qihuiWebProbe.drawingState().document),drawn.document);
     console.log('LW_VELA_DRAWINGS_OK',JSON.stringify({browser:kind,types:drawn.document.drawings.map(d=>d.type),hlineDrag:true,undo:true,painted:4}));
     assert.deepEqual(pageErrors,[],'No errors during Vela pane/axis interactions');
   }finally{await browser.close();server.close();}

@@ -18,11 +18,26 @@
     if(time!==null&&now-lastEmit<50)return;
     lastTime=time;lastEmit=now;post('crosshair',{time});
   }});
-  window.qihuiNativeSubmit=({market,studies,theme,warnings})=>{
+  let drawingEpoch=null,lastCommand=null,drawingSymbol=null,persist=false;
+  api.onDrawingDocument(doc=>{if(persist&&drawingSymbol)post('drawings',{symbol:drawingSymbol,document:JSON.stringify(doc)});});
+  window.qihuiNativeSubmit=({market,studies,theme,warnings,drawingPersistence,drawingDocument,drawingCommand,drawingSymbol:owner})=>{
     epoch=market.epoch;revision=market.revision;
     api.applyAppearance(theme);
     const identity=epoch,version=revision;
     const work=api.submit(market,studies);
+    // Host resets on market identity; restore the saved document exactly once
+    // after reset. Commands are one-shot and never replay on forming-bar ticks.
+    persist=drawingPersistence===true;drawingSymbol=owner??null;
+    if(drawingEpoch!==epoch){
+      drawingEpoch=epoch;lastCommand=null;
+      if(persist&&drawingDocument){
+        try{api.loadDrawings(JSON.parse(drawingDocument));}catch(e){persist=false;post('error',{message:'画线恢复失败：'+String(e)});}
+      }
+    }
+    if(persist&&drawingCommand&&drawingCommand.id!==lastCommand){
+      lastCommand=drawingCommand.id;
+      if(!api.drawingCommand(drawingCommand.action))post('error',{message:'此画线工具未启用'});
+    }
     post('applied',{time:market.bars.at(-1).openTime/1000});
     viewport();
     work.then(result=>{

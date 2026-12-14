@@ -1,13 +1,15 @@
 // Qihui adapter: official Vela interaction, model, history, hit tests and
 // painter; only the renderer's coordinate/primitive boundary is implemented here.
-// First gate: main price pane, the five tools already exposed by Lightweight.
+// Main price pane: four requested tools only. Existing other Vela records are retained, not edited.
 (()=>{
   globalThis.QihuiVelaDrawings=function(chart,candles,bars,theme){
     const {DrawingStore,DrawingHistory,DrawingInteraction,DrawingPainter,deserializeDrawing,topDrawingAt}=QihuiVelaInteraction;
     const store=new DrawingStore(),history=new DrawingHistory(),painter=new DrawingPainter();
-    const scale=chart.timeScale(),allowed=new Set(['hline','trendline','ray','vline','box']);
+    const scale=chart.timeScale(),allowed=new Set(['hline','trendline','box','polyline']);
     let tool=null,selection=new Set(),hover=null,eraser=false,requestUpdate=null,painted=0,before=null;
+    let onDocument=null;
     const changed=()=>requestUpdate?.();
+    const publish=()=>onDocument?.(store.serialize());
     function geometry(){
       const rows=bars(),n=rows.length,w=scale.width(),h=chart.panes()[0]?.getHeight()||0;
       const r=scale.getVisibleLogicalRange(),i=Math.floor(((r?.from||0)+(r?.to||0))/2);
@@ -36,7 +38,7 @@
         timeZone:'Asia/Shanghai'};
     }
     const drawings=()=>store.all().filter(d=>d.paneId==='price'&&allowed.has(d.type));
-    function mutate(fn){const prior=before||store.serialize();fn();history.record(prior);changed();}
+    function mutate(fn){const prior=before||store.serialize();fn();history.record(prior);changed();publish();}
     function emit(i){
       switch(i.kind){
         case 'create':mutate(()=>{const d=deserializeDrawing({...i.doc,id:store.nextId()});if(d)store.add(d);});break;
@@ -77,9 +79,9 @@
       if(allowed.has(action)){interaction.cancel();tool=action;eraser=false;selection.clear();}
       else if(action==='cancel'||action==='edit'){interaction.cancel();tool=null;eraser=false;selection.clear();}
       else if(action==='eraser'){interaction.cancel();tool=null;eraser=true;}
-      else if(action==='clear'){interaction.cancel();before=null;mutate(()=>store.clear());selection.clear();}
+      else if(action==='clear'){interaction.cancel();before=null;mutate(()=>drawings().forEach(d=>store.remove(d.id)));selection.clear();}
       else if(action==='undo'||action==='redo'){
-        interaction.cancel();const doc=history[action](store.serialize());if(doc)store.load(doc);selection.clear();
+        interaction.cancel();const doc=history[action](store.serialize());if(doc){store.load(doc);publish();}selection.clear();
       }else return false;
       changed();return true;
     }
@@ -95,9 +97,11 @@
       up(x,y){if(!eraser)interaction.up(x,y);before=null;},
       cursor:(x,y)=>interaction.cursorAt(x,y),
       cancel(){const was=!!tool||eraser||interaction.cancel();interaction.cancel();tool=null;eraser=false;before=null;changed();return was;},
-      doubleClick:(x,y)=>{const d=hit(x,y);if(d){selection=new Set([d.id]);changed();return true;}return false;},
+      doubleClick:(x,y)=>{if(interaction.finishPlacing(true))return true;const d=hit(x,y);if(d){selection=new Set([d.id]);changed();return true;}return false;},
       command,
       document:()=>store.serialize(),
+      onDocument:cb=>{onDocument=cb;},
+      load(doc){interaction.cancel();tool=null;eraser=false;before=null;hover=null;selection.clear();store.load(doc);history.clear();changed();},
       state:()=>({tool,painted,selection:[...selection],count:drawings().length,document:store.serialize()}),
       reset(){interaction.cancel();tool=null;eraser=false;before=null;hover=null;selection.clear();store.clear();history.clear();changed();},
       destroy(){interaction.cancel();candles.detachPrimitive(primitive);}

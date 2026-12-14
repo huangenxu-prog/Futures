@@ -73,7 +73,14 @@ struct VelaChartHost: View {
             tick:lightweightPreview && viewportProbe ? (priceTick ?? 1) : priceTick,multiplier:contractMultiplier,dark:dark,hollow:candleAppearance.hollow,
             up:VelaColor.css(candleAppearance.up,dark:dark),
             down:VelaColor.css(candleAppearance.down,dark:dark),
-            background:VelaColor.css(chartBackground,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay && !lightweightPreview,drawingDocument:isReplay || lightweightPreview ? nil : VelaDrawingStore.load(symbol),viewportProbe:viewportProbe,historyLimit:allowHistory ? 1 : 0,hostAttribution:true,drawingCommand:externalDrawingCommand ?? drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode,immersiveNavigation:immersiveControls != nil, paneWeights: immersiveControls == nil ? nil : VelaPanePreferences.load(studies), sourceRevision: isReplay ? nil : sourceRevision, sourceKey:feedKey, paneResizeEnabled:settings.paneResizeEnabled)
+            background:VelaColor.css(chartBackground,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay && (!lightweightPreview || workerDrawingPreview),drawingDocument:isReplay || lightweightPreview ? nil : VelaDrawingStore.load(symbol),viewportProbe:viewportProbe,historyLimit:allowHistory ? 1 : 0,hostAttribution:true,drawingCommand:externalDrawingCommand ?? drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode,immersiveNavigation:immersiveControls != nil, paneWeights: immersiveControls == nil ? nil : VelaPanePreferences.load(studies), sourceRevision: isReplay ? nil : sourceRevision, sourceKey:feedKey, paneResizeEnabled:settings.paneResizeEnabled)
+    }
+    private var workerDrawingPreview: Bool {
+        #if DEBUG
+        return lightweightPreview && viewportProbe && ProcessInfo.processInfo.arguments.contains("-lightweight-worker-detail")
+        #else
+        return false
+        #endif
     }
     private var officialLightweight: some View {
         OfficialLightweightSurface(payload:payload,interactive:isInteractive,
@@ -282,7 +289,8 @@ struct VelaChartHost: View {
             chooseDrawing: chooseDrawing,
             confirmClear: { confirmClearDrawings = true },
             controls: immersiveControls,
-            nativeDrawing: lightweightPreview
+            nativeDrawing: lightweightPreview,
+            workerDrawing: workerDrawingPreview
         )
     }
 }
@@ -295,8 +303,10 @@ struct VelaDrawingPopover: View {
     var controls: ImmersiveDetailControls? = nil
     var drawingEnabled = true
     var nativeDrawing = false
+    var workerDrawing = false
 
     static let nativeTools: Set<String> = ["hline", "trendline", "ray", "vline", "box"]
+    static let workerTools: Set<String> = ["hline", "trendline", "box", "polyline"]
 
     @State private var presented = false
     @State private var drawingPage = false
@@ -349,7 +359,7 @@ struct VelaDrawingPopover: View {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(tools.indices, id: \.self) { index in
                             let tool = tools[index]
-                            if !nativeDrawing || Self.nativeTools.contains(tool.2) { row(tool.0, tool.1, tool.2) }
+                            if workerDrawing ? Self.workerTools.contains(tool.2) : (!nativeDrawing || Self.nativeTools.contains(tool.2)) { row(tool.0, tool.1, tool.2) }
                         }
                         if !nativeDrawing {
                             Divider()
@@ -361,7 +371,7 @@ struct VelaDrawingPopover: View {
                         if immersive { row("编辑已有画线","cursorarrow.rays","edit") }
                         row(immersive ? "返回浏览" : "取消画线","cursorarrow","cancel")
                         row("橡皮擦","eraser","eraser")
-                        if !nativeDrawing {
+                        if !nativeDrawing || workerDrawing {
                             row("撤销","arrow.uturn.backward","undo")
                             row("重做","arrow.uturn.forward","redo")
                         }
