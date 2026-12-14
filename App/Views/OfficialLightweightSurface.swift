@@ -33,7 +33,7 @@ struct OfficialLightweightSurface: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, LightweightChartsDelegate, TimeScaleDelegate, UIGestureRecognizerDelegate {
+    final class Coordinator: NSObject, LightweightChartsDelegate, TimeScaleDelegate, JavaScriptErrorDelegate, UIGestureRecognizerDelegate {
         private var parent:OfficialLightweightSurface
         private weak var chart:LightweightCharts?
         private var candles:CandlestickSeries?
@@ -47,6 +47,9 @@ struct OfficialLightweightSurface: UIViewRepresentable {
         private var formulaTask:Task<Void,Never>?
         private var crosshairTask:Task<Void,Never>?
         private var pendingFormula=false
+        private var initialStudies=true
+        private var auditTask:Task<Void,Never>?
+        private var lastAudit = -Double.infinity
         private var pan:UIPanGestureRecognizer?
         private var lines:[String:LineSeries]=[:]
         private var histograms:[String:HistogramSeries]=[:]
@@ -90,6 +93,7 @@ struct OfficialLightweightSurface: UIViewRepresentable {
         }
         func attach(_ view:LightweightCharts) {
             chart=view
+            view.errorDelegate=self
             let recognizer=UIPanGestureRecognizer(target:self,action:#selector(panned(_:)))
             recognizer.maximumNumberOfTouches=1;recognizer.cancelsTouchesInView=false
             recognizer.delegate=self;view.addGestureRecognizer(recognizer);pan=recognizer
@@ -113,12 +117,18 @@ struct OfficialLightweightSurface: UIViewRepresentable {
             ready=true;flush()
         }
         func lightweightCharts(_ chart:LightweightCharts,didFailLoadWithError error:Error) { parent.onError(error.localizedDescription) }
+        func didFailEvaluateScript(_ script:String,withError error:Error) {
+            guard !closed else{return}
+            parent.onError(error.localizedDescription)
+            DevicePerformanceCapture.shared.record("LIGHTWEIGHT_OFFICIAL_BRIDGE_ERROR "+error.localizedDescription)
+        }
         func update(_ next:OfficialLightweightSurface) {
             let old=parent.payload
             parent=next;pan?.isEnabled=next.interactive
             if old.sourceKey != next.payload.sourceKey || old.symbol != next.payload.symbol || old.timeframe != next.payload.timeframe {
                 epoch=UUID();historyTask?.cancel();historyTask=nil;formulaTask?.cancel();formulaTask=nil
-                rows=[];sent=nil;range=nil;paints=[:];exhausted=false;pendingFormula=false
+                rows=[];sent=nil;range=nil;paints=[:];exhausted=false;pendingFormula=false;initialStudies=true
+                auditTask?.cancel();auditTask=nil;lastAudit = -Double.infinity
                 clearStudies();candles?.setData(data:[CandlestickData]())
             }
             if !next.interactive || next.payload.historyLimit==0 {historyTask?.cancel();historyTask=nil}
@@ -160,6 +170,35 @@ struct OfficialLightweightSurface: UIViewRepresentable {
                 parent.onError("官方封装对照版：画线工具尚未适配")
             }
             scheduleStudies()
+            sampleOfficialTail()
+        }
+        // The official wrapper owns rendering. Read its own series only when
+        // opt-in diagnostics are active, never synthesize a price from Quote SSE.
+        private func sampleOfficialTail() {
+            guard DevicePerformanceCapture.shared.running, auditTask==nil,
+                  let expected=rows.last,let scale,let candles else{return}
+            let now=ProcessInfo.processInfo.systemUptime
+            guard now-lastAudit>=1 else{return}
+            lastAudit=now
+            let token=epoch,symbol=parent.payload.symbol,timeframe=parent.payload.timeframe
+            auditTask=Task { @MainActor [weak self] in
+                guard let self else{return}
+                defer{if epoch==token {auditTask=nil}}
+                do{
+                    guard let index=try await scale.timeToIndex(time:.utc(timestamp:Double(expected.time)),findNearest:false),
+                          let actual=try await candles.dataByIndex(logicalIndex:index,mismatchDirection:nil) else{
+                        if !Task.isCancelled,epoch==token {DevicePerformanceCapture.shared.record("LIGHTWEIGHT_TAIL_READBACK_MISSING symbol=\(symbol) timeframe=\(timeframe) time=\(expected.time)")}
+                        return
+                    }
+                    guard !Task.isCancelled,epoch==token else{return}
+                    // An intervening SSE event makes this comparison inconclusive.
+                    guard rows.last==expected else{return}
+                    let same=actual.time == .utc(timestamp:Double(expected.time)) && actual.open==expected.open && actual.high==expected.high && actual.low==expected.low && actual.close==expected.close
+                    DevicePerformanceCapture.shared.record("LIGHTWEIGHT_TAIL_READBACK symbol=\(symbol) timeframe=\(timeframe) time=\(expected.time) sdk_close=\(expected.close) official_close=\(actual.close.map{String($0)} ?? "nil") match=\(same)")
+                }catch is CancellationError {} catch {
+                    if !Task.isCancelled,epoch==token {DevicePerformanceCapture.shared.record("LIGHTWEIGHT_TAIL_READBACK_ERROR "+error.localizedDescription)}
+                }
+            }
         }
         private func clearStudies() {
             if let chart {for s in lines.values {chart.removeSeries(seriesApi:s)};for s in histograms.values {chart.removeSeries(seriesApi:s)}}
@@ -172,7 +211,8 @@ struct OfficialLightweightSurface: UIViewRepresentable {
             formulaTask=Task { @MainActor [weak self] in
                 guard let self else{return}
                 defer {if epoch==token {formulaTask=nil;if pendingFormula && !dragging {scheduleStudies()}}}
-                do {try await Task.sleep(for:.milliseconds(200))}catch{return}
+                // Initial load/contract change is not a high-frequency tick.
+                if !initialStudies {do {try await Task.sleep(for:.milliseconds(200))}catch{return}}
                 while pendingFormula && !Task.isCancelled && epoch==token && !dragging {
                     pendingFormula=false
                     let payload=parent.payload,snapshot=rows
@@ -182,6 +222,7 @@ struct OfficialLightweightSurface: UIViewRepresentable {
                         pendingFormula=true;continue
                     }
                     applyStudies(results)
+                    initialStudies=false
                     if pendingFormula {do{try await Task.sleep(for:.milliseconds(300))}catch{return}}
                 }
             }
@@ -286,8 +327,9 @@ struct OfficialLightweightSurface: UIViewRepresentable {
             }
         }
         func stop() {
-            closed=true;epoch=UUID();historyTask?.cancel();formulaTask?.cancel();crosshairTask?.cancel()
+            closed=true;epoch=UUID();historyTask?.cancel();formulaTask?.cancel();crosshairTask?.cancel();auditTask?.cancel()
             if let pan {chart?.removeGestureRecognizer(pan)}
+            chart?.errorDelegate=nil
             scale?.delegate=nil;scale=nil
         }
     }

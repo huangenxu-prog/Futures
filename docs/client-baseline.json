@@ -63,7 +63,7 @@
     "App/Models/LightweightPreviewStudies.swift": "; Owner 2026-12-14 authorized separate Lightweight Charts 5.4.0 device preview. Shared native shell and existing Pine worker; no trade or homepage changes. Pending simulator and device validation.",
     "App/Models/NativePineVisualProjection.swift": "; Owner 2026-12-14: official unmodified LightweightChartsIOS 5.2.0 comparison, TradingChart retired; 3000 initial bars and history/indicator updates optimized. Pending simulator/device acceptance.",
     "App/Resources/LightweightCharts-LICENSE.txt": "; Owner 2026-12-14: official unmodified LightweightChartsIOS 5.2.0 comparison, TradingChart retired; 3000 initial bars and history/indicator updates optimized. Pending simulator/device acceptance.",
-    "App/Views/OfficialLightweightSurface.swift": "; Owner 2026-12-14: official unmodified LightweightChartsIOS 5.2.0 comparison, TradingChart retired; 3000 initial bars and history/indicator updates optimized. Pending simulator/device acceptance."
+    "App/Views/OfficialLightweightSurface.swift": "; Owner 2026-12-14: official unmodified LightweightChartsIOS 5.2.0 comparison, TradingChart retired; 3000 initial bars and history/indicator updates optimized. Pending simulator/device acceptance.; Remove first-load debounce and use official API tail readback only in opt-in diagnostics, without changing SDK candle values."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "369bfab835a6f9c04ed99184ba19a15d52792dd4",
@@ -125,6 +125,6 @@
     "App/Models/LightweightPreviewStudies.swift": "c7bef7831a7096b2c780ce389e56e403108f76c4",
     "App/Models/NativePineVisualProjection.swift": "9f442a0bdd406f42eeef4b41e56c5ddf8c992bff",
     "App/Resources/LightweightCharts-LICENSE.txt": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
-    "App/Views/OfficialLightweightSurface.swift": "68773a80af2d3939830ad936a61639cd68656590"
+    "App/Views/OfficialLightweightSurface.swift": "da8d2226e9b3cbd84c2e1bb08670ddd7597fc786"
   }
 }
