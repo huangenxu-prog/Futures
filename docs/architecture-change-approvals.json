@@ -228,5 +228,32 @@
         "after": "100644 blob 356baeb5e6f0a0f9c895f70170de02db4fc4ee24"
       }
     }
+  },
+  {
+    "owner_request": "就2套即可。Lightweight和vela。；1，竖线不要，你知道的。我很讨厌竖线。2，横线太浓了，淡点。3，它的十字线，逻辑好奇怪。",
+    "scope": "正式IPA双引擎选择和资源；Lightweight官方网格/十字线选项及有效主图K线时间回传。Vela核心与交易服务端保持不变。",
+    "basis": "官方v5.2.1 grid默认纵横均显示、#D6DCDE；CrosshairMode.Magnet默认吸附收盘价，TrackingModeExitMode.OnNextTap默认下一次点击退出。改为Normal(0)、OnTouchEnd(0)，保留十字线本身及原生缩放/拖动。横网格dark 7%白、light 6%黑为首次视觉取值，需真机确认。KLineChart独立分支保留，停止打包。未宣称交互已验收。",
+    "changes": {
+      "ChartAssets/Candidates/bridge.js": {
+        "before": "100644 blob 356baeb5e6f0a0f9c895f70170de02db4fc4ee24",
+        "after": "100644 blob 2595076ef21985cc2207257cd75b6a365defcd98"
+      },
+      "App/Views/ProfessionalChartHost.swift": {
+        "before": "100644 blob bcc2414ccb9db09ed3ee581308dfc648de8703ed",
+        "after": "100644 blob 4dac53e7312b5a6882c48e97567ff059a45e2f8c"
+      },
+      "App/Views/QihuiSettingsView.swift": {
+        "before": "100644 blob f2b6872816e6c8998770e4230afd2becd671674d",
+        "after": "100644 blob feb36b14f69b5931e2bf97e1a099e8579c2ba9b3"
+      },
+      "scripts/prepare-candidate-assets.sh": {
+        "before": "100644 blob c2978ef567069a9dfc5bc8f99427948b6dc00e0f",
+        "after": "100644 blob 3da58a2bdb0a3216cc0114786726531d6d1b0df6"
+      },
+      "ChartAssets/Candidates/klinechart.html": {
+        "before": "100644 blob d855b2e9083322c3bc935f7692123b6a5846104e",
+        "after": null
+      }
+    }
   }
 ]

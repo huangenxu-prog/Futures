@@ -72,10 +72,14 @@ function create(p){
     chart.setPeriod(period(p));
   }else{
     const api=RendererPilot;
-    chart=api.createChart(el,{autoSize:true,localization:{locale:'zh-CN'},timeScale:{timeVisible:true}});
+    chart=api.createChart(el,{autoSize:true,localization:{locale:'zh-CN'},timeScale:{timeVisible:true},
+      grid:{vertLines:{visible:false},horzLines:{visible:true,color:p.dark?'rgba(255,255,255,0.07)':'rgba(0,0,0,0.06)'}},
+      // Official v5.2.1 CrosshairMode.Normal=0; TrackingModeExitMode.OnTouchEnd=0.
+      // Long press tracks; release restores browsing without another tap.
+      crosshair:{mode:0},trackingMode:{exitMode:0}});
     main=chart.addSeries(api.CandlestickSeries,{});
     main.setData(rows.map(lwBar));
-    chart.subscribeCrosshairMove(s=>crosshair(typeof s.time==='number'?s.time*1000:null));
+    chart.subscribeCrosshairMove(s=>crosshair(typeof s.time==='number'&&s.seriesData.has(main)?s.time*1000:null));
     const owner=chart;
     owner.timeScale().subscribeVisibleLogicalRangeChange(async range=>{
       if(owner!==chart||!range||range.from>2||!rows.length||!payload.historyLimit||exhausted||historyRequests.size)return;
@@ -96,7 +100,8 @@ function style(p){
     chart.setStyles({candle:{type:p.hollow?'candle_up_stroke':'candle_solid',bar:{upColor:p.up,downColor:p.down,
       noChangeColor:'#ffffff',upBorderColor:p.up,downBorderColor:p.down,upWickColor:p.up,downWickColor:p.down}}});
   }else{
-    chart.applyOptions({layout:{background:{color:p.background},textColor:p.dark?'#ddd':'#333'}});
+    chart.applyOptions({layout:{background:{color:p.background},textColor:p.dark?'#ddd':'#333'},
+      grid:{vertLines:{visible:false},horzLines:{visible:true,color:p.dark?'rgba(255,255,255,0.07)':'rgba(0,0,0,0.06)'}}});
     main.applyOptions({upColor:p.hollow?'transparent':p.up,downColor:p.down,borderUpColor:p.up,borderDownColor:p.down,wickUpColor:p.up,wickDownColor:p.down});
   }
   document.body.style.background=p.background;

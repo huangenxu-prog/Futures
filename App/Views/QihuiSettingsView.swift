@@ -100,7 +100,6 @@ struct QihuiSettingsView: View {
                     Section("图表引擎") {
                         Picker("图表引擎", selection: Binding(get: { ChartEnginePreference.selected(chartEngine) }, set: { chartEngine = $0 })) {
                             Text("Vela").tag("vela")
-                            Text("KLineChart").tag("klinechart")
                             Text("Lightweight").tag("lightweight")
                         }.pickerStyle(.segmented)
                     }.listRowBackground(backgroundStyle.formRow)

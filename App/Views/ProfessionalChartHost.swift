@@ -4,7 +4,7 @@ enum ChartEnginePreference {
     static let key = "qihui.chart.engine.v1"
     static let defaultValue = "vela"
     static func selected(_ stored: String) -> String {
-        ["vela", "klinechart", "lightweight"].contains(stored) ? stored : "vela"
+        ["vela", "lightweight"].contains(stored) ? stored : "vela"
     }
     static func usesNative(_ stored: String) -> Bool {
         #if DEBUG

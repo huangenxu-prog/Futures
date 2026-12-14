@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Allow owner-authorized Vela + KLineChart + Lightweight; reject retired paths."""
+"""Allow owner-authorized Vela + Lightweight; reject retired paths."""
 import re
 import sys
 from pathlib import Path
@@ -32,14 +32,12 @@ def check(root, app=None):
         approved = {"Vela", "PineRuntime"}
         if (root / "ChartAssets/Candidates").is_dir():
             approved.add("Candidates")
-            for name in ("klinechart.html", "lightweight.html", "bridge.js", "pine-output.js",
-                         "klc.umd.js", "renderer.js"):
+            for name in ("lightweight.html", "bridge.js", "pine-output.js", "renderer.js"):
                 assert (assets / "Candidates" / name).is_file() and (assets / "Candidates" / name).stat().st_size, f"Missing approved candidate resource: {name}"
                 assert (root / "ChartAssets/Candidates" / name).read_bytes() == (assets / "Candidates" / name).read_bytes(), f"Candidate asset mismatch: {name}"
         assert {p.name for p in assets.iterdir()} <= approved, "Unexpected chart assets"
         for path in app.rglob("*"):
-            if path == assets / "Candidates/klinechart.html" and "Candidates" in approved:
-                continue  # exact authorized entry; all retired names elsewhere remain forbidden
+            assert path.name != "klc.umd.js", f"Retired packaged asset: {path}"
             assert not re.search(r"CandleKit|KLineChart|klinecharts", path.name, re.I), f"Retired packaged asset: {path}"
 
 

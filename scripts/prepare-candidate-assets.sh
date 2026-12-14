@@ -4,10 +4,7 @@ cd "$(dirname "$0")/.."
 web="$PWD/ChartAssets/Candidates"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-archive="$(npm pack klinecharts@10.1.1 --ignore-scripts --silent --pack-destination "$tmp")"
-tar -xzf "$tmp/$archive" -C "$tmp"
 mkdir -p "$web/licenses"
-node -e 'const fs=require("fs"),p=require("path"),base=process.argv[1],dest=process.argv[2],m=require(p.resolve(base,"package.json"));if(m.version!=="10.1.1")throw Error("KLineChart version mismatch");fs.copyFileSync(p.join(base,m.unpkg),p.join(dest,"klc.umd.js"));for(const n of ["LICENSE","NOTICE","package.json"]){if(fs.existsSync(p.join(base,n)))fs.copyFileSync(p.join(base,n),p.join(dest,"licenses","KLC-"+n));}' "$tmp/package" "$web"
 upstream="$tmp/renderer"
 git init -q "$upstream"
 git -C "$upstream" fetch --depth 1 https://github.com/deepentropy/lightweight-charts-indicators.git b986fb1655e066daab69bc0b3184f4f192defeb4
@@ -43,6 +40,6 @@ EOF
    done
  done
 )
-printf '%s\n' 'KLineChart 10.1.1; Lightweight Charts 5.2.1; IndicatorRenderer 0.29.1 b986fb1655e066daab69bc0b3184f4f192defeb4; PineTS 0.14.0' > "$web/licenses/UPSTREAM.txt"
+printf '%s\n' 'Lightweight Charts 5.2.1; IndicatorRenderer 0.29.1 b986fb1655e066daab69bc0b3184f4f192defeb4; PineTS 0.14.0' > "$web/licenses/UPSTREAM.txt"
 for file in "$web"/*.js; do node --check "$file"; done
 shasum -a 256 "$web"/*.js > "$web/licenses/asset-sha256.txt"
