@@ -1,0 +1,36 @@
+name: PineTS isolated long-session event parity
+on:
+  push:
+    branches: [rebuild/lightweight-preview]
+    paths:
+      - 'Experiments/PineTS/isolation/long-session.cjs'
+      - '.github/workflows/pinets-isolation-long.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  long:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare pinned stock browser library in scratch
+        run: |
+          root="$RUNNER_TEMP/pine-long"
+          mkdir -p "$root/PineRuntime"
+          bash scripts/prepare-pinets.sh "$root/PineRuntime"
+          cp Experiments/LightweightWebWorker/{vela-objects,projection}.js "$root/"
+          cp Experiments/PineTS/fixtures/uptrick-brt.pine "$root/"
+      - name: Verify syntax and long session exact output
+        run: |
+          set -o pipefail
+          node --check Experiments/PineTS/isolation/long-session.cjs
+          node Experiments/PineTS/isolation/long-session.cjs "$RUNNER_TEMP/pine-long" | tee "$RUNNER_TEMP/pine-long.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pinets-long-session-evidence
+          path: ${{ runner.temp }}/pine-long.log
