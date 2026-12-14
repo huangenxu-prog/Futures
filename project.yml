@@ -8,10 +8,6 @@ settings:
   base:
     SWIFT_VERSION: "5.9"
     TARGETED_DEVICE_FAMILY: "1,2"
-packages:
-  LightweightCharts:
-    url: https://github.com/tradingview/LightweightChartsIOS.git
-    exactVersion: 5.2.0
 targets:
   Futures:
     type: application
@@ -20,9 +16,6 @@ targets:
       - path: App
       - path: ChartAssets
         type: folder
-    dependencies:
-      - package: LightweightCharts
-        product: LightweightCharts
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.huangenxu.futures

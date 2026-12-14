@@ -404,13 +404,13 @@ async function main(){
     assert.ok(Math.abs(paneAfter[0]-paneBefore[0]-50)<5,'Pane divider should follow 50px drag');
     assert.ok(Math.abs(paneAfter[0]+paneAfter[1]-paneBefore[0]-paneBefore[1])<3,'Combined pane height preserved');
     const nativeFocus=await page.evaluate(()=>qihuiWebProbe.interaction().nativePaneFocus);
-    if(process.env.LW_REQUIRE_NATIVE_PANE_FOCUS==='1')assert.equal(nativeFocus,true,'Candidate must provide the native hide/show API');
+    assert.equal(nativeFocus,true,'Official 5.4 must provide the native hide/show API');
     const beforeFocus=await page.evaluate(()=>({jobs:qihuiWebProbe.queueState().sentJobs,range:qihuiWebProbe.viewport(),weights:qihuiWebProbe.appearanceProbe().panes.map(p=>p.weight)}));
     await page.mouse.dblclick(150,120);
     if(nativeFocus){
       await page.waitForFunction(()=>{const s=qihuiWebProbe.interaction();return s.focusedPane===0&&s.panes[1]===0&&s.paneVisibility[1]===false;});
       await page.screenshot({path:path.join(root,kind+'-main-maximized.png')});
-    }else await page.waitForFunction(()=>qihuiWebProbe.interaction().panes[1]<65);
+    }
     await page.mouse.dblclick(150,120);
     await page.waitForFunction(h=>Math.abs(qihuiWebProbe.interaction().panes[0]-h)<5,paneAfter[0]);
     if(nativeFocus){

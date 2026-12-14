@@ -77,7 +77,7 @@
       getViewport:viewport,pxPerBar:()=>viewport().barSpacing,
       xToLogical(x){const v=viewport();return count()-1+v.rightOffset-(width()-x)/v.barSpacing;}
     };
-    let priceDrag=null,paneDrag=null,savedHeights=null,focus=null;
+    let priceDrag=null,paneDrag=null,focus=null;
     function panes(){return chart.panes();}
     const supportsFocus=()=>panes().every(p=>typeof p.setVisible==='function'&&typeof p.visible==='function');
     function paneAt(y){
@@ -115,13 +115,7 @@
         for(const q of ps)if(q!==p.p)q.setVisible(false);
         return;
       }
-      // Locked 5.2 compatibility baseline only; its compressed pane is not
-      // accepted as true fullscreen in the 5.4 candidate regression.
-      if(savedHeights?.length===ps.length){ps.forEach((q,i)=>q.setStretchFactor(savedHeights[i]));savedHeights=null;return;}
-      savedHeights=ps.map(q=>q.getStretchFactor());
-      const weight=savedHeights.reduce((a,b)=>a+b,0),height=ps.reduce((sum,q)=>sum+q.getHeight(),0);
-      if(height<=ps.length*30){savedHeights=null;return;}
-      const small=weight*30/height;ps.forEach((q,i)=>q.setStretchFactor(i===p.i?weight-(ps.length-1)*small:small));
+      throw Error('Official 5.4 pane visibility API required');
     }
     function beginPrice(y,unlock){
       const p=paneAt(y);if(!p)return false;
@@ -176,7 +170,7 @@
       nativePaneFocus:supportsFocus(),focusedPane:focus?.pane??null,price:chart.priceScale('right',0).getVisibleRange()}),
       coordinate:i=>scale.logicalToCoordinate(i),
       restorePaneFocus:restoreFocus,
-      reset(){restoreFocus();input.detach();stopMotion();cancelPending();priceDrag=paneDrag=savedHeights=null;chart.clearCrosshairPosition();crosshair=false;crosshairPane=null;input.attach(surface);},
+      reset(){restoreFocus();input.detach();stopMotion();cancelPending();priceDrag=paneDrag=null;chart.clearCrosshairPosition();crosshair=false;crosshairPane=null;input.attach(surface);},
       destroy(){disposed=true;input.detach();stopMotion();cancelPending();surface.remove();}};
   };
 })();

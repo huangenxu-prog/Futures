@@ -1443,3 +1443,8 @@ App 版本号 / 内部构建号：
 - 唯一分支 `rebuild/lightweight-preview`，基准 `2e98fc6ad9241f5e4f4ab8403ee1136ce3215b7d`。5.4 双浏览器49239479645两项通过、Pine会话49239479628 parity通过；iOS原生手势49239479597及实际详情/Release49239479673尚运行。5.2历史对照分别软件源403和运行Value is null，不作为5.4交付障碍，不修旧版。继续单Chart共享时间轴，不采用多实例/固定价格轴宽度方案。
 - 根据已有 NativePineVisualProjection 的精确语义，Worker 投影补齐 plotchar top/bottom 及 plotshape absolute 的 labelup/labeldown。保留原始 Pine 信号、坐标、文字、颜色；false/0/null 不生成字符，数值0的绝对标签保留。副图坐标归属现有官方 pane，实时末根信号撤销同步移除。不添加交易信号，不改任何公式、算法、行情、默认Vela或上游库。
 - JS语法和原始投影最小样本检查通过；新增真实PineTS浏览器字符/标签、坐标、绘制计数及实时撤销回归，待CI。用户实际自定义MACD源码未取得，不能宣称其所有火焰/背离细节已精确还原。月线不验收。新IPA未构建，保留3.584.1回滚。
+
+## 147. 2026-12-14 用户批准物理退役 Lightweight 5.2
+
+- 唯一分支 rebuild/lightweight-preview，基准 0435b4d4c3cc7f8747f2c88487e8653fcea0d1f8。5.4 49240557481 Chromium/WebKit 双回归通过；5.2 Chromium失败不再修复。保留 Git 历史及 3.584.1 已生成 IPA 为回滚参考。移除 App/Views/OfficialLightweightSurface.swift、XcodeGen Swift Package 5.2依赖、旧5.2两项专属 UI 验收及其浏览器矩阵。既有5.4 Worker真实详情、四画线、双指、公式及最大化回归保留。
+- Lightweight现有选择直接走5.4 WKWebView宿主，Vela默认和业务/行情/交易/服务器保持不变。构建提供官方5.4离线资源；架构门禁禁止旧Swift封装重新进入源码/包。无需多Chart实例。月线指标不验收。尚未完成本次删除后的CI与IPA构建，不将源码修改等同于真机验收。

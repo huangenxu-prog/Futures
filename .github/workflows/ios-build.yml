@@ -81,7 +81,9 @@ jobs:
         run: swift scripts/generate-app-icon.swift
 
       - name: Prepare verified offline PineTS assets
-        run: bash scripts/prepare-pinets.sh
+        run: |
+          bash scripts/prepare-pinets.sh
+          bash scripts/prepare-lightweight-worker-detail.sh
       - name: Generate Xcode project
         run: xcodegen generate
 

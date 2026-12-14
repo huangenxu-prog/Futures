@@ -2,7 +2,7 @@ name: Lightweight Worker actual Futures detail and opt-in Release compile
 on:
   push:
     branches: [rebuild/lightweight-preview]
-    paths: ['App/Views/LightweightWorkerDetailSurface.swift','App/Views/VelaChartHost.swift','Tests/DetailPagerUITests/LightweightPreviewUITests.swift','scripts/prepare-lightweight-worker-detail.sh','scripts/prepare-lightweight-54.sh','Experiments/LightweightWebWorker/**','.github/workflows/lightweight-worker-detail.yml']
+    paths: ['App/Views/LightweightWorkerDetailSurface.swift','App/Views/VelaChartHost.swift','project.yml','scripts/check-chart-engines.py','Tests/DetailPagerUITests/LightweightPreviewUITests.swift','scripts/prepare-lightweight-worker-detail.sh','scripts/prepare-lightweight-54.sh','Experiments/LightweightWebWorker/**','.github/workflows/lightweight-worker-detail.yml']
   workflow_dispatch:
 permissions:
   contents: read

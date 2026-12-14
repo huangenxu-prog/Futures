@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Allow Vela and official LightweightChartsIOS; reject retired renderers in source and packages."""
+"""Allow Vela and official standalone Lightweight 5.4; reject retired renderers and Swift wrapper."""
 import re
 import sys
 from pathlib import Path
@@ -13,13 +13,14 @@ def check(root, app=None):
                "ChartAssets/chart.html", "ChartAssets/chart.css", "ChartAssets/chart.js",
                "ChartAssets/native-tools.js", "ChartAssets/indicators.js", "ChartAssets/klinecharts.js",
                "scripts/prepare-native-charts.sh", "scripts/prepare-klinechart.sh",
-               "App/Models/PineIndicatorScheduler.swift", "App/Models/IntradaySession.swift")
+               "App/Models/PineIndicatorScheduler.swift", "App/Models/IntradaySession.swift", "App/Views/OfficialLightweightSurface.swift")
     for name in retired:
         assert not (root / name).exists(), f"Retired asset: {name}"
     symbols = re.compile(r"\b(?:CandleKit(?:Core|DetailHost)?|TradingChart(?:DetailHost|Core|Indicators|NativeStudies)?|KLineChartCandidate|QihuiChartEngine|QihuiNativeChartSurface|PineTradingChartAdapter|PineCandleKitAdapter|IndicatorWorkspacePreview|PineIndicatorScheduler|IntradayPane|IntradaySession)\b")
     for path in list((root / "App").rglob("*.swift")) + [root / "project.yml"]:
         code = re.sub(r"//[^\n]*", "", path.read_text())
         assert not symbols.search(code), f"Retired renderer reference: {path}"
+        assert not re.search(r"\bOfficialLightweightSurface\b|\bLightweightChartsIOS\b|\bimport\s+LightweightCharts\b|\bpackage:\s*LightweightCharts\b", code), f"Retired Swift wrapper: {path}"
     for path in (root / ".github/workflows").glob("*.yml"):
         code = path.read_text()
         assert not re.search(r"prepare-(?:native-charts|klinechart)\.sh|Vendor/TradingChart|klinecharts\.js|test-klc-candidate", code), f"Retired build path: {path}"
@@ -31,7 +32,7 @@ def check(root, app=None):
             assert (assets / name).is_file() and (assets / name).stat().st_size, f"Missing Vela resource: {name}"
         assert {p.name for p in assets.iterdir()} <= {"Vela", "PineRuntime"}, "Unexpected chart assets"
         for path in app.rglob("*"):
-            assert not re.search(r"CandleKit|TradingChart|KLineChart|klinecharts", path.name, re.I), f"Retired packaged asset: {path}"
+            assert not re.search(r"CandleKit|TradingChart|KLineChart|klinecharts|LightweightCharts_LightweightCharts|LightweightCharts\.framework", path.name, re.I), f"Retired packaged asset: {path}"
 
 
 def self_test():
@@ -39,9 +40,9 @@ def self_test():
         root = Path(tmp)
         (root / "App").mkdir()
         (root / ".github/workflows").mkdir(parents=True)
-        (root / "project.yml").write_text("packages: {LightweightCharts: {}}\n")
+        (root / "project.yml").write_text("name: Futures\n")
         source = root / "App/Host.swift"
-        source.write_text("import LightweightCharts\nstruct OfficialLightweightSurface {}\n")
+        source.write_text("import WebKit\nstruct LightweightWorkerDetailSurface {}\n")
         app = root / "Futures.app"
         vela = app / "ChartAssets/Vela"
         vela.mkdir(parents=True)
@@ -60,6 +61,8 @@ def self_test():
             source.write_text("import " + symbol)
             rejected()
         source.write_text("import LightweightCharts")
+        rejected()
+        source.write_text("import WebKit")
         for name in ("CandleKit.framework", "TradingChart.framework", "KLineChart.framework", "klinecharts.js"):
             bad = app / name
             bad.touch()

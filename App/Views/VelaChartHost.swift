@@ -79,24 +79,11 @@ struct VelaChartHost: View {
     private var workerDrawingPreview: Bool {
         lightweightPreview && VelaDrawingPopover.workerPreviewEnabled
     }
-    private var officialLightweight: some View {
-        OfficialLightweightSurface(payload:payload,interactive:isInteractive,
-                        onCrosshair:{if selectedCandleTime != $0 {selectedCandleTime=$0}},
-                        onError:{if error != $0 {error=$0}},
-                        onHistory:{before,count in try await older(before:before,count:count)},
-                        onSwipe:{direction in if isInteractive {onVerticalSwipe?(direction)}},
-                        onApplied:{bar,ms in if appliedKey != feedKey {appliedKey=feedKey}},
-                        onViewport:{from,to in testViewport="\(from),\(to)"},
-                        onInputProbe:{testInputProbe=$0},
-                        contractPaging:onVerticalSwipe != nil)
-    }
     var body:some View {
         VStack(spacing:0) {
             Group {
                 if lightweightPreview {
-                    #if DEBUG || QIHUI_LIGHTWEIGHT_WORKER
-                    if workerDrawingPreview {
-                        LightweightWorkerDetailSurface(payload:payload,interactive:isInteractive,
+                    LightweightWorkerDetailSurface(payload:payload,interactive:isInteractive,
                             onCrosshair:{if selectedCandleTime != $0 {selectedCandleTime=$0}},
                             onError:{if error != $0 {error=$0}},
                             onHistory:{before,count in try await older(before:before,count:count)},
@@ -106,12 +93,6 @@ struct VelaChartHost: View {
                             onViewport:{from,to in testViewport="\(from),\(to)"},
                             onInputProbe:{testInputProbe=$0},
                             onDrawingProbe:{testDrawingProbe=$0})
-                    } else {
-                        officialLightweight
-                    }
-                    #else
-                    officialLightweight
-                    #endif
                 } else {
             VelaSurface(payload:payload,interactive:isInteractive || isReplay,
                 onCrosshair:{if selectedCandleTime != $0 {selectedCandleTime=$0}},onError:{if error != $0 {error=$0}},
@@ -305,22 +286,8 @@ struct VelaDrawingPopover: View {
     var nativeDrawing = false
     var workerDrawing = false
 
-    static let nativeTools: Set<String> = ["hline", "trendline", "ray", "vline", "box"]
     static let workerTools: Set<String> = ["hline", "trendline", "box", "polyline"]
-    static var workerPreviewEnabled: Bool {
-        #if DEBUG
-        let args = ProcessInfo.processInfo.arguments
-        // Keep the isolated legacy A/B tests on their explicit test routes.
-        if args.contains("-detail-pager-ui-test") {
-            return args.contains("-lightweight-worker-detail")
-        }
-        #endif
-        #if QIHUI_LIGHTWEIGHT_WORKER
-        return true
-        #else
-        return false
-        #endif
-    }
+    static let workerPreviewEnabled = true
 
     @State private var presented = false
     @State private var drawingPage = false
@@ -373,7 +340,7 @@ struct VelaDrawingPopover: View {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(tools.indices, id: \.self) { index in
                             let tool = tools[index]
-                            if workerDrawing ? Self.workerTools.contains(tool.2) : (!nativeDrawing || Self.nativeTools.contains(tool.2)) { row(tool.0, tool.1, tool.2) }
+                            if !nativeDrawing || Self.workerTools.contains(tool.2) { row(tool.0, tool.1, tool.2) }
                         }
                         if !nativeDrawing {
                             Divider()

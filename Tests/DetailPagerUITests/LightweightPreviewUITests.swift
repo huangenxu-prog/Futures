@@ -1,13 +1,7 @@
 import XCTest
 final class LightweightPreviewUITests: XCTestCase {
-    func testActualDetailViewportAndPine() {
-        exercise(disablePinchObserver:false)
-    }
-    func testOfficialPinchWithoutAdditionalObserver() {
-        exercise(disablePinchObserver:true)
-    }
     func testActualDetailWorkerPort() {
-        exercise(disablePinchObserver:false,worker:true)
+        exercise()
     }
     // Test the actual SwiftUI menu and native iOS taps; no DOM-dispatched
     // gestures and no programmatic creation of a test drawing.
@@ -84,11 +78,10 @@ final class LightweightPreviewUITests: XCTestCase {
         guard wait("rows=3000 lightweight studies=1",timeout:30),wait(expected) else { return }
         print("LW_UI_FOUR_DRAWINGS_RESTORED \(String(describing:probe.value))")
     }
-    private func exercise(disablePinchObserver:Bool,worker:Bool=false) {
+    private func exercise() {
         let app=XCUIApplication()
         app.launchArguments=["-detail-pager-ui-test","-qihui.chart.engine.v1","lightweight","-lightweight-formula-probe"]
-        if disablePinchObserver {app.launchArguments.append("-lightweight-no-pinch-observer")}
-        if worker {app.launchArguments.append("-lightweight-worker-detail")}
+
         app.launch()
         defer {app.terminate()}
         app.buttons["全部品种"].tap()
@@ -133,7 +126,7 @@ final class LightweightPreviewUITests: XCTestCase {
         }
         XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:zoomed,object:nil)],timeout:8),.completed,"Pinch must narrow the real visible time range")
         XCTAssertTrue(pine.evaluate(with:nil),"Pine study must remain available during interaction")
-        print("LW_UI_GESTURE_RESULT observerDisabled=\(disablePinchObserver) initial=\(initial) panned=\(beforeZoom) final=\(String(describing:visibleRange()))")
+        print("LW_UI_GESTURE_RESULT engine=5.4.0 initial=\(initial) panned=\(beforeZoom) final=\(String(describing:visibleRange()))")
         let evidence=XCTAttachment(screenshot:app.screenshot())
         evidence.name="Lightweight actual detail"
         evidence.lifetime = .keepAlways

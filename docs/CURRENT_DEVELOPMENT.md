@@ -1,5 +1,10 @@
 # 期汇当前唯一开发基准与全局审计
 
+## 147. 2026-12-14 用户批准物理退役 Lightweight 5.2
+
+- 唯一分支 rebuild/lightweight-preview，基准 0435b4d4c3cc7f8747f2c88487e8653fcea0d1f8。5.4 49240557481 Chromium/WebKit 双回归通过；5.2 Chromium失败不再修复。保留 Git 历史及 3.584.1 已生成 IPA 为回滚参考。移除 App/Views/OfficialLightweightSurface.swift、XcodeGen Swift Package 5.2依赖、旧5.2两项专属 UI 验收及其浏览器矩阵。既有5.4 Worker真实详情、四画线、双指、公式及最大化回归保留。
+- Lightweight现有选择直接走5.4 WKWebView宿主，Vela默认和业务/行情/交易/服务器保持不变。构建提供官方5.4离线资源；架构门禁禁止旧Swift封装重新进入源码/包。无需多Chart实例。月线指标不验收。尚未完成本次删除后的CI与IPA构建，不将源码修改等同于真机验收。
+
 ## 146. 2026-12-14 官方5.4图表适配 MACD 字符及背离标签
 
 - 唯一分支 `rebuild/lightweight-preview`，基准 `2e98fc6ad9241f5e4f4ab8403ee1136ce3215b7d`。5.4 双浏览器49239479645两项通过、Pine会话49239479628 parity通过；iOS原生手势49239479597及实际详情/Release49239479673尚运行。5.2历史对照分别软件源403和运行Value is null，不作为5.4交付障碍，不修旧版。继续单Chart共享时间轴，不采用多实例/固定价格轴宽度方案。

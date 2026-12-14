@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         browser: [chromium, webkit]
-        engine: ['5.2.0', '5.4.0']
+        engine: ['5.4.0']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,12 +25,7 @@ jobs:
           cp -R Experiments/LightweightWebWorker "$RUNNER_TEMP/lw-web"
           cp Experiments/PineTS/fixtures/uptrick-brt.pine "$RUNNER_TEMP/lw-web/"
           bash scripts/prepare-pinets.sh "$RUNNER_TEMP/lw-web/PineRuntime"
-          if [ "${{ matrix.engine }}" = '5.2.0' ]; then
-            curl -fsSL --retry 3 https://raw.githubusercontent.com/tradingview/LightweightChartsIOS/v5.2.0/Sources/LightweightCharts/Assets/lightweight-charts.js -o "$RUNNER_TEMP/lw-web/lightweight-charts.js"
-            test "$(git hash-object "$RUNNER_TEMP/lw-web/lightweight-charts.js")" = 83eb624abd19a1dd38584714f4bbd280d80abd67
-          else
-            bash scripts/prepare-lightweight-54.sh "$RUNNER_TEMP/lw-web"
-          fi
+          bash scripts/prepare-lightweight-54.sh "$RUNNER_TEMP/lw-web"
           cd "$RUNNER_TEMP/lw-web"
           npm init -y
           npm install --save-exact playwright@1.56.1 esbuild@0.25.12
@@ -45,7 +40,7 @@ jobs:
           npx playwright install --with-deps ${{ matrix.browser }}
       - name: Real browser Worker, chart viewport and formula parity
         env:
-          LW_REQUIRE_NATIVE_PANE_FOCUS: ${{ matrix.engine == '5.4.0' && '1' || '0' }}
+          LW_REQUIRE_NATIVE_PANE_FOCUS: '1'
         run: node "$RUNNER_TEMP/lw-web/test.cjs" "$RUNNER_TEMP/lw-web" ${{ matrix.browser }}
       - uses: actions/upload-artifact@v4
         if: always()

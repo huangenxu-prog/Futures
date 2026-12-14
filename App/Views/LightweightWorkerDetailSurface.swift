@@ -1,11 +1,10 @@
-#if DEBUG || QIHUI_LIGHTWEIGHT_WORKER
 import SwiftUI
 import WebKit
 import UIKit
 
 /// Opt-in actual detail route. Existing transport, settings, header and
-/// surrounding UI remain in VelaChartHost. Release preview requires the explicit
-/// QIHUI_LIGHTWEIGHT_WORKER build condition and verified offline resources.
+/// surrounding UI remain in VelaChartHost. All Lightweight selections use the
+/// pinned official 5.4 standalone bundle and verified offline resources.
 struct LightweightWorkerDetailSurface: UIViewRepresentable {
     let payload: VelaPayload
     let interactive: Bool
@@ -293,4 +292,3 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
         }
     }
 }
-#endif
