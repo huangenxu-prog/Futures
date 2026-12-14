@@ -1467,3 +1467,5 @@ App 版本号 / 内部构建号：
 - 用户继续研发：Lightweight Renderer CI 49334432830 双浏览器实际BRT渲染通过。独立实验追加15项BRT诊断/价格序列逐点全量独立PineTS对照与官方main.setData前插200根（最终401根），同时检查实际主图OHLC和原有渲染断言。新增对照不计入原计算/转换/渲染提交计时。未修改运行适配器及正式代码；自动历史分页、视口锚点、真机验收仍待确认。待CI。
 
 - Lightweight CI 49336345951 在Chromium初始及两次形成根各3000项对照通过，换根时主图OHLC断言失败，未执行历史及WebKit。仅新增主图渲染前/后长度、首差、OHLC和时间戳、末两根诊断，保存每阶段artifact，保留原严格断言；无运行适配器或上游变更。根因待新CI。
+
+- Lightweight 独立实验接入同一用户流焰公式Git blob 8ddb82c355eca5a24d50225f457afc4b8b27c256，复用上游IndicatorRenderer副图及ExtendedMarkerPrimitive，仅映射absolute labelUp/labelDown/char，保留原BRT输出映射。新增独立400根/11序列数值、实际副图原生曲线、双渐变、日月绘制及隐藏字段测试；即使BRT失败仍执行此独立测试，CI整体不掩盖原失败。换根诊断未取得结果，未擅自修复；流焰背离、红二波、实时及参数开关待覆盖。无正式App、服务端、上游或门禁改动。

@@ -39,6 +39,9 @@ jobs:
       - run: npx playwright install --with-deps chromium webkit
       - name: Unmodified BRT via official PineTS and upstream IndicatorRenderer
         run: node Experiments/LightweightRendererPreview/browser-test.cjs
+      - name: Original owner MACD flow flame via upstream subpane renderer
+        if: success() || failure()
+        run: node Experiments/LightweightRendererPreview/flame-test.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

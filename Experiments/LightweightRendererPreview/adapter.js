@@ -3,9 +3,9 @@
  * No indicator math, Canvas drawing, scheduler, cache, or native chart overrides.
  * Reference: deepentropy/lightweight-charts-indicators@b986fb1655e066daab69bc0b3184f4f192defeb4
  */
-window.mapPineBrt = function(plots, bars) {
+window.mapPineBrt = function(plots, bars, {overlay=true}={}) {
   const byTime = new Map(bars.map((b,i)=>[b.time*1000,i]));
-  const entries={overlay:true,plotConfig:[]};
+  const entries={overlay,plotConfig:[]};
   const result={plots:{},fills:[],markers:[],labels:[],plotCandles:{},tables:[]};
   const finite=Number.isFinite;
   const opt=(p,x,k)=>x?.options?.[k]??p.options?.[k];
@@ -44,13 +44,20 @@ window.mapPineBrt = function(plots, bars) {
         }
       }else f.colors=bars.map(b=>points.has(b.time)?opt(p,points.get(b.time),'color')??null:null);
       result.fills.push(f);
-    }else if(style==='shape'){
+    }else if(style==='shape'||style==='char'){
       for(const x of p.data??[]){
         if(!finite(x.value))continue;
         const location=String(opt(p,x,'location')??'').toLowerCase().replace(/^location[._]/,'');
         const shape=String(opt(p,x,'shape')??'').toLowerCase().replace(/^shape[._]/,'');
-        if(location!=='absolute'||shape!=='xcross')throw Error('Pilot does not support shape '+id+': '+location+'/'+shape);
-        result.markers.push({time:time(x.time),price:x.value,position:'atPriceMiddle',shape:'xcross',color:opt(p,x,'color'),size:opt(p,x,'size')});
+        const character=opt(p,x,'char');
+        const shapeMap={xcross:'xcross',labelup:'labelUp',labeldown:'labelDown'};
+        const mappedShape=style==='char'?'circle':shapeMap[shape];
+        if(location!=='absolute'||!mappedShape||(style==='char'&&typeof character!=='string'))
+          throw Error('Pilot does not support marker '+id+': '+location+'/'+shape+'/'+style);
+        result.markers.push({time:time(x.time),price:x.value,
+          position:mappedShape==='labelUp'?'atPriceBottom':mappedShape==='labelDown'?'atPriceTop':'atPriceMiddle',
+          shape:mappedShape,color:opt(p,x,'color'),size:opt(p,x,'size'),
+          ...(style==='char'?{char:character}:{text:opt(p,x,'text'),textColor:opt(p,x,'textcolor')})});
       }
     }else if(style==='candle'){
       result.plotCandles[id]=(p.data??[]).map(x=>{

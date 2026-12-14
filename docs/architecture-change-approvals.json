@@ -226,5 +226,24 @@
         "after": "100644 blob 8d2f1f53267a2a4b19afc9334101cb82746aa566"
       }
     }
+  },
+  {
+    "owner_request": "继续；用户提供完整MACD流焰公式",
+    "scope": "Lightweight Renderer独立实验复用原公式blob，增加副图overlay参数、官方marker label/char字段映射和独立流焰浏览器用例；原BRT回归和换根诊断保留",
+    "basis": "锁定IndicatorRenderer 0.29.1 renderer.ts drawMarkers及primitives.ts ExtendedMarkerRenderer已有labelUp/labelDown/char与独立pane能力；仅字段翻译，不编写绘图算法或修改上游。新增11序列对照、红蓝渐变、原生副图、隐藏字段及日月实际paint；背离/红二波事件覆盖和实时流焰尚未验收。",
+    "changes": {
+      "Experiments/PineTS/fixtures/macd-flow-flame.pine": {
+        "before": null,
+        "after": "100644 blob 8ddb82c355eca5a24d50225f457afc4b8b27c256"
+      },
+      "Experiments/LightweightRendererPreview/adapter.js": {
+        "before": "100644 blob 428dfc96caa02d0aa897e7ba404f751a55eaec94",
+        "after": "100644 blob 75c87a68ca96717c61c8b50621fe500641c41967"
+      },
+      "Experiments/LightweightRendererPreview/flame-test.cjs": {
+        "before": null,
+        "after": "100644 blob 85201be63fd90325e2d11d79ab98baedd8a9e49e"
+      }
+    }
   }
 ]
