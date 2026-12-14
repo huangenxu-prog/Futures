@@ -28,6 +28,7 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
         view.accessibilityIdentifier = "lightweight.chart.surface"
         view.scrollView.isScrollEnabled = false
         view.scrollView.bounces = false
+        view.scrollView.pinchGestureRecognizer?.isEnabled = false
         view.scrollView.contentInsetAdjustmentBehavior = .never
         view.isOpaque = false
         view.backgroundColor = .clear
@@ -46,6 +47,7 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
         coordinator.closed = true
         coordinator.cancelHistory()
+        coordinator.cancelTailFlush()
         view.configuration.userContentController.removeScriptMessageHandler(forName: "qihuiLightweight")
         view.stopLoading()
     }
@@ -70,6 +72,11 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
         private var sentPaging: Bool?
         private var acknowledgedRevision: UInt64?
         private var acknowledgedPine = false
+        private var tailFlushTask: Task<Void, Never>?
+        private var lastBridgeSend: TimeInterval = 0
+        #if DEBUG
+        private var injectedRecovery = false
+        #endif
         private var documentGeneration = UUID()
         private var recoveryAttempts = 0
         private var lastDrawingCommandID: UUID?
@@ -144,7 +151,7 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
             ready = false; sending = false; sent = nil; drawingRestoreEpoch = nil; sentPaging = nil
             acknowledgedRevision = nil; acknowledgedPine = false
             documentGeneration = UUID(); epoch = UUID(); revision = 0
-            cancelHistory()
+            cancelHistory(); cancelTailFlush()
             parent.onError(reason)
             guard recoveryAttempts < 2, let web,
                   let page = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "ChartAssets/PineRuntime/LightweightWorker") else { return }
@@ -156,7 +163,7 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
             let p = parent.payload
             if !parent.interactive || p.historyLimit == 0 { cancelHistory() }
             if let old = marketIdentity, old.key != p.sourceKey || old.symbol != p.symbol || old.timeframe != p.timeframe {
-                cancelHistory(); historyRows = []; submittedRows = []; exhausted = false
+                cancelHistory(); cancelTailFlush(); historyRows = []; submittedRows = []; exhausted = false
                 historyVersion = 0; sentHistoryVersion = 0
                 epoch = UUID(); revision = 0; sent = nil
                 acknowledgedRevision = nil; acknowledgedPine = false
@@ -166,6 +173,7 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
             // Only an acknowledged Pine snapshot and the existing source
             // revision proof allow a same-forming-bar bridge update.
             if sendTailIfPossible(p, web: web) { return }
+            cancelTailFlush()
             // History is strictly earlier than the live authoritative window.
             // Live corrections win; retain the existing 8964 candle cap.
             let first = p.bars[0].time
@@ -215,6 +223,7 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
                 let json = try JSONEncoder().encode(envelope)
                 guard let object = try JSONSerialization.jsonObject(with: json) as? [String: Any] else { throw PineRuntimeFailure(message: "图表数据编码失败") }
                 sending = true; sent = p; submittedRows = rows; sentHistoryVersion = historyVersion
+                lastBridgeSend = ProcessInfo.processInfo.systemUptime
                 sentPaging = parent.interactive && parent.contractPaging
                 let submittedEpoch = epoch, generation = documentGeneration, submittedRevision = revision, submittedPine = isPine
                 if let command = envelope.drawingCommand { lastDrawingCommandID = command.id }
@@ -244,6 +253,21 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
                   let changed = p.tailUpdate(after: old),
                   submittedRows.last?.time == changed.time / 1000,
                   let newest = p.bars.last else { return false }
+            // 16.67 ms budget for display-only same-candle replacements. Never
+            // queue a full snapshot or a new candle behind this timer.
+            let delay = 1.0 / 60.0 - (ProcessInfo.processInfo.systemUptime - lastBridgeSend)
+            if delay > 0 {
+                if tailFlushTask == nil {
+                    tailFlushTask = Task { @MainActor [weak self] in
+                        try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                        guard !Task.isCancelled, let self else { return }
+                        self.tailFlushTask = nil
+                        self.flush()
+                    }
+                }
+                return true
+            }
+            cancelTailFlush()
             let period: Int
             switch p.timeframe {
             case "1D": period = 86400
@@ -260,6 +284,7 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
             revision &+= 1
             let next = revision, generation = documentGeneration
             sending = true; sent = p
+            lastBridgeSend = ProcessInfo.processInfo.systemUptime
             submittedRows[submittedRows.count - 1] = newest
             web.callAsyncJavaScript("return window.qihuiNativeTail(epoch, base, revision, bar)",
                 arguments: ["epoch": epoch.uuidString, "base": String(base), "revision": String(next), "bar": object],
@@ -276,6 +301,7 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
             }
             return true
         }
+        func cancelTailFlush() { tailFlushTask?.cancel(); tailFlushTask = nil }
         func cancelHistory() {
             historyRun = nil
             historyTask?.cancel(); historyTask = nil
@@ -360,7 +386,21 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
                 let rows = (b["rows"] as? NSNumber)?.intValue ?? 0
                 if warning.isEmpty { recoveryAttempts = 0 }
                 parent.onError(warning.isEmpty ? nil : warning)
-                parent.onInputProbe("rows=\(rows) lightweight studies=\(count) painted=0 pending=\(warning)")
+                var probe = "rows=\(rows) lightweight studies=\(count) painted=0 pending=\(warning)"
+                #if DEBUG
+                if parent.interactive, parent.payload.viewportProbe, warning.isEmpty, count > 0,
+                   ProcessInfo.processInfo.arguments.contains("-lightweight-recovery-probe"), let web {
+                    if !injectedRecovery {
+                        injectedRecovery = true
+                        parent.onInputProbe("recovery=loading"); parent.onDrawingProbe("")
+                        // Simulate the public delegate callback, not an actual OS process kill.
+                        webViewWebContentProcessDidTerminate(web)
+                        return
+                    }
+                    probe += " recovery=1"
+                }
+                #endif
+                parent.onInputProbe(probe)
                 NSLog("LW_ROUTE_WORKER_STUDIES rows=%d studies=%d", rows, count)
             case "error": parent.onError(b["message"] as? String ?? "Lightweight Worker 错误")
             default: break

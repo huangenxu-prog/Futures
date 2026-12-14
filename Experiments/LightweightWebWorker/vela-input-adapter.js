@@ -77,7 +77,15 @@
       getViewport:viewport,pxPerBar:()=>viewport().barSpacing,
       xToLogical(x){const v=viewport();return count()-1+v.rightOffset-(width()-x)/v.barSpacing;}
     };
-    let priceDrag=null,paneDrag=null,focus=null,resizeEnabled=true,weightsChanged=null;
+    let priceDrag=null,paneDrag=null,focus=null,resizeEnabled=true,weightsChanged=null,paneRAF=0;
+    function applyPaneDrag(){
+      if(paneRAF)cancelAnimationFrame(paneRAF);paneRAF=0;
+      const d=paneDrag;if(!d||d.target==null)return;
+      const first=d.weight*d.target/d.sum;d.target=null;
+      d.a.setStretchFactor(first);d.b.setStretchFactor(d.weight-first);
+    }
+    function cancelPaneDrag(){if(paneRAF)cancelAnimationFrame(paneRAF);paneRAF=0;paneDrag=null;}
+    function endPaneDrag(){if(!paneDrag)return;applyPaneDrag();paneDrag=null;if(!focus)weightsChanged?.(panes().map(p=>p.getStretchFactor()));}
     function panes(){return chart.panes();}
     const supportsFocus=()=>panes().every(p=>typeof p.setVisible==='function'&&typeof p.visible==='function');
     function paneAt(y){
@@ -106,6 +114,7 @@
     function toggleFocus(y){
       const ps=panes(),p=paneAt(y);if(!p||ps.length<2)return;
       if(focus){restoreFocus();return;}
+      endPaneDrag();
       if(supportsFocus()){
         const entries=ps.map(q=>[q,q.visible()]);
         if(entries.filter(([,visible])=>visible).length<2)return;
@@ -156,8 +165,8 @@
       resetPriceScale(x,y){const p=paneAt(y);if(p)chart.priceScale('right',p.i).setAutoScale(true);},
       paneSeparatorAt:y=>separator(y)>=0,
       beginPaneResize(y){const i=separator(y),ps=panes();paneDrag=i<0?null:{a:ps[i],b:ps[i+1],h:ps[i].getHeight(),sum:ps[i].getHeight()+ps[i+1].getHeight(),weight:ps[i].getStretchFactor()+ps[i+1].getStretchFactor()};},
-      paneResizeBy(dy){if(!paneDrag)return;const {a,b,h,sum,weight}=paneDrag,n=Math.max(30,Math.min(sum-30,h+dy));if(sum<=60)return;const first=weight*n/sum;a.setStretchFactor(first);b.setStretchFactor(weight-first);},
-      endPaneResize(){if(paneDrag&&!focus)weightsChanged?.(panes().map(p=>p.getStretchFactor()));paneDrag=null;},
+      paneResizeBy(dy){if(!paneDrag)return;const {h,sum}=paneDrag;if(sum<=60)return;paneDrag.target=Math.max(30,Math.min(sum-30,h+dy));if(!paneRAF)paneRAF=requestAnimationFrame(applyPaneDrag);},
+      endPaneResize:endPaneDrag,
       resetPaneSize(y){const i=separator(y),ps=panes();if(i>=0){const h=(ps[i].getStretchFactor()+ps[i+1].getStretchFactor())/2;ps[i].setStretchFactor(h);ps[i+1].setStretchFactor(h);weightsChanged?.(ps.map(p=>p.getStretchFactor()));}},
       dataDblClick(x,y){stopMotion();cancelPending();toggleFocus(y);},
       resetView(){stopMotion();cancelPending();scale.fitContent();}
@@ -170,9 +179,9 @@
       nativePaneFocus:supportsFocus(),focusedPane:focus?.pane??null,price:chart.priceScale('right',0).getVisibleRange()}),
       coordinate:i=>scale.logicalToCoordinate(i),
       restorePaneFocus:restoreFocus,
-      setPaneResizeEnabled(value){resizeEnabled=value;if(!value)paneDrag=null;},
+      setPaneResizeEnabled(value){resizeEnabled=value;input.paneResize=value;if(!value)cancelPaneDrag();},
       onPaneWeights(cb){weightsChanged=cb;},
-      reset(){restoreFocus();input.detach();stopMotion();cancelPending();priceDrag=paneDrag=null;chart.clearCrosshairPosition();crosshair=false;crosshairPane=null;input.attach(surface);},
-      destroy(){disposed=true;input.detach();stopMotion();cancelPending();surface.remove();}};
+      reset(){restoreFocus();input.detach();stopMotion();cancelPending();priceDrag=null;cancelPaneDrag();chart.clearCrosshairPosition();crosshair=false;crosshairPane=null;input.attach(surface);},
+      destroy(){disposed=true;input.detach();stopMotion();cancelPending();cancelPaneDrag();surface.remove();}};
   };
 })();

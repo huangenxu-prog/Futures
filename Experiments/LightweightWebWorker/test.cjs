@@ -421,7 +421,10 @@ async function main(){
     const paneBefore=await page.evaluate(()=>qihuiWebProbe.interaction().panes);
     const sep=paneBefore[0];
     await page.mouse.move(160,sep);await page.mouse.down();await page.mouse.move(160,sep+50,{steps:8});await page.mouse.up();
-    await page.waitForFunction(h=>qihuiWebProbe.interaction().panes[0]>h+35,paneBefore[0]);
+    // Wait for the actual final official layout, not an intermediate frame
+    // after the divider has moved only 35px. Keep the original 5px limit.
+    await page.waitForFunction(h=>Math.abs(qihuiWebProbe.interaction().panes[0]-h-50)<5,paneBefore[0]);
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     const paneAfter=await page.evaluate(()=>qihuiWebProbe.interaction().panes);
     assert.ok(Math.abs(paneAfter[0]-paneBefore[0]-50)<5,'Pane divider should follow 50px drag');
     assert.ok(Math.abs(paneAfter[0]+paneAfter[1]-paneBefore[0]-paneBefore[1])<3,'Combined pane height preserved');
@@ -492,9 +495,18 @@ async function main(){
     {
       // Actual native bridge in a fresh document: unchanged source prefix,
       // acknowledged tail only, and fail-closed rejection of invalid bases.
-      const native=await browser.newPage({viewport:{width:393,height:800}});
+      const native=await browser.newPage({viewport:{width:393,height:800},deviceScaleFactor:3});
       const nativeErrors=[];
       native.on('pageerror',e=>nativeErrors.push(String(e)));
+      // Test-only capture of the real Worker and native bridge messages.
+      await native.addInitScript(()=>{
+        const RealWorker=window.Worker;
+        window.Worker=class extends RealWorker{constructor(...args){super(...args);window.__qihuiTestWorker=this;}};
+        window.__qihuiTestMessages=[];
+        if(!window.webkit?.messageHandlers?.qihuiLightweight){
+          Object.defineProperty(window,'webkit',{configurable:true,value:{messageHandlers:{qihuiLightweight:{postMessage:m=>window.__qihuiTestMessages.push(m)}}}});
+        }
+      });
       await native.goto('http://127.0.0.1:'+server.address().port+'/?interaction=vela&measureWire=1');
       await native.waitForFunction(()=>!!window.qihuiWebProbe);
       await native.addScriptTag({url:'http://127.0.0.1:'+server.address().port+'/native-bridge.js'});
@@ -502,6 +514,17 @@ async function main(){
         warnings:[],drawingPersistence:false,drawingSymbol:market.symbol,contractPaging:false};
       assert.equal(await native.evaluate(e=>qihuiNativeSubmit(e),envelope),true);
       await native.waitForFunction(()=>qihuiWebProbe.queueState().completedJobs===1&&qihuiWebProbe.summary().studyCount===2);
+      const rasterOK=()=>{const dpr=window.devicePixelRatio,canvases=[...document.querySelectorAll('#chart canvas')].map(c=>({w:c.width,h:c.height,cssW:c.getBoundingClientRect().width,cssH:c.getBoundingClientRect().height})).filter(c=>c.cssW>100&&c.cssH>100);
+        return dpr===3&&canvases.length>0&&canvases.every(c=>Math.abs(c.w-c.cssW*dpr)<=2&&Math.abs(c.h-c.cssH*dpr)<=2);};
+      await native.waitForFunction(rasterOK);
+      const styles=await native.evaluate(()=>{
+        const el=document.getElementById('vela-input-surface'),style=getComputedStyle(el);
+        return {touch:style.touchAction,select:style.userSelect,callout:style.getPropertyValue('-webkit-touch-callout'),supportsCallout:CSS.supports('-webkit-touch-callout','none'),dpr:devicePixelRatio};});
+      assert.equal(styles.touch,'none');assert.equal(styles.select,'none');if(styles.supportsCallout)assert.equal(styles.callout,'none');
+      await native.setViewportSize({width:430,height:720});
+      await native.waitForFunction(()=>document.getElementById('chart').clientWidth===430&&document.getElementById('chart').clientHeight===720);
+      await native.waitForFunction(rasterOK);
+      console.log('LW_RETINA_RESIZE_OK',JSON.stringify({browser:kind,...styles,viewport:[430,720]}));
       const corrected=changed(market,'1',0.5),bar=corrected.bars.at(-1);
       const delta={owner:market.epoch,base:market.revision,next:corrected.revision,bar};
       const before=await native.evaluate(()=>qihuiWebProbe.state());
@@ -523,6 +546,25 @@ async function main(){
       assert.ok(tailBytes<fullBytes/100);
       assert.deepEqual(nativeErrors,[]);
       console.log('LW_NATIVE_TAIL_BRIDGE_OK',JSON.stringify({browser:kind,fullBytes,tailBytes,staleRejected:true,wrongEpochRejected:true,rolloverRejected:true}));
+      // Inject a real Worker error event without changing production code.
+      // Native coordinator recovery is tested separately by the iOS UI fixture.
+      const faultEnvelope={...envelope,market:{...corrected,revision:'2'}};
+      await native.evaluate(e=>{
+        qihuiNativeSubmit(e);
+        window.__qihuiTestWorker.dispatchEvent(new ErrorEvent('error',{message:'injected Worker failure'}));
+      },faultEnvelope);
+      await native.waitForFunction(()=>window.__qihuiTestMessages.some(m=>m.type==='workerFatal'&&m.revision==='2'));
+      assert.equal(await native.evaluate(d=>qihuiNativeTail(d.owner,'2','3',d.bar),delta),false);
+      await native.reload();
+      await native.waitForFunction(()=>!!window.qihuiWebProbe);
+      await native.addScriptTag({url:'http://127.0.0.1:'+server.address().port+'/native-bridge.js'});
+      const restoredEnvelope={...envelope,market:{...corrected,epoch:'fresh-after-fault',revision:'0'},drawingPersistence:true,drawingDocument:JSON.stringify(drawn.document)};
+      assert.equal(await native.evaluate(e=>qihuiNativeSubmit(e),restoredEnvelope),true);
+      await native.waitForFunction(()=>qihuiWebProbe.queueState().completedJobs===1&&qihuiWebProbe.summary().studyCount===2&&qihuiWebProbe.drawingState().count===4);
+      assert.deepEqual(await native.evaluate(()=>qihuiWebProbe.drawingState().document),drawn.document);
+      assert.equal((await native.evaluate(()=>qihuiWebProbe.state())).candleCount,3000);
+      assert.deepEqual(nativeErrors,[]);
+      console.log('LW_WORKER_FAULT_RELOAD_OK',JSON.stringify({browser:kind,rows:3000,drawings:4}));
       await native.close();
     }
   }finally{await browser.close();server.close();}

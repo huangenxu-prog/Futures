@@ -1,5 +1,12 @@
 # 期汇当前唯一开发基准与全局审计
 
+## 150. 2026-12-14 吸收移动端WebView优化建议，保留单Chart多Pane
+
+- 唯一分支 rebuild/lightweight-preview；基准 ddca88520c6b325edbf9b2ffe9bf3292f9268b9f。上轮49243707016 Chromium通过，WebKit窗格拖动读取中间布局帧后50px断言失败；不降低原5px容差。改为官方Vela位移回调按rAF合并双权重，结束立即提交最后目标后持久化；测试等待实际最终布局并复核。未修改上游。
+- 图表专用CSS禁止文本选择、长按菜单和页面缩放；禁用WKWebView滚动容器页面级pinch，保留Web内部Vela图表pinch、系统导航。官方autoSize保留，不增加重复ResizeObserver或自行修改Canvas背板。新增DPR=3下真实Canvas backing size和容器变化回归，不能等同真机120fps。
+- Swift只对已证明同根K线增量设16.67ms间隔，合并至最新权威payload；结构快照、新K线、回补、合约/周期/指标变化直接绕过节流，不影响行情源或交易。恢复和销毁取消待发送任务。
+- 新增真实浏览器Worker错误事件注入，检查fatal消息、拒绝增量、重新加载及3000根/4画线还原；iOS实际详情画线回归第二次启动时DEBUG模拟公开WebContent终止delegate，清除旧探针并检查重载后指标和画线重新出现。不是实际OS杀进程或真机内存压力验证。仍需CI和设备验收。BRT原生冷启动超时未结案。JS语法检查通过；未构建新版IPA；月线不验收。
+
 ## 149. 2026-12-14 Swift → WKWebView 同根K线增量传输
 
 - 基准 ed98fce684ca334998ee8a5459f1fe9fb7e81d6b；上轮A01–A08/B04整改双浏览器49242811580通过（独立窗格、附着量轴、北京时间、MACD信号撤销及绘图类型）；此前真实iOS详情/Release 49239479673已通过。最新整改iOS仍排队，BRT原生冷启动历史超时未结案。

@@ -73,10 +73,12 @@ final class LightweightPreviewUITests: XCTestCase {
         // Reopen a new app/WebView. The same contract must restore exactly
         // the four persisted drawing records and their anchor counts.
         app.terminate()
+        app.launchArguments.append("-lightweight-recovery-probe")
         app.launch()
         _ = openDetail()
-        guard wait("rows=3000 lightweight studies=1",timeout:30),wait(expected) else { return }
+        guard wait("recovery=1",timeout:45),wait("rows=3000 lightweight studies=1",timeout:30),wait(expected) else { return }
         print("LW_UI_FOUR_DRAWINGS_RESTORED \(String(describing:probe.value))")
+        print("LW_UI_SIMULATED_WEBCONTENT_RECOVERY_OK \(String(describing:probe.value))")
     }
     private func exercise() {
         let app=XCUIApplication()

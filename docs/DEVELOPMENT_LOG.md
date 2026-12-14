@@ -1460,3 +1460,10 @@ App 版本号 / 内部构建号：
 - 基准 ed98fce684ca334998ee8a5459f1fe9fb7e81d6b；上轮A01–A08/B04整改双浏览器49242811580通过（独立窗格、附着量轴、北京时间、MACD信号撤销及绘图类型）；此前真实iOS详情/Release 49239479673已通过。最新整改iOS仍排队，BRT原生冷启动历史超时未结案。
 - 复用VelaPayload.tailUpdate既有数据源修订证明、已确认Pine快照、同历史版本、同文档、同合约周期/参数及同末根时间，Swift仅序列化末根真实OHLCV与既有closeBoundary，不再每tick重编码完整窗口。新旧revision/epoch不符、时间变化、非法数据或Worker异常拒绝增量，回到完整权威快照。首次、换合约/周期、历史回补、参数变化、月线render-only仍走完整路径；无行情、公式或交易修改，不重放画线命令。WebView内部仍保留现有完整窗口及Worker增量机制，不声称整个链路已经零拷贝。
 - 新增真实native-bridge浏览器验证：3000根完整快照、单根更新、重复/错epoch/换根拒绝、K线不重置及EMA独立参考；记录JSON尺寸，非真机耗时。JS语法检查通过，CI/Swift编译待确认。月线不验收；新IPA尚未生成，3.584.1保留回滚。
+
+## 150. 2026-12-14 吸收移动端WebView优化建议，保留单Chart多Pane
+
+- 唯一分支 rebuild/lightweight-preview；基准 ddca88520c6b325edbf9b2ffe9bf3292f9268b9f。上轮49243707016 Chromium通过，WebKit窗格拖动读取中间布局帧后50px断言失败；不降低原5px容差。改为官方Vela位移回调按rAF合并双权重，结束立即提交最后目标后持久化；测试等待实际最终布局并复核。未修改上游。
+- 图表专用CSS禁止文本选择、长按菜单和页面缩放；禁用WKWebView滚动容器页面级pinch，保留Web内部Vela图表pinch、系统导航。官方autoSize保留，不增加重复ResizeObserver或自行修改Canvas背板。新增DPR=3下真实Canvas backing size和容器变化回归，不能等同真机120fps。
+- Swift只对已证明同根K线增量设16.67ms间隔，合并至最新权威payload；结构快照、新K线、回补、合约/周期/指标变化直接绕过节流，不影响行情源或交易。恢复和销毁取消待发送任务。
+- 新增真实浏览器Worker错误事件注入，检查fatal消息、拒绝增量、重新加载及3000根/4画线还原；iOS实际详情画线回归第二次启动时DEBUG模拟公开WebContent终止delegate，清除旧探针并检查重载后指标和画线重新出现。不是实际OS杀进程或真机内存压力验证。仍需CI和设备验收。BRT原生冷启动超时未结案。JS语法检查通过；未构建新版IPA；月线不验收。
