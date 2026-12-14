@@ -1,0 +1,57 @@
+name: Lightweight Vela input actual iOS WKWebView probe
+on:
+  push:
+    branches: [rebuild/lightweight-preview]
+    paths: ['Experiments/LightweightWebWorker/**','.github/workflows/lightweight-ios-input-probe.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare exact unchanged libraries
+        run: |
+          cp -R Experiments/LightweightWebWorker "$RUNNER_TEMP/lw-web"
+          bash scripts/prepare-pinets.sh "$RUNNER_TEMP/lw-web/PineRuntime"
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/tradingview/LightweightChartsIOS/v5.2.0/Sources/LightweightCharts/Assets/lightweight-charts.js -o "$RUNNER_TEMP/lw-web/lightweight-charts.js"
+          test "$(git hash-object "$RUNNER_TEMP/lw-web/lightweight-charts.js")" = 83eb624abd19a1dd38584714f4bbd280d80abd67
+          cd "$RUNNER_TEMP/lw-web"
+          npm init -y
+          npm install --save-exact esbuild@0.25.12
+          git init -q "$RUNNER_TEMP/vela-input-src"
+          git -C "$RUNNER_TEMP/vela-input-src" fetch --depth=1 https://github.com/LuxAlgo/Vela.git 3f2e31d42d96a87a064eacecf33cca4c881669ad
+          git -C "$RUNNER_TEMP/vela-input-src" checkout --detach -q FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/vela-input-src" rev-parse HEAD)" = 3f2e31d42d96a87a064eacecf33cca4c881669ad
+          printf '%s\n' 'export {InputController} from "./src/renderers/native/core/InputController";' 'export {Animator,easeToward} from "./src/renderers/native/core/Animator";' > "$RUNNER_TEMP/vela-input-src/qihui-entry.ts"
+          npx esbuild "$RUNNER_TEMP/vela-input-src/qihui-entry.ts" --bundle --format=iife --global-name=QihuiVelaInteraction --outfile=vela-interaction.js
+          cp "$RUNNER_TEMP/vela-input-src/LICENSE" Vela-interaction-LICENSE.txt
+          cp "$RUNNER_TEMP/vela-input-src/NOTICE" Vela-interaction-NOTICE.txt
+      - name: Boot actual iOS simulator and exercise native gestures
+        run: |
+          cd "$RUNNER_TEMP/lw-web"
+          python3 -m http.server 18765 --bind 127.0.0.1 > "$RUNNER_TEMP/lw-ios-http.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in {1..20}; do curl -fsS http://localhost:18765/index.html >/dev/null && break; sleep 1; done
+          curl -fsS http://localhost:18765/index.html >/dev/null
+          cd iOSProbe
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          xcodegen generate
+          udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for k,ds in sorted(json.load(sys.stdin)["devices"].items(),reverse=True) if "iOS" in k for d in ds if "iPhone" in d["name"]))')
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          xcodebuild test -project LightweightInputProbe.xcodeproj -scheme LightweightInputProbe -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/lw-ios-probe.xcresult"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lightweight-iOS-input-probe
+          path: |
+            ${{ runner.temp }}/lw-ios-probe.xcresult
+            ${{ runner.temp }}/lw-ios-http.log
+          if-no-files-found: ignore

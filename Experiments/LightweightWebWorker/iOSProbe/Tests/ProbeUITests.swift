@@ -1,0 +1,63 @@
+import XCTest
+
+final class ProbeUITests: XCTestCase {
+    func testNativeWebViewDragAndPinch() throws {
+        let app = XCUIApplication()
+        app.launch()
+        let status = app.staticTexts["probe.status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 15))
+        let web = app.webViews.firstMatch
+        XCTAssertTrue(web.waitForExistence(timeout: 20))
+        func state() -> [String: Any] {
+            guard let data = status.label.data(using: .utf8),
+                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
+            return object
+        }
+        func range(_ s: [String: Any]) -> (Double, Double)? {
+            guard let r = s["range"] as? [String: Any],
+                  let a = r["from"] as? Double, let b = r["to"] as? Double, b > a else { return nil }
+            return (a,b)
+        }
+        func settled(_ s: [String: Any]) -> Bool {
+            (s["pending"] as? Bool) == false && (s["animation"] as? Bool) == false
+        }
+        func wait(_ name: String, timeout: TimeInterval = 20, condition: @escaping ([String: Any]) -> Bool) -> Bool {
+            let p = NSPredicate { _,_ in condition(state()) }
+            let ok = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: p, object: nil)], timeout: timeout) == .completed
+            print("LW_IOS_INPUT_\(name) \(status.label)")
+            XCTAssertTrue(ok, "\(name): \(status.label)")
+            return ok
+        }
+        guard wait("READY", timeout: 45, condition: { ($0["ready"] as? Bool) == true && range($0) != nil && settled($0) }),
+              let initial = range(state()) else { return }
+        XCTAssertEqual(state()["bars"] as? Int, 3000)
+        XCTAssertEqual(state()["studies"] as? Int, 2)
+        let a = web.coordinate(withNormalizedOffset: CGVector(dx: 0.24, dy: 0.25))
+        let b = web.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.25))
+        a.press(forDuration: 0.05, thenDragTo: b)
+        guard wait("PAN", condition: { s in
+            guard let r = range(s) else { return false }
+            return r.0 < initial.0 - 2 && settled(s)
+        }), let panned = range(state()) else { return }
+        let countBefore = state()["touchMoves"] as? Int ?? 0
+        // Genuine XCTest multitouch on an actual iOS WKWebView, not DOM
+        // dispatchEvent. Both contact delivery and real viewport are required.
+        web.pinch(withScale: 1.6, velocity: 1.0)
+        guard wait("PINCH", condition: { s in
+            guard let r = range(s) else { return false }
+            return r.1-r.0 < (panned.1-panned.0)*0.9 &&
+                (s["maxTouches"] as? Int ?? 0) >= 2 &&
+                (s["touchMoves"] as? Int ?? 0) > countBefore && settled(s)
+        }) else { return }
+        let hold = web.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.20))
+        hold.press(forDuration: 0.85)
+        _ = wait("LONG_PRESS", condition: { ($0["everCrosshair"] as? Bool) == true })
+        XCTAssertEqual(state()["errors"] as? Int, 0)
+        XCTAssertEqual(state()["bars"] as? Int, 3000)
+        XCTAssertEqual(state()["studies"] as? Int, 2)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Actual iOS WKWebView Vela input probe"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+}
