@@ -1,0 +1,4 @@
+status=device-preview-not-final-acceptance
+source=c71a6b3c497b98cd283c9f600a0187c3f3e878f9
+engine=Lightweight Charts 5.4.0
+packaging=unsigned-device-ipa
