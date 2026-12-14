@@ -8,6 +8,45 @@ const report=(type,extra={})=>window.webkit?.messageHandlers?.qihuiVela?.postMes
 const finite=Number.isFinite;
 let payload, rows=[], chart, main, live, revision=0, studyKey='', drawID=null, selected=null, pending=null, historyId=0, historyRequests=new Map(), exhausted=false;
 let nativeStudies=[], renderers=[], seriesVolume=null, chartKey='', studyEpoch=0;
+let inspectorSelection=null,inspectorPlots=[],inspectorRevision=-1;
+const inspector=document.getElementById('qihui-ohlc');
+const inspectorPrice=new Intl.NumberFormat('en-US',{useGrouping:false,maximumFractionDigits:8});
+const inspectorDate=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+const compactPrice=v=>finite(v)?inspectorPrice.format(v):'—';
+function inspectorDateText(ms){const p=Object.fromEntries(inspectorDate.formatToParts(ms).map(x=>[x.type,x.value]));return p.year+'/'+p.month+'/'+p.day+' '+p.hour+':'+p.minute;}
+function exactPoint(data,time){let lo=0,hi=data.length-1;while(lo<=hi){const mid=(lo+hi)>>1,point=data[mid];if(point.time===time)return point;if(point.time<time)lo=mid+1;else hi=mid-1;}return undefined;}
+function hideInspector(){inspectorSelection=null;if(inspector)inspector.hidden=true;}
+function inspectorFields(study,mapped){
+  if(!mapped.entry.overlay)return [];
+  const config=mapped.entry.plotConfig??[],plots=mapped.result.plots??{};
+  if(study.nativeType==='moving-average')return plots.plot0?[{label:study.title,series:[plots.plot0],color:config[0]?.color}]:[];
+  // BRT has two equivalent selectable basis plots and several visual-only fill anchors.
+  // Prefer the visible basis at the actual selected timestamp; never substitute a different value.
+  const basis=config.filter(c=>['Center Line','Band Center','趋势基线'].includes(c.title??c.id));
+  if(basis.length)return [{label:'趋势基线',series:basis.map(c=>plots[c.id]).filter(Boolean),color:basis[0].color}];
+  return config.filter(c=>!['none','data_window','status_line'].includes(c.display)&&['line','linebr','stepline','steplinebr',undefined].includes(c.style)&&plots[c.id])
+    .map(c=>({label:c.title??c.id,series:[plots[c.id]],color:c.color}));
+}
+function renderInspector(){
+  if(!inspector||!inspectorSelection||!payload?.compactDetail){if(inspector)inspector.hidden=true;return;}
+  const {time,x}=inspectorSelection,bar=exactPoint(rows,time*1000);
+  if(!bar||!['open','high','low','close'].every(k=>finite(bar[k]))){inspector.hidden=true;return;}
+  inspector.querySelector('time').textContent=inspectorDateText(bar.time);
+  for(const k of ['open','high','low','close'])inspector.querySelector('[data-value="'+k+'"]').textContent=compactPrice(bar[k]);
+  const extra=inspector.querySelector('[data-indicators]');extra.replaceChildren();
+  if(inspectorRevision===revision){for(const field of inspectorPlots){
+    const point=field.series.map(s=>exactPoint(s,time)).find(p=>finite(p?.value));if(!point)continue;
+    const label=document.createElement('span');label.className='key';label.textContent=field.label;
+    const val=document.createElement('span');val.className='study-value';val.textContent=compactPrice(point.value);
+    const color=point.color??field.color;if(typeof color==='string')val.style.color=color;
+    extra.append(label,val);
+  }}
+  const onLeft=finite(x)&&x<el.clientWidth/2;
+  inspector.style.left=onLeft?'auto':'8px';inspector.style.right=onLeft?Math.max(8,chart?.priceScale('right').width()+8||8)+'px':'auto';
+  inspector.style.top='28px';inspector.style.background=payload.dark?'rgba(39,43,51,.85)':'rgba(255,255,255,.90)';
+  inspector.style.color=payload.dark?'#e0e4ea':'#252b35';inspector.style.setProperty('--ohlc-muted',payload.dark?'#aab3c1':'#596575');
+  inspector.hidden=false;
+}
 const seconds=b=>({time:b.time/1000,open:b.open,high:b.high,low:b.low,close:b.close,volume:b.volume});
 const klBar=b=>({timestamp:b.time,open:b.open,high:b.high,low:b.low,close:b.close,volume:b.volume});
 const lwBar=b=>({time:b.time/1000,open:b.open,high:b.high,low:b.low,close:b.close});
@@ -48,7 +87,7 @@ window.qihuiHistory=(id,page,failed)=>{
 };
 function resetHistory(){for(const r of historyRequests.values())r.resolve([]);historyRequests.clear();exhausted=false;}
 function dispose(){
-  resetHistory();studyKey='';studyEpoch++;nativeStudies=[];renderers=[];seriesVolume=null;drawID=null;selected=null;pending=null;live=null;
+  resetHistory();hideInspector();inspectorPlots=[];inspectorRevision=-1;studyKey='';studyEpoch++;nativeStudies=[];renderers=[];seriesVolume=null;drawID=null;selected=null;pending=null;live=null;
   if(chart){if(engine==='klinechart')klinecharts.dispose(el);else chart.remove();}
   chart=null;main=null;
 }
@@ -72,14 +111,19 @@ function create(p){
     chart.setPeriod(period(p));
   }else{
     const api=RendererPilot;
-    chart=api.createChart(el,{autoSize:true,localization:{locale:'zh-CN'},timeScale:{timeVisible:true},
+    chart=api.createChart(el,{autoSize:true,localization:{locale:'zh-CN',priceFormatter:compactPrice},timeScale:{visible:false,timeVisible:false,borderVisible:false},
+      layout:{attributionLogo:false,fontSize:11,fontFamily:'-apple-system, BlinkMacSystemFont, sans-serif'},rightPriceScale:{borderVisible:false,ticksVisible:false},
       grid:{vertLines:{visible:false},horzLines:{visible:true,color:p.dark?'rgba(255,255,255,0.07)':'rgba(0,0,0,0.06)'}},
       // Official v5.2.1 CrosshairMode.Normal=0; TrackingModeExitMode.OnTouchEnd=0.
       // Long press tracks; release restores browsing without another tap.
-      crosshair:{mode:0},trackingMode:{exitMode:0}});
-    main=chart.addSeries(api.CandlestickSeries,{});
+      crosshair:{mode:0,vertLine:{labelVisible:false}},trackingMode:{exitMode:0}});
+    main=chart.addSeries(api.CandlestickSeries,{priceFormat:{type:'custom',minMove:finite(p.tick)&&p.tick>0?p.tick:0.01,formatter:compactPrice},lastValueVisible:true,priceLineVisible:true});
     main.setData(rows.map(lwBar));
-    chart.subscribeCrosshairMove(s=>crosshair(typeof s.time==='number'&&s.seriesData.has(main)?s.time*1000:null));
+    chart.subscribeCrosshairMove(s=>{
+      const bar=s.seriesData.get(main);
+      if(typeof s.time!=='number'||!bar||!s.point){hideInspector();crosshair(null);return;}
+      inspectorSelection={time:s.time,x:s.point.x};renderInspector();crosshair(s.time*1000);
+    });
     const owner=chart;
     owner.timeScale().subscribeVisibleLogicalRangeChange(async range=>{
       if(owner!==chart||!range||range.from>2||!rows.length||!payload.historyLimit||exhausted||historyRequests.size)return;
@@ -100,7 +144,8 @@ function style(p){
     chart.setStyles({candle:{type:p.hollow?'candle_up_stroke':'candle_solid',bar:{upColor:p.up,downColor:p.down,
       noChangeColor:'#ffffff',upBorderColor:p.up,downBorderColor:p.down,upWickColor:p.up,downWickColor:p.down}}});
   }else{
-    chart.applyOptions({layout:{background:{color:p.background},textColor:p.dark?'#ddd':'#333'},
+    chart.applyOptions({layout:{background:{color:p.background},textColor:p.appearanceMode==='wenhua'?'#aaaaaa':p.appearanceMode==='light'?'#7d7d7d':p.dark?'#aab4c3':'#526074',fontSize:11,attributionLogo:false,panes:{separatorColor:p.dark?'rgba(255,255,255,.025)':'rgba(0,0,0,.045)'}},
+      rightPriceScale:{borderVisible:false,ticksVisible:false},timeScale:{visible:false,borderVisible:false},
       grid:{vertLines:{visible:false},horzLines:{visible:true,color:p.dark?'rgba(255,255,255,0.07)':'rgba(0,0,0,0.06)'}}});
     main.applyOptions({upColor:p.hollow?'transparent':p.up,downColor:p.down,borderUpColor:p.up,borderDownColor:p.down,wickUpColor:p.up,wickDownColor:p.down});
   }
@@ -209,23 +254,30 @@ async function lwStudies(token){
     catch(e){warnings.push(study.title+': '+e.message);}
   }
   if(token!==revision||owner!==chart)return;
-  let volume=false;
+  let volume=false;const nextInspectorPlots=[];
   for(const item of staged){
     if(item.volume){volume=true;continue;}
     const {entry,result}=item.mapped,at=entry.overlay?0:pane++;
     let renderer=renderers[idx];
     if(!renderer){renderer=new RendererPilot.IndicatorRenderer(chart,{mainSeries:main,paneIndex:at});renderers[idx]=renderer;}
     renderer.setPaneIndex(at);
-    try{renderer.render(entry,result,snapshot.map(seconds),{reuseSeries:true,titleVisible:true});}
+    try{
+      renderer.render(entry,result,snapshot.map(seconds),{reuseSeries:true,titleVisible:false,lastValueVisible:false,priceLineVisible:false});
+      // Preserve native crosshair marker appearance; remove only price-scale chips.
+      for(const series of renderer.series())series.applyOptions({title:'',lastValueVisible:false,priceLineVisible:false});
+      nextInspectorPlots.push(...inspectorFields(item.study,item.mapped));
+    }
     catch(e){warnings.push(item.study.title+': '+e.message);}
     idx++;
   }
   // New study set rebuilds the candidate surface, so there are no stale owned panes.
   if(volume){
-    if(!seriesVolume)seriesVolume=chart.addSeries(RendererPilot.HistogramSeries,{priceScaleId:'volume',priceFormat:{type:'volume'}});
+    if(!seriesVolume)seriesVolume=chart.addSeries(RendererPilot.HistogramSeries,{priceScaleId:'volume',priceFormat:{type:'volume'},title:'',lastValueVisible:false,priceLineVisible:false});
     seriesVolume.priceScale().applyOptions({scaleMargins:{top:.85,bottom:0}});
     seriesVolume.setData(snapshot.map(b=>({time:b.time/1000,value:b.volume,color:b.close>=b.open?p.up:p.down})));
   }
+  inspectorPlots=nextInspectorPlots;inspectorRevision=token;
+  if(inspectorSelection)renderInspector();
   warn(warnings);
 }
 async function updateStudies(token){

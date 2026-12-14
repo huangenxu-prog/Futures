@@ -68,6 +68,9 @@ struct QihuiSettingsView: View {
                     LabeledContent("源码提交", value: (Bundle.main.object(forInfoDictionaryKey: "QIHUI_SOURCE_COMMIT") as? String).map { String($0.prefix(12)) } ?? "未知")
                     LabeledContent("Bundle ID", value: Bundle.main.bundleIdentifier ?? "未知")
                 }.listRowBackground(backgroundStyle.formRow)
+                Section("图表技术来源") {
+                    Link("Lightweight Charts™ by TradingView", destination: URL(string: "https://www.tradingview.com/")!)
+                }.listRowBackground(backgroundStyle.formRow)
                 Section("性能诊断") {
                     HStack(spacing:0) {
                         Button(captureRunning ? "停止采样" : "开始采样") {

@@ -255,5 +255,24 @@
         "after": null
       }
     }
+  },
+  {
+    "owner_request": "截图反馈：右轴和Vela一样；副图的这些应该和Vela一样；左下角T标识去掉；底部时间日期不要；保留十字线彩色选中点，手势改常用，弹Vela一样的信息框，OHLC之外写均线或趋势基线及日期时间。",
+    "scope": "只改Lightweight展示及现有设置署名入口，官方隐藏轴标签/时间轴/Logo、紧凑价格格式、复用Vela信息框样式并按实际选中K线读取同时间指标结果，不改指标公式、Vela核心、行情及交易",
+    "basis": "Vela当前detailPrice与detailTheme、qihui-ohlc CSS；Lightweight v5.2.1官方layout.attributionLogo、timeScale.visible、priceFormat、原生crosshair；上游renderer RenderOptions titleVisible/lastValueVisible/priceLineVisible。署名链接迁入常规设置，保留NOTICE；保持此前官方Normal、OnTouchEnd，实际真机手势待确认。BRT中心线和Band Center仅显示同时间有效基线；均线读真实plot0，不新增计算。",
+    "changes": {
+      "ChartAssets/Candidates/bridge.js": {
+        "before": "100644 blob 2595076ef21985cc2207257cd75b6a365defcd98",
+        "after": "100644 blob ef385505d4cf36457fd4c952dde8484997bfd02c"
+      },
+      "ChartAssets/Candidates/lightweight.html": {
+        "before": "100644 blob 0bcedd8948f608a619128cea40b7db0709e40710",
+        "after": "100644 blob 7abb86ff41d60ed39c09dc24d9dab262a0763d69"
+      },
+      "App/Views/QihuiSettingsView.swift": {
+        "before": "100644 blob feb36b14f69b5931e2bf97e1a099e8579c2ba9b3",
+        "after": "100644 blob 06b5808a8b98537de70fb9cdd0ecb6816a128e70"
+      }
+    }
   }
 ]

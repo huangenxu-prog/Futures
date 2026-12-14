@@ -1,1 +1,11 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><style>html,body,#chart{margin:0;width:100%;height:100%;overflow:hidden}#issues{position:absolute;bottom:0;left:0;right:0;font:10px system-ui;color:#e3a24b;pointer-events:none;white-space:pre-wrap;z-index:10}</style></head><body data-engine="lightweight"><div id="chart"></div><div id="issues" aria-live="polite"></div><script src="renderer.js"></script><script src="../PineRuntime/pinets.js"></script><script src="pine-output.js"></script><script src="bridge.js"></script></body></html>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><style>html,body,#chart{margin:0;width:100%;height:100%;overflow:hidden}#issues{position:absolute;bottom:0;left:0;right:0;font:10px system-ui;color:#e3a24b;pointer-events:none;white-space:pre-wrap;z-index:10}
+#qihui-ohlc{position:absolute;z-index:12;pointer-events:none;box-sizing:border-box;min-width:80px;max-width:45%;padding:6px 8px;border-radius:5px;font-size:11px;line-height:21px;font-variant-numeric:tabular-nums;display:grid;grid-template-columns:auto auto;column-gap:8px;user-select:none;-webkit-user-select:none}
+#qihui-ohlc[hidden]{display:none!important}
+#qihui-ohlc time{grid-column:1/-1;line-height:18px;text-align:center;white-space:nowrap;font-size:10px;color:var(--ohlc-muted)}
+#qihui-ohlc .key{color:var(--ohlc-muted)}
+#qihui-ohlc [data-value]{text-align:right;white-space:nowrap}
+#qihui-ohlc{max-width:48%;max-height:70%;overflow:hidden}
+#qihui-ohlc [data-indicators]{display:contents}
+#qihui-ohlc .key{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#qihui-ohlc .study-value{text-align:right;white-space:nowrap}
+</style></head><body data-engine="lightweight"><div id="chart"></div><aside id="qihui-ohlc" hidden aria-label="K线信息"><time></time><span class="key">开</span><span data-value="open"></span><span class="key">高</span><span data-value="high"></span><span class="key">低</span><span data-value="low"></span><span class="key">收</span><span data-value="close"></span><div data-indicators></div></aside><div id="issues" aria-live="polite"></div><script src="renderer.js"></script><script src="../PineRuntime/pinets.js"></script><script src="pine-output.js"></script><script src="bridge.js"></script></body></html>
