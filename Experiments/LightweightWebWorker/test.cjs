@@ -167,8 +167,42 @@ async function main(){
     assert.equal(tickWire.modelTransport,'delta');
     assert.ok(tickWire.wireChars<firstWire.wireChars/10,'BRT tail model should not resend unchanged history');
     console.log('LW_BRT_EXACT_MODEL_DELTA',JSON.stringify({browser:kind,fullChars:firstWire.wireChars,deltaChars:tickWire.wireChars,encodeMs:tickWire.encodeMs,computeMs:tickWire.computeMs}));
+    // Stress a realistic burst of authoritative forming-bar corrections.
+    // Exactly one active computation and one latest pending snapshot.
+    // Rendering must remain independently usable while BRT replays.
+    const stress=await page.evaluate(async({market,study})=>{
+      const api=qihuiWebProbe,initial=api.queueState(),jobs=[],latest=20;
+      let frames=0,maxGap=0,prev=performance.now(),raf;
+      const tick=t=>{frames++;maxGap=Math.max(maxGap,t-prev);prev=t;raf=requestAnimationFrame(tick);};
+      raf=requestAnimationFrame(tick);
+      const start=performance.now();
+      try{
+        for(let i=1;i<=latest;i++){
+          const snapshot={...market,revision:'burst-'+i,bars:market.bars.map((b,j)=>j===market.bars.length-1?{...b,close:b.open+i*.025,volume:b.volume+i}:b)};
+          jobs.push(api.submit(snapshot,[study]));
+          if(i===5)api.setViewport({from:2800,to:2850});
+          await new Promise(r=>setTimeout(r,50));
+        }
+        const results=await Promise.all(jobs);
+        const state=api.queueState(),view=api.viewport();
+        return {last:results.at(-1),superseded:results.filter(x=>x.superseded).length,
+          sent:state.sentJobs-initial.sentJobs,completed:state.completedJobs-initial.completedJobs,peakOutstanding:state.peakOutstanding,
+          current:state.current,active:state.active,queued:state.queued,frames,maxGap,view,elapsed:performance.now()-start,
+          renderedModels:api.state().models};
+      }finally{cancelAnimationFrame(raf);}
+    },{market:tickMarket,study:brt});
+    assert.equal(stress.peakOutstanding,2);
+    assert.ok(stress.superseded>0&&stress.sent<20,'Slow studies must coalesce, not accumulate 20 jobs');
+    assert.equal(stress.completed,stress.sent);assert.equal(stress.active,null);assert.equal(stress.queued,null);
+    assert.equal(stress.last.done.revision,'burst-20');assert.equal(stress.current,'burst-20');
+    assert.ok(stress.renderedModels.every(x=>x.revision==='burst-20'&&!x.error));
+    assert.ok(stress.frames>0&&stress.view.from<2850);
+    const finalMarket={...tickMarket,revision:'burst-20',bars:tickMarket.bars.map((b,i)=>i===tickMarket.bars.length-1?{...b,close:b.open+.5,volume:b.volume+20}:b)};
+    await compare(finalMarket,[brt],stress.last);
+    const {last,renderedModels,...metrics}=stress;
+    console.log('LW_BRT_LIVE_BURST_OK',JSON.stringify({browser:kind,...metrics,exactLatest:true}));
     const beforeRemoval=await page.evaluate(()=>qihuiWebProbe.state());
-    await submit({...tickMarket,revision:'2'},[]);
+    await submit({...finalMarket,revision:'2'},[]);
     const cleared=await page.evaluate(()=>qihuiWebProbe.state());
     assert.equal(cleared.visuals.labels+cleared.visuals.tables+cleared.visuals.fills+cleared.visuals.markers,0,'Removed study must not leave stale primitives');
     assert.equal(cleared.series.length,0);

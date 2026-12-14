@@ -23,7 +23,8 @@
   }else worker=new Worker('./worker.js');
   const handles=new Map(),models=new Map(),modelBaselines=new Map();
   let current=null,ack=null,serial=0,active=null,queued=null,frameRequest=0;
-  let completions=[],rendered=0,stale=0;
+  let completions=[],rendered=0,stale=0,terminalError=null;
+  let sentJobs=0,completedJobs=0,coalescedJobs=0,peakOutstanding=0;
   let renderedCandles=[],candleSets=0,candleUpdates=0,visualsDirty=false;
   const candle=b=>({time:b.openTime/1000,open:b.open,high:b.high,low:b.low,close:b.close});
   const sameBar=(a,b)=>a&&b&&['openTime','closeTime','open','high','low','close','volume'].every(k=>a[k]===b[k]);
@@ -107,11 +108,24 @@
     }
     visualsDirty=false;
     }
-    const done=completions;completions=[];for(const resolve of done)resolve();
+    const done=completions;completions=[];
+    for(const {job,message} of done){
+      if(current?.id!==job.id)job.resolve({superseded:true,done:message});
+      else job.resolve({transport:job.transport,marketBytes:job.marketBytes,results:job.results,done:message,rendered,stale});
+    }
   }
-  function requestRender(){if(!frameRequest)frameRequest=requestAnimationFrame(commit);}
+  function failAll(error){
+    terminalError=error instanceof Error?error:Error(String(error));
+    if(frameRequest)cancelAnimationFrame(frameRequest);frameRequest=0;
+    if(active)active.reject(terminalError);if(queued)queued.reject(terminalError);
+    for(const {job} of completions)job.reject(terminalError);
+    completions=[];active=queued=null;ack=null;modelBaselines.clear();
+  }
+  function requestRender(){if(!frameRequest&&!terminalError)frameRequest=requestAnimationFrame(()=>{
+    try{commit();}catch(e){failAll(e);}
+  });}
   function send(){
-    if(active||!queued)return;
+    if(terminalError||active||!queued)return;
     const job=queued;queued=null;active=job;
     const m=job.market,a=ack;
     const same=a&&a.epoch===m.epoch&&a.symbol===m.symbol&&a.timeframe===m.timeframe&&
@@ -124,10 +138,11 @@
     job.transport=msg.kind;job.marketBytes=JSON.stringify(msg.kind==='tail'?msg.bars:m.bars).length;
     msg.modelAcks=Object.fromEntries(job.studies.map(s=>[s.id,modelBaselines.get(s.id)?.token??null]));
     msg.measureModelWire=new URLSearchParams(location.search).get('measureWire')==='1';
-    worker.postMessage(msg);
+    try{worker.postMessage(msg);sentJobs++;}catch(e){failAll(e);}
   }
   worker.onmessage=({data:m})=>{
     const job=active;
+    if(terminalError)return;
     if(!job||m.id!==job.id){stale++;return;}
     if(m.kind==='installed'){ack=job.market;return;}
     if(m.kind==='model'||m.kind==='studyError'){
@@ -152,17 +167,17 @@
     }
     if(m.kind==='done'||m.kind==='failed'){
       if(m.kind==='failed')ack=null;
-      active=null;
-      if(current?.id===job.id){completions.push(()=>job.resolve({transport:job.transport,marketBytes:job.marketBytes,results:job.results,done:m,rendered,stale}));requestRender();}
+      active=null;completedJobs++;
+      if(current?.id===job.id){completions.push({job,message:m});requestRender();}
       else job.resolve({superseded:true,done:m});
       send();
     }
   };
-  worker.onerror=e=>{
-    if(active)active.reject(Error(e.message));if(queued)queued.reject(Error(e.message));active=queued=null;ack=null;
-  };
+  worker.onerror=e=>failAll(Error(e.message||'Worker error'));
+  worker.onmessageerror=()=>failAll(Error('Worker message decode error'));
   window.qihuiWebProbe={
     submit(market,studies){
+      if(terminalError)return Promise.reject(terminalError);
       // Clone on entry: caller's later tick must not mutate an in-flight job.
       market=structuredClone(market);studies=structuredClone(studies);
       const before=current?.market;
@@ -187,10 +202,13 @@
       }else applyCandles(market.bars.map(candle));
       if(newIdentity)chart.timeScale().setVisibleLogicalRange({from:Math.max(0,market.bars.length-52),to:market.bars.length+1});
       return new Promise((resolve,reject)=>{
-        if(queued)queued.resolve({superseded:true});
-        current={id:++serial,market,studies,resolve,reject,results:[]};queued=current;send();
+        if(queued){queued.resolve({superseded:true});coalescedJobs++;}
+        current={id:++serial,market,studies,resolve,reject,results:[]};queued=current;
+        peakOutstanding=Math.max(peakOutstanding,Number(!!active)+Number(!!queued));
+        send();
       });
     },
+    queueState:()=>({sentJobs,completedJobs,coalescedJobs,peakOutstanding,active:active?.market.revision??null,queued:queued?.market.revision??null,current:current?.market.revision??null,terminalError:terminalError?.message??null}),
     viewport:()=>chart.timeScale().getVisibleLogicalRange(),
     setViewport:r=>chart.timeScale().setVisibleLogicalRange(r),
     interaction:()=>interaction?.state(),
@@ -199,6 +217,6 @@
       visuals:{fills:fills.models.length,labels:labels.models.length,tables:tables.models.length,paintedFills:fills.painted,paintedLabels:labels.painted,paintedCells:tables.painted},errors:[...models.values()].filter(x=>x.error).map(x=>x.error)}),
     state:()=>({visuals:{fills:fills.models.length,markers:markers.models.length,paintedFills:fills.painted,paintedMarkers:markers.painted,labels:labels.models.length,tables:tables.models.length,paintedLabels:labels.painted,paintedCells:tables.painted},candleCount:candleCount,candleSets,candleUpdates,series:[...handles.values()].map(s=>({id:s.id,points:s.api.data()})),
       models:[...models.values()].map(x=>({id:x.studyId,revision:x.revision,unsupported:x.model?.unsupported,error:x.error})),rendered,stale}),
-    destroy:()=>{interaction?.destroy();worker.terminate();chart.remove();}
+    destroy:()=>{failAll(Error('Chart disposed'));interaction?.destroy();worker.terminate();chart.remove();}
   };
 })();
