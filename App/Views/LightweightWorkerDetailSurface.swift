@@ -182,7 +182,10 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
             // Never join disjoint windows across a reconnect or contract switch.
             if let prior = submittedRows.first, first > prior.time {
                 if let index = submittedRows.firstIndex(where: { $0.time == first }) {
-                    historyRows = Array(submittedRows.prefix(index))
+                    // A concurrent provider result may already extend left of
+                    // submittedRows. Keep that new page exactly once.
+                    let pendingPrefix = historyRows.prefix { $0.time < prior.time }
+                    historyRows = Array((Array(pendingPrefix) + Array(submittedRows.prefix(index))).suffix(8964))
                 } else {
                     cancelHistory(); historyRows.removeAll(); exhausted = false
                 }
