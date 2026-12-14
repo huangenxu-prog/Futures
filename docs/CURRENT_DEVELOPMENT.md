@@ -1,5 +1,10 @@
 # 期汇当前唯一开发基准与全局审计
 
+## Lightweight 2026-12-14 · Work 接管 · f0141a5d7f2f528d433a739bbdf483678f6457c0
+
+用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
+PineTS Indicator.prepare 复用原缓存，内置及受限标量 plot 用 updateTail，自定义指标相同快照和可证明未引用成交量的尾量更新复用。BRT 价格变化仍按已加载窗口精确重放，数组未用危险回滚。200 根→重复→量变→价变→新增→回补 100 根→历史修正，3 脚本逐步对照独立冷算通过，累计 5 次命中、5 次增量、11 次完整。老 1200 根 Node vm 回归一轮超时，正在同预算复验，另测 3000 压力。e5720977 双浏览器通过，合并版与 iOS、IPA 待验。
+
 ## Lightweight 2026-12-14 · Work 接管 · e5720977e7de547dab36d42ba772abdefe70fafc
 
 用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
