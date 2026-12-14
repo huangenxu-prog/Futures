@@ -1,0 +1,38 @@
+name: Lightweight Pine worker benchmark
+on:
+  push:
+    branches: [rebuild/lightweight-preview]
+    paths: ['Experiments/PineTS/lightweight-session-benchmark.swift','.github/workflows/lightweight-pine-benchmark.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: macos-26
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        bars: [3000, 5000, 8964]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare pinned PineTS
+        run: bash scripts/prepare-pinets.sh "$RUNNER_TEMP/PineRuntime"
+      - name: Compile actual Apple JavaScriptCore workers
+        run: |
+          swiftc -swift-version 5 -O App/Models/PineFormulaRuntime.swift App/Models/PinePlotFrame.swift App/Models/LightweightPineWorker.swift Experiments/PineTS/lightweight-session-benchmark.swift -framework JavaScriptCore -o "$RUNNER_TEMP/bench"
+      - name: Compare isolated processes (no IPA or production dual workers)
+        run: |
+          set -euo pipefail
+          for mode in old single dual; do
+            /usr/bin/time -l "$RUNNER_TEMP/bench" "$RUNNER_TEMP/PineRuntime" Experiments/PineTS/fixtures/uptrick-brt.pine "$mode" ${{ matrix.bars }} 6 2>&1 | tee "$RUNNER_TEMP/bench-$mode.txt"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lightweight-worker-bench-${{ matrix.bars }}
+          path: ${{ runner.temp }}/bench-*.txt
+          retention-days: 7
