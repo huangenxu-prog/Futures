@@ -47,8 +47,8 @@ window.mapPineBrt = function(plots, bars) {
     }else if(style==='shape'){
       for(const x of p.data??[]){
         if(!finite(x.value))continue;
-        const location=String(opt(p,x,'location')??'').replace(/^location[._]/,'');
-        const shape=String(opt(p,x,'shape')??'').replace(/^shape[._]/,'');
+        const location=String(opt(p,x,'location')??'').toLowerCase().replace(/^location[._]/,'');
+        const shape=String(opt(p,x,'shape')??'').toLowerCase().replace(/^shape[._]/,'');
         if(location!=='absolute'||shape!=='xcross')throw Error('Pilot does not support shape '+id+': '+location+'/'+shape);
         result.markers.push({time:time(x.time),price:x.value,position:'atPriceMiddle',shape:'xcross',color:opt(p,x,'color'),size:opt(p,x,'size')});
       }

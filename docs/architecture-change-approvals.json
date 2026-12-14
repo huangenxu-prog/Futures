@@ -189,5 +189,20 @@
         "after": "100644 blob 0422ab9564d228b682aa5624bfda1dc9d361956a"
       }
     }
+  },
+  {
+    "owner_request": "哈哈哈，那你赶紧",
+    "scope": "修复首轮实际失败的 PineTS Absolute 枚举大小写转换，以及浏览器 en-US@posix 非法 locale 测试环境；不改原指标、上游组件或验收标准。",
+    "basis": "CI 49333476439 / job 151808748391 实际日志 Pilot does not support shape TP1: Absolute/xcross; Invalid language tag en-US@posix。仅必要字段转换与测试环境明确 locale。",
+    "changes": {
+      "Experiments/LightweightRendererPreview/adapter.js": {
+        "before": "100644 blob be90736635829b1fbdbdbe546bb243a33b7e3692",
+        "after": "100644 blob 428dfc96caa02d0aa897e7ba404f751a55eaec94"
+      },
+      "Experiments/LightweightRendererPreview/browser-test.cjs": {
+        "before": "100644 blob 0422ab9564d228b682aa5624bfda1dc9d361956a",
+        "after": "100644 blob d61aeaa038ba0c798a9f8af962b3243ffc2ba491"
+      }
+    }
   }
 ]

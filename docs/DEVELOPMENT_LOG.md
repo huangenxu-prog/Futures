@@ -1461,3 +1461,5 @@ App 版本号 / 内部构建号：
 ## Lightweight Charts 成熟指标绘图替换专项（独立实验）
 
 用户授权：“那你搞，哈哈哈”。新分支 rebuild/lightweight-renderer-preview；基准/回滚 799468623a0273d578abf47d117ddedfc2b61bba（591.1）。冻结原 rebuild/lightweight-preview，Vela、KLineChart、生产服务端不变。锁定 IndicatorRenderer 0.29.1 源码 b986fb1655e066daab69bc0b3184f4f192defeb4，LWC 5.2.1，OakScriptJS 0.28.0（仅上游绘图依赖），官方PineTS 0.14.0。第一阶段只映射原始 BRT 输出：隐藏锚点、渐变、曲线、TP、Label、趋势蜡烛与 Dashboard，不自行计算或绘制。合成数据 Chromium/WebKit，原始输出、实绘截图、末根/换根回归及分段计时；全量 Pine 执行作为准确性基线，不声明已解决复杂增量状态隔离。CI待验，MACD流焰、完整三引擎对比与真机未开展，不构建IPA、不部署。
+
+- 修复首轮实际失败的 PineTS Absolute 枚举大小写转换，以及浏览器 en-US@posix 非法 locale 测试环境；不改原指标、上游组件或验收标准。 CI 49333476439 / job 151808748391 实际日志 Pilot does not support shape TP1: Absolute/xcross; Invalid language tag en-US@posix。仅必要字段转换与测试环境明确 locale。 待新一轮CI，未合并生产。

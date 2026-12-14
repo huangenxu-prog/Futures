@@ -5,7 +5,7 @@ const source=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf
  for(const [name,browserType] of [['chromium',chromium],['webkit',webkit]]){
   const browser=await browserType.launch({headless:true});
   try{
-   const page=await browser.newPage({viewport:{width:430,height:820},deviceScaleFactor:2,hasTouch:true});
+   const page=await browser.newPage({viewport:{width:430,height:820},deviceScaleFactor:2,hasTouch:true,locale:'zh-CN'});
    const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error('PAGE_ERROR',e.message)});
    await page.setContent('<style>body{margin:0;background:#151515}#chart{width:430px;height:820px}</style><div id="chart"></div>');
    for(const file of ['artifacts/renderer.js','ChartAssets/PineRuntime/pinets.js','Experiments/LightweightRendererPreview/adapter.js'])
@@ -17,7 +17,7 @@ const source=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf
       return {time:1700000000+i*900,open,high:Math.max(open,close)+3,low:Math.min(open,close)-3,close,volume:100+i};
     }).slice(200);
     const chart=api.createChart(document.getElementById('chart'),{width:430,height:820,
-      layout:{background:{color:'#151515'},textColor:'#ddd'},timeScale:{timeVisible:true}});
+      localization:{locale:'zh-CN'},layout:{background:{color:'#151515'},textColor:'#ddd'},timeScale:{timeVisible:true}});
     const main=chart.addSeries(api.CandlestickSeries,{upColor:'#ef5350',downColor:'#26a69a'});
     main.setData(rows);chart.timeScale().fitContent();
     const renderer=new api.IndicatorRenderer(chart,{mainSeries:main,onUnorderedData:x=>{throw Error('Unordered output '+JSON.stringify(x));}});
