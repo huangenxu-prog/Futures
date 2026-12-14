@@ -1493,3 +1493,8 @@ F288a7e2 完整 Chromium 本地及 CI 49272018963 双浏览器通过，3000 根 
 
 用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
 Vela 间距倍率适配与 Lightweight 公开 minBarSpacing 选项已推送。Chromium 复测 15 个可算指标及 30 分钟 3000 根四均线场景，首尾时间、注入历史高低 160/40 的自动价格范围、回补和更新前后锚点全部通过。四线 30 轮两帧中位 33 ms，非真机帧率。矩阵仍因 ta.dema/tema 两项退出 1。等待新提交双浏览器和 iOS 回归，尚未打包。纯副图无锚点与部分字符定位待处理，真机待验。
+
+## Lightweight 2026-12-14 · Work 接管 · 7d5703ad0ce4142c32370056a850f45a69640db8
+
+用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
+18a95a34 复用 Vela 标签绘制 plotchar，支持绝对价格和 K 线上下定位。无锚点副图告警，本地 Chromium 全流程通过。独立 pointer 回归发现仅扩大逻辑跨度仍会留下大块空白，实际起点 1703265200，漏历史极值。已修满幅端点，scripts/lightweight-pinch-check.cjs 复测 8 次缩小覆盖 3000 根、40 到 160，双指无切约消息，单指纵滑 1 条，左缘无切约。非 UIKit 真机。待最终 CI、内存抽样和预览。DEMA/TEMA、ADX/VPVR/Pivot 与无锚点副图仍受限。
