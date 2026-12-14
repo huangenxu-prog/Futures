@@ -1,0 +1,6 @@
+source=8b5564f1645e0212f36751df29a1e17eb625bb2e
+status=device-preview-not-final-acceptance
+default-engine=Vela
+second-engine=Lightweight
+owner-request=左下角25x150pt透明右滑返回区、普通图表手势、关闭Lightweight惯性滚动；取消双击放大
+server-deployment=unchanged
