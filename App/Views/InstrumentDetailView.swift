@@ -515,7 +515,8 @@ private struct InstrumentDetailPage: View {
             while !Task.isCancelled && streamRun == run {
                 // The SDK gateway may send a full window or a same-candle correction.
                 do {
-                    try await MarketDataService.streamCandles(symbol: symbol, period: seconds, count: ChartEnginePreference.usesLightweight(chartEngine) ? 3000 : KlineStartupMerge.initialCount) { event in
+                    // [项目设计] 两种引擎共享 200 根首屏。历史按视口和指标依赖从原 provider 补充。
+                    try await MarketDataService.streamCandles(symbol: symbol, period: seconds, count: KlineStartupMerge.initialCount) { event in
                         guard !Task.isCancelled, streamRun == run,
                               chartKey == key, chartSymbol == symbol, periodSeconds == seconds else { return }
                         if applyLiveCandle(event) { retryDelay = 1 }

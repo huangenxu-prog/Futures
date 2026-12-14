@@ -4,12 +4,50 @@
   let epoch=null,revision=null,rangeRAF=0,lastTime=null,lastEmit=0;
   let acceptedEnvelope=null;
   const post=(type,body={})=>window.webkit?.messageHandlers?.qihuiLightweight?.postMessage({type,epoch,revision,...body});
+  // A06: finite lower bounds only. A recursive series has no universal
+  // warm-up length. Its state always starts at the oldest accepted real bar.
+  function lookback(study){
+    const vars=new Map(),src=study.source||'';
+    let inputs={},need=0;
+    try{inputs=JSON.parse(study.inputJSON||'{}')||{};}catch{} // Worker reports invalid input.
+    const value=v=>vars.get(v)??Number(v);
+    const include=n=>{if(Number.isSafeInteger(n)&&n>need)need=n;};
+    for(const line of src.split(/\r?\n/)){
+      const code=line.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/.*/g,t=>t.startsWith('//')?'':'""');
+      const declared=code.match(/^\s*(?:int\s+)?(\w+)\s*=\s*input\.int\(\s*(?:defval\s*=\s*)?(\d+)\s*[,)]/);
+      if(declared){
+        const title=line.match(/["']([^"']*)["']/)?.[1];
+        vars.set(declared[1],Number(inputs[title]??inputs[declared[1]]??declared[2]));
+      }
+      const constant=code.match(/^\s*(?:const\s+)?(?:int\s+)?(\w+)\s*=\s*(\d+)\s*$/);
+      if(constant)vars.set(constant[1],Number(constant[2]));
+      for(const m of code.matchAll(/(?:\bmax_bars_back\s*=\s*|\bmax_bars_back\([^,]+,\s*|\w+\s*\[\s*)(\w+)\s*(?=[,\])])/g))include(value(m[1]));
+      for(const m of code.matchAll(/\bta\.(sma|ema|wma|hma|rma|rsi|atr|roc|highest|lowest|stdev|change|macd)\s*\(([^()]*)\)/g)){
+        const args=m[2].split(',').map(a=>value(a.trim().replace(/^\w+\s*=\s*/,'')));
+        const n=args.at(-1);
+        if(m[1]==='macd')include(Math.max(args[1],args[2])+args[3]-2);
+        else if(m[1]==='hma')include(n+Math.ceil(Math.sqrt(n))-2);
+        else include(['roc','rsi','change'].includes(m[1])?n:n-1);
+      }
+    }
+    return need;
+  }
+  let warmup=0;
   const viewport=()=>{
     if(rangeRAF)return;
     rangeRAF=requestAnimationFrame(()=>{
       rangeRAF=0;const r=api.visibleTimeRange();
       const logical=api.viewport();
-      if(r&&typeof r.from==='number'&&typeof r.to==='number'&&r.from<r.to)post('viewport',{from:r.from*1000,to:r.to*1000,logicalFrom:logical?.from??null});
+      const bars=acceptedEnvelope?.market.bars;
+      if(!bars?.length||!logical||!r||typeof r.from!=='number'||typeof r.to!=='number'||r.from>=r.to)return;
+      // [项目设计] Only request missing dependency bars or one viewport
+      // as the user enters its left quarter. Avoid recursive first-load fetches.
+      const span=Math.ceil(logical.to-logical.from+1),left=Math.floor(logical.from);
+      const missing=Math.max(0,warmup-left);
+      const page=left<span/4?span+Math.max(0,-left):0;
+      const historyDemand=Math.min(8964-bars.length,Math.max(page,missing));
+      post('viewport',{from:r.from*1000,to:r.to*1000,logicalFrom:logical.from,
+        before:bars[0].openTime/1000,historyDemand});
     });
   };
   api.installNativeCallbacks({viewport,paneWeights(weights){post('paneWeights',{weights});},crosshair(time){
@@ -49,6 +87,8 @@
   window.qihuiNativeSubmit=envelope=>{
     const {market,studies,theme,warnings,drawingPersistence,drawingDocument,drawingCommand,drawingSymbol:owner,contractPaging}=envelope;
     if(epoch!==market.epoch){pagePress=null;contacts.clear();lastTime=null;lastEmit=0;persist=false;}
+    if(acceptedEnvelope?.studies!==studies)
+      warmup=studies.reduce((n,s)=>Math.max(n,lookback(s)),0);
     epoch=market.epoch;revision=market.revision;paging=contractPaging===true;
     api.applyAppearance(theme);
     const identity=epoch,version=revision;

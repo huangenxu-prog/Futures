@@ -46,7 +46,7 @@ final class LightweightPreviewUITests: XCTestCase {
             row.tap()
         }
         let surface = openDetail()
-        guard wait("rows=3000 lightweight studies=1",timeout:30),wait("drawings=tool=null;types=") else { return }
+        guard wait("rows=200 lightweight studies=1",timeout:30),wait("drawings=tool=null;types=") else { return }
         // Clean the fixture's own contract only, through its existing confirmed UI.
         choose("清空当前合约画线")
         app.buttons["清空画线"].firstMatch.tap()
@@ -76,7 +76,7 @@ final class LightweightPreviewUITests: XCTestCase {
         app.launchArguments.append("-lightweight-recovery-probe")
         app.launch()
         _ = openDetail()
-        guard wait("recovery=1",timeout:45),wait("rows=3000 lightweight studies=1",timeout:30),wait(expected) else { return }
+        guard wait("recovery=1",timeout:45),wait("rows=200 lightweight studies=1",timeout:30),wait(expected) else { return }
         print("LW_UI_FOUR_DRAWINGS_RESTORED \(String(describing:probe.value))")
         print("LW_UI_SIMULATED_WEBCONTENT_RECOVERY_OK \(String(describing:probe.value))")
     }
@@ -100,7 +100,7 @@ final class LightweightPreviewUITests: XCTestCase {
         }
         XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:ready,object:nil)],timeout:25),.completed)
         let pine=NSPredicate { _,_ in
-            (viewport.value as? String) == "rows=3000 lightweight studies=1 painted=0 pending="
+            (viewport.value as? String) == "rows=200 lightweight studies=1 painted=0 pending="
         }
         XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:pine,object:nil)],timeout:30),.completed,String(describing:viewport.value))
         guard ready.evaluate(with:nil),pine.evaluate(with:nil) else{return}

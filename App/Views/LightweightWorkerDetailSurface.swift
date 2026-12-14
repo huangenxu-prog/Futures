@@ -177,6 +177,17 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
             // History is strictly earlier than the live authoritative window.
             // Live corrections win; retain the existing 8964 candle cap.
             let first = p.bars[0].time
+            // [项目设计] A rolling 200-bar SSE window drops its oldest bar on
+            // rollover. Keep the overlapping prefix so recursive seeds survive.
+            // Never join disjoint windows across a reconnect or contract switch.
+            if let prior = submittedRows.first, first > prior.time {
+                if let index = submittedRows.firstIndex(where: { $0.time == first }) {
+                    historyRows = Array(submittedRows.prefix(index))
+                } else {
+                    cancelHistory(); historyRows.removeAll(); exhausted = false
+                }
+            }
+            // [项目设计] Same 8964-row envelope as qihuiLWInstall, including history.
             let rows = Array((historyRows.filter { $0.time < first } + p.bars).suffix(8964))
             do {
                 let period: Int
@@ -306,11 +317,14 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
             historyRun = nil
             historyTask?.cancel(); historyTask = nil
         }
-        private func loadHistory() {
+        private func loadHistory(_ requested: Int) {
             guard !closed, !exhausted, historyTask == nil, parent.interactive, parent.payload.historyLimit > 0,
                   let first = submittedRows.first?.time, submittedRows.count < 8964 else { return }
             let token = epoch, run = UUID(), request = parent.onHistory
-            let count = min(2000, 8964 - submittedRows.count)
+            // [项目设计] Ask for actual viewport/warm-up demand only, bounded
+            // by the existing Worker snapshot capacity. One provider call in flight.
+            let count = min(requested, 8964 - submittedRows.count)
+            guard count > 0 else { return }
             let sourceKey = parent.payload.sourceKey, symbol = parent.payload.symbol, timeframe = parent.payload.timeframe
             historyRun = run
             historyTask = Task { @MainActor [weak self] in
@@ -353,7 +367,12 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
                 if let a = b["from"] as? NSNumber, let z = b["to"] as? NSNumber, a.int64Value < z.int64Value {
                     parent.onViewport(a.int64Value, z.int64Value)
                 }
-                if let logical = b["logicalFrom"] as? NSNumber, logical.doubleValue < 300 { loadHistory() }
+                // Ignore stale viewport requests after a prepend; same-bar ticks
+                // share the same exclusive boundary even when revision advances.
+                if let before = b["before"] as? NSNumber, before.int64Value == submittedRows.first?.time,
+                   let demand = b["historyDemand"] as? NSNumber, demand.intValue > 0 {
+                    loadHistory(demand.intValue)
+                }
             case "crosshair":
                 guard parent.interactive else { return }
                 let t = (b["time"] as? NSNumber)?.int64Value
