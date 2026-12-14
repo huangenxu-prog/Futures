@@ -179,91 +179,30 @@ private final class CloudTradeSession: ObservableObject {
     }
     @Published private(set) var actionMessage: String?
     var canTrade: Bool { signedIn && endpoint != nil && token != nil }
-    func tradeEvent(_ action: TradeRoute, _ fields: [String: String]) async -> CloudReply? {
-        guard signedIn, let url = endpoint, let token else { return nil }
-        let current = generation
-        do {
-            let reply = try await request(base: url, action: action, key: accessKey, token: token, body: fields)
-            guard generation == current, signedIn, !Task.isCancelled else { return nil }
-            return reply
-        } catch {
-            if generation == current && !Task.isCancelled {
-                if let failure = error as? CloudTradeError, failure.isSessionExpiry {
-                    expireSession(failure)
-                } else if action != .ticket {
-                    showFeedback(error.localizedDescription)
-                }
-            }
-            return nil
-        }
-    }
-    func confirm(_ draft: CloudDraft) async {
-        guard draft.can_confirm, canTrade, let url = endpoint, let token else {
-            showFeedback("交易连接不可用，未发送委托"); return
-        }
-        let current = generation
-        feedbackTracker.trackOrder(draft.order_id)
-        showFeedback("正在提交委托")
-        do {
-            let reply = try await request(base: url, action: .confirm, key: accessKey, token: token,
-                                          body: TradeWireV1.confirm(draft.id))
-            guard generation == current, signedIn else { return }
-            if feedbackTracker.waitingForOrderFeedback(draft.order_id) {
-                showFeedback(reply.message ?? "网关已接收指令，等待SDK回报")
-            }
-        } catch {
-            guard generation == current, signedIn else { return }
-            // An HTTP failure must not overwrite a newer authoritative
-            // order-stream result that has already been displayed.
-            if feedbackTracker.waitingForOrderFeedback(draft.order_id) {
-                showFeedback("提交结果未确认，请查看委托列表，勿重复下单。编号：" + draft.order_id)
-            }
-            if let failure = error as? CloudTradeError, failure.isSessionExpiry {
-                expireSession(failure)
-            }
-        }
-    }
-    // Use a single confirmed SDK command when the gateway advertises it.
-    // A legacy gateway still receives the frozen price through prepare/confirm.
-    // Never fall back after a direct request was attempted; never replay a mutation.
+    // Only the direct SDK gateway endpoints. No prepare/confirm fallback,
+    // repricing, or automatic retry after the user confirms.
     func submitOpen(_ intent: ConfirmedOpenIntent) async {
         guard canTrade, generation == intent.generation, let url = endpoint, let token else {
             showFeedback("交易连接不可用，未发送委托"); return
         }
         let current = generation
-        let direct = intent.isClose ? directCloseSupported : directOpenSupported
-        var trackedID: String?
+        let route: TradeRoute = intent.isClose ? .submitClose : .submitOpen
+        feedbackTracker.trackOrder(intent.id)
         showFeedback("正在提交委托")
         do {
-            let route: TradeRoute
-            let fields: [String:String]
-            if direct {
-                route = intent.isClose ? .submitClose : .submitOpen
-                fields = intent.fields; trackedID = intent.id
-            } else {
-                let prepared = try await request(base: url, action: .prepare, key: accessKey, token: token, body: intent.legacyPrepare)
-                guard generation == current, signedIn,
-                      let draft = prepared.draft, intent.matches(draft) else {
-                    if generation == current, signedIn { showFeedback("委托信息未通过校验，未发送委托") }
-                    return
-                }
-                route = .confirm; fields = TradeWireV1.confirm(draft.id); trackedID = draft.order_id
-            }
-            guard let oid = trackedID else { return }
-            feedbackTracker.trackOrder(oid)
-            let reply = try await request(base: url, action: route, key: accessKey, token: token, body: fields)
+            let reply = try await request(base: url, action: route, key: accessKey, token: token, body: intent.fields)
             guard generation == current, signedIn else { return }
-            if feedbackTracker.waitingForOrderFeedback(oid) {
+            if feedbackTracker.waitingForOrderFeedback(intent.id) {
                 showFeedback(reply.message ?? "网关已接收委托，等待SDK回报")
             }
         } catch {
             guard generation == current, signedIn else { return }
-            if let oid = trackedID {
-                if feedbackTracker.waitingForOrderFeedback(oid) {
-                    showFeedback("提交结果未确认，请查看委托列表，勿重复下单。编号：" + oid)
-                }
-            } else { showFeedback("委托预校验未完成，未发送委托") }
-            if let failure = error as? CloudTradeError, failure.isSessionExpiry { expireSession(failure) }
+            if feedbackTracker.waitingForOrderFeedback(intent.id) {
+                showFeedback("提交结果未确认，请查看委托列表，勿重复下单。编号：" + intent.id)
+            }
+            if let failure = error as? CloudTradeError, failure.isSessionExpiry {
+                expireSession(failure)
+            }
         }
     }
     func cancel(_ id: String) async {
@@ -669,9 +608,6 @@ struct TradingCenterView: View {
     @State private var tradeTicket: CloudTicket?
     @State private var loadedTicketKey = ""
     @State private var ticketUnavailable = false
-    @State private var preparing = false
-    @State private var prepareGeneration = UUID()
-    @State private var preparedDraft: CloudDraft?
     @State private var closingIntent: ConfirmedOpenIntent?
     @State private var pendingCloseType: String?
     @State private var priceMode: PriceMode = .opponent
@@ -686,7 +622,6 @@ struct TradingCenterView: View {
     @State private var pendingAction: String?
     @State private var chooseCloseSide = false
     @State private var closingSide: Bool? = nil
-    @State private var closingSymbol: String?
     @State private var tab = "持仓"
     @State private var optionsMode = false
     @State private var lastFuture: PaperContract?
@@ -710,7 +645,7 @@ struct TradingCenterView: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .disabled(pendingAction != nil || cancelID != nil || closingSide != nil || preparing)
+            .disabled(pendingAction != nil || cancelID != nil || closingSide != nil)
             .overlay {
                 if pendingAction != nil || cancelID != nil || closingSide != nil {
                     ZStack {
@@ -728,7 +663,7 @@ struct TradingCenterView: View {
             }
             .background(MarketPalette.background)
             .toolbar(.visible, for: .navigationBar)
-            .navigationBarBackButtonHidden(nativeDetailNavigation && (pendingAction != nil || cancelID != nil || closingSide != nil || preparing))
+            .navigationBarBackButtonHidden(nativeDetailNavigation && (pendingAction != nil || cancelID != nil || closingSide != nil))
             .navigationTitle(session.signedIn ? "银河期货" : "交易")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -839,7 +774,7 @@ struct TradingCenterView: View {
                 if signedIn {
                     openInitialIfReady()
                 } else {
-                    pendingAction = nil; openingIntent = nil; cancelID = nil; closingSide = nil; closingSymbol = nil; preparedDraft = nil; closingIntent = nil; prepareGeneration = UUID(); preparing = false; tradeTicket = nil; loadedTicketKey = ""
+                    pendingAction = nil; openingIntent = nil; cancelID = nil; closingSide = nil; closingIntent = nil; tradeTicket = nil; loadedTicketKey = ""
                     expandedHolding = nil
 
                     selected = nil; detailedQuote = nil; optionQuote = nil; openedInitial = false
@@ -1116,7 +1051,7 @@ struct TradingCenterView: View {
         }
     }
     private func validOrder(_ action: String) -> Bool {
-        session.canTrade && !preparing && selectedQuantity > 0 && selected != nil && effectivePrice(buy: action == "开多") != nil
+        session.canTrade && selectedQuantity > 0 && selected != nil && effectivePrice(buy: action == "开多") != nil
     }
     private var priceInput: some View {
         HStack(spacing: 0) {
@@ -1352,7 +1287,7 @@ struct TradingCenterView: View {
     }
     private var unifiedCloseButton: some View {
         let side = preferredCloseSide
-        let enabled = session.canTrade && !preparing && selectedQuantity > 0 && !closeCandidates.isEmpty
+        let enabled = session.canTrade && selectedQuantity > 0 && !closeCandidates.isEmpty
         return Button {
             if let side { beginClose(long: side) }
             else { chooseCloseSide = true }
@@ -1388,7 +1323,7 @@ struct TradingCenterView: View {
                   let intent = ConfirmedOpenIntent(symbol: contract.symbol, buy: action == "开多",
                       quantity: selectedQuantity, price: price, generation: session.orderGeneration) else { return }
             IndicatorKeyboard.dismiss()
-            if quickOrder && session.directOpenSupported {
+            if quickOrder {
                 Task { await session.submitOpen(intent) }
             } else {
                 openingIntent = intent; pendingAction = action
@@ -1404,7 +1339,7 @@ struct TradingCenterView: View {
         }.buttonStyle(.borderless).disabled(!validOrder(action))
     }
     private var canStepPrice: Bool {
-        guard !preparing, let tick = selected?.tick, tick.isFinite, tick > 0,
+        guard let tick = selected?.tick, tick.isFinite, tick > 0,
               let base = priceMode == .limit ? Double(selectedPrice) : selected?.last,
               base.isFinite, base > 0 else { return false }
         return true
@@ -1885,51 +1820,26 @@ struct TradingCenterView: View {
         formatter.dateFormat = "HH:mm:ss"
         return formatter.string(from: Date(timeIntervalSince1970: Double(ns) / 1e9))
     }
-    private func prepare(action: String, closeType: String? = nil, completion: @escaping (CloudDraft) -> Void) {
-        guard !preparing, session.canTrade, selectedQuantity > 0, let symbol = selected?.symbol else { return }
-        let request = UUID()
-        let inputKey = ticketKey
-        prepareGeneration = request; preparing = true
-        let fields = TradeWireV1.prepare(ticketInput, action: action, closeType: closeType)
-        Task {
-            let reply = await session.tradeEvent(.prepare, fields)
-            guard prepareGeneration == request else { return }
-            preparing = false
-            guard session.signedIn, selected?.symbol == symbol, ticketKey == inputKey,
-                  let draft = reply?.draft, draft.symbol == symbol else { return }
-            completion(draft)
-        }
-    }
     private func beginClose(long: Bool) {
         guard session.canTrade, selectedQuantity > 0, let symbol = selected?.symbol,
               let price = effectivePrice(buy: !long) else { return }
         IndicatorKeyboard.dismiss()
-        if session.directCloseSupported {
-            let split = ConfirmedOpenIntent.splitClose(symbol)
-            guard let intent = ConfirmedOpenIntent(symbol: symbol, buy: !long,
-                quantity: selectedQuantity, price: price, generation: session.orderGeneration,
-                offset: "CLOSE") else { return }
-            if quickOrder && !split {
-                Task { await session.submitOpen(intent) }
-                return
-            }
-            closingIntent = intent; closingSymbol = symbol
-            pendingCloseType = nil; closingSide = long
+        let split = ConfirmedOpenIntent.splitClose(symbol)
+        guard let intent = ConfirmedOpenIntent(symbol: symbol, buy: !long,
+            quantity: selectedQuantity, price: price, generation: session.orderGeneration,
+            offset: "CLOSE") else { return }
+        if quickOrder && !split {
+            Task { await session.submitOpen(intent) }
             return
         }
-        prepare(action: long ? "close_long" : "close_short") { draft in
-            preparedDraft = draft
-            closingSymbol = draft.symbol
-            pendingCloseType = draft.close_type
-            closingSide = long
-        }
+        closingIntent = intent
+        pendingCloseType = nil; closingSide = long
     }
     private func clearClose() {
-        prepareGeneration = UUID(); preparing = false
-        closingSide = nil; closingSymbol = nil; preparedDraft = nil; closingIntent = nil; pendingCloseType = nil
+        closingSide = nil; closingIntent = nil; pendingCloseType = nil
     }
     @ViewBuilder private var confirmationContent: some View {
-        if let side = closingSide { closingBar(side) }
+        if let intent = closingIntent { directClosingBar(intent) }
         else if let id = cancelID { cancelConfirmationBar(id) }
         else if let action = pendingAction { orderConfirmationBar(action) }
     }
@@ -1970,39 +1880,6 @@ struct TradingCenterView: View {
                     .background(enabled ? quickClose : tradeDisabledFill, in: RoundedRectangle(cornerRadius: 5))
             }.buttonStyle(.plain).disabled(!enabled)
         }
-    }
-    private func closingBar(_ long: Bool) -> some View {
-        if let intent = closingIntent { return AnyView(directClosingBar(intent)) }
-        let draft = preparedDraft
-        return AnyView(confirmationPanel("是否确认下单") {
-            confirmationCard {
-                Text(tradeContractName(closingSymbol ?? "--") + "，" + (draft?.price_text ?? "--"))
-                    .font(.system(size: 15))
-                Text(draft?.action_text ?? "委托信息不可用")
-                    .font(.system(size: 15)).foregroundStyle(long ? quickSell : quickBuy)
-                if let draft, !draft.close_types.isEmpty {
-                    Picker("平仓类型", selection: Binding(get: { pendingCloseType ?? "" }, set: { value in
-                        pendingCloseType = value
-                        prepare(action: long ? "close_long" : "close_short", closeType: value) { next in
-                            preparedDraft = next; pendingCloseType = next.close_type
-                        }
-                    })) {
-                        ForEach(draft.close_types) { item in Text(item.title).tag(item.key) }
-                    }.pickerStyle(.segmented).disabled(preparing)
-                }
-                ForEach(draft?.notices ?? [], id: \.self) { notice in
-                    Text(notice).font(.caption).foregroundStyle(Color.yellow)
-                }
-            }
-            confirmationButtons("确认", tint: quickDialogRed,
-                                enabled: draft?.can_confirm == true && draft?.close_type == pendingCloseType && session.canTrade && !preparing,
-                                cancel: { clearClose() }) {
-                guard let draft = preparedDraft, draft.close_type == pendingCloseType else { return }
-                IndicatorKeyboard.dismiss()
-                clearClose()
-                Task { await session.confirm(draft) }
-            }
-        })
     }
     private func directClosingBar(_ intent: ConfirmedOpenIntent) -> some View {
         let chosen = intent.selectingCloseType(pendingCloseType)

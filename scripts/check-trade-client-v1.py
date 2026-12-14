@@ -13,7 +13,7 @@ for name in ("premium", "openingMargin", "referenceOpeningCapacity", "totalClose
     assert not re.search(r"static func " + name + r"\b", policy), name
 assert 'case priceStep = "price_step"' in wire
 assert '["confirmation_id": id]' in wire
-assert 'body: TradeWireV1.confirm(draft.id)' in view
+assert 'body: TradeWireV1.confirm(draft.id)' not in view
 assert 'body: TradeWireV1.login(record)' in view
 assert 'body: TradeWireV1.cancel(id)' in view
 assert 'data.supportsV1' in view
@@ -38,7 +38,7 @@ assert "交易连接中断，正在重连。" in view
 assert "交易连接已断开，请手动重新登录。" not in view
 assert "var canTrade: Bool { signedIn && endpoint != nil && token != nil }" in view
 assert not __import__("re").search(r"\bmutating\b", view)
-for method, next_method in (("func confirm(_ draft:", "func submitOpen("),
+for method, next_method in (("func submitOpen(", "func cancel(_ id:"),
                             ("func cancel(_ id:", "private let http:")):
     body = view.split(method,1)[1].split(next_method,1)[0]
     assert "let current = generation" in body
@@ -50,9 +50,9 @@ expiry = view.split("private func expireSession(",1)[1].split("func followSnapsh
 assert "feedbackTracker =" not in expiry and "feedbackScope = nil" not in expiry
 logout = view.split("func logout()",1)[1].split("private func request(",1)[0]
 assert "feedbackScope = nil" in logout and "feedbackTracker = TradeFeedbackTracker()" in logout
-confirm = view.split("func confirm(_ draft:",1)[1].split("func submitOpen(",1)[0]
-assert "feedbackTracker.trackOrder(draft.order_id)" in confirm
-assert confirm.count("if feedbackTracker.waitingForOrderFeedback(draft.order_id)") == 2
+submission = view.split("func submitOpen(",1)[1].split("func cancel(_ id:",1)[0]
+assert "feedbackTracker.trackOrder(intent.id)" in submission
+assert submission.count("if feedbackTracker.waitingForOrderFeedback(intent.id)") == 2
 cancel = view.split("func cancel(_ id:",1)[1].split("private let http:",1)[0]
 assert "feedbackTracker.trackCancel(id)" in cancel
 assert cancel.count("if feedbackTracker.waitingForCancel(id)") == 2
@@ -72,7 +72,7 @@ transient = failure.split("expireSession(failure)",1)[1].split("return\n        
 assert "snapshot = nil; latencyMS = nil" in transient
 assert "retry.failureDelay()" in transient
 assert "expireSession(" not in transient and "login(" not in transient and "request(" not in transient
-assert "guard draft.can_confirm, canTrade" in confirm
+assert "guard canTrade, generation == intent.generation" in submission
 assert "guard signedIn, let url = endpoint, let token else" in cancel
 for veto in ("snapshotUsable", "potentiallyOpen", "!busy", "order_submission_enabled"):
     assert veto not in cancel, veto
@@ -128,17 +128,20 @@ assert 'limitPrice: priceMode == .limit ? selectedPrice : ""' in view
 # A one-lot preview for blank quantity must never be order admission.
 assert 'if selectedQuantityText.isEmpty { fields["quantity"] = "1" }' in view
 assert "selectedQuantity > 0" in gate
-prepare = view.split("private func prepare(action:",1)[1].split("private func beginClose(",1)[0]
-assert "selectedQuantity > 0" in prepare and "TradeWireV1.prepare(ticketInput" in prepare
-assert "previewTicketInput" not in prepare
+close = view.split("private func beginClose(",1)[1].split("private func clearClose(",1)[0]
+assert "selectedQuantity > 0" in close and "ConfirmedOpenIntent" in close
+assert "selectedSDKPosition" not in close and "snapshotUsable" not in close
+assert "previewTicketInput" not in close
 # The opening dialog is local, but exact intent and account generation are frozen.
 opening = view.split("private func tradeButton(",1)[1].split("private var canStepPrice:",1)[0]
 assert "ConfirmedOpenIntent" in opening and "prepare(action:" not in opening
 submission = view.split("func submitOpen(",1)[1].split("func cancel(_ id:",1)[0]
-assert "generation == intent.generation" in submission and "directOpenSupported" in submission
-assert "intent.matches(draft)" in submission and "feedbackTracker.trackOrder(oid)" in submission
-assert "route = intent.isClose ? .submitClose : .submitOpen" in submission and "route = .confirm" in submission
-assert "directCloseSupported" in submission
+assert "generation == intent.generation" in submission
+assert "feedbackTracker.trackOrder(intent.id)" in submission
+assert "intent.isClose ? .submitClose : .submitOpen" in submission
+assert "body: intent.fields" in submission and submission.count("try await request(")==1
+for retired in ("func prepare(action:", "func confirm(_ draft:", "preparedDraft", "prepareGeneration", ".legacyPrepare", "action: .prepare", "action: .confirm"):
+    assert retired not in view, retired
 assert "snapshotUsable" not in submission and "order_submission_enabled" not in submission
 for retired in ("followHoldingQuotes(", "recentTradeQuotes", "seedHoldingQuote(", "TradeQuotePolicy.accepts(", "qihuiLiveQuotes"):
     assert retired not in view, retired

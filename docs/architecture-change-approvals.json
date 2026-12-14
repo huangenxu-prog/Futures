@@ -148,5 +148,16 @@
         "after": "100644 blob aee4ed0cc5a17cd782e5c2a74abc6a2dd5685fc7"
       }
     }
+  },
+  {
+    "owner_request": "请你删除！清理完毕！再认真核查！然后，务必保证，绝对没有你的垃圾代码了！然后构建！然后，告诉我命令，我更新服务端！",
+    "scope": "删除当前iOS客户端旧prepare/confirm执行分支、状态及无调用方法；只使用现有直接开平接口，保持用户确认、平今平昨、账户身份与真实SDK回报。调整回归针对新直通路径，保留服务器历史兼容端点。",
+    "basis": "当前授权服务端已经提供直接开平API；客户端没有理由再自行预校验或降级。无自动重试，未发实盘委托。保留旧版本协议定义及服务端兼容端点，不把其冒充已删除。",
+    "changes": {
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob cc502e2780b7de00ec6b8ab36483ac506d3f8613",
+        "after": "100644 blob 2e77d9bf92a4bbe02997abc47ceacc7671d96ee3"
+      }
+    }
   }
 ]
