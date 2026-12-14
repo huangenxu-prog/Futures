@@ -174,9 +174,12 @@ struct OfficialLightweightSurface: UIViewRepresentable {
                 parent.onError("官方封装对照版：画线工具尚未适配")
             }
             // Viewport/drawing-only updates do not require another Pine pass.
-            if previous == nil || previous?.studies != p.studies || previous?.sourceRevision != p.sourceRevision || previous?.bars != p.bars || previous?.tick != p.tick || previous?.multiplier != p.multiplier {
-                scheduleStudies()
-            }
+            let studiesChanged=previous.map { prior in
+                prior.studies != p.studies || prior.tick != p.tick || prior.multiplier != p.multiplier ||
+                prior.sourceRevision != p.sourceRevision || prior.bars.count != p.bars.count ||
+                prior.bars.last != p.bars.last || (p.sourceRevision == nil && prior.bars != p.bars)
+            } ?? true
+            if studiesChanged {scheduleStudies()}
             sampleOfficialTail()
         }
         // The official wrapper owns rendering. Read its own series only when
