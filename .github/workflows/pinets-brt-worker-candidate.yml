@@ -1,0 +1,39 @@
+name: PineTS BRT-only Worker integration candidate
+on:
+  push:
+    branches: [rebuild/lightweight-preview]
+    paths:
+      - 'Experiments/PineTS/isolation/brt-worker/**'
+      - '.github/workflows/pinets-brt-worker-candidate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  protocol:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare disposable stock and candidate Worker bundles
+        run: |
+          stock="$RUNNER_TEMP/brt-stock"
+          candidate="$RUNNER_TEMP/brt-candidate"
+          mkdir -p "$stock/PineRuntime"
+          bash scripts/prepare-pinets.sh "$stock/PineRuntime"
+          cp Experiments/LightweightWebWorker/{worker,vela-objects,projection,model-delta}.js "$stock/"
+          cp Experiments/PineTS/fixtures/uptrick-brt.pine "$stock/"
+          cp -R "$stock" "$candidate"
+          python3 Experiments/PineTS/isolation/brt-worker/prepare.py "$candidate"
+      - name: Verify real Worker protocol and exact-source scope
+        run: |
+          set -o pipefail
+          node --check Experiments/PineTS/isolation/brt-worker/protocol.cjs
+          node Experiments/PineTS/isolation/brt-worker/protocol.cjs "$RUNNER_TEMP/brt-candidate" "$RUNNER_TEMP/brt-stock" | tee "$RUNNER_TEMP/brt-worker.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: brt-worker-candidate-evidence
+          path: ${{ runner.temp }}/brt-worker.log
