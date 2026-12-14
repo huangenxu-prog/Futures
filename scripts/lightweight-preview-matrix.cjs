@@ -48,17 +48,20 @@ for(const f of ['macd','fills','trend-stop','uptrick-brt'])add(f,fs.readFileSync
    const tick=api.visibleTimeRange();
    await run('2',bars);
    const after=api.visibleTimeRange(),axes=api.appearanceProbe().studyAxes;
+   api.setViewport({from:0,to:n-1});await frame();
+   const full=api.visibleTimeRange(),scale=api.interaction().price;
+   const extremes=full.from===bars[0].openTime/1000&&full.to===bars.at(-1).openTime/1000&&scale.from<=40&&scale.to>=160;
    const deltas=[];
    for(let i=0;i<(study?3:30);i++){
      const start=performance.now();api.setViewport({from:i*2,to:n-1-i*3});await frame();deltas.push(Math.round(performance.now()-start));
    }
    const visible=api.visibleTimeRange();
-   return {initial,stable:[tick,after].every(v=>v.from===before.from&&v.to===before.to),
+   return {initial,extremes,stable:[tick,after].every(v=>v.from===before.from&&v.to===before.to),
      pane:axes.length>0&&axes.every(a=>a.pane===(study?.placement==='pane'?1:0)),
      series:axes.length,visible,medianTwoFrames:deltas.sort((a,b)=>a-b)[Math.floor(deltas.length/2)],heap:performance.memory?.usedJSHeapSize};
  },{study,studies}).catch(e=>({error:e.message}));
  console.log(study?.id||'stress',JSON.stringify(result));
- if(!result.stable||!result.pane)process.exitCode=1;
+ if(!result.extremes||!result.stable||!result.pane)process.exitCode=1;
  }
  assert.deepEqual(errors,[]);
  }finally{await browser.close()}

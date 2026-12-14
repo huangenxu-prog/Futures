@@ -28,8 +28,21 @@
       const right=Number.isFinite(x0)?i+(w-x0)/pitch:r.to+0.5;
       return {barSpacing:pitch,rightOffset:right-(count()-1)};
     }
+    // Vela 3f2e31d InputController.applyPinch uses pxPerBar / barSpacing.
+    // Use its spacing multiplier for dense history, fixed per gesture. Preserve
+    // native zoom-in resolution on wide bars. Never change Lightweight indices.
+    const floorPitch=()=>Math.min(0.5,width()/Math.max(1,count()));
+    let multiplier=1;
+    function setPitchUnit(){
+      // Vela ViewportState clamps to [0.5,1000]. Reserve room for zoom-in
+      // while allowing the whole loaded history on narrow phone screens.
+      multiplier=Math.max(1,Math.min(0.5/Math.max(Number.EPSILON,floorPitch()),
+        Math.sqrt(0.5*1000)/viewport().barSpacing));
+    }
+    surface.addEventListener('pointerdown',setPitchUnit,true);
+    surface.addEventListener('wheel',setPitchUnit,{capture:true,passive:true});
     function rangeFor(v){
-      const w=width(),pitch=Math.max(0.5,Math.min(v.barSpacing,1000,w/2));
+      const w=width(),pitch=Math.max(floorPitch(),Math.min(v.barSpacing,1000,w/2));
       const right=count()-1+v.rightOffset;
       // The actual public conversion is remeasured after each committed frame.
       // Lightweight's rightmost logical center is half a bar plus 1px from
@@ -74,7 +87,7 @@
       get width(){return width();},get height(){return container.clientHeight-scale.height();},
       get barCount(){return count();},
       get rightEdgeLogical(){return count()-1+viewport().rightOffset;},
-      getViewport:viewport,pxPerBar:()=>viewport().barSpacing,
+      getViewport(){const v=viewport();return {...v,barSpacing:v.barSpacing*multiplier};},pxPerBar:()=>viewport().barSpacing,
       xToLogical(x){const v=viewport();return count()-1+v.rightOffset-(width()-x)/v.barSpacing;}
     };
     let priceDrag=null,paneDrag=null,focus=null,resizeEnabled=true,weightsChanged=null,paneRAF=0;
@@ -147,8 +160,8 @@
       chart.setCrosshairPosition(v,t,s);crosshair=true;crosshairPane=p.i;cursorActivations++;
     }
     const input=new InputController({
-      getCoords:()=>coords,apply(v){stopMotion();write(v);},
-      zoomTo(target,logical,x){stopMotion();zoom=Math.max(0.5,Math.min(target,width()/2));anchor={logical,x};animator.start();},
+      getCoords:()=>coords,apply(v){stopMotion();write({...v,barSpacing:v.barSpacing/multiplier});},
+      zoomTo(target,logical,x){stopMotion();zoom=Math.max(floorPitch(),Math.min(target/multiplier,width()/2));anchor={logical,x};animator.start();},
       fling(v){stopMotion();velocity=v;animator.start();},
       onPointerMove:cursor,onClick:cursor,
       drawingsClaim:(x,y)=>!(focus&&focus.pane!==0)&&drawings?.claim(x,y)===true,

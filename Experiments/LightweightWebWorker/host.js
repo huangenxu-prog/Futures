@@ -10,7 +10,8 @@
     localization:{locale:'zh-CN',timeFormatter:formatTime},
     grid:{vertLines:{visible:false,color:'#25272b'},horzLines:{visible:true,color:'#25272b'}},
     rightPriceScale:{borderVisible:false,alignLabels:true,minimumWidth:0,tickMarkDensity:3.5,scaleMargins:{top:0.08,bottom:0.08}},
-    timeScale:{timeVisible:true,secondsVisible:false,borderVisible:false,rightOffset:1,tickMarkFormatter:formatTick},
+    // Public 5.4 option: permit fitting every loaded bar without sampling.
+    timeScale:{minBarSpacing:0,timeVisible:true,secondsVisible:false,borderVisible:false,rightOffset:1,tickMarkFormatter:formatTick},
     handleScroll:true,handleScale:true
   });
   const candles=chart.addSeries(lw.CandlestickSeries,{upColor:'#e53935',downColor:'#00a86b',wickUpColor:'#e53935',wickDownColor:'#00a86b'});
