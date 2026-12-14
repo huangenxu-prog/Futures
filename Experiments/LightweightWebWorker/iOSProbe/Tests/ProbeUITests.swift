@@ -1,9 +1,13 @@
 import XCTest
 
 final class ProbeUITests: XCTestCase {
-    func testNativeWebViewDragAndPinch() throws {
+    func testNativeWebViewDragAndPinch() throws { try runProbe(brt: false) }
+    func testCompleteBRTOfflineAndNativeGestures() throws { try runProbe(brt: true) }
+    private func runProbe(brt: Bool) throws {
         let app = XCUIApplication()
+        if brt { app.launchArguments = ["-probe-brt"] }
         app.launch()
+        defer { app.terminate() }
         let status = app.staticTexts["probe.status"]
         XCTAssertTrue(status.waitForExistence(timeout: 15))
         let web = app.webViews.firstMatch
@@ -31,7 +35,14 @@ final class ProbeUITests: XCTestCase {
         guard wait("READY", timeout: 45, condition: { ($0["ready"] as? Bool) == true && range($0) != nil && settled($0) }),
               let initial = range(state()) else { return }
         XCTAssertEqual(state()["bars"] as? Int, 3000)
-        XCTAssertEqual(state()["studies"] as? Int, 2)
+        XCTAssertEqual(state()["studies"] as? Int, brt ? 1 : 2)
+        XCTAssertEqual(state()["offline"] as? Bool, true)
+        if brt {
+            guard wait("BRT_PAINT", condition: { s in
+                guard let v = s["visuals"] as? [String: Any] else { return false }
+                return (v["paintedFills"] as? Int ?? 0) > 0 && (v["paintedCells"] as? Int ?? 0) > 0
+            }) else { return }
+        }
         let a = web.coordinate(withNormalizedOffset: CGVector(dx: 0.24, dy: 0.25))
         let b = web.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.25))
         a.press(forDuration: 0.05, thenDragTo: b)
@@ -54,7 +65,8 @@ final class ProbeUITests: XCTestCase {
         _ = wait("LONG_PRESS", condition: { ($0["everCrosshair"] as? Bool) == true })
         XCTAssertEqual(state()["errors"] as? Int, 0)
         XCTAssertEqual(state()["bars"] as? Int, 3000)
-        XCTAssertEqual(state()["studies"] as? Int, 2)
+        XCTAssertEqual(state()["studies"] as? Int, brt ? 1 : 2)
+        XCTAssertEqual(state()["offline"] as? Bool, true)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "Actual iOS WKWebView Vela input probe"
         shot.lifetime = .keepAlways

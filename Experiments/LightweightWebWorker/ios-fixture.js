@@ -2,7 +2,8 @@
 // No synthetic DOM gestures are generated here.
 (()=>{
   const events={maxTouches:0,touchMoves:0,errors:0,everCrosshair:false},contacts=new Set();
-  let ready=false,error=null;
+  let ready=false,error=null,computeMs=null;
+  const brt=new URLSearchParams(location.search).get('fixture')==='brt';
   window.addEventListener('error',e=>{events.errors++;error=String(e.message||e.error||'error');});
   window.addEventListener('unhandledrejection',e=>{events.errors++;error=String(e.reason);});
   const surface=document.getElementById('vela-input-surface');
@@ -14,9 +15,11 @@
   window.qihuiIOSProbe=()=>{
     const api=window.qihuiWebProbe,i=api?.interaction();
     if(i?.crosshair)events.everCrosshair=true;
+    const summary=api?.summary();
     return {ready,error,range:api?.viewport(),pending:i?.pending,animation:i?.animation,
-      crosshair:i?.crosshair,bars:ready?api.state().candleCount:0,
-      studies:ready?api.state().series.length:0,...events};
+      crosshair:i?.crosshair,bars:ready?summary?.candleCount:0,
+      studies:ready?summary?.studyCount:0,visuals:summary?.visuals,computeMs,
+      offline:location.protocol==='file:',...events};
   };
   // Observe the short-lived crosshair even if native XCTest queries after lift.
   setInterval(()=>{if(window.qihuiWebProbe?.interaction()?.crosshair)events.everCrosshair=true;},40);
@@ -25,10 +28,15 @@
     return {open,high:open+2,low:open-2,close:open,volume:i,openTime,closeTime:openTime+60000};
   });
   const metadata={mintick:1,minmove:1,pricescale:1,pointvalue:10,mincontract:null,timezone:'Asia/Shanghai',type:'futures',currency:'CNY',prefix:'SHFE',ticker:'rb',description:'rb'};
-  const jobs=[{id:'ema',source:'//@version=6\nindicator("Fixture")\nplot(ta.ema(close,20))',cacheable:true,placement:'overlay'},
+  const jobs=brt?[{id:'brt',source:globalThis.QihuiBRTFixtureSource,cacheable:false,placement:'overlay'}]:[{id:'ema',source:'//@version=6\nindicator("Fixture")\nplot(ta.ema(close,20))',cacheable:true,placement:'overlay'},
     {id:'roc',source:'//@version=6\nindicator("Fixture")\nplot(ta.roc(close,12))',cacheable:true,placement:'pane'}];
   window.qihuiWebProbe.submit({epoch:'ios',revision:'0',symbol:'SHFE:rb',timeframe:'1',symbolInfo:metadata,bars},jobs).then(r=>{
-    if(r.done?.kind!=='done'||r.results.filter(x=>x.kind==='model').length!==2)throw Error(JSON.stringify(r.done));
+    if(r.done?.kind!=='done'||r.results.filter(x=>x.kind==='model').length!==jobs.length)throw Error(JSON.stringify(r.results.map(x=>({kind:x.kind,error:x.error}))));
+    if(brt){
+      const item=r.results[0],m=item.model;
+      if(m.unsupported.length||m.paints.length!==3000||!m.labels.length||!m.tables.length)throw Error('Incomplete BRT visual output: '+JSON.stringify(m.unsupported));
+      computeMs=item.computeMs;
+    }
     ready=true;
   }).catch(e=>{events.errors++;error=String(e);});
 })();

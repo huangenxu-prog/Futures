@@ -44,16 +44,19 @@ final class ProbeController: UIViewController, WKNavigationDelegate {
             web.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             web.trailingAnchor.constraint(equalTo: view.trailingAnchor)
         ])
-        // Simulator-only loopback transport. No production service, market
-        // credentials or externally reachable server is used by this probe.
-        web.load(URLRequest(url: URL(string: "http://localhost:18765/?interaction=vela")!))
+        // Bundled offline resources only; no loopback server.
+        guard let root = Bundle.main.resourceURL?.appendingPathComponent("ChartProbe"),
+              FileManager.default.fileExists(atPath: root.appendingPathComponent("index.html").path) else {
+            status.text = "missing bundled ChartProbe"
+            return
+        }
+        let brt = ProcessInfo.processInfo.arguments.contains("-probe-brt")
+        var url = URLComponents(url: root.appendingPathComponent("index.html"), resolvingAgainstBaseURL: false)!
+        url.queryItems = [URLQueryItem(name: "interaction", value: "vela"),
+                          URLQueryItem(name: "fixture", value: brt ? "brt" : "basic")]
+        web.loadFileURL(url.url!, allowingReadAccessTo: root)
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        webView.evaluateJavaScript("""
-        (()=>{const s=document.createElement('script');s.src='./ios-fixture.js';document.head.appendChild(s);return true;})()
-        """) { [weak self] _, error in
-            if let error { self?.status.text = "inject error: \(error.localizedDescription)" }
-        }
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
             self?.poll()

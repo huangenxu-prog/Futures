@@ -14,7 +14,14 @@
   for(const visual of [fills,markers,labels,tables])candles.attachPrimitive(visual);
   let candleCount=0;
   const interaction=new URLSearchParams(location.search).get('interaction')==='vela'?QihuiVelaInput(chart,candles,document.getElementById('chart'),()=>candleCount):null;
-  const worker=new Worker('./worker.js'),handles=new Map(),models=new Map();
+  // Offline iOS uses a build-generated self-contained classic Worker.
+  // Official PineTS bytes are concatenated, not edited.
+  let worker;
+  if(typeof globalThis.QihuiBundledWorkerSource==='string'){
+    const url=URL.createObjectURL(new Blob([QihuiBundledWorkerSource],{type:'application/javascript'}));
+    try{worker=new Worker(url);}finally{URL.revokeObjectURL(url);}
+  }else worker=new Worker('./worker.js');
+  const handles=new Map(),models=new Map();
   let current=null,ack=null,serial=0,active=null,queued=null,frameRequest=0;
   let completions=[],rendered=0,stale=0;
   let renderedCandles=[],candleSets=0,candleUpdates=0,visualsDirty=false;
@@ -172,6 +179,8 @@
     setViewport:r=>chart.timeScale().setVisibleLogicalRange(r),
     interaction:()=>interaction?.state(),
     interactionCoordinate:i=>interaction?.coordinate(i),
+    summary:()=>({candleCount,studyCount:new Set([...handles.values()].map(s=>s.id)).size,
+      visuals:{fills:fills.models.length,labels:labels.models.length,tables:tables.models.length,paintedFills:fills.painted,paintedLabels:labels.painted,paintedCells:tables.painted},errors:[...models.values()].filter(x=>x.error).map(x=>x.error)}),
     state:()=>({visuals:{fills:fills.models.length,markers:markers.models.length,paintedFills:fills.painted,paintedMarkers:markers.painted,labels:labels.models.length,tables:tables.models.length,paintedLabels:labels.painted,paintedCells:tables.painted},candleCount:candleCount,candleSets,candleUpdates,series:[...handles.values()].map(s=>({id:s.id,points:s.api.data()})),
       models:[...models.values()].map(x=>({id:x.studyId,revision:x.revision,unsupported:x.model?.unsupported,error:x.error})),rendered,stale}),
     destroy:()=>{interaction?.destroy();worker.terminate();chart.remove();}

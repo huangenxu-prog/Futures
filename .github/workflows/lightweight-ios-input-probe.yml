@@ -18,6 +18,7 @@ jobs:
       - name: Prepare exact unchanged libraries
         run: |
           cp -R Experiments/LightweightWebWorker "$RUNNER_TEMP/lw-web"
+          cp Experiments/PineTS/fixtures/uptrick-brt.pine "$RUNNER_TEMP/lw-web/"
           bash scripts/prepare-pinets.sh "$RUNNER_TEMP/lw-web/PineRuntime"
           curl -fsSL --retry 3 https://raw.githubusercontent.com/tradingview/LightweightChartsIOS/v5.2.0/Sources/LightweightCharts/Assets/lightweight-charts.js -o "$RUNNER_TEMP/lw-web/lightweight-charts.js"
           test "$(git hash-object "$RUNNER_TEMP/lw-web/lightweight-charts.js")" = 83eb624abd19a1dd38584714f4bbd280d80abd67
@@ -35,11 +36,7 @@ jobs:
       - name: Boot actual iOS simulator and exercise native gestures
         run: |
           cd "$RUNNER_TEMP/lw-web"
-          python3 -m http.server 18765 --bind 127.0.0.1 > "$RUNNER_TEMP/lw-ios-http.log" 2>&1 &
-          server=$!
-          trap 'kill "$server" 2>/dev/null || true' EXIT
-          for i in {1..20}; do curl -fsS http://localhost:18765/index.html >/dev/null && break; sleep 1; done
-          curl -fsS http://localhost:18765/index.html >/dev/null
+          python3 prepare-offline-probe.py
           cd iOSProbe
           brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
           xcodegen generate
@@ -53,5 +50,5 @@ jobs:
           name: Lightweight-iOS-input-probe
           path: |
             ${{ runner.temp }}/lw-ios-probe.xcresult
-            ${{ runner.temp }}/lw-ios-http.log
+            ${{ runner.temp }}/lw-web/iOSProbe/ChartProbe/manifest.json
           if-no-files-found: ignore
