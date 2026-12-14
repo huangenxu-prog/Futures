@@ -26,6 +26,8 @@ const wrapper=String.raw`
  const {parentPort,workerData}=require('node:worker_threads');
  const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
  const root=workerData.root;
+ // Match existing test.cjs nodeColdReplay: force UMD browser-global mode.
+ globalThis.module=globalThis.exports=globalThis.define=globalThis.require=undefined;
  globalThis.self=globalThis;
  globalThis.importScripts=(...names)=>{for(const n of names)vm.runInThisContext(fs.readFileSync(path.resolve(root,n),'utf8'),{filename:n});};
  globalThis.postMessage=x=>parentPort.postMessage(x);
