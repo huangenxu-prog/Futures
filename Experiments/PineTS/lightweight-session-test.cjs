@@ -109,7 +109,50 @@ async function arrayReplayPolicy(){
   assert.equal(stats.compiled,1);
   console.log('LIGHTWEIGHT_MUTABLE_ARRAY_EXACT_REPLAY_OK');
 }
+async function demandParity(){
+  const active=worker(true),brt=studies.at(-1);
+  const custom={id:'scalar',source:source('plot(ta.ema(close,20))'),cacheable:false};
+  const volume={id:'volume',source:source('plot(volume)'),cacheable:true};
+  const snapshot={epoch:'demand',revision:'0',symbol:'SHFE:rb',timeframe:'15',symbolInfo:metadata,
+    bars:bars.slice(100,300).map(b=>({...b,openTime:b.openTime*15-14*bars[0].openTime,
+      closeTime:b.closeTime*15-14*bars[0].openTime}))};
+  const history=bars.slice(0,100).map(b=>({...b,openTime:b.openTime*15-14*bars[0].openTime,
+    closeTime:b.closeTime*15-14*bars[0].openTime}));
+  async function step(label){
+    snapshot.revision=label;
+    active.qihuiLWInstall(structuredClone(snapshot));
+    const cold=worker(true);
+    cold.qihuiLWInstall(structuredClone(snapshot));
+    for(const study of [brt,custom,volume]){
+      const actual=canonicalDrawingHandles(JSON.parse(await active.qihuiLWEvaluate(study)));
+      const expected=canonicalDrawingHandles(JSON.parse(await cold.qihuiLWEvaluate(study)));
+      assert.deepEqual(actual,expected,label+' '+study.id);
+    }
+    return active.qihuiLWStats();
+  }
+  await step('initial200');
+  const duplicate=await step('same data');
+  assert.equal(duplicate.hits,3);
+  snapshot.bars.at(-1).volume++;
+  const tick=await step('volume only');
+  assert.equal(tick.hits,5);
+  snapshot.bars.at(-1).close+=0.25;
+  const price=await step('price');
+  assert.equal(price.tail,tick.tail+2);
+  assert.equal(price.full,tick.full+1);
+  const last=snapshot.bars.at(-1);
+  snapshot.bars.push({...last,openTime:last.closeTime,closeTime:last.closeTime+900000});
+  const added=await step('rollover');
+  snapshot.bars.unshift(...history);
+  const back=await step('prepend100');
+  assert.equal(back.full,added.full+3);
+  snapshot.bars[20].close+=0.5;
+  const corrected=await step('correction');
+  assert.equal(corrected.full,back.full+3);
+  console.log('LW_DEMAND_RECURSIVE_PARITY_OK',JSON.stringify(corrected));
+}
 async function main(){
+  await demandParity();
   await retryPolicy();
   await arrayReplayPolicy();
   const multi=worker(true);

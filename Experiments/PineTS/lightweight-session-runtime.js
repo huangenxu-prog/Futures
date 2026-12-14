@@ -28,6 +28,33 @@
     if (market && market.revision===next.revision && !sameBars(market.bars,next.bars)) { sessions.clear(); failures.clear(); if(wire)wire.reset(); }
     market=next; stats.installs++;
   };
+  // PineTS 0.14.0 updateTail is safe here only for host plots and a
+  // deliberately narrow subset of equivalent scalar Pine plots. No user
+  // functions, mutable state, drawings, clock expressions or implicit inputs.
+  function scalarPlots(study){
+    if(study.inputJSON&&study.inputJSON!=='{}')return false;
+    const lines=study.source.split(/\r?\n/).map(l=>l.trim()).filter(l=>l&&!l.startsWith('//'));
+    return lines.length>1&&/^indicator\(\s*"[^"]*"\s*(?:,\s*overlay\s*=\s*(?:true|false)\s*)?\)$/.test(lines[0])&&
+      lines.slice(1).every(l=>/^plot\(\s*ta\.(?:ema|sma|roc)\(\s*close\s*,\s*\d+\s*\)\s*(?:,\s*(?:title\s*=\s*"[^"]*"|color\s*=\s*(?:color\.\w+|#[\da-fA-F]+))\s*)*\)$/.test(l));
+  }
+  // A custom snapshot may be reused across duplicated transport revisions.
+  // Clock/remote reads and live execution state cannot be keyed by OHLCV.
+  function reusable(study){
+    return !/\b(?:timenow|varip|request|import|strategy|chart|last_bar_time|random)\b|\bbarstate\s*\.\s*(?!isconfirmed\b|islast\b|isfirst\b)/.test(study.source);
+  }
+  function priceOnly(study){
+    // Unknown TA functions can read volume implicitly (e.g. VWAP).
+    return !/\b(?:volume|volumetype|import|request|strategy|footprint)\b/i.test(study.source+' '+(study.inputJSON||''))&&
+      !/\bta\s*\.\s*(?!(?:atr|ema|change|sma|roc|rsi|stdev|highest|lowest)\b)/.test(study.source);
+  }
+  function unchanged(s,bars){
+    const n=bars.length;
+    if(!s.reusable||n!==s.bars.length||s.confirmed!==(bars[n-1].closeTime<=Date.now()))return false;
+    if(sameBars(s.bars,bars))return true;
+    // Only the forming bar may differ and only in an unused volume field.
+    return s.priceOnly&&s.bars.every((b,i)=>i<n-1?equalBar(b,bars[i]):
+      fields.every(k=>k==='volume'||b[k]===bars[i][k]));
+  }
   function eligible(s,bars) {
     const old=s.bars,n=old.length;
     return n>1 && s.updates<32 && bars.length>=n &&
@@ -81,14 +108,20 @@
     // Parameter/source changes invalidate only the corresponding study.
     for(const [k,v] of sessions) if(v.id===study.id && k!==key)sessions.delete(k);
     for(const [k,v] of failures) if(v.id===study.id && k!==key)failures.delete(k);
-    const previousFailure=failures.get(key);
+    // A changed historical baseline must not inherit a previous window's
+    // deadline deferral. Keep the existing 5s execution budget unchanged.
+    let previousFailure=failures.get(key);
+    if(previousFailure&&(previousFailure.first!==snapshot.bars[0].openTime||previousFailure.size!==snapshot.bars.length)){
+      failures.delete(key);previousFailure=null;
+    }
     if(previousFailure && Date.now()<previousFailure.retryAt) {
       stats.deferred++;
       throw Error('Pine execution deadline exceeded; retry temporarily deferred');
     }
     let s=sessions.get(key);
     try {
-      if(s && study.cacheable && s.revision===snapshot.revision && sameBars(s.bars,snapshot.bars)) {
+      const confirmed=snapshot.bars.at(-1).closeTime<=Date.now();
+      if(s && !diagnosticTail && unchanged(s,snapshot.bars)) {
         sessions.delete(key);sessions.set(key,s);stats.hits++;
         return raw ? frame(s) : (s.result ?? JSON.stringify(frame(s)));
       }
@@ -96,10 +129,10 @@
       // The 0.14.0 native snapshot retains references to mutable Pine
       // arrays. Independent full-history parity found incorrect TP markers
       // and reproduced the fault with a minimal persistent-array formula.
-      // Only host-generated built-ins opt into the current verified fast
+      // Host-generated built-ins and verified scalar plots use the fast
       // path. Arbitrary custom Pine must use an exact full replay. The
       // diagnostic flag is never passed by qihuiLWStream / Swift.
-      const tailAllowed=study.cacheable===true || diagnosticTail===true;
+      const tailAllowed=study.cacheable===true || diagnosticTail===true || (s?.scalar??scalarPlots(study));
       if(s && !tailAllowed)stats.exactReplay++;
       if(s && tailAllowed && eligible(s,snapshot.bars)) {
         try {
@@ -119,6 +152,10 @@
       const output=frame(s);
       const result=raw ? output : JSON.stringify(output);
       s.id=study.id;s.revision=snapshot.revision;
+      s.confirmed=confirmed;
+      s.scalar=scalarPlots(study);
+      s.reusable=study.cacheable===true||reusable(study);
+      s.priceOnly=priceOnly(study);
       // Dynamic custom Pine does not use result caching. Avoid retaining a
       // second large serialized BRT frame in addition to its execution state.
       s.result=study.cacheable && !raw ? result : undefined;
@@ -133,7 +170,7 @@
         // Bounded 5/10/20s backoff for the same configuration. New epoch
         // or changed parameters clears this failure state; no fake output.
         failures.delete(key);
-        failures.set(key,{id:study.id,attempts,retryAt:Date.now()+5000*2**(attempts-1)});
+        failures.set(key,{id:study.id,first:snapshot.bars[0].openTime,size:snapshot.bars.length,attempts,retryAt:Date.now()+5000*2**(attempts-1)});
         while(failures.size>limit)failures.delete(failures.keys().next().value);
       } else {failures.delete(key);}
       throw error;
