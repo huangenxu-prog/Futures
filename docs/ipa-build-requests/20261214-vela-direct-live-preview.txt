@@ -1,0 +1,3 @@
+source=41701691161439fbf8324616c56ca6a93f3499de
+status=device-preview-not-final-acceptance
+scope=Vela direct live feed; user-authorized device build; no server deployment
