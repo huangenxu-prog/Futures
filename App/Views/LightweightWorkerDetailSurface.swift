@@ -241,15 +241,25 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
                 sentPaging = parent.interactive && parent.contractPaging
                 let submittedEpoch = epoch, generation = documentGeneration, submittedRevision = revision, submittedPine = isPine
                 if let command = envelope.drawingCommand { lastDrawingCommandID = command.id }
+                if DevicePerformanceCapture.shared.running, let newest = rows.last {
+                    DevicePerformanceCapture.shared.record("LW_PRICE_SEND kind=full symbol=\(p.symbol) timeframe=\(p.timeframe) revision=\(submittedRevision) bar_start=\(newest.time) close=\(newest.close)")
+                }
                 // No full indicator output crosses the Swift/JS boundary.
                 // This short call only acknowledges authoritative input.
                 web.callAsyncJavaScript("return window.qihuiNativeSubmit(envelope)", arguments: ["envelope": object],
                     in: nil, in: .page) { [weak self] result in
                     guard let self, !closed, documentGeneration == generation else { return }
                     sending = false
-                    if case let .failure(error) = result {
-                        acknowledgedRevision = nil; acknowledgedPine = false
-                        parent.onError(error.localizedDescription); sent = nil; return
+                    // A completed WebKit call is not necessarily an accepted input.
+                    // Recover through the existing bounded document reload, including
+                    // when no subsequent market event arrives to trigger flush().
+                    switch result {
+                    case .success(let value) where (value as? Bool) == true:
+                        break
+                    case .failure(let error):
+                        recoverDocument(error.localizedDescription); return
+                    default:
+                        recoverDocument("Lightweight 行情快照未确认"); return
                     }
                     acknowledgedRevision = submittedRevision; acknowledgedPine = submittedPine
                     drawingRestoreEpoch = submittedEpoch
@@ -300,6 +310,9 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
             sending = true; sent = p
             lastBridgeSend = ProcessInfo.processInfo.systemUptime
             submittedRows[submittedRows.count - 1] = newest
+            if DevicePerformanceCapture.shared.running {
+                DevicePerformanceCapture.shared.record("LW_PRICE_SEND kind=tail symbol=\(p.symbol) timeframe=\(p.timeframe) revision=\(next) bar_start=\(newest.time) close=\(newest.close)")
+            }
             web.callAsyncJavaScript("return window.qihuiNativeTail(epoch, base, revision, bar)",
                 arguments: ["epoch": epoch.uuidString, "base": String(base), "revision": String(next), "bar": object],
                 in: nil, in: .page) { [weak self] result in
