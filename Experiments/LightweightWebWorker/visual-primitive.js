@@ -23,22 +23,28 @@
         c.save();c.beginPath();c.rect(0,0,mediaSize.width,mediaSize.height);c.clip();
         if(this.kind==='fills'){
           for(const f of this.models){
+            let previous,gradient;
             const a=f.samples,l=Math.max(1,lower(a,range.from)-1),r=Math.min(a.length,lower(a,range.to)+2);
             for(let i=l;i<r;i++){
               const A=a[i-1],B=a[i];
               if(B.index!==A.index+1)continue;
               const xa=x(A.time),xb=x(B.time),a1=y(A.y1),a2=y(A.y2),b1=y(B.y1),b2=y(B.y2);
-              const ta=y(A.top),ba=y(A.bottom),tb=y(B.top),bb=y(B.bottom);
-              if(!valid(xa,xb,a1,a2,b1,b2,ta,ba,tb,bb)||xb<=xa)continue;
-              // Clip the original fill anchors, then paint endpoint gradients
-              // over the two half-strips. Visual approximation only; no signal
-              // calculation or change to upstream price/color values.
-              c.save();c.beginPath();c.moveTo(xa,a1);c.lineTo(xb,b1);c.lineTo(xb,b2);c.lineTo(xa,a2);c.closePath();c.clip();
-              const mid=(xa+xb)/2;
-              const gradient=(top,bottom,tc,bc)=>{const g=c.createLinearGradient(0,top,0,bottom===top?top+0.001:bottom);g.addColorStop(0,tc);g.addColorStop(1,bc);return g;};
-              c.fillStyle=gradient(ta,ba,A.topColor,A.bottomColor);c.fillRect(xa,Math.min(a1,a2,b1,b2),mid-xa,Math.max(a1,a2,b1,b2)-Math.min(a1,a2,b1,b2));
-              c.fillStyle=gradient(tb,bb,B.topColor,B.bottomColor);c.fillRect(mid,Math.min(a1,a2,b1,b2),xb-mid,Math.max(a1,a2,b1,b2)-Math.min(a1,a2,b1,b2));
-              c.restore();painted++;
+              // Port of Canvas2dBackend.drawFill @ 3f2e31d. Lightweight
+              // supplies coordinates. The head bar styles the entire quad.
+              const top=y(A.top),bottom=y(A.bottom);
+              if(!valid(xa,xb,a1,a2,b1,b2,top,bottom)||xb<=xa)continue;
+              if(A.topColor===A.bottomColor)c.fillStyle=A.topColor;
+              else{
+                if(!previous||previous.top!==top||previous.bottom!==bottom||
+                    previous.tc!==A.topColor||previous.bc!==A.bottomColor){
+                  gradient=c.createLinearGradient(0,top,0,bottom===top?top+1:bottom);
+                  gradient.addColorStop(0,A.topColor);gradient.addColorStop(1,A.bottomColor);
+                  previous={top,bottom,tc:A.topColor,bc:A.bottomColor};
+                }
+                c.fillStyle=gradient;
+              }
+              c.beginPath();c.moveTo(xa,a1);c.lineTo(xb,b1);
+              c.lineTo(xb,b2);c.lineTo(xa,a2);c.closePath();c.fill();painted++;
             }
           }
         }else if(this.kind==='brokenLine'){

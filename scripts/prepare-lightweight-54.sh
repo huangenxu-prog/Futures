@@ -16,5 +16,5 @@ if test -s "$scratch/package/LICENSE"; then
 else
   curl -fsSL --retry 3 https://raw.githubusercontent.com/tradingview/lightweight-charts/v5.4.0/LICENSE -o "$dest/LightweightCharts-LICENSE.txt"
 fi
-if test -s "$scratch/package/NOTICE"; then cp "$scratch/package/NOTICE" "$dest/LightweightCharts-NOTICE.txt"; fi
+if test -s "$scratch/package/NOTICE"; then cp "$scratch/package/NOTICE" "$dest/LightweightCharts-NOTICE.txt"; else cp "$(dirname "$0")/../App/Resources/LightweightCharts-NOTICE.txt" "$dest/LightweightCharts-NOTICE.txt"; fi
 echo LW_OFFICIAL_5_4_SHA256_OK c46c8cf0ece6dbb2c827220ac3c4f530b839766b3f87ec604c6e4a4587f48cbd
