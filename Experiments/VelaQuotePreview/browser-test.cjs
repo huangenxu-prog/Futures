@@ -1,6 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {chromium,webkit}=require('playwright');
 const source=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf8');
+const flameSource=fs.readFileSync('Experiments/PineTS/fixtures/macd-flow-flame.pine','utf8');
 (async()=>{
  for(const [name,engine] of [['chromium',chromium],['webkit',webkit]]){
   const browser=await engine.launch({headless:true});
@@ -11,7 +12,7 @@ const source=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf
    for(const asset of ['vela.global.min.js','vela-pinets.global.min.js'])
     await page.addScriptTag({path:path.resolve('ChartAssets/Vela',asset)});
    await page.addScriptTag({path:path.resolve('Experiments/VelaQuotePreview/adapter.js')});
-   await page.evaluate(async({source})=>{
+   await page.evaluate(async({source,flameSource})=>{
     const symbol='SHFE.cu2701',step=900000,t=Date.parse('2026-12-14T23:30:00+08:00');
     const rows=Array.from({length:200},(_,i)=>{
       const close=90350+Math.round(Math.sin(i/10)*50);
@@ -39,8 +40,9 @@ const source=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf
     port.kline({symbol,period:900,forming:initial});
     window.closeHandle=owner.addIndicator('//@version=6\nindicator("Price proof",overlay=true)\nplot(close,title="Price proof")',{id:'price-proof',language:'pine'});
     window.brtHandle=owner.addIndicator(source,{id:'brt-proof',language:'pine'});
+    window.flameHandle=owner.addIndicator(flameSource,{id:'flame-proof',language:'pine'});
     window.probe={symbol,step,t,initial};
-   },{source});
+   },{source,flameSource});
    const verify=async(stage,value,time)=>{
     await page.waitForFunction(async({value,time})=>{
       const out=await closeHandle.context(['plots']);
@@ -71,7 +73,7 @@ const source=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf
    assert.equal(await page.evaluate(()=>events.at(-1).volume),1);
    // Independent full execution of the same official BRT indicator over
    // the final projected snapshot. Compare all four named diagnostic plots.
-   const result=await page.evaluate(async({source})=>{
+   const result=await page.evaluate(async({source,flameSource})=>{
       const final=events.at(-1),prev={...probe.initial,close:90330,volume:444};
       const rows=[...expected.slice(0,-1),prev,final];
       const other=document.createElement('div');other.style.cssText='position:absolute;left:0;top:0;width:430px;height:820px';document.body.append(other);
@@ -85,10 +87,11 @@ const source=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf
       reference.registerEngine('pine',new VelaPinets.PineWorkerEngine());
       await reference.ready();await reference.historyComplete();
       const h=reference.addIndicator(source,{id:'reference',language:'pine'});
+      const flameRef=reference.addIndicator(flameSource,{id:'flame-reference',language:'pine'});
       const names=['Bayesian Trend Score','Structural Strength','Trend State','Targets Hit'];
-      const select=async h=>{
+      const select=async(h,selected=names)=>{
         const c=await h.context(['plots']);
-        return names.map(n=>(c?.plots?.[n]??[]).map(p=>[p.time,p.value]));
+        return selected.map(n=>(c?.plots?.[n]??[]).map(p=>[p.time,p.value]));
       };
       // Use exactly the same comparison for assertions and diagnostics.
       // Pine warm-up values can be NaN; do not coerce missing values to numbers.
@@ -123,14 +126,26 @@ const source=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf
           });
           if(a.every((r,i)=>r.length===rows.length&&b[i].length===rows.length&&r.at(-1)?.[0]===final.time&&b[i].at(-1)?.[0]===final.time)){
             const equal=a.every((r,i)=>firstDifference(r,b[i])===-1);
-            if(equal)return {equal,rows:rows.length};
+            if(equal){
+              const flameNames=['MACD','DIF','DEA','ZERO','Texture','Glow1','Glow2','F','I','RSI','CCI'];
+              const aFlame=await select(flameHandle,flameNames),bFlame=await select(flameRef,flameNames);
+              const flameDiagnostic=flameNames.map((name,i)=>({name,actualLength:aFlame[i].length,referenceLength:bFlame[i].length,firstDifference:firstDifference(aFlame[i],bFlame[i])}));
+              const scalarEqual=aFlame.every((r,i)=>r.length===rows.length&&bFlame[i].length===rows.length&&
+                r.at(-1)?.[0]===final.time&&bFlame[i].at(-1)?.[0]===final.time&&firstDifference(r,bFlame[i])===-1);
+              const histogram=aFlame[0];
+              const bothSigns=histogram.some(p=>p[1]>0)&&histogram.some(p=>p[1]<0);
+              const visual=owner.inspect().indicators.find(x=>x.id==='flame-proof');
+              if(scalarEqual&&bothSigns&&visual?.fills>=2)return {equal,rows:rows.length,flameDiagnostic,flameVisual:{fills:visual.fills},bothSigns};
+              diagnostic={brt:diagnostic,flame:flameDiagnostic,visual,bothSigns};
+            }
           }
           await new Promise(r=>setTimeout(r,100));
         }
         throw Error('BRT final full-reference comparison did not converge: '+JSON.stringify(diagnostic));
       }finally{reference.destroy();other.remove();}
-   },{source});
+   },{source,flameSource});
    assert.equal(result.equal,true);console.log('BRT_FINAL_REFERENCE_PARITY_OK',name,result.rows);
+   console.log('MACD_FLOW_FLAME_SCALAR_PARITY_OK',name,JSON.stringify(result));
    assert.deepEqual(await page.evaluate(()=>window.errors),[]);assert.deepEqual(errors,[]);
    await page.screenshot({path:'artifacts/'+name+'-quote-preview.png'});
   }finally{await browser.close();}

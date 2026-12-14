@@ -215,5 +215,20 @@
         "after": "100644 blob f3ffeb49c5143ea577d76080547b109b4c8ace16"
       }
     }
+  },
+  {
+    "owner_request": "用户提供完整 MACD 流焰 Pine v6 原始公式",
+    "scope": "在Vela独立实验保存用户原公式，增加实际官方Pine worker最终11项数值、双向MACD及双fill对照；不改既有BRT断言、运行适配器或生产代码",
+    "basis": "用户明确提供的完整源码为本轮唯一MACD流焰验收基准。旧macd.pine保留为简化测试。当前合成样本不保证触发所有背离/日月/红二波，信号与绘图逐项验收另需覆盖。",
+    "changes": {
+      "Experiments/PineTS/fixtures/macd-flow-flame.pine": {
+        "before": null,
+        "after": "100644 blob 8ddb82c355eca5a24d50225f457afc4b8b27c256"
+      },
+      "Experiments/VelaQuotePreview/browser-test.cjs": {
+        "before": "100644 blob f3ffeb49c5143ea577d76080547b109b4c8ace16",
+        "after": "100644 blob 8690859d5c646e25576ad754ca2fdae9709e6311"
+      }
+    }
   }
 ]
