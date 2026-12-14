@@ -1,0 +1,6 @@
+source=213ce8154876c311b31c2266689819e0b8e493ea
+status=device-preview-not-final-acceptance
+default-engine=Vela
+second-engine=Lightweight
+owner-request=就2套即可。Lightweight和vela。；竖线不要；横线淡点；十字线逻辑调整
+server-deployment=unchanged
