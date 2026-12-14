@@ -1,5 +1,10 @@
 # 期汇当前唯一开发基准与全局审计
 
+## Lightweight 2026-12-14 · Work 接管 · 6bf2459649e665975edaf304783bfd477612b77f
+
+用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
+追加专项授权，仅 Experiments/PineTS/isolation。官方 v0.14.0 与 7b6a48e1abbb3a15768fdb7978cec09fb3f6e299 的 PineTS.class.ts 无差异。6bf24596 实验复现 Array、Map、Matrix、UDT、局部数组因引用快照累加及 barstate.isnew 导致 varip 重置。候选原位恢复和 isnew 分离后小样本通过；首轮 3000 BRT 两组各 4 次尾算相符但缺 TP 事件。待增强确认与修正、WKWebView 和设备预览。实验未集成 App，正式资源未变。
+
 ## Lightweight 2026-12-14 · Work 接管 · 44bb37a687f5c302ab47b8e31f7366c6978dd838
 
 用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。

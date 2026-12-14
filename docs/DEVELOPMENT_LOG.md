@@ -1563,3 +1563,8 @@ PineTS Indicator.prepare 复用原缓存，内置及受限标量 plot 用 update
 
 用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
 7113073e 的 WKWebView 模拟器 49281194992 两项 0 失败，3000 根 BRT 压力耗时 4274 ms，仍有超时风险。首屏实际详情 49281194976 在测，设备请求 90218ac5 的 49281676160 待调度。中间版本 e5720977 会话回归 49280507571 已过，不代替最终会话。待归档核验及真机。
+
+## Lightweight 2026-12-14 · Work 接管 · 6bf2459649e665975edaf304783bfd477612b77f
+
+用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
+追加专项授权，仅 Experiments/PineTS/isolation。官方 v0.14.0 与 7b6a48e1abbb3a15768fdb7978cec09fb3f6e299 的 PineTS.class.ts 无差异。6bf24596 实验复现 Array、Map、Matrix、UDT、局部数组因引用快照累加及 barstate.isnew 导致 varip 重置。候选原位恢复和 isnew 分离后小样本通过；首轮 3000 BRT 两组各 4 次尾算相符但缺 TP 事件。待增强确认与修正、WKWebView 和设备预览。实验未集成 App，正式资源未变。
