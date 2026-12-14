@@ -1,0 +1,3 @@
+source=d2ca234c10bb7753a44c6cbe48568a901d23f331
+status=device-preview-not-final-acceptance
+scope=owner-authorized urgent device preview, market and trade direct cleanup; no server deployment
