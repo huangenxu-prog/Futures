@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 import WebKit
 import Combine
 import Charts
@@ -16,6 +17,7 @@ struct InstrumentDetailView: View {
     @AppStorage(QihuiInterfaceStyle.key) private var interfaceStyle = QihuiInterfaceStyle.defaultValue
     private var immersive: Bool { QihuiInterfaceStyle.isImmersive(interfaceStyle) }
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(ChartEnginePreference.key) private var detailChartEngine = ChartEnginePreference.defaultValue
     @Environment(\.mainContracts) private var contracts
     @Environment(\.futuresCatalog) private var catalog
     @Environment(\.scenePhase) private var phase
@@ -57,7 +59,9 @@ struct InstrumentDetailView: View {
         .padding(.top, immersive ? layout.detailTop : 0)
         .ignoresSafeArea(.container, edges: immersive && layout.detailExtendsBottom ? .bottom : [])
         .background((immersive ? ImmersivePalette.chart : (ThemePalette.storedMode == "light" ? backgroundStyle.raised : backgroundStyle.surface)).ignoresSafeArea())
-        .gesture(QihuiPageEdgeBack(enabled: !showDetailDestination, onBack: { dismiss() }))
+        .gesture(QihuiPageEdgeBack(enabled: !showDetailDestination,
+                                   protectPinch: ChartEnginePreference.usesLightweight(detailChartEngine),
+                                   onBack: { dismiss() }))
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(isPresented: $showDetailDestination) {
             if let detailDestination {
@@ -80,22 +84,64 @@ struct InstrumentDetailView: View {
 @MainActor
 struct QihuiPageEdgeBack: UIGestureRecognizerRepresentable {
     var enabled = true
+    var protectPinch = false
     let onBack: () -> Void
 
     func makeUIGestureRecognizer(context: Context) -> UIScreenEdgePanGestureRecognizer {
-        let recognizer = UIScreenEdgePanGestureRecognizer()
+        let recognizer = QihuiSingleContactEdgePan()
         recognizer.edges = .left
         recognizer.maximumNumberOfTouches = 1
+        recognizer.protectPinch = protectPinch
+        recognizer.cancelsTouchesInView = !protectPinch
         recognizer.isEnabled = enabled
         return recognizer
     }
 
     func updateUIGestureRecognizer(_ recognizer: UIGestureRecognizerType, context: Context) {
+        if let edge = recognizer as? QihuiSingleContactEdgePan {
+            edge.protectPinch = protectPinch
+            edge.cancelsTouchesInView = !protectPinch
+        }
         if recognizer.isEnabled != enabled { recognizer.isEnabled = enabled }
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIScreenEdgePanGestureRecognizer, context: Context) {
-        if enabled && recognizer.state == .ended { onBack() }
+        guard enabled, recognizer.state == .ended else { return }
+        if protectPinch, let edge = recognizer as? QihuiSingleContactEdgePan, edge.sawMultipleContacts { return }
+        onBack()
+    }
+}
+
+// A pinch can begin at the physical edge before its second finger arrives.
+// Keep UIKit's edge recognizer, but latch multi-contact for the entire gesture
+// and leave WKWebView touch delivery intact on the Lightweight route.
+@MainActor
+private final class QihuiSingleContactEdgePan: UIScreenEdgePanGestureRecognizer {
+    var protectPinch = false
+    private(set) var sawMultipleContacts = false
+    private func rejectMultiple(_ touches: Set<UITouch>, event: UIEvent) -> Bool {
+        guard protectPinch else { return false }
+        let contacts = event.allTouches?.filter {
+            $0.window === view?.window && $0.phase != .cancelled
+        }.count ?? touches.count
+        if contacts > 1 || touches.count > 1 { sawMultipleContacts = true }
+        guard sawMultipleContacts else { return false }
+        if state == .began || state == .changed { state = .cancelled }
+        else if state == .possible { state = .failed }
+        return true
+    }
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        if !rejectMultiple(touches, event: event) { super.touchesBegan(touches, with: event) }
+    }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        if !rejectMultiple(touches, event: event) { super.touchesMoved(touches, with: event) }
+    }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        if !rejectMultiple(touches, event: event) { super.touchesEnded(touches, with: event) }
+    }
+    override func reset() {
+        super.reset()
+        sawMultipleContacts = false
     }
 }
 

@@ -128,6 +128,15 @@ final class LightweightPreviewUITests: XCTestCase {
         }
         XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:zoomed,object:nil)],timeout:8),.completed,"Pinch must narrow the real visible time range")
         XCTAssertTrue(pine.evaluate(with:nil),"Pine study must remain available during interaction")
+        // Alternate inward and outward pinches over the full actual chart.
+        // The inward pinch starts near its edges, where page return competed.
+        for scale in [0.45, 1.8, 0.55, 1.5] as [CGFloat] {
+            surface.pinch(withScale: scale, velocity: scale < 1 ? -1 : 1)
+            XCTAssertTrue(surface.exists && surface.isHittable, "Pinch must not return to the market")
+            XCTAssertFalse(cell.isHittable, "Pinch must not expose the market list")
+            guard surface.exists && surface.isHittable else { return }
+        }
+        print("LW_UI_REPEATED_PINCH_NO_RETURN_OK")
         print("LW_UI_GESTURE_RESULT engine=5.4.0 initial=\(initial) panned=\(beforeZoom) final=\(String(describing:visibleRange()))")
         let evidence=XCTAttachment(screenshot:app.screenshot())
         evidence.name="Lightweight actual detail"
