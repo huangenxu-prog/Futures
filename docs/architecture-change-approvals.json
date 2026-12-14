@@ -81,5 +81,16 @@
         "after": "100644 blob aa09179d7d733815d058e2ca2737e4aafe779275"
       }
     }
+  },
+  {
+    "owner_request": "删除！除了必要的格式转换！在行情传递上，彻底删除你的业务逻辑！！！！！",
+    "scope": "交易页面的行情接收与展示：删除额外持仓报价预订阅缓存、缓存种子、主力板替代源及本地时间戳拦截；只用当前合约的SDK报价SSE；不改变委托执行或价格模式",
+    "basis": "当前精确合约官方行情是唯一实时报价源，切换后无报价则等待真实数据；现有用户明确输入的限价和确认指令保持原样",
+    "changes": {
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob fd4224fde8c3aff46ba9bf48f4ba5e0d83dfd526",
+        "after": "100644 blob 4c52b42d583ef3b3d62b6f8d8154c9edeed42ed8"
+      }
+    }
   }
 ]

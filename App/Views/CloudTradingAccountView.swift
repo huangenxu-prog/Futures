@@ -651,15 +651,7 @@ struct TradingCenterView: View {
     @State private var fetchingReprice = false
     @State private var showReprice = false
     @Environment(\.futuresCatalog) private var catalog
-    @Environment(\.mainContracts) private var liveMainQuotes
     @State private var selected: PaperContract?
-    private struct CachedTradeQuote {
-        let contract: PaperContract
-        let details: MarketDataService.ContractQuote?
-        let optionDetails: MarketDataService.OptionQuote?
-        let received: Date
-    }
-    @State private var recentTradeQuotes: [String: CachedTradeQuote] = [:]
     @State private var selecting = false
     @State private var selectingOptionChain = false
         @State private var ticketRefreshID = UUID()
@@ -699,8 +691,6 @@ struct TradingCenterView: View {
     @State private var optionsMode = false
     @State private var lastFuture: PaperContract?
     @State private var lastOption: PaperContract?
-    @State private var quoteStamp: TradeQuotePolicy.Stamp?
-    @State private var quoteFromSSE = false
     @State private var showAccount = false
     @State private var showProfitCalendar = false
     @State private var openedInitial = false
@@ -816,20 +806,6 @@ struct TradingCenterView: View {
                     }
                 }
             }
-            .task(id: "\(heldSymbols.joined(separator: ","))-\(scenePhase)-\(session.signedIn)") {
-                let symbols = heldSymbols
-                guard scenePhase == .active, session.signedIn, !symbols.isEmpty else { return }
-                await followHoldingQuotes(symbols)
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .qihuiLiveQuotes)) { notification in
-                guard scenePhase == .active, let updates = notification.object as? [String: MarketDataService.MainContract], let c = selected, c.option == nil, let p = product(c.symbol), let q = updates[p.id], q.code == c.symbol, let last = q.last, last.isFinite, last > 0 else { return }
-                let incoming = TradeQuotePolicy.stamp(q.time)
-                guard TradeQuotePolicy.accepts(incoming, over: quoteStamp, allowEqual: true) else { return }
-                quoteStamp = incoming
-                quoteFromSSE = true
-                selected = PaperContract(symbol: c.symbol, name: c.name, tick: c.tick, multiplier: c.multiplier, last: last, bid: q.bid, ask: q.ask, option: nil)
-                detailedQuote = MarketDataService.ContractQuote(code: q.code, month: q.month, last: q.last, settlement: q.settlement, bid: q.bid, ask: q.ask, volume: q.volume, interest: q.interest, priceTick: c.tick, volumeMultiple: c.multiplier, bidVolume: q.bidVolume, askVolume: q.askVolume, opening: q.opening, highest: q.highest, lowest: q.lowest, upperLimit: detailedQuote?.upperLimit, lowerLimit: detailedQuote?.lowerLimit, referenceMargin: detailedQuote?.referenceMargin, referenceCommission: detailedQuote?.referenceCommission, openMinLimitVolume: detailedQuote?.openMinLimitVolume, openMaxLimitVolume: detailedQuote?.openMaxLimitVolume, minLimitVolume: detailedQuote?.minLimitVolume, maxLimitVolume: detailedQuote?.maxLimitVolume, dailyOpenLimit: detailedQuote?.dailyOpenLimit, time: q.time)
-            }
             .task(id: "\(selectionRequest)-\(scenePhase)-\(session.signedIn)") {
                 guard scenePhase == .active, session.signedIn, let c = selected else { return }
                 let request = selectionRequest
@@ -864,8 +840,7 @@ struct TradingCenterView: View {
                     openInitialIfReady()
                 } else {
                     pendingAction = nil; openingIntent = nil; cancelID = nil; closingSide = nil; closingSymbol = nil; preparedDraft = nil; closingIntent = nil; prepareGeneration = UUID(); preparing = false; tradeTicket = nil; loadedTicketKey = ""
-                    recentTradeQuotes.removeAll(); expandedHolding = nil
-                    quoteStamp = nil; quoteFromSSE = false
+                    expandedHolding = nil
 
                     selected = nil; detailedQuote = nil; optionQuote = nil; openedInitial = false
                     lastFuture = nil; lastOption = nil; optionsMode = false; tab = "持仓"
@@ -1011,18 +986,18 @@ struct TradingCenterView: View {
         optionsMode = option; tab = "持仓"; expandedHolding = nil
         let previous = option ? lastOption : lastFuture
         if let previous {
-            choose(previous); seedHoldingQuote(previous)
+            choose(previous)
         } else {
             selected = nil; detailedQuote = nil; optionQuote = nil
             tradeTicket = nil; loadedTicketKey = ""; ticketUnavailable = false
             selectedPrice = ""; selectedQuantityText = "1"; priceMode = .opponent
-            quoteStamp = nil; quoteFromSSE = false; selectionRequest = UUID()
+            selectionRequest = UUID()
         }
     }
     private func openInitialIfReady() {
         guard !openedInitial, initialContract != nil, session.signedIn else { return }
         openedInitial = true
-        if let initialContract { choose(initialContract); seedHoldingQuote(initialContract) }
+        if let initialContract { choose(initialContract) }
     }
 
     private var connectionIndicator: some View {
@@ -1449,38 +1424,9 @@ struct TradingCenterView: View {
         optionsMode = c.isOption
         detailedQuote = nil; optionQuote = nil; expandedHolding = nil
         tradeTicket = nil; loadedTicketKey = ""; ticketUnavailable = false
-        selected = c; selectedPrice = c.last.flatMap { $0.isFinite && $0 > 0 ? String($0) : nil } ?? ""
-        priceMode = .opponent; selectedQuantityText = "1"; quoteStamp = nil; quoteFromSSE = false; selectionRequest = UUID()
-    }
-    // A display-only seed must never authorize a new order or reuse another
-    // month's prices. The existing network refresh supplies tradable metadata.
-    private func seedHoldingQuote(_ c: PaperContract) {
-        let cached = recentTradeQuotes[c.symbol].flatMap {
-            Date().timeIntervalSince($0.received) <= 30 ? $0 : nil
-        }
-        if let cached {
-            detailedQuote = cached.details
-            optionQuote = cached.optionDetails
-            quoteStamp = TradeQuotePolicy.stamp(cached.optionDetails?.time ?? cached.details?.time)
-            let q = cached.contract
-            selected = PaperContract(symbol: c.symbol, name: c.name, tick: nil, multiplier: nil,
-                                     last: q.last, bid: q.bid, ask: q.ask, option: c.option)
-        }
-        if c.option == nil, let p = product(c.symbol), let q = liveMainQuotes[p.id],
-           q.code == c.symbol, let last = q.last, last.isFinite, last > 0 {
-            let incoming = TradeQuotePolicy.stamp(q.time)
-            guard TradeQuotePolicy.accepts(incoming, over: quoteStamp, allowEqual: true) else { return }
-            quoteStamp = incoming
-            quoteFromSSE = true
-            selected = PaperContract(symbol: c.symbol, name: c.name, tick: nil, multiplier: nil,
-                                     last: last, bid: q.bid, ask: q.ask, option: nil)
-            detailedQuote = MarketDataService.ContractQuote(
-                code: q.code, month: q.month, last: q.last, settlement: q.settlement,
-                bid: q.bid, ask: q.ask, volume: q.volume, interest: q.interest,
-                priceTick: nil, volumeMultiple: nil, bidVolume: q.bidVolume, askVolume: q.askVolume,
-                opening: q.opening, highest: q.highest, lowest: q.lowest,
-                upperLimit: cached?.details?.upperLimit, lowerLimit: cached?.details?.lowerLimit, time: q.time)
-        }
+        selected = PaperContract(symbol: c.symbol, name: c.name, tick: c.tick, multiplier: c.multiplier, last: nil, bid: nil, ask: nil, option: c.option)
+        selectedPrice = ""
+        priceMode = .opponent; selectedQuantityText = "1"; selectionRequest = UUID()
     }
     private func product(_ symbol: String) -> FuturesInstrument? {
         catalog.filter { symbol.hasPrefix($0.id) }.max { $0.id.count < $1.id.count }
@@ -1529,49 +1475,8 @@ struct TradingCenterView: View {
         if selected?.symbol == symbol { priceMode = .opponent; selectionRequest = UUID(); return }
         let contract = holdingContract(symbol)
         choose(contract)
-        seedHoldingQuote(contract)
     }
 
-    private var heldSymbols: [String] { session.snapshot?.held_symbols ?? [] }
-
-    @MainActor private func followHoldingQuotes(_ symbols: [String]) async {
-        let contracts = symbols.map { holdingContract($0) }
-        recentTradeQuotes = recentTradeQuotes.filter { symbols.contains($0.key) || $0.key == selected?.symbol }
-        await withTaskGroup(of: Void.self) { group in
-            for item in contracts {
-                group.addTask { @MainActor in
-                    await followHoldingQuote(item)
-                }
-            }
-            await group.waitForAll()
-        }
-    }
-    @MainActor private func followHoldingQuote(_ item: PaperContract) async {
-        var retry = TradeReconnectBackoff()
-        while !Task.isCancelled && session.signedIn && scenePhase == .active {
-            retry.begin()
-            do {
-                if let option = item.option {
-                    try await MarketDataService.streamOptionQuote(symbol: item.symbol, underlying: option.underlying) { q in
-                        guard !Task.isCancelled, session.signedIn, heldSymbols.contains(item.symbol), q.code == item.symbol else { return }
-                        retry.delivered()
-                        recentTradeQuotes[item.symbol] = CachedTradeQuote(contract: q.paperContract(underlying: option.underlying, name: item.name), details: nil, optionDetails: q, received: Date())
-                    }
-                } else {
-                    try await MarketDataService.streamContractQuote(symbol: item.symbol) { q in
-                        guard !Task.isCancelled, session.signedIn, heldSymbols.contains(item.symbol), q.code == item.symbol else { return }
-                        retry.delivered()
-                        let contract = PaperContract(symbol: q.code, name: item.name, tick: q.priceTick, multiplier: q.volumeMultiple, last: q.last, bid: q.bid, ask: q.ask)
-                        recentTradeQuotes[item.symbol] = CachedTradeQuote(contract: contract, details: q, optionDetails: nil, received: Date())
-                    }
-                }
-            } catch {
-                guard !Task.isCancelled, session.signedIn else { return }
-                recentTradeQuotes.removeValue(forKey: item.symbol)
-                do { try await Task.sleep(for: .seconds(retry.failureDelay())) } catch { return }
-            }
-        }
-    }
     @MainActor private func followQuote(_ c: PaperContract, request: UUID) async {
         var retry = TradeReconnectBackoff()
         while !Task.isCancelled && session.signedIn && selectionRequest == request {
@@ -1600,14 +1505,9 @@ struct TradingCenterView: View {
     @MainActor private func applyQuote(_ next: PaperContract, details: MarketDataService.ContractQuote?,
                                       optionDetails: MarketDataService.OptionQuote?, request: UUID) {
         guard !Task.isCancelled, selectionRequest == request, selected?.symbol == next.symbol else { return }
-        let incoming = TradeQuotePolicy.stamp(optionDetails?.time ?? details?.time)
-        guard TradeQuotePolicy.accepts(incoming, over: quoteStamp, allowEqual: true) else { return }
         selected = next
         detailedQuote = details
         optionQuote = optionDetails
-        quoteStamp = incoming
-        quoteFromSSE = true
-        recentTradeQuotes[next.symbol] = CachedTradeQuote(contract: next, details: details, optionDetails: optionDetails, received: Date())
         if priceMode != .limit, selectedPrice.isEmpty, let last = next.last, last.isFinite, last > 0 {
             selectedPrice = String(last)
         }
