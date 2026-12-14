@@ -40,7 +40,9 @@ struct OfficialLightweightSurface: UIViewRepresentable {
         private var scale:(any TimeScaleApi)?
         private var sent:VelaPayload?
         private var rows:[MarketBar]=[]
-        private var ready=false,closed=false,dragging=false,exhausted=false
+        private var ready=false,closed=false,dragging=false,pinching=false,exhausted=false
+        private var interacting:Bool {dragging || pinching}
+        private var interactionResume:Task<Void,Never>?
         private var range:LogicalRange?
         private var epoch=UUID()
         private var tailFlushTask:Task<Void,Never>?
@@ -64,6 +66,7 @@ struct OfficialLightweightSurface: UIViewRepresentable {
         private var auditTask:Task<Void,Never>?
         private var lastAudit = -Double.infinity
         private var pan:UIPanGestureRecognizer?
+        private var pinch:UIPinchGestureRecognizer?
         private var lines:[String:LineSeries]=[:]
         private var histograms:[String:HistogramSeries]=[:]
         private var lineData:[String:[LineData]]=[:]
@@ -111,6 +114,10 @@ struct OfficialLightweightSurface: UIViewRepresentable {
             recognizer.maximumNumberOfTouches=1;recognizer.cancelsTouchesInView=false
             recognizer.delegate=self;view.addGestureRecognizer(recognizer);pan=recognizer
             recognizer.isEnabled=parent.interactive
+            // Passive observer only: the official WebView handles the actual zoom.
+            let zoom=UIPinchGestureRecognizer(target:self,action:#selector(pinched(_:)))
+            zoom.cancelsTouchesInView=false;zoom.delegate=self;view.addGestureRecognizer(zoom)
+            zoom.isEnabled=parent.interactive;pinch=zoom
         }
         func lightweightChartsDidLoad(_ chart:LightweightCharts) {
             guard !closed,!ready else{return}
@@ -147,9 +154,10 @@ struct OfficialLightweightSurface: UIViewRepresentable {
             let old=parent.payload, wasInteractive=parent.interactive
             parent=next
             if pan?.isEnabled != next.interactive {pan?.isEnabled=next.interactive}
-            if !next.interactive {dragging=false}
+            if pinch?.isEnabled != next.interactive {pinch?.isEnabled=next.interactive}
+            if !next.interactive {dragging=false;pinching=false;interactionResume?.cancel();interactionResume=nil}
             if old.sourceKey != next.payload.sourceKey || old.symbol != next.payload.symbol || old.timeframe != next.payload.timeframe || (!old.bars.isEmpty && next.payload.bars.isEmpty) {
-                epoch=UUID();cancelTailFlush();cancelHistory();formulaTask?.cancel();formulaTask=nil
+                epoch=UUID();interactionResume?.cancel();interactionResume=nil;cancelTailFlush();cancelHistory();formulaTask?.cancel();formulaTask=nil
                 dataVersion=0;structureVersion=0;resetStudyResults()
                 rows=[];sent=nil;range=nil;paints=[:];exhausted=false;pendingFormula=false;initialStudies=true
                 auditTask?.cancel();auditTask=nil;lastAudit = -Double.infinity
@@ -171,7 +179,10 @@ struct OfficialLightweightSurface: UIViewRepresentable {
             requestFlush()
             // A preloaded neighbor may already have submitted identical bars.
             // Activation must resume its pending studies even when flush is a no-op.
-            if !wasInteractive && next.interactive && pendingFormula {scheduleStudies()}
+            if !wasInteractive && next.interactive {
+                scheduleStudyFlush()
+                if pendingFormula {scheduleStudies()}
+            }
         }
         private func cancelTailFlush() {
             tailFlushTask?.cancel();tailFlushTask=nil
@@ -309,18 +320,21 @@ struct OfficialLightweightSurface: UIViewRepresentable {
                   payload.multiplier==parent.payload.multiplier,version<=dataVersion,
                   version >= (studyVersions[result.id] ?? 0),
                   version >= (pendingStudyResults[result.id]?.version ?? 0) else{return}
-            // If an interaction suppresses a result, mark it for the next
-            // active pass even when no new market event arrives.
-            guard parent.interactive,!dragging else {pendingFormula=true;return}
+            // Retain the newest valid completed result during a gesture.
+            // Do not discard it and repeat the formula after every swipe.
             pendingStudyResults[result.id] = .init(result:result,version:version,structure:structure)
-            guard studyFlushTask==nil else{return}
+            scheduleStudyFlush()
+        }
+        private func scheduleStudyFlush() {
+            guard !closed,parent.interactive,!interacting,studyFlushTask==nil,!pendingStudyResults.isEmpty else{return}
+            let token=epoch
             studyFlushTask=Task { @MainActor [weak self] in
                 do {try await Task.sleep(for:.milliseconds(50))}catch{return}
                 guard let self,!Task.isCancelled,epoch==token else{return}
                 studyFlushTask=nil
-                guard !closed,parent.interactive,!dragging else {
-                    pendingStudyResults.removeAll();pendingFormula=true;return
-                }
+                // The gesture may have started during the coalescing window.
+                // Keep valid results until the last finger leaves the chart.
+                guard !closed,parent.interactive,!interacting else{return}
                 let batch=pendingStudyResults
                 pendingStudyResults.removeAll()
                 var dirty=Set<String>()
@@ -333,14 +347,14 @@ struct OfficialLightweightSurface: UIViewRepresentable {
         }
         private func scheduleStudies() {
             pendingFormula=true
-            guard !dragging,formulaTask==nil,!closed,parent.interactive,!rows.isEmpty else{return}
+            guard !interacting,formulaTask==nil,!closed,parent.interactive,!rows.isEmpty else{return}
             let token=epoch
             formulaTask=Task { @MainActor [weak self] in
                 guard let self else{return}
-                defer {if epoch==token {formulaTask=nil;if pendingFormula && !dragging {scheduleStudies()}}}
+                defer {if epoch==token {formulaTask=nil;if pendingFormula && !interacting {scheduleStudies()}}}
                 // Initial load/contract change is not a high-frequency tick.
                 if !initialStudies {do {try await Task.sleep(for:.milliseconds(50))}catch{return}}
-                while pendingFormula && !Task.isCancelled && epoch==token && !dragging && parent.interactive {
+                while pendingFormula && !Task.isCancelled && epoch==token && !interacting && parent.interactive {
                     pendingFormula=false
                     let payload=parent.payload,snapshot=rows,version=dataVersion,structure=structureVersion
                     await LightweightPreviewStudies.evaluate(payload,rows:snapshot,epoch:token,revision:version) { [weak self] result in
@@ -352,7 +366,7 @@ struct OfficialLightweightSurface: UIViewRepresentable {
                     // result older than the latest indicator batch. For a
                     // continuously forming candle allow monotonic results;
                     // requiring exact equality would starve slow Pine studies.
-                    if dragging || structure != structureVersion || payload.studies != parent.payload.studies || payload.tick != parent.payload.tick || payload.multiplier != parent.payload.multiplier {
+                    if structure != structureVersion || payload.studies != parent.payload.studies || payload.tick != parent.payload.tick || payload.multiplier != parent.payload.multiplier {
                         pendingFormula=true;continue
                     }
                     initialStudies=false
@@ -390,9 +404,7 @@ struct OfficialLightweightSurface: UIViewRepresentable {
                     if !changed.contains(r.id),lines[key] != nil {continue}
                     let series=lines[key] ?? chart.addLineSeries(options:.init(lastValueVisible:false,priceScaleId:scaleID,priceLineVisible:false,crosshairMarkerVisible:false),paneIndex:pi)
                     lines[key]=series
-                    var points:[Int:NativePineVisualProjection.Point]=[:]
-                    for s in l.segments {points[s.first.index]=s.first;points[s.last.index]=s.last}
-                    let data=points.values.sorted{$0.index<$1.index}.compactMap { point -> LineData? in
+                    let data=(r.linePoints[l.id] ?? []).compactMap { point -> LineData? in
                         guard r.times.indices.contains(point.index) else{return nil}
                         return .init(time:.utc(timestamp:Double(r.times[point.index])),value:point.value,color:point.color.map(ChartColor.init(rawValue:)))
                     }
@@ -460,7 +472,7 @@ struct OfficialLightweightSurface: UIViewRepresentable {
                     if older.isEmpty {exhausted=true;return}
                     // Official time-scale API: preserve the viewport using
                     // logical index shift, not repeated get/set time ranges.
-                    while dragging && !Task.isCancelled {try await Task.sleep(for:.milliseconds(60))}
+                    while interacting && !Task.isCancelled {try await Task.sleep(for:.milliseconds(60))}
                     guard !Task.isCancelled,epoch==token,historyRun==run,parent.interactive,parent.payload.historyLimit>0,rows.first?.time==first else{return}
                     // Live rollover can consume capacity while the page is in flight.
                     let inserted=Array(older.suffix(max(0,8964-rows.count)))
@@ -477,7 +489,9 @@ struct OfficialLightweightSurface: UIViewRepresentable {
             }
         }
         func gestureRecognizerShouldBegin(_ gestureRecognizer:UIGestureRecognizer)->Bool {
-            guard parent.interactive,!closed,let g=gestureRecognizer as? UIPanGestureRecognizer,let view=g.view else{return false}
+            guard parent.interactive,!closed else{return false}
+            if gestureRecognizer is UIPinchGestureRecognizer {return true}
+            guard let g=gestureRecognizer as? UIPanGestureRecognizer,let view=g.view else{return false}
             // Leave physical left-edge navigation to the enclosing page.
             let point=g.location(in:view),delta=g.translation(in:view)
             return point.x-delta.x>20
@@ -485,19 +499,45 @@ struct OfficialLightweightSurface: UIViewRepresentable {
         func gestureRecognizer(_ gestureRecognizer:UIGestureRecognizer,shouldRecognizeSimultaneouslyWith otherGestureRecognizer:UIGestureRecognizer)->Bool {
             !(otherGestureRecognizer is UIScreenEdgePanGestureRecognizer)
         }
+        private func resumeAfterGesture() {
+            guard !interacting else{return}
+            interactionResume?.cancel()
+            let token=epoch
+            interactionResume=Task { @MainActor [weak self] in
+                // Allow the official renderer to settle before expensive pane/series work.
+                do {try await Task.sleep(for:.milliseconds(100))}catch{return}
+                guard let self,!Task.isCancelled,!closed,epoch==token else{return}
+                interactionResume=nil
+                guard !interacting,parent.interactive else{return}
+                scheduleStudyFlush()
+                if pendingFormula {scheduleStudies()}
+            }
+        }
         @objc private func panned(_ g:UIPanGestureRecognizer) {
             switch g.state {
-            case .began,.changed:dragging=true
+            case .began,.changed:
+                dragging=true;interactionResume?.cancel();interactionResume=nil
             case .ended,.cancelled,.failed:
                 dragging=false
-                if g.state == .ended,parent.contractPaging,let d=ContractPageSwipe.direction(g.translation(in:g.view)){parent.onSwipe(d)}
-                else if pendingFormula {scheduleStudies()}
+                if !pinching,g.state == .ended,parent.contractPaging,let d=ContractPageSwipe.direction(g.translation(in:g.view)){parent.onSwipe(d)}
+                resumeAfterGesture()
+            default:break
+            }
+        }
+        @objc private func pinched(_ g:UIPinchGestureRecognizer) {
+            switch g.state {
+            case .began,.changed:
+                pinching=true;interactionResume?.cancel();interactionResume=nil
+            case .ended,.cancelled,.failed:
+                pinching=false;resumeAfterGesture()
             default:break
             }
         }
         func stop() {
             closed=true;epoch=UUID();resetStudyResults();cancelTailFlush();cancelHistory();formulaTask?.cancel();crosshairTask?.cancel();auditTask?.cancel()
+            interactionResume?.cancel();interactionResume=nil
             if let pan {chart?.removeGestureRecognizer(pan)}
+            if let pinch {chart?.removeGestureRecognizer(pinch)}
             chart?.errorDelegate=nil
             scale?.delegate=nil;scale=nil
         }

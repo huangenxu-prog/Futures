@@ -7,6 +7,8 @@ enum LightweightPreviewStudies {
         let id, title, placement: String
         var times: [Int64] = []
         var projection: NativePineVisualProjection?
+        // Ordered visual points prepared off the main actor, not in the WebView callback.
+        var linePoints:[String:[NativePineVisualProjection.Point]]=[:]
         var error: String?
     }
 
@@ -51,7 +53,13 @@ enum LightweightPreviewStudies {
                 item.error=output.error
                 if let frame=output.frame {
                     item.times=times
-                    item.projection=NativePineVisualProjection(frame:frame,timestampsMS:timestampsMS,candleValues:values)
+                    let projection=NativePineVisualProjection(frame:frame,timestampsMS:timestampsMS,candleValues:values)
+                    item.projection=projection
+                    for line in projection.lines {
+                        var points:[Int:NativePineVisualProjection.Point]=[:]
+                        for segment in line.segments {points[segment.first.index]=segment.first;points[segment.last.index]=segment.last}
+                        item.linePoints[line.id]=points.values.sorted{$0.index<$1.index}
+                    }
                 }
                 await onResult(item)
             }
