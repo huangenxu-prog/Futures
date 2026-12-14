@@ -1,0 +1,3 @@
+source=84ba769662461b71017d89cc9843caf5f3526f5e
+status=device-preview-not-final-acceptance
+scope=owner-directed removal of Vela realtime queue; device verification only; no server deployment
