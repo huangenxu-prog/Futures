@@ -110,7 +110,8 @@
       if(!api.drawingCommand(drawingCommand.action))post('error',{message:'此画线工具未启用'});
       requestAnimationFrame(drawingProbe);
     }
-    post('applied',{time:market.bars.at(-1).openTime/1000});
+    const latest=api.latestPriceState();
+    post('applied',{time:market.bars.at(-1).openTime/1000,sourceClose:market.bars.at(-1).close,candleClose:latest.candle,linePrice:latest.line});
     viewport();
     work.then(result=>{
       if(result.superseded||epoch!==identity||revision!==version)return;

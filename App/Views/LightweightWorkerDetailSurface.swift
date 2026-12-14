@@ -365,6 +365,13 @@ struct LightweightWorkerDetailSurface: UIViewRepresentable {
                 guard let t = b["time"] as? NSNumber,
                       sent?.sourceKey == parent.payload.sourceKey, sent?.symbol == parent.payload.symbol,
                       sent?.timeframe == parent.payload.timeframe else { return }
+                if DevicePerformanceCapture.shared.running,
+                   b["revision"] as? String == String(revision),
+                   let source = b["sourceClose"] as? NSNumber,
+                   let candle = b["candleClose"] as? NSNumber,
+                   let line = b["linePrice"] as? NSNumber {
+                    DevicePerformanceCapture.shared.record("LW_PRICE_APPLIED symbol=\(parent.payload.symbol) timeframe=\(parent.payload.timeframe) revision=\(revision) bar_start=\(t.int64Value) source_close=\(source) chart_close=\(candle) line_price=\(line)")
+                }
                 parent.onApplied(t.int64Value, 0)
             case "viewport":
                 if let a = b["from"] as? NSNumber, let z = b["to"] as? NSNumber, a.int64Value < z.int64Value {
