@@ -50,7 +50,7 @@ window.mapPineBrt = function(plots, bars, {overlay=true}={}) {
         const location=String(opt(p,x,'location')??'').toLowerCase().replace(/^location[._]/,'');
         const shape=String(opt(p,x,'shape')??'').toLowerCase().replace(/^shape[._]/,'');
         const character=opt(p,x,'char');
-        const shapeMap={xcross:'xcross',labelup:'labelUp',labeldown:'labelDown'};
+        const shapeMap={xcross:'xcross',labelup:'labelUp',labeldown:'labelDown',label_up:'labelUp',label_down:'labelDown'};
         const mappedShape=style==='char'?'circle':shapeMap[shape];
         if(location!=='absolute'||!mappedShape||(style==='char'&&typeof character!=='string'))
           throw Error('Pilot does not support marker '+id+': '+location+'/'+shape+'/'+style);

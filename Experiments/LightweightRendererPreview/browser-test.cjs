@@ -20,7 +20,10 @@ const source=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf
     const chart=api.createChart(document.getElementById('chart'),{width:430,height:820,
       localization:{locale:'zh-CN'},layout:{background:{color:'#151515'},textColor:'#ddd'},timeScale:{timeVisible:true}});
     const main=chart.addSeries(api.CandlestickSeries,{upColor:'#ef5350',downColor:'#26a69a'});
-    main.setData(rows);chart.timeScale().fitContent();
+    // The library may attach originalTime to objects passed to update().
+    // Keep authoritative rows isolated from all native series input objects.
+    const nativeBar=({time,open,high,low,close})=>({time,open,high,low,close});
+    main.setData(rows.map(nativeBar));chart.timeScale().fitContent();
     const renderer=new api.IndicatorRenderer(chart,{mainSeries:main,onUnorderedData:x=>{throw Error('Unordered output '+JSON.stringify(x));}});
     const renderEvidence={gradients:0,texts:[]};
     // Test-only browser instrumentation, never deployed. Actual pixels are
@@ -104,22 +107,25 @@ const source=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf
         gradients:renderEvidence.gradients,series:renderer.series().length,referencePoints:checked,referenceSeries:names.length,
         pineMs:calculated-a,mapMs:mapped-calculated,renderSubmitMs:rendered-mapped};
     }
-    window.pilot={render,rows,main,history};
+    window.pilot={render,rows,main,history,nativeBar};
    },{source});
    for(const stage of ['initial','forming-1','forming-2','rollover','history-prepend']){
     if(stage!=='initial')await page.evaluate(stage=>{
-      const {rows,main,history}=pilot,prev=rows.at(-1);
+      const {rows,main,history,nativeBar}=pilot,prev=rows.at(-1);
       if(stage==='history-prepend'){
         rows.unshift(...history.slice(0,200));
         // Official Lightweight Charts history replacement API, no custom
         // production paging/merge policy in this isolated test.
-        main.setData(rows);
+        main.setData(rows.map(nativeBar));
         return;
       }
       const close=prev.close+(stage==='forming-2'?-2:1),bar={...prev,close,high:Math.max(prev.high,close),low:Math.min(prev.low,close)};
       if(stage==='rollover'){bar.time+=900;bar.open=prev.close;bar.volume=1;rows.push(bar);}
       else rows[rows.length-1]=bar;
-      main.update(bar);
+      assertNativeInput(bar);
+      main.update(nativeBar(bar));
+      assertNativeInput(bar);
+      function assertNativeInput(row){if(Object.hasOwn(row,'originalTime'))throw Error('Native metadata leaked into authoritative rows');}
     },stage);
     try{
       const result=await page.evaluate(stage=>pilot.render(stage),stage);

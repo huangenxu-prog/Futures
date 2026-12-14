@@ -245,5 +245,20 @@
         "after": "100644 blob 85201be63fd90325e2d11d79ab98baedd8a9e49e"
       }
     }
+  },
+  {
+    "owner_request": "继续",
+    "scope": "Lightweight独立试验修复实际CI暴露的换根测试输入对象污染及Pine原始标签枚举映射；保留原断言，不改上游、生产或公式",
+    "basis": "CI 49338970513：换根前后main.data末根time旧值1700359100而预期1700360000；Lightweight Charts v5.2.1 src/model/data-layer.ts saveOriginalTime仅在originalTime缺失时保存并用其构造plotRow；禁止将引擎输入对象复用为权威数据。另实际PineTS顶背离shape=label_down。采用显式OHLC字段新对象及已观测枚举映射，不修饰时间戳结果。",
+    "changes": {
+      "Experiments/LightweightRendererPreview/browser-test.cjs": {
+        "before": "100644 blob 8d2f1f53267a2a4b19afc9334101cb82746aa566",
+        "after": "100644 blob e9e6c08d2388cc36addff00884f81a4f07c0a028"
+      },
+      "Experiments/LightweightRendererPreview/adapter.js": {
+        "before": "100644 blob 75c87a68ca96717c61c8b50621fe500641c41967",
+        "after": "100644 blob 1d3e6fe947cdf0d5c992ab96246c467ffd32313d"
+      }
+    }
   }
 ]
