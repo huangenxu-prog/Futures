@@ -1,9 +1,17 @@
 import XCTest
 final class LightweightPreviewUITests: XCTestCase {
     func testActualDetailViewportAndPine() {
+        exercise(disablePinchObserver:false)
+    }
+    func testOfficialPinchWithoutAdditionalObserver() {
+        exercise(disablePinchObserver:true)
+    }
+    private func exercise(disablePinchObserver:Bool) {
         let app=XCUIApplication()
         app.launchArguments=["-detail-pager-ui-test","-qihui.chart.engine.v1","lightweight","-lightweight-formula-probe"]
+        if disablePinchObserver {app.launchArguments.append("-lightweight-no-pinch-observer")}
         app.launch()
+        defer {app.terminate()}
         app.buttons["全部品种"].tap()
         let cell=app.cells.element(boundBy:0)
         XCTAssertTrue(cell.waitForExistence(timeout:10))
@@ -46,7 +54,7 @@ final class LightweightPreviewUITests: XCTestCase {
         }
         XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:zoomed,object:nil)],timeout:8),.completed,"Pinch must narrow the real visible time range")
         XCTAssertTrue(pine.evaluate(with:nil),"Pine study must remain available during interaction")
-        print("LW_UI_GESTURE_RESULT initial=\(initial) panned=\(beforeZoom) final=\(String(describing:visibleRange()))")
+        print("LW_UI_GESTURE_RESULT observerDisabled=\(disablePinchObserver) initial=\(initial) panned=\(beforeZoom) final=\(String(describing:visibleRange()))")
         let evidence=XCTAttachment(screenshot:app.screenshot())
         evidence.name="Lightweight actual detail"
         evidence.lifetime = .keepAlways

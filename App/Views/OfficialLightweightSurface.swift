@@ -129,6 +129,12 @@ struct OfficialLightweightSurface: UIViewRepresentable {
             recognizer.delegate=self;view.addGestureRecognizer(recognizer);pan=recognizer
             recognizer.isEnabled=parent.interactive
             // Passive observer only: the official WebView handles the actual zoom.
+            #if DEBUG
+            if parent.payload.viewportProbe,ProcessInfo.processInfo.arguments.contains("-lightweight-no-pinch-observer") {
+                NSLog("LW_ROUTE_PINCH_OBSERVER_DISABLED")
+                return
+            }
+            #endif
             let zoom=UIPinchGestureRecognizer(target:self,action:#selector(pinched(_:)))
             zoom.cancelsTouchesInView=false;zoom.delegate=self;view.addGestureRecognizer(zoom)
             zoom.isEnabled=parent.interactive;pinch=zoom
@@ -583,6 +589,9 @@ struct OfficialLightweightSurface: UIViewRepresentable {
             }
         }
         @objc private func pinched(_ g:UIPinchGestureRecognizer) {
+            #if DEBUG
+            if parent.payload.viewportProbe,g.state != .changed {NSLog("LW_ROUTE_PINCH_OBSERVER state=\(g.state.rawValue) scale=\(g.scale)")}
+            #endif
             switch g.state {
             case .began,.changed:
                 pinching=true;interactionResume?.cancel();interactionResume=nil
