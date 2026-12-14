@@ -1553,3 +1553,8 @@ PineTS Indicator.prepare 复用原缓存，内置及受限标量 plot 用 update
 
 用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
 最终代码 7113073e3e3ed4c1ae6c8d13deed53ef38fa770b（生产逻辑 5ed058d2）。CI 49281195031 Chromium 和 WebKit 均通过，含 LW_DEMAND_BRIDGE_OK、3000 根压力与更新。压力 BRT 冷算 779/1322 ms，投影 23/28 ms。无损线协议本地通过。限制见专项报告 4d32f182。待同版原生、设备 IPA、真机。
+
+## Lightweight 2026-12-14 · Work 接管 · 90218ac5e2239b15ad5f24510114403e79a953e7
+
+用户授权 rebuild/lightweight-preview 增量研发及预览，回滚点 0a561ad92d816804bb0de447e6238cdcccb45db3。无部署。
+本次 200 根设备预览请求 90218ac5e2239b15ad5f24510114403e79a953e7，Actions 49281676160。构建前已 fetch 并核对父提交 7e4c649fa4a30ae2ea747dfea235845a7f650f6a 无本地差异，62 个客户端文件与引擎检查通过。已完成与限制见专项报告。待模拟器、归档、核对版本与 SHA256，真机未验。
