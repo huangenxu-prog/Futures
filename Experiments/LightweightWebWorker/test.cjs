@@ -571,7 +571,14 @@ async function main(){
       const corrected=changed(market,'1',0.5),bar=corrected.bars.at(-1);
       const delta={owner:market.epoch,base:market.revision,next:corrected.revision,bar};
       const before=await native.evaluate(()=>qihuiWebProbe.state());
-      assert.equal(await native.evaluate(d=>qihuiNativeTail(d.owner,d.base,d.next,d.bar),delta),true);
+      const immediate=await native.evaluate(d=>{
+        const ok=qihuiNativeTail(d.owner,d.base,d.next,d.bar);
+        return {ok,prices:qihuiWebProbe.latestPriceState(true),applied:window.__qihuiTestMessages.filter(m=>m.type==='applied').at(-1)};
+      },delta);
+      assert.equal(immediate.ok,true);
+      assert.deepEqual(immediate.prices,{candle:bar.close,line:bar.close,series:bar.close});
+      assert.equal(immediate.applied.revision,delta.next);
+      for(const k of ['sourceClose','candleClose','linePrice'])assert.equal(immediate.applied[k],bar.close);
       await native.waitForFunction(()=>qihuiWebProbe.queueState().completedJobs===2&&qihuiWebProbe.state().models.every(m=>m.revision==='1'));
       const after=await native.evaluate(()=>qihuiWebProbe.state());
       assert.equal(after.candleCount,before.candleCount);
@@ -608,6 +615,32 @@ async function main(){
       assert.equal((await native.evaluate(()=>qihuiWebProbe.state())).candleCount,3000);
       assert.deepEqual(nativeErrors,[]);
       console.log('LW_WORKER_FAULT_RELOAD_OK',JSON.stringify({browser:kind,rows:3000,drawings:4}));
+      // Native bridge burst: check the actual official candle and price line
+      // before yielding to Worker output, and again after the final result.
+      const priceBurst=await native.evaluate(e=>{
+        const api=qihuiWebProbe,market=e.market,original=market.bars.at(-1);
+        const results=[];
+        for(let i=1;i<=20;i++){
+          const bar={...original,close:original.open+i*.025,volume:original.volume+i};
+          const ok=qihuiNativeTail(market.epoch,String(i-1),String(i),bar);
+          const applied=window.__qihuiTestMessages.filter(m=>m.type==='applied').at(-1);
+          results.push({ok,revision:String(i),expected:bar.close,prices:api.latestPriceState(true),applied});
+        }
+        return {results,queue:api.queueState()};
+      },restoredEnvelope);
+      for(const r of priceBurst.results){
+        assert.equal(r.ok,true);
+        assert.deepEqual(r.prices,{candle:r.expected,line:r.expected,series:r.expected});
+        assert.equal(r.applied.revision,r.revision);
+        for(const k of ['sourceClose','candleClose','linePrice'])assert.equal(r.applied[k],r.expected);
+      }
+      assert.ok(priceBurst.queue.active!==null,'Worker must still be active during the burst');
+      assert.equal(priceBurst.queue.current,'20');
+      await native.waitForFunction(()=>{const q=qihuiWebProbe.queueState(),m=qihuiWebProbe.state().models;
+        return q.active===null&&q.queued===null&&m.length===2&&m.every(x=>x.revision==='20'&&!x.error&&!x.lagging);});
+      const finalPrice=priceBurst.results.at(-1).expected;
+      assert.deepEqual(await native.evaluate(()=>qihuiWebProbe.latestPriceState(true)),{candle:finalPrice,line:finalPrice,series:finalPrice});
+      console.log('LW_NATIVE_PRICE_BURST_OK',JSON.stringify({browser:kind,updates:20,finalPrice,workerIndependent:true}));
       // Acquisition gate: the production bridge sees only real viewport changes.
       const demandProbe=await native.evaluate(async({bars,market,theme,source})=>{
         const api=qihuiWebProbe;

@@ -382,7 +382,9 @@
       panes:chart.panes().map(p=>({height:p.getHeight(),weight:p.getStretchFactor()})),
       subpaneVisuals:[...paneVisuals.values()].map(e=>Object.fromEntries(Object.entries(e.visuals).map(([k,v])=>[k,{models:v.models.length,painted:v.painted}])))}),
     // Read-only applied-state evidence; no history scan or indicator work.
-    latestPriceState:()=>({candle:renderedCandles.at(-1)?.close??null,line:latestPriceLine?.options().price??null}),
+    latestPriceState:(verifySeries=false)=>({candle:renderedCandles.at(-1)?.close??null,line:latestPriceLine?.options().price??null,
+      // Test-only explicit readback of official series data; never scan on the native hot path.
+      ...(verifySeries?{series:candles.data().at(-1)?.close??null}:{})}),
     visibleTimeRange:()=>chart.timeScale().getVisibleRange(),
     queueState:()=>({sentJobs,completedJobs,coalescedJobs,peakOutstanding,monotonicAccepted,structure,active:active?.market.revision??null,queued:queued?.market.revision??null,current:current?.market.revision??null,terminalError:terminalError?.message??null}),
     viewport:()=>chart.timeScale().getVisibleLogicalRange(),
