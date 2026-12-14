@@ -43,6 +43,10 @@ struct OfficialLightweightSurface: UIViewRepresentable {
         private var ready=false,closed=false,dragging=false,exhausted=false
         private var range:LogicalRange?
         private var epoch=UUID()
+        private var tailFlushTask:Task<Void,Never>?
+        private var dataVersion:UInt64=0
+        private var structureVersion:UInt64=0
+        private var lastStudyVersion:UInt64?
         private var historyTask:Task<Void,Never>?
         private var historyRun:UUID?
         private var formulaTask:Task<Void,Never>?
@@ -101,7 +105,7 @@ struct OfficialLightweightSurface: UIViewRepresentable {
             recognizer.isEnabled=parent.interactive
         }
         func lightweightChartsDidLoad(_ chart:LightweightCharts) {
-            guard !closed else{return}
+            guard !closed,!ready else{return}
             self.chart=chart
             candles=chart.addCandlestickSeries(options:candleOptions(parent.payload))
             let scale=chart.timeScale();self.scale=scale;scale.delegate=self
@@ -111,7 +115,9 @@ struct OfficialLightweightSurface: UIViewRepresentable {
                 guard let chart else{return}
                 for await event in chart.crosshairMoveEvents {
                     guard let self,!Task.isCancelled,!closed else{return}
-                    if case let .utc(timestamp)?=event.time { parent.onCrosshair(Int64(exactly:timestamp)) }
+                    guard parent.interactive,!rows.isEmpty else{continue}
+                    if case let .utc(timestamp)?=event.time,let t=Int64(exactly:timestamp),
+                       let first=rows.first?.time,let last=rows.last?.time,t>=first,t<=last { parent.onCrosshair(t) }
                     else { parent.onCrosshair(nil) }
                 }
             }
@@ -125,19 +131,44 @@ struct OfficialLightweightSurface: UIViewRepresentable {
         }
         func update(_ next:OfficialLightweightSurface) {
             let old=parent.payload, wasInteractive=parent.interactive
-            parent=next;pan?.isEnabled=next.interactive
+            parent=next
+            if pan?.isEnabled != next.interactive {pan?.isEnabled=next.interactive}
+            if !next.interactive {dragging=false}
             if old.sourceKey != next.payload.sourceKey || old.symbol != next.payload.symbol || old.timeframe != next.payload.timeframe || (!old.bars.isEmpty && next.payload.bars.isEmpty) {
-                epoch=UUID();cancelHistory();formulaTask?.cancel();formulaTask=nil
+                epoch=UUID();cancelTailFlush();cancelHistory();formulaTask?.cancel();formulaTask=nil
+                dataVersion=0;structureVersion=0;lastStudyVersion=nil
                 rows=[];sent=nil;range=nil;paints=[:];exhausted=false;pendingFormula=false;initialStudies=true
                 auditTask?.cancel();auditTask=nil;lastAudit = -Double.infinity
                 clearStudies();candles?.setData(data:[CandlestickData]())
             }
             if !next.interactive || next.payload.historyLimit==0 {cancelHistory()}
-            if old.studies != next.payload.studies {initialStudies=true}
-            flush()
+            if old.studies != next.payload.studies {initialStudies=true;structureVersion &+= 1}
+            requestFlush()
             // A preloaded neighbor may already have submitted identical bars.
             // Activation must resume its pending studies even when flush is a no-op.
             if !wasInteractive && next.interactive && pendingFormula {scheduleStudies()}
+        }
+        private func cancelTailFlush() {
+            tailFlushTask?.cancel();tailFlushTask=nil
+        }
+        private func requestFlush() {
+            guard ready,!closed else{return}
+            let p=parent.payload
+            guard sent?.matches(p) != true else{return}
+            // Only same-candle authoritative deltas may be coalesced. An SDK
+            // full frame (including rollover/correction) is a barrier and
+            // contains the final previous candle; never discard that frame.
+            if let prior=sent,p.tailUpdate(after:prior) != nil {
+                guard tailFlushTask==nil else{return}
+                let token=epoch
+                tailFlushTask=Task { @MainActor [weak self] in
+                    do {try await Task.sleep(for:.milliseconds(50))}catch{return}
+                    guard let self,!Task.isCancelled,!closed,epoch==token else{return}
+                    tailFlushTask=nil;flush()
+                }
+                return
+            }
+            cancelTailFlush();flush()
         }
         private func flush() {
             guard ready,!closed,let candles,let chart else{return}
@@ -145,30 +176,49 @@ struct OfficialLightweightSurface: UIViewRepresentable {
             guard sent?.matches(p) != true else{return}
             let previous=sent
             let first=rows.isEmpty
-            let styleChanged=previous.map{$0.up != p.up || $0.down != p.down || $0.hollow != p.hollow || $0.background != p.background || $0.dark != p.dark || $0.tick != p.tick} ?? true
+            let colorChanged=previous.map{$0.up != p.up || $0.down != p.down || $0.hollow != p.hollow || $0.dark != p.dark} ?? true
+            let layoutChanged=previous.map{$0.background != p.background || $0.dark != p.dark} ?? true
+            let priceFormatChanged=previous.map{$0.tick != p.tick} ?? true
+            let sourceChanged=previous.map { prior in
+                prior.sourceRevision != p.sourceRevision || prior.bars.count != p.bars.count ||
+                prior.bars.last != p.bars.last || (p.sourceRevision == nil && prior.bars != p.bars)
+            } ?? true
             sent=p
-            if styleChanged {chart.applyOptions(options:Self.options(p));candles.applyOptions(options:candleOptions(p))}
-            guard !p.bars.isEmpty else {rows=[];candles.setData(data:[CandlestickData]());return}
+            // Theme changes must not reset zoom, scroll or the time axis.
+            if layoutChanged {chart.applyOptions(options:.init(layout:.init(background:.solid(p.background),textColor:ChartColor(rawValue:p.dark ? "#a8adb8":"#666c78"),fontSize:10,attributionLogo:true)))}
+            if colorChanged || priceFormatChanged {candles.applyOptions(options:candleOptions(p))}
+            guard !p.bars.isEmpty else {if !rows.isEmpty {rows=[];candles.setData(data:[CandlestickData]())};return}
             let started=ProcessInfo.processInfo.systemUptime
-            if !styleChanged,let prior=previous,p.tailUpdate(after:prior) != nil,let b=p.bars.last,rows.last?.time==b.time {
-                rows[rows.count-1]=b;candles.update(bar:data(b))
-            }else {
+            if sourceChanged,!colorChanged,let prior=previous,p.tailUpdate(after:prior) != nil,let b=p.bars.last,rows.last?.time==b.time {
+                dataVersion &+= 1
+                let old=rows[rows.count-1]
+                rows[rows.count-1]=b
+                // Volume-only deltas still feed Pine, but cannot change OHLC.
+                if old.open != b.open || old.high != b.high || old.low != b.low || old.close != b.close {candles.update(bar:data(b))}
+            }else if sourceChanged || colorChanged {
                 let older=rows.prefix{ $0.time < p.bars[0].time }
                 let next=Array((Array(older)+p.bars).suffix(8964))
                 // An append or forming-bar correction does not recreate the
                 // series, its scale, or the chart viewport.
-                if !styleChanged,!rows.isEmpty,next.count>=rows.count,
+                if next != rows {
+                    dataVersion &+= 1
+                    structureVersion &+= 1
+                }
+                if !colorChanged,next != rows,!rows.isEmpty,next.count>=rows.count,
                    next.prefix(rows.count-1).elementsEqual(rows.dropLast()),
                    next[rows.count-1].time==rows.last?.time {
-                    for b in next.dropFirst(rows.count-1){candles.update(bar:data(b))}
-                }else if styleChanged || next != rows {candles.setData(data:next.map(data))}
+                    let oldLast=rows.last!
+                    for b in next.dropFirst(rows.count-1) where b != oldLast {candles.update(bar:data(b))}
+                }else if colorChanged || next != rows {candles.setData(data:next.map(data))}
                 rows=next
             }
             if first {scale?.setVisibleLogicalRange(range:.init(from:Double(max(0,rows.count-52)),to:Double(rows.count+1)))}
-            let latest=rows.last!.time, token=epoch
-            DispatchQueue.main.async { [weak self] in
-                guard let self,!closed,epoch==token,parent.payload.sourceKey==p.sourceKey,!parent.payload.bars.isEmpty else{return}
-                parent.onApplied(latest,(ProcessInfo.processInfo.systemUptime-started)*1000)
+            if sourceChanged {
+                let latest=rows.last!.time, token=epoch,version=dataVersion
+                DispatchQueue.main.async { [weak self] in
+                    guard let self,!closed,epoch==token,version==dataVersion,parent.payload.sourceKey==p.sourceKey,!parent.payload.bars.isEmpty else{return}
+                    parent.onApplied(latest,(ProcessInfo.processInfo.systemUptime-started)*1000)
+                }
             }
             if let cmd=p.drawingCommand,cmd.id != drawingCommand {
                 drawingCommand=cmd.id
@@ -176,9 +226,7 @@ struct OfficialLightweightSurface: UIViewRepresentable {
             }
             // Viewport/drawing-only updates do not require another Pine pass.
             let studiesChanged=previous.map { prior in
-                prior.studies != p.studies || prior.tick != p.tick || prior.multiplier != p.multiplier ||
-                prior.sourceRevision != p.sourceRevision || prior.bars.count != p.bars.count ||
-                prior.bars.last != p.bars.last || (p.sourceRevision == nil && prior.bars != p.bars)
+                prior.studies != p.studies || prior.tick != p.tick || prior.multiplier != p.multiplier || sourceChanged
             } ?? true
             if studiesChanged {scheduleStudies()}
             sampleOfficialTail()
@@ -223,19 +271,25 @@ struct OfficialLightweightSurface: UIViewRepresentable {
                 guard let self else{return}
                 defer {if epoch==token {formulaTask=nil;if pendingFormula && !dragging {scheduleStudies()}}}
                 // Initial load/contract change is not a high-frequency tick.
-                if !initialStudies {do {try await Task.sleep(for:.milliseconds(200))}catch{return}}
+                if !initialStudies {do {try await Task.sleep(for:.milliseconds(50))}catch{return}}
                 while pendingFormula && !Task.isCancelled && epoch==token && !dragging && parent.interactive {
                     pendingFormula=false
-                    let payload=parent.payload,snapshot=rows
+                    let payload=parent.payload,snapshot=rows,version=dataVersion,structure=structureVersion
                     let results=await LightweightPreviewStudies.evaluate(payload,rows:snapshot)
                     guard !Task.isCancelled,epoch==token else{return}
                     if !parent.interactive {pendingFormula=true;return}
-                    if dragging || payload.studies != parent.payload.studies || snapshot.first?.time != rows.first?.time || snapshot.last?.time != rows.last?.time {
+                    // Reject old structural frames, parameter changes and any
+                    // result older than the latest indicator batch. For a
+                    // continuously forming candle allow monotonic results;
+                    // requiring exact equality would starve slow Pine studies.
+                    if dragging || structure != structureVersion || payload.studies != parent.payload.studies || payload.tick != parent.payload.tick || payload.multiplier != parent.payload.multiplier || (lastStudyVersion.map{version<$0} ?? false) {
                         pendingFormula=true;continue
                     }
                     applyStudies(results)
+                    lastStudyVersion=version
                     initialStudies=false
-                    if pendingFormula {do{try await Task.sleep(for:.milliseconds(300))}catch{return}}
+                    if version != dataVersion {pendingFormula=true}
+                    if pendingFormula {do{try await Task.sleep(for:.milliseconds(50))}catch{return}}
                 }
             }
         }
@@ -324,17 +378,29 @@ struct OfficialLightweightSurface: UIViewRepresentable {
                     // logical index shift, not repeated get/set time ranges.
                     while dragging && !Task.isCancelled {try await Task.sleep(for:.milliseconds(60))}
                     guard !Task.isCancelled,epoch==token,historyRun==run,parent.interactive,parent.payload.historyLimit>0,rows.first?.time==first else{return}
+                    // Live rollover can consume capacity while the page is in flight.
+                    let inserted=Array(older.suffix(max(0,8964-rows.count)))
+                    guard !inserted.isEmpty else{return}
                     let view=range
-                    rows=older+rows
+                    rows=inserted+rows
+                    dataVersion &+= 1;structureVersion &+= 1
                     candles?.setData(data:rows.map(data))
-                    if let view {scale?.setVisibleLogicalRange(range:.init(from:view.from+Double(older.count),to:view.to+Double(older.count)))}
+                    if let view {scale?.setVisibleLogicalRange(range:.init(from:view.from+Double(inserted.count),to:view.to+Double(inserted.count)))}
                     scheduleStudies()
                 }catch is CancellationError {} catch {
                     if !Task.isCancelled,epoch==token,historyRun==run {parent.onError(error.localizedDescription)}
                 }
             }
         }
-        func gestureRecognizer(_ gestureRecognizer:UIGestureRecognizer,shouldRecognizeSimultaneouslyWith otherGestureRecognizer:UIGestureRecognizer)->Bool {true}
+        func gestureRecognizerShouldBegin(_ gestureRecognizer:UIGestureRecognizer)->Bool {
+            guard parent.interactive,!closed,let g=gestureRecognizer as? UIPanGestureRecognizer,let view=g.view else{return false}
+            // Leave physical left-edge navigation to the enclosing page.
+            let point=g.location(in:view),delta=g.translation(in:view)
+            return point.x-delta.x>20
+        }
+        func gestureRecognizer(_ gestureRecognizer:UIGestureRecognizer,shouldRecognizeSimultaneouslyWith otherGestureRecognizer:UIGestureRecognizer)->Bool {
+            !(otherGestureRecognizer is UIScreenEdgePanGestureRecognizer)
+        }
         @objc private func panned(_ g:UIPanGestureRecognizer) {
             switch g.state {
             case .began,.changed:dragging=true
@@ -346,7 +412,7 @@ struct OfficialLightweightSurface: UIViewRepresentable {
             }
         }
         func stop() {
-            closed=true;epoch=UUID();cancelHistory();formulaTask?.cancel();crosshairTask?.cancel();auditTask?.cancel()
+            closed=true;epoch=UUID();cancelTailFlush();cancelHistory();formulaTask?.cancel();crosshairTask?.cancel();auditTask?.cancel()
             if let pan {chart?.removeGestureRecognizer(pan)}
             chart?.errorDelegate=nil
             scale?.delegate=nil;scale=nil
