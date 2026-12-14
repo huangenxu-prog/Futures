@@ -1,0 +1,40 @@
+name: Lightweight full BRT browser Worker diagnostic
+on:
+  push:
+    branches: [rebuild/lightweight-preview]
+    paths: ['Experiments/PineTS/brt-browser-diagnostic*','.github/workflows/lightweight-brt-browser-diagnostic.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare pinned runtime and unchanged complete BRT fixture
+        run: |
+          mkdir -p "$RUNNER_TEMP/brt-browser"
+          cp Experiments/PineTS/brt-browser-diagnostic* "$RUNNER_TEMP/brt-browser/"
+          cp Experiments/PineTS/fixtures/uptrick-brt.pine "$RUNNER_TEMP/brt-browser/"
+          cp Experiments/LightweightWebWorker/projection.js "$RUNNER_TEMP/brt-browser/"
+          bash scripts/prepare-pinets.sh "$RUNNER_TEMP/brt-browser/PineRuntime"
+          cd "$RUNNER_TEMP/brt-browser"
+          npm init -y
+          npm install --save-exact playwright@1.56.1
+          npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Diagnose 3000 and 8964 full-history BRT, production budget unchanged
+        run: node "$RUNNER_TEMP/brt-browser/brt-browser-diagnostic.cjs" "$RUNNER_TEMP/brt-browser" ${{ matrix.browser }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: BRT-browser-diagnostic-${{ matrix.browser }}
+          path: ${{ runner.temp }}/brt-browser/${{ matrix.browser }}-*.json
+          if-no-files-found: ignore
