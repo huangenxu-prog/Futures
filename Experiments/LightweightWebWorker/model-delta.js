@@ -17,7 +17,7 @@
     if(!Array.isArray(a)||!Number.isSafeInteger(s.retain)||s.retain<0||s.retain>a.length||!Array.isArray(s.tail))throw Error('Invalid model splice');
     return a.slice(0,s.retain).concat(s.tail);
   }
-  const scalar=['paints','markers','labels','tables','unsupported'];
+  const scalar=['drawings','paints','markers','labels','tables','unsupported'];
   const groups=[['series','data'],['fills','samples']];
   function pack(previous,model,token){
     if(!previous)return {base:null,token,model};

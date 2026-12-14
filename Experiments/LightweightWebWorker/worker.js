@@ -1,5 +1,5 @@
 // Experimental browser-only adapter. Official PineTS and formula source are unchanged.
-importScripts('./PineRuntime/offline-runtime.js','./PineRuntime/pinets.js','./PineRuntime/lightweight-session-runtime.js','./projection.js','./model-delta.js');
+importScripts('./PineRuntime/offline-runtime.js','./PineRuntime/pinets.js','./PineRuntime/lightweight-session-runtime.js','./vela-objects.js','./projection.js','./model-delta.js');
 let snapshot=null,chain=Promise.resolve(),sequence=0;
 const baselines=new Map();
 const keys=['openTime','closeTime','open','high','low','close','volume'];

@@ -20,7 +20,7 @@ for filename in ["LightweightCharts-LICENSE.txt", "LightweightCharts-NOTICE.txt"
     if (root / filename).is_file():
         shutil.copyfile(root / filename, dest / filename)
 parts = ["PineRuntime/offline-runtime.js", "PineRuntime/pinets.js",
-         "PineRuntime/lightweight-session-runtime.js", "projection.js", "model-delta.js"]
+         "PineRuntime/lightweight-session-runtime.js", "vela-objects.js", "projection.js", "model-delta.js"]
 source = (root / "worker.js").read_text()
 source, count = re.subn(r"^importScripts\([^\n]*\);\s*$", "", source, count=1, flags=re.M)
 assert count == 1, "Unexpected worker import list"

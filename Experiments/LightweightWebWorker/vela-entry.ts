@@ -10,3 +10,4 @@ export {deserializeDrawing} from "./src/core/drawings/registry";
 // Pinned Vela indicator presentation modules; no second chart or coordinate system.
 export {paintTable} from "./src/renderers/shared/TableCanvasRenderer";
 export {closeRuns} from "./src/renderers/native/backend/close-styles";
+export {DrawingSceneRenderer} from "./src/renderers/shared/DrawingSceneRenderer";

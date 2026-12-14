@@ -15,8 +15,9 @@
   });
   const candles=chart.addSeries(lw.CandlestickSeries,{upColor:'#e53935',downColor:'#00a86b',wickUpColor:'#e53935',wickDownColor:'#00a86b'});
   const fills=new QihuiVisualPrimitive('fills'),markers=new QihuiVisualPrimitive('markers');
+  const objects=new QihuiVisualPrimitive('drawings');
   const labels=new QihuiVisualPrimitive('labels'),tables=new QihuiVisualPrimitive('tables');
-  for(const visual of [fills,markers,labels,tables])candles.attachPrimitive(visual);
+  for(const visual of [fills,objects,markers,labels,tables])candles.attachPrimitive(visual);
   let candleCount=0;
   const drawings=QihuiVelaDrawings(chart,candles,()=>current?.market.bars||[],()=>theme);
   const interaction=new URLSearchParams(location.search).get('interaction')==='vela'?QihuiVelaInput(chart,candles,document.getElementById('chart'),()=>candleCount,drawings):null;
@@ -48,7 +49,7 @@
   function orderStudyPanes(){
     let index=1;
     for(const job of current.studies.filter(s=>s.placement==='pane')){
-      const anchor=[...handles.values()].find(s=>s.id===job.id);
+      const anchor=[...handles.values()].find(s=>s.id===job.id&&s.placement==='pane');
       if(anchor&&paneOf(anchor.api)!==index){interaction?.restorePaneFocus();anchor.api.getPane().moveTo(index);}
       if(anchor)index++;
     }
@@ -85,11 +86,11 @@
     for(const [id,{anchor,model}] of wanted){
       let entry=paneVisuals.get(id);
       if(!entry){
-        const visuals=Object.fromEntries(['fills','markers','labels','tables'].map(k=>[k,new QihuiVisualPrimitive(k)]));
+        const visuals=Object.fromEntries(['fills','drawings','markers','labels','tables'].map(k=>[k,new QihuiVisualPrimitive(k)]));
         for(const v of Object.values(visuals))anchor.attachPrimitive(v);
         entry={anchor,visuals};paneVisuals.set(id,entry);
       }
-      for(const [k,v] of Object.entries(entry.visuals))v.setModels(k==='markers'?[...(model[k]||[])].sort((a,b)=>a.time-b.time):model[k]||[]);
+      for(const [k,v] of Object.entries(entry.visuals))v.setModels((model[k]||[]).filter(x=>!x.overlay),current.market.bars);
     }
   }
   function syncPaneLayout(){
@@ -123,7 +124,7 @@
     interaction?.restorePaneFocus();
     for(const s of handles.values())chart.removeSeries(s.api);
     handles.clear();models.clear();paneVisuals.clear();paneLayoutCount=0;
-    for(const visual of [fills,markers,labels,tables])visual.setModels([]);
+    for(const visual of [fills,objects,markers,labels,tables])visual.setModels([]);
   }
   function commit(){
     frameRequest=0;
@@ -134,8 +135,8 @@
       if(!item.dirty)continue;
       item.dirty=false;dirty.push(id);
       const alive=new Set();
-      const placement=placementOf(id)||'overlay';
       for(const line of item.model?.series||[]){
+        const placement=line.overlay?'overlay':placementOf(id)||'overlay';
         const key=JSON.stringify([id,line.id]);alive.add(key);
         const hist=line.style==='style_histogram'||line.style==='style_columns';
         const broken=line.style==='style_linebr'||line.style==='style_steplinebr';
@@ -152,7 +153,7 @@
           if(placement==='attached'){options.priceScaleId='attached:'+id;options.priceFormat={type:'volume'};}
           if(line.style==='style_circles'){options.lineVisible=false;options.pointMarkersVisible=true;options.pointMarkersRadius=Math.max(1,Math.min(4,line.width));}
           if(broken)options.lineVisible=false;
-          const api=chart.addSeries(hist?lw.HistogramSeries:lw.LineSeries,options,studyPane(id));
+          const api=chart.addSeries(hist?lw.HistogramSeries:lw.LineSeries,options,line.overlay?0:studyPane(id));
           if(placement==='attached')api.priceScale().applyOptions({scaleMargins:{top:0.8,bottom:0},visible:false});
           const gapPainter=broken?new QihuiVisualPrimitive('brokenLine'):null;
           if(gapPainter)api.attachPrimitive(gapPainter);
@@ -172,15 +173,13 @@
     }
     // Exact formula-candle match before applying its visual colors.
     if(dirty.length||visualsDirty){
-    const colors=new Map(),visibleFills=[],visibleMarkers=[],visibleLabels=[],visibleTables=[];
+    const colors=new Map(),visibleObjects=[],visibleFills=[],visibleMarkers=[],visibleLabels=[],visibleTables=[];
     for(const job of current.studies){
       const item=models.get(job.id);
       if(!compatible(item,current))continue;
       for(const p of item.model?.paints||[])colors.set(p.time,p);
-      if(job.placement!=='pane'){
-        visibleFills.push(...(item.model?.fills||[]));
-        visibleMarkers.push(...(item.model?.markers||[]));
-        visibleLabels.push(...(item.model?.labels||[]));visibleTables.push(...(item.model?.tables||[]));
+      for(const [key,out] of Object.entries({drawings:visibleObjects,fills:visibleFills,markers:visibleMarkers,labels:visibleLabels,tables:visibleTables})){
+        for(const obj of item.model?.[key]||[])if(job.placement!=='pane'||obj.overlay)out.push(obj);
       }
     }
     // Only repaint candles when the accepted formula output actually changed.
@@ -192,9 +191,9 @@
     });
     applyCandles(nextPaints);
     {
-      fills.setModels(visibleFills);
-      markers.setModels(visibleMarkers.sort((a,b)=>a.time-b.time));
-      labels.setModels(visibleLabels.sort((a,b)=>a.time-b.time));tables.setModels(visibleTables);
+      fills.setModels(visibleFills);objects.setModels(visibleObjects,current.market.bars);
+      markers.setModels(visibleMarkers.sort((a,b)=>a.time-b.time),current.market.bars);
+      labels.setModels(visibleLabels.sort((a,b)=>a.time-b.time),current.market.bars);tables.setModels(visibleTables);
       rendered++;
     }
     orderStudyPanes();syncPaneVisuals();syncPaneLayout();
@@ -388,8 +387,8 @@
     interaction:()=>interaction?.state(),
     interactionCoordinate:i=>interaction?.coordinate(i),
     summary:()=>({candleCount,studyCount:new Set([...handles.values()].map(s=>s.id)).size,
-      visuals:{fills:fills.models.length,labels:labels.models.length,tables:tables.models.length,paintedFills:fills.painted,paintedLabels:labels.painted,paintedCells:tables.painted},errors:[...models.values()].filter(x=>x.error).map(x=>x.error)}),
-    state:()=>({visuals:{fills:fills.models.length,markers:markers.models.length,paintedFills:fills.painted,paintedMarkers:markers.painted,labels:labels.models.length,tables:tables.models.length,paintedLabels:labels.painted,paintedCells:tables.painted},candleCount:candleCount,candleSets,candleUpdates,series:[...handles.values()].map(s=>({id:s.id,points:s.api.data()})),
+      visuals:{objects:objects.models.length,fills:fills.models.length,labels:labels.models.length,tables:tables.models.length,paintedFills:fills.painted,paintedLabels:labels.painted,paintedCells:tables.painted},errors:[...models.values()].filter(x=>x.error).map(x=>x.error)}),
+    state:()=>({visuals:{objects:objects.models.length,fills:fills.models.length,markers:markers.models.length,paintedFills:fills.painted,paintedMarkers:markers.painted,labels:labels.models.length,tables:tables.models.length,paintedLabels:labels.painted,paintedCells:tables.painted},candleCount:candleCount,candleSets,candleUpdates,series:[...handles.values()].map(s=>({id:s.id,points:s.api.data()})),
       models:[...models.values()].map(x=>({id:x.studyId,revision:x.revision,jobId:x.jobId,structure:x.structure,lagging:x.jobId!==current?.id,unsupported:x.model?.unsupported,error:x.error})),rendered,stale}),
     destroy:()=>{failAll(Error('Chart disposed'));interaction?.destroy();drawings.destroy();worker.terminate();chart.remove();}
   };

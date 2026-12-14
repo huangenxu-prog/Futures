@@ -5,7 +5,7 @@
   const color=v=>typeof v==='string'?v:undefined;
   function project(frame,bars){
     const times=new Map(bars.map(b=>[b.openTime,b.openTime/1000]));
-    const series=[],paints=[],fills=[],markers=[],labels=[],tables=[],unsupported=new Set();
+    const drawings=[],series=[],paints=[],fills=[],markers=[],labels=[],tables=[],unsupported=new Set();
     const index=new Map(bars.map((b,i)=>[b.openTime,i]));
     const entries=new Map(frame.entries.map(e=>[e.id,e.payload]));
     const anchors=new Map();
@@ -23,17 +23,35 @@
       if(e.id.startsWith('__')&&e.id.endsWith('__')){
         const objects=p.data?.at(-1)?.value;
         const live=Array.isArray(objects)?objects.filter(o=>o&&o._deleted!==true):[];
-        if(e.id==='__labels__'){
-          for(const o of live){
-            const xloc=String(o.xloc??'bi').toLowerCase(),yloc=String(o.yloc??'pr').toLowerCase();
-            const style=String(o.style??'').replace(/^style_/,'');
-            const time=xloc==='bt'||xloc.includes('time')?times.get(o.x):
-              xloc==='bi'||xloc.includes('index')?(Number.isInteger(o.x)?bars[o.x]?.openTime/1000:undefined):undefined;
-            if(!finite(time)||!finite(o.y)||!['pr','price'].includes(yloc)){unsupported.add('label coordinates');continue;}
-            if(!['label_up','label_down'].includes(style)){unsupported.add('label style:'+style);continue;}
-            labels.push({time,value:o.y,text:String(o.text??''),style,color:color(o.color)||'transparent',textColor:color(o.textcolor)||'#ffffff',size:o.size??'normal'});
+        const kind=e.id.replace(/_overlay__$/,'__').slice(2,-2);
+        const convert=({lines:VelaObjects.toLines,boxes:VelaObjects.toBoxes,polylines:VelaObjects.toPolylines,
+          linefills:VelaObjects.toLinefills,labels:VelaObjects.toLabels})[kind];
+        if(typeof convert==='function'&&live.length){
+          // PineTS allocates process-global IDs. A snapshot is replaced as a whole,
+          // so name its live objects by container and draw order across cold replays.
+          const snapshot={data:[{value:live.map((o,id)=>({...o,id}))}]};
+          const objects=convert(snapshot,e.id,new VelaObjects.IdentityMap());
+          if(objects.length!==live.length)unsupported.add('invalid coordinates:'+e.id);
+          for(const item of objects){
+            // Convert only exact market timestamps. Never snap a missing bar
+            // to its neighbour. Pine bar_index remains a logical coordinate.
+            function resolve(o){
+              if(o.xloc!=='bar_time')return true;
+              for(const k of ['x','x1','x2','left','right'])if(k in o){
+                if(!index.has(o[k]))return false;
+                o[k]=index.get(o[k]);
+              }
+              o.xloc='bar_index';return true;
+            }
+            const nodes=item.points??(item.line1?[item.line1,item.line2]:[item]);
+            if(!nodes.every(resolve)){unsupported.add('unmapped time:'+e.id);continue;}
+            const object=JSON.parse(JSON.stringify(item));
+            const overlay=item.overlay||e.id.endsWith('_overlay__');
+            if(kind==='labels')labels.push({...object,overlay,value:item.y,time:bars[item.x]?.openTime/1000});
+            else drawings.push({kind,object,overlay});
           }
-        }else if(e.id==='__tables__'){
+
+        }else if(kind==='tables'){
           for(const o of live){
             if(!Array.isArray(o.cells)||!o.cells.some(row=>row?.some(c=>c!=null)))continue;
             const position=String(o.position??'top_right');
@@ -48,7 +66,7 @@
             }
             // Preserve Pine's own final cell text/color/alignment, never derive
             // the displayed trade state from candle prices in the UI.
-            tables.push({position,background:color(o.bgcolor)||'transparent',frameColor:color(o.frame_color)||'transparent',
+            tables.push({overlay:o.force_overlay===true,position,background:color(o.bgcolor)||'transparent',frameColor:color(o.frame_color)||'transparent',
               frameWidth:finite(o.frame_width)?o.frame_width:0,borderColor:color(o.border_color)||'transparent',
               borderWidth:finite(o.border_width)?o.border_width:0,
               rows,columns,merges,
@@ -70,7 +88,7 @@
         if(!finite(value)){unsupported.add('hline value:'+e.id);continue;}
         const data=bars.map(b=>({time:b.openTime/1000,value}));
         anchors.set(e.id,new Map(bars.map(b=>[b.openTime,value])));
-        series.push({id:e.id,style:'style_line',title:p.title||e.id,color:color(options.color),width:finite(options.linewidth)?options.linewidth:1,base:0,lineStyle:options.linestyle,data});
+        series.push({overlay:options.force_overlay===true,id:e.id,style:'style_line',title:p.title||e.id,color:color(options.color),width:finite(options.linewidth)?options.linewidth:1,base:0,lineStyle:options.linestyle,data});
       }else if(styles.has(style)){
         const byTime=new Map();
         for(const x of points){
@@ -86,7 +104,7 @@
         // linebr must also break when the runtime omits the na row entirely.
         const broken=style==='style_linebr'||style==='style_steplinebr';
         const data=broken?bars.map(b=>byTime.get(b.openTime/1000)||{time:b.openTime/1000}):[...byTime.values()].sort((a,b)=>a.time-b.time);
-        series.push({id:e.id,style,title:p.title||e.id,color:color(options.color),width:finite(options.linewidth)?options.linewidth:1,
+        series.push({overlay:options.force_overlay===true,id:e.id,style,title:p.title||e.id,color:color(options.color),width:finite(options.linewidth)?options.linewidth:1,
           base:finite(options.histbase)?options.histbase:0,lineStyle:options.linestyle,data});
       }else if(style==='fill'){
         const a=p.plot1??options.plot1,b=p.plot2??options.plot2;
@@ -103,7 +121,7 @@
           samples.push({time,index:i,y1,y2,top,bottom,topColor,bottomColor});
         }
         // Gaps remain gaps. Never invent a price or interpolate across missing bars.
-        fills.push({id:e.id,samples:samples.sort((a,b)=>a.index-b.index)});
+        fills.push({overlay:options.force_overlay===true,id:e.id,samples:samples.sort((a,b)=>a.index-b.index)});
       }else if(style==='char'){
         // Match the existing native projection: only Pine's own true/nonzero
         // signals produce glyphs. Top/bottom are pane positions, not prices.
@@ -113,26 +131,26 @@
           if(time===undefined||typeof text!=='string'||!text)continue;
           const location=String(opt(x,'location')??options.location??'').toLowerCase();
           if(!['top','bottom'].includes(location)){unsupported.add('char location:'+e.id);continue;}
-          markers.push({id:e.id,time,shape:'glyph',text,location,
+          markers.push({overlay:options.force_overlay===true,id:e.id,time,shape:'glyph',text,location,
             color:color(opt(x,'color')??options.color)||'#ffffff',size:opt(x,'size')??options.size??'normal'});
         }
       }else if(style==='shape'){
         for(const x of points){
-          if(!finite(x.value))continue;
-          const location=String(opt(x,'location')??options.location??'').toLowerCase();
-          const shape=String(opt(x,'shape')??options.shape??'').toLowerCase();
+          const loc=String(opt(x,'location')??options.location??'abovebar').toLowerCase().replace(/^location[._]/,'');
+          const absolute=loc==='absolute';
+          if(absolute?!finite(x.value):!(x.value===true||finite(x.value)&&x.value!==0))continue;
+          const shape=String(opt(x,'shape')??options.shape??'').toLowerCase().replace(/^shape_/,'').replaceAll('_','');
           const time=times.get(x.time);
-          if(!['absolute','location_absolute','location.absolute'].includes(location)){unsupported.add('shape location:'+e.id);continue;}
-          if(time===undefined)continue;
-          const c=color(opt(x,'color')??options.color);
-          if(!c){unsupported.add('shape color:'+e.id);continue;}
-          if(['shape_xcross','xcross','shape_cross','cross'].includes(shape)){
-            markers.push({id:e.id,time,value:x.value,shape,color:c});
-          }else if(['shape_label_up','shape_label_down','shape_labelup','labelup','shape_labeldown','labeldown'].includes(shape)){
-            labels.push({time,value:x.value,text:String(opt(x,'text')??options.text??''),
-              style:shape.endsWith('up')?'label_up':'label_down',color:c,
-              textColor:color(opt(x,'textcolor')??options.textcolor)||'#ffffff',size:opt(x,'size')??options.size??'normal'});
-          }else unsupported.add('shape:'+e.id);
+          if(time===undefined||!['absolute','abovebar','belowbar','top','bottom'].includes(loc)){unsupported.add('shape location:'+e.id);continue;}
+          if(!['xcross','cross','circle','diamond','square','flag','arrowup','arrowdown','triangleup','triangledown','labelup','labeldown'].includes(shape)){
+            unsupported.add('shape:'+e.id);continue;
+          }
+          const bubble=shape.startsWith('label');
+          (bubble?labels:markers).push({time,x:index.get(x.time),xloc:'bar_index',yloc:absolute?'price':loc,
+            value:x.value,y:absolute?x.value:0,shape,style:bubble?shape.replace('label','label_'):shape,
+            overlay:options.force_overlay===true,text:String(opt(x,'text')??options.text??''),
+            color:color(opt(x,'color')??options.color)||'#2962ff',
+            textColor:color(opt(x,'textcolor')??options.textcolor)||'#ffffff',size:opt(x,'size')??options.size??'normal'});
         }
       }else if(style==='barcolor'||style==='candle'){
         for(const x of points){
@@ -159,7 +177,7 @@
     // JSON boundary. Canonicalize only absent optional presentation keys.
     // No numeric normalization, tolerance, rounding or data-point omission.
     const present=o=>Object.fromEntries(Object.entries(o).filter(([,v])=>v!==undefined));
-    return present({series:series.map(present),paints:paints.map(present),fills,markers:markers.sort((a,b)=>a.time-b.time),labels:labels.sort((a,b)=>a.time-b.time),tables,unsupported:[...unsupported].sort(),title:frame.metadata?.title,overlay:frame.metadata?.overlay===true});
+    return present({drawings,series:series.map(present),paints:paints.map(present),fills,markers:markers.sort((a,b)=>a.time-b.time),labels:labels.sort((a,b)=>a.time-b.time),tables,unsupported:[...unsupported].sort(),title:frame.metadata?.title,overlay:frame.metadata?.overlay===true});
   }
   root.QihuiProject=project;
 })(globalThis);

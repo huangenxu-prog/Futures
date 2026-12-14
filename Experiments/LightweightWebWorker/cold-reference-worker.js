@@ -1,6 +1,6 @@
 // Test-only independent cold replay. Same JS engine, no session, caching,
 // market adapter or renderer. Identical numerical precision is required.
-importScripts('./PineRuntime/offline-runtime.js','./PineRuntime/pinets.js','./projection.js');
+importScripts('./PineRuntime/offline-runtime.js','./PineRuntime/pinets.js','./vela-objects.js','./projection.js');
 self.onmessage=async({data:{market:m,study}})=>{
   try{
     const ind=new PineTSLib.Indicator(study.source);

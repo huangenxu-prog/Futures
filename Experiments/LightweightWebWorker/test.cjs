@@ -23,7 +23,7 @@ function nodeColdReplay(){
   // Prevent its UMD loader selecting CommonJS instead of the browser global.
   globalThis.module=globalThis.exports=globalThis.define=globalThis.require=undefined;
   (async()=>{
-    for(const file of ['PineRuntime/offline-runtime.js','PineRuntime/pinets.js','projection.js'])
+    for(const file of ['PineRuntime/offline-runtime.js','PineRuntime/pinets.js','vela-objects.js','projection.js'])
       vm.runInThisContext(fs.readFileSync(path.join(root,file),'utf8'),{filename:file});
     const ind=new globalThis.PineTSLib.Indicator(study.source);
     if(study.inputJSON)for(const [k,v] of Object.entries(JSON.parse(study.inputJSON)))ind.input[k]=v;
@@ -181,6 +181,31 @@ async function main(){
     await page.waitForFunction(()=>{const v=qihuiWebProbe.state().visuals;return v.paintedFills>0&&v.paintedMarkers>0&&v.paintedLabels>0&&v.paintedCells===2;});
     console.log('LW_WEB_ADVANCED_VISUAL_OK',JSON.stringify(await page.evaluate(()=>qihuiWebProbe.state().visuals)));
     await page.screenshot({path:path.join(root,kind+'-advanced-visual.png')});
+    const sceneStudy={id:'scene',placement:'pane',cacheable:false,source:src([
+      'plot(close,title="Pane")','plot(close,title="Forced",force_overlay=true)',
+      'plotshape(bar_index == 117,style=shape.triangleup,location=location.abovebar)',
+      'if barstate.islast',
+      '    a=line.new(100,99,115,101,style=line.style_dashed,extend=extend.right,force_overlay=true)',
+      '    b=line.new(100,100,115,102,force_overlay=true)',
+      '    linefill.new(a,b,color.new(color.red,75))',
+      '    box.new(103,101,109,close)',
+      '    polyline.new(array.from(chart.point.from_index(105,99),chart.point.from_index(116,101)))',
+      '    gone=line.new(110,90,119,100)',
+      '    line.delete(gone)'
+    ].join('\n'))};
+    const sceneMarket={...visualMarket,epoch:'scene'};
+    for(const m of [sceneMarket,changed(sceneMarket,'1',0.25)]){
+      const r=await submit(m,[sceneStudy]);await compare(m,[sceneStudy],r);
+      const projected=r.results[0].model;
+      assert.deepEqual(projected.unsupported,[]);
+      assert.deepEqual(projected.drawings.map(d=>d.kind).sort(),['boxes','linefills','lines','lines','polylines']);
+      assert.equal(projected.drawings.find(d=>d.kind==='boxes').object.bottom,m.bars.at(-1).close);
+      assert.equal(projected.markers[0].style,'triangleup');
+      assert.equal(projected.series.filter(v=>v.overlay).length,1);
+      await page.waitForFunction(()=>qihuiWebProbe.state().visuals.objects===3&&
+        qihuiWebProbe.appearanceProbe().subpaneVisuals.some(v=>v.drawings.models===2));
+    }
+    console.log('LW_PINE_OBJECTS_UPDATE_DELETE_OVERLAY_OK',kind);
     // Theme/axis/pane presentation regression, without changing Pine outputs.
     const darkTheme={dark:true,hollow:true,downHollow:false,up:'#ff0000',down:'#00ffff',background:'#161616',tick:1,appearanceMode:'dark'};
     await page.evaluate(t=>qihuiWebProbe.applyAppearance(t),darkTheme);
@@ -188,6 +213,7 @@ async function main(){
     const subVisual={...visual,id:'subvisual',placement:'pane'};
     const subResult=await submit(styled,[subVisual]);await compare(styled,[subVisual],subResult);
     await page.waitForFunction(()=>qihuiWebProbe.appearanceProbe().subpaneVisuals.some(v=>v.fills.painted>0));
+    assert.equal(await page.evaluate(()=>qihuiWebProbe.state().visuals.objects),0);
     const appearance=await page.evaluate(()=>qihuiWebProbe.appearanceProbe());
     assert.equal(appearance.layout.attributionLogo,false);
     assert.equal(appearance.grid.vertLines.visible,false);
