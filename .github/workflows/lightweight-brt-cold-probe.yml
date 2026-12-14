@@ -23,5 +23,5 @@ jobs:
         run: bash scripts/prepare-pinets.sh "$RUNNER_TEMP/PineRuntime"
       - name: Run isolated cold-budget diagnostic (not production configuration)
         run: |
-          swiftc -swift-version 5 -O Experiments/PineTS/brt-cold-budget-probe.swift -framework JavaScriptCore -o "$RUNNER_TEMP/probe"
+          swiftc -parse-as-library -swift-version 5 -O Experiments/PineTS/brt-cold-budget-probe.swift -framework JavaScriptCore -o "$RUNNER_TEMP/probe"
           /usr/bin/time -l "$RUNNER_TEMP/probe" "$RUNNER_TEMP/PineRuntime" Experiments/PineTS/fixtures/uptrick-brt.pine ${{ matrix.bars }}
