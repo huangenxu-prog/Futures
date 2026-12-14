@@ -193,5 +193,16 @@
         "after": "100644 blob d2b784ec5b66d9b1ef14476c51c002b1105be19e"
       }
     }
+  },
+  {
+    "owner_request": "哈哈哈，那你赶紧",
+    "scope": "Vela Quote 首轮BRT对照未通过，修正测试基准为相同官方Provider、同symbol、相同live模式的独立冷启动，并输出逐项首差及长度；严格保留全部数值对照，不改运行适配器。",
+    "basis": "CI 49329261660：官方bar与Pine close五阶段通过，最终BRT对照超时；原参考使用live:false和不同symbol/provider，可能导致执行语义不一致，尚不能认定实际根因。新回归保留不一致失败。",
+    "changes": {
+      "Experiments/VelaQuotePreview/browser-test.cjs": {
+        "before": "100644 blob d2b784ec5b66d9b1ef14476c51c002b1105be19e",
+        "after": "100644 blob 35d1f5f9badfe6398a171c692004134168c5739b"
+      }
+    }
   }
 ]

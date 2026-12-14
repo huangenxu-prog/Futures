@@ -1461,3 +1461,5 @@ App 版本号 / 内部构建号：
 ## 2026-12-14 Vela 实时 Quote 形成根专项实验
 
 用户明确批准（“那就调整一下，准了！”）。独立分支 rebuild/vela-quote-preview，回滚/生产基准 799468623a0273d578abf47d117ddedfc2b61bba（591.1）。锁定 Vela v0.11.2 CoinbaseProvider.streamTicker 已有形成根价格/高低点和权威K线校准实现；通用Provider只接收完整OHLCV，无公开Quote聚合器。仅新增独立实验文件，最小映射借鉴官方同根merge；不改App/ChartAssets/server/Vendor、交易逻辑、SDK、生产门禁及其他分支。不猜新K线、不覆盖已确认数据；仅已知真实15分钟根的时间范围内更新，跨边界先保留Quote，等待SDK真实新根。无缓存/定时器/补偿队列。独立测试包括用户实测90350/90340价差、迟到Kline、同根高低点、成交量/持仓量不变、旧报价及合约身份、跨夜盘休市、重建会话、原生onBar和Pine plot(close)、BRT最终完整参考对照。合成样本不等于实盘；其他周期/实际夜盘特殊边界、迟到已闭合修正的指标语义仍待验证。新独立CI沿用未变的架构门禁，尚未确认运行结果；不构建IPA、不部署，KLineChart分支不变。
+
+- Vela Quote 首轮BRT对照未通过，修正测试基准为相同官方Provider、同symbol、相同live模式的独立冷启动，并输出逐项首差及长度；严格保留全部数值对照，不改运行适配器。 CI 49329261660：官方bar与Pine close五阶段通过，最终BRT对照超时；原参考使用live:false和不同symbol/provider，可能导致执行语义不一致，尚不能认定实际根因。新回归保留不一致失败。 待新一轮CI，未合并生产。

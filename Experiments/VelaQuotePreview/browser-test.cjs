@@ -75,9 +75,13 @@ const source=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf
       const final=events.at(-1),prev={...probe.initial,close:90330,volume:444};
       const rows=[...expected.slice(0,-1),prev,final];
       const other=document.createElement('div');other.style.cssText='position:absolute;left:0;top:0;width:430px;height:820px';document.body.append(other);
-      const reference=new Vela.Vela(other,{data:rows,symbol:'REF:'+probe.symbol,timeframe:'15',bars:rows.length,live:false,volume:false,
-        animations:{intro:false,liveBar:false}});
-      reference.data.registerProvider('REF',{async getBars(){return rows;},async getSymbolInfo(){return {ticker:probe.symbol,mintick:10,timezone:'Asia/Shanghai',type:'futures',currency:'CNY'};}});
+      const reference=new Vela.Vela(other,{symbol:'TQ:'+probe.symbol,timeframe:'15',bars:rows.length,live:true,volume:false,
+        animations:{intro:false,liveBar:false}}, {dataFeed:new Vela.MultiProviderFeed(new Vela.BarStore())});
+      reference.data.registerProvider('TQ',{
+        async getBars(_s,_p,range){return rows.filter(b=>(range.from==null||b.time>=range.from)&&(range.to==null||b.time<=range.to)).slice(-(range.limit??rows.length));},
+        async getSymbolInfo(){return {ticker:probe.symbol,mintick:10,timezone:'Asia/Shanghai',type:'futures',currency:'CNY'};},
+        subscribe(){return ()=>{};}
+      });
       reference.registerEngine('pine',new VelaPinets.PineWorkerEngine());
       await reference.ready();await reference.historyComplete();
       const h=reference.addIndicator(source,{id:'reference',language:'pine'});
@@ -87,9 +91,11 @@ const source=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf
         return names.map(n=>(c?.plots?.[n]??[]).map(p=>[p.time,p.value]));
       };
       const end=Date.now()+45000;
+      let diagnostic;
       try{
         while(Date.now()<end){
           const a=await select(brtHandle),b=await select(h);
+          diagnostic=names.map((name,i)=>({name,actualLength:a[i].length,referenceLength:b[i].length,actualLast:a[i].at(-1),referenceLast:b[i].at(-1),firstDifference:a[i].findIndex((p,j)=>JSON.stringify(p)!==JSON.stringify(b[i][j]))}));
           if(a.every((r,i)=>r.length===rows.length&&b[i].length===rows.length&&r.at(-1)?.[0]===final.time&&b[i].at(-1)?.[0]===final.time)){
             const equal=a.every((r,i)=>r.every((p,j)=>p[0]===b[i][j][0]&&
               (p[1]===b[i][j][1]||(p[1]==null&&b[i][j][1]==null)||(Number.isFinite(p[1])&&Number.isFinite(b[i][j][1])&&Math.abs(p[1]-b[i][j][1])<1e-8))));
@@ -97,7 +103,7 @@ const source=fs.readFileSync('Experiments/PineTS/fixtures/uptrick-brt.pine','utf
           }
           await new Promise(r=>setTimeout(r,100));
         }
-        throw Error('BRT final full-reference comparison did not converge');
+        throw Error('BRT final full-reference comparison did not converge: '+JSON.stringify(diagnostic));
       }finally{reference.destroy();other.remove();}
    },{source});
    assert.equal(result.equal,true);console.log('BRT_FINAL_REFERENCE_PARITY_OK',name,result.rows);
