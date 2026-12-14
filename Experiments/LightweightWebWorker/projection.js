@@ -54,7 +54,11 @@
         unsupported.add(style+':'+e.id);
       }
     }
-    return {series,paints,unsupported:[...unsupported].sort(),title:frame.metadata?.title,overlay:frame.metadata?.overlay===true};
+    // Structured clone preserves own undefined fields, unlike the previous
+    // JSON boundary. Canonicalize only absent optional presentation keys.
+    // No numeric normalization, tolerance, rounding or data-point omission.
+    const present=o=>Object.fromEntries(Object.entries(o).filter(([,v])=>v!==undefined));
+    return present({series:series.map(present),paints:paints.map(present),unsupported:[...unsupported].sort(),title:frame.metadata?.title,overlay:frame.metadata?.overlay===true});
   }
   root.QihuiProject=project;
 })(globalThis);
