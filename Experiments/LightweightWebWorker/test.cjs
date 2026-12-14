@@ -314,6 +314,34 @@ async function main(){
     await page.waitForFunction(h=>Math.abs(qihuiWebProbe.interaction().panes[0]-h)<5,paneAfter[0]);
     const restored=await page.evaluate(()=>qihuiWebProbe.interaction().panes);
     console.log('LW_VELA_PANE_SCALE_OK',JSON.stringify({browser:kind,priceSpan,priceAfter,paneBefore,paneAfter,restored,subpaneCrosshair:true}));
+    // Real pointer placement, selection, drag, delete and undo using the
+    // pinned Vela drawing state machine + painter on an official primitive.
+    await page.evaluate(()=>qihuiWebProbe.drawingCommand('hline'));
+    await page.mouse.click(120,100);
+    await page.waitForFunction(()=>qihuiWebProbe.drawingState().count===1&&qihuiWebProbe.drawingState().painted===1);
+    const hline=await page.evaluate(()=>qihuiWebProbe.drawingState().document.drawings[0]);
+    assert.equal(hline.type,'hline');
+    assert.ok(hline.anchors[0].time>0&&Number.isFinite(hline.anchors[0].price));
+    await page.mouse.move(120,100);await page.mouse.down();await page.mouse.move(120,130,{steps:8});await page.mouse.up();
+    const moved=await page.evaluate(()=>qihuiWebProbe.drawingState().document.drawings[0]);
+    assert.notEqual(moved.anchors[0].price,hline.anchors[0].price);
+    assert.equal(moved.anchors[0].time,hline.anchors[0].time,'Horizontal line handle retains its time');
+    await page.evaluate(()=>qihuiWebProbe.drawingCommand('undo'));
+    assert.deepEqual(await page.evaluate(()=>qihuiWebProbe.drawingState().document.drawings[0].anchors),hline.anchors);
+    await page.evaluate(()=>qihuiWebProbe.drawingCommand('clear'));
+    for(const tool of ['trendline','ray','box','vline']){
+      await page.evaluate(t=>qihuiWebProbe.drawingCommand(t),tool);
+      await page.mouse.click(85,110);
+      if(tool!=='vline')await page.mouse.click(205,180);
+      await page.waitForFunction(t=>qihuiWebProbe.drawingState().document.drawings.some(d=>d.type===t),tool);
+    }
+    const drawn=await page.evaluate(()=>qihuiWebProbe.drawingState());
+    assert.equal(drawn.count,4);
+    await page.waitForFunction(()=>qihuiWebProbe.drawingState().painted===4);
+    await page.screenshot({path:path.join(root,kind+'-vela-drawings.png')});
+    await page.evaluate(()=>qihuiWebProbe.drawingCommand('clear'));
+    await page.waitForFunction(()=>qihuiWebProbe.drawingState().count===0);
+    console.log('LW_VELA_DRAWINGS_OK',JSON.stringify({browser:kind,types:drawn.document.drawings.map(d=>d.type),hlineDrag:true,undo:true,painted:4}));
     assert.deepEqual(pageErrors,[],'No errors during Vela pane/axis interactions');
   }finally{await browser.close();server.close();}
 }

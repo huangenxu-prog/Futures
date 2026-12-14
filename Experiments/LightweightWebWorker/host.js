@@ -13,7 +13,8 @@
   const labels=new QihuiVisualPrimitive('labels'),tables=new QihuiVisualPrimitive('tables');
   for(const visual of [fills,markers,labels,tables])candles.attachPrimitive(visual);
   let candleCount=0;
-  const interaction=new URLSearchParams(location.search).get('interaction')==='vela'?QihuiVelaInput(chart,candles,document.getElementById('chart'),()=>candleCount):null;
+  const drawings=QihuiVelaDrawings(chart,candles,()=>current?.market.bars||[],()=>theme);
+  const interaction=new URLSearchParams(location.search).get('interaction')==='vela'?QihuiVelaInput(chart,candles,document.getElementById('chart'),()=>candleCount,drawings):null;
   // Offline iOS uses a build-generated self-contained classic Worker.
   // Official PineTS bytes are concatenated, not edited.
   let worker;
@@ -210,7 +211,7 @@
         JSON.stringify(before.symbolInfo)===JSON.stringify(market.symbolInfo)&&
         JSON.stringify(current.studies)===JSON.stringify(studies);
       if(!sameStructure)structure++;
-      if(newIdentity){interaction?.reset();clearStudies();}
+      if(newIdentity){interaction?.reset();drawings.reset();clearStudies();}
       candleCount=market.bars.length;
       const enabled=new Set(studies.map(s=>s.id));
       for(const [id] of models)if(!enabled.has(id)){models.delete(id);visualsDirty=true;}
@@ -239,6 +240,8 @@
         send();
       });
     },
+    drawingCommand:action=>drawings.command(action),
+    drawingState:()=>drawings.state(),
     applyAppearance(next){
       if(QihuiModelDelta.equal(theme,next))return;
       theme=next;
@@ -262,6 +265,6 @@
       visuals:{fills:fills.models.length,labels:labels.models.length,tables:tables.models.length,paintedFills:fills.painted,paintedLabels:labels.painted,paintedCells:tables.painted},errors:[...models.values()].filter(x=>x.error).map(x=>x.error)}),
     state:()=>({visuals:{fills:fills.models.length,markers:markers.models.length,paintedFills:fills.painted,paintedMarkers:markers.painted,labels:labels.models.length,tables:tables.models.length,paintedLabels:labels.painted,paintedCells:tables.painted},candleCount:candleCount,candleSets,candleUpdates,series:[...handles.values()].map(s=>({id:s.id,points:s.api.data()})),
       models:[...models.values()].map(x=>({id:x.studyId,revision:x.revision,jobId:x.jobId,structure:x.structure,lagging:x.jobId!==current?.id,unsupported:x.model?.unsupported,error:x.error})),rendered,stale}),
-    destroy:()=>{failAll(Error('Chart disposed'));interaction?.destroy();worker.terminate();chart.remove();}
+    destroy:()=>{failAll(Error('Chart disposed'));interaction?.destroy();drawings.destroy();worker.terminate();chart.remove();}
   };
 })();

@@ -1,7 +1,7 @@
 // Adapter only. The gesture state machine and animation clock come from the
 // pinned Apache-2.0 Vela source. Lightweight remains the sole coordinate/plot owner.
 (()=>{
-  globalThis.QihuiVelaInput=function(chart,candles,container,barCount){
+  globalThis.QihuiVelaInput=function(chart,candles,container,barCount,drawings){
     const {InputController,Animator,easeToward}=QihuiVelaInteraction;
     const scale=chart.timeScale();
     const surface=document.createElement('div');
@@ -103,6 +103,13 @@
       zoomTo(target,logical,x){stopMotion();zoom=Math.max(0.5,Math.min(target,width()/2));anchor={logical,x};animator.start();},
       fling(v){stopMotion();velocity=v;animator.start();},
       onPointerMove:cursor,onClick:cursor,
+      drawingsClaim:(x,y)=>drawings?.claim(x,y)===true,
+      drawingsPointerDown:(...a)=>{stopMotion();drawings?.down(...a);},
+      drawingsPointerMove:(...a)=>drawings?.move(...a),
+      drawingsPointerUp:(...a)=>drawings?.up(...a),
+      drawingsCursor:(x,y)=>drawings?.cursor(x,y)??null,
+      drawingsCancelPlacement:()=>drawings?.cancel()===true,
+      drawingsDblClick:(x,y)=>drawings?.doubleClick(x,y)===true,
       beginPriceScale(x,y){beginPrice(y,true);},
       priceScaleBy(dy){if(!priceDrag)return;const {s,r}=priceDrag,m=(r.from+r.to)/2,d=(r.to-r.from)/2*Math.exp(dy*0.004);s.setVisibleRange({from:m-d,to:m+d});},
       beginPricePan(y,unlock){return beginPrice(y,unlock===true);},
@@ -116,8 +123,8 @@
       dataDblClick(x,y){const ps=panes(),p=paneAt(y);if(!p||ps.length<2)return;if(savedHeights?.length===ps.length){ps.forEach((q,i)=>q.setStretchFactor(savedHeights[i]));savedHeights=null;}else{savedHeights=ps.map(q=>q.getStretchFactor());const weight=savedHeights.reduce((a,b)=>a+b,0),height=ps.reduce((sum,q)=>sum+q.getHeight(),0);if(height<=ps.length*30){savedHeights=null;return;}const small=weight*30/height;ps.forEach((q,i)=>q.setStretchFactor(i===p.i?weight-(ps.length-1)*small:small));}},
       resetView(){stopMotion();cancelPending();scale.fitContent();}
     });
-    // Drawings and axis menus require further ports.
-    input.drawings=false;
+    // Axis menus and non-price-pane drawing tools are not part of this gate.
+    input.drawings=!!drawings;
     input.attach(surface);
     return {state:()=>({requests,applied,crosshair,crosshairPane,viewport:viewport(),animation:animator.active,pending:!!pending,
       width:width(),height:coords.height,panes:panes().map(p=>p.getHeight()),price:chart.priceScale('right',0).getVisibleRange()}),

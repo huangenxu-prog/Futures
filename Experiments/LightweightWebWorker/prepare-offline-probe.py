@@ -11,7 +11,7 @@ native = len(sys.argv) == 2
 dest = pathlib.Path(sys.argv[1]).resolve() if native else root / "iOSProbe" / "ChartProbe"
 dest.mkdir(parents=True, exist_ok=True)
 scripts = ["lightweight-charts.js", "projection.js", "visual-primitive.js",
-           "vela-interaction.js", "vela-input-adapter.js", "model-delta.js", "host.js"]
+           "vela-interaction.js", "vela-drawing-adapter.js", "vela-input-adapter.js", "model-delta.js", "host.js"]
 scripts.append("native-bridge.js" if native else "ios-fixture.js")
 for filename in scripts + ["Vela-interaction-LICENSE.txt", "Vela-interaction-NOTICE.txt"]:
     shutil.copyfile(root / filename, dest / filename)
