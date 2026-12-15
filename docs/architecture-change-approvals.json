@@ -1137,5 +1137,20 @@
         "after": "100644 blob 9511526d94199a6747f6601f2e9bfff45b18e490"
       }
     }
+  },
+  {
+    "owner_request": "那就搞！哈哈哈。但是界面不能不一样 太丑的受不了；只要不是太丑 我都能接受；那就搞 赶紧；继续；那你继续。继续；那你继续",
+    "scope": "新增独立外盘固定14品种行情列表和详情页；TradingView 官方组件，默认15分钟及MACD，复用期汇主题和导航；不新增服务端、不修改国内详情、交易及图表引擎。",
+    "basis": "用户明确授权外盘开发及继续验收；d34ce0d1 候选漏记授权，按仓库既有先例以原合规父提交为第一父、候选为第二父保留历史，运行源码不变，不修改门禁。尚未完成运行验收。",
+    "changes": {
+      "App/Views/LightMarketView.swift": {
+        "before": "100644 blob d9b147aa8eeb749c51acd12e435940a74a139320",
+        "after": "100644 blob 1acaa956980760da75d9607e858f2dd310f9ace2"
+      },
+      "App/Views/OverseasMarketView.swift": {
+        "before": null,
+        "after": "100644 blob b5afcde036a08d46f8800378f3f439890782bfe7"
+      }
+    }
   }
 ]
