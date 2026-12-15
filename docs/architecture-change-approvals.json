@@ -1014,5 +1014,24 @@
         "after": "100644 blob f78a0e81063d0e5f4a2f3ea0b6fd82ac06c29a24"
       }
     }
+  },
+  {
+    "owner_request": "那你接入吧",
+    "scope": "官方交易状态：TqSdk 3.10.6 get_trading_status 取代本地交易时段推算，仅展示；保留交易按钮、价格和柜台规则，不增加拦截。既有SDK owner与SSE更新链路复用。",
+    "basis": "用户2026-12-15在3.10.4免费行情实测STATUS: NOTRADING；3.10.6官方api.py/objs.py已核对，权限未在线复验，缺失状态不猜测。回归覆盖实时引用、未知/权限拒绝及非交易状态不拦截。",
+    "changes": {
+      "server/rebuild/live_cutover/client_v1.py": {
+        "before": "100644 blob 722e0f7185e732b44d281ebf78e5ad525ce8cd6e",
+        "after": "100644 blob 4e2ebfba34e5f9a333162c714a499f8af45b02a0"
+      },
+      "server/rebuild/live_cutover/trade_gateway.py": {
+        "before": "100644 blob 7c5c0fcb25a9fa7c854539318d77099db9bd39ca",
+        "after": "100644 blob 0cd2c826aadfa61db38e5ddebdc7d005f87cdd3a"
+      },
+      "server/rebuild/test_live_cutover.py": {
+        "before": "100644 blob a3a922c9d74791b4abe75253d85768db088419c4",
+        "after": "100644 blob 56a933f6012b5b4f0d36c259dbf8ed40162911c6"
+      }
+    }
   }
 ]

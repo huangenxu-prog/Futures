@@ -366,6 +366,7 @@ class Session:
         self.command_dispatch = None
         self.quotes = {}
         self.quote_tasks = {}
+        self.trading_statuses = {}  # SDK-owned references, not locally calculated state.
         self.drafts = {}
         self.margin_preview = MarginPreview(audit)
         self.snapshot_monotonic = None
@@ -396,6 +397,18 @@ class Session:
                     self.quote_tasks.pop(symbol, None)
             self.quote_tasks[symbol] = api.create_task(load())
         return self.quotes.get(symbol)
+
+    def watch_trading_status(self, api, symbol):
+        # [SDK原生/官方] 3.10.6 get_trading_status returns a live reference
+        # in the running SDK loop. Never wait for it before issuing an order.
+        if symbol not in self.trading_statuses:
+            try:
+                self.trading_statuses[symbol] = api.get_trading_status(symbol)
+            except Exception as exc:
+                # Missing entitlement affects display only; do not infer state.
+                self.trading_statuses[symbol] = None
+                audit("trading_status_unavailable",symbol=symbol,error_type=type(exc).__name__)
+        return getattr(self.trading_statuses[symbol],"trade_status",None) or None
 
     def subscribe_updates(self, loop, event):
         with self.data_lock:
@@ -487,20 +500,22 @@ class Session:
                                 result["status"] = 503
                                 return
                             if action == "ticket":
+                                status = self.watch_trading_status(api,payload["symbol"])
                                 margins = {}
                                 try:
                                     margins = self.margin_preview.request(payload["symbol"],quote)
                                 except Exception as exc:
                                     # A read-only margin failure cannot prevent a trade ticket.
                                     audit("margin_preview_ticket_error",error_type=type(exc).__name__)
-                                result["reply"] = {"ticket":client_v1.ticket(data, quote, payload,margins)}
+                                result["reply"] = {"ticket":client_v1.ticket(data, quote, payload,margins,trade_status=status)}
                                 result["status"] = 200
                             elif action == "price_step":
                                 price = client_v1.step(quote, payload)
                                 result["status"] = 200 if price is not None else 409
                                 result["reply"] = {"limit_price":price}
                             else:
-                                public, order_payload = client_v1.prepare(data, quote, payload)
+                                status = self.watch_trading_status(api,payload["symbol"])
+                                public, order_payload = client_v1.prepare(data, quote, payload,trade_status=status)
                                 if order_payload is not None:
                                     oid,symbol,direction,offset,n,price = order_payload
                                     order_payload = validate_order(dict(id=oid,symbol=symbol,direction=direction,offset=offset,quantity=n,price=price))
@@ -617,7 +632,8 @@ class Session:
                         with self.data_lock:
                             self.data = data
                         snapshot_changed = True
-                if snapshot_changed or (updated and api.is_changing(list(self.quotes.values()))):
+                if snapshot_changed or (updated and api.is_changing(list(self.quotes.values()) +
+                    [ts for ts in self.trading_statuses.values() if ts is not None])):
                     self.notify_updates()
                 if data is not None:
                     if not self.ready.is_set():

@@ -149,53 +149,18 @@ def quote_price(q, mode, direction, limit):
     field = "last_price" if mode=="latest" else ("ask_price1" if (direction=="BUY")==(mode=="opponent") else "bid_price1")
     return positive(getattr(q,field,None))
 
-def outside_scheduled_session(q, now):
-    """Use SDK contract-specific day/night hours, not quote age.
-
-    This is a conservative clock-window check, not proof of exchange status
-    or holiday openings. Include a five-minute pre-open allowance for
-    auctions. Missing/malformed schedules must not be labeled closed.
-    SDK night sessions may end after 24:00 (e.g. 26:30).
-    """
-    schedule = getattr(q,"trading_time",None)
-    def field(name):
-        return schedule.get(name) if isinstance(schedule,dict) else getattr(schedule,name,None)
-    day,night=field("day"),field("night")
-    if not isinstance(day,(list,tuple)) or not day or not isinstance(night,(list,tuple)):
-        return False
-    def seconds(value):
-        if not isinstance(value,str) or not re.fullmatch(r"[0-9]{2}:[0-9]{2}:[0-9]{2}",value):
-            raise ValueError("invalid trading time")
-        h,m,s=map(int,value.split(":"))
-        if h>47 or m>59 or s>59:
-            raise ValueError("invalid trading time")
-        return h*3600+m*60+s
-    intervals=[]
-    try:
-        for interval in (*day,*night):
-            if not isinstance(interval,(list,tuple)) or len(interval)!=2:
-                return False
-            start,end=map(seconds,interval)
-            if start>=86400 or end<=start or end-start>86400:
-                return False
-            intervals.append((start,end))
-    except (TypeError,ValueError):
-        return False
-    clock=now.hour*3600+now.minute*60+now.second
-    return not any(start-300<=clock+shift<end
-                   for start,end in intervals for shift in (-86400,0,86400))
-
-
-def quote_notices(q, now=None):
+def quote_notices(q, trade_status=None):
     if q is None:
         return ["行情暂不可用"]
     if getattr(q,"expired",False) is True:
         return ["合约已到期"]
-    now = now or datetime.now(TZ)
-    now = now.replace(tzinfo=TZ) if now.tzinfo is None else now.astimezone(TZ)
-    if outside_scheduled_session(q,now):
+    # [SDK原生/官方] TqSdk 3.10.6 TradingStatus.trade_status. Display only.
+    # https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/objs.py
+    # Unknown/unauthorized status is not inferred from the local clock.
+    if trade_status == "NOTRADING":
         return ["当前非交易时间"]
-    # [用户截图取消] 不以本地60秒年龄阈值判定SDK报价实时性。
+    if trade_status == "AUCTIONORDERING":
+        return ["集合竞价报单"]
     return []
 
 def quote_is_option(q, symbol):
@@ -263,7 +228,7 @@ def funding_projection(data, q, opt, n, buy_price, sell_price, margins):
         preview = {"margin":amount(worst),"capacity":capacity(worst),"total":amount(max(buy_total,sell_total))}
     return funding,capacity(per_buy),capacity(per_sell),preview,None
 
-def ticket(data, q, fields, margins=None):
+def ticket(data, q, fields, margins=None, trade_status=None):
     symbol, mode = fields["symbol"],fields["price_mode"]
     matched = matching_quote(q,symbol)
     if q is not None and matched is None:
@@ -274,7 +239,7 @@ def ticket(data, q, fields, margins=None):
     sides = [s for s in ("long","short") if pos.get(s,0)>0]
     preferred = fields["holding_side"] if fields["holding_side"] in sides else sides[0] if len(sides)==1 else None
     opt = quote_is_option(q,symbol)
-    notices = quote_notices(q)
+    notices = quote_notices(q,trade_status)
     valid = n is not None and (q is not None or mode=="limit") and data.get("order_submission_enabled") is True
     def button(direction, title, enabled=True):
         price = quote_price(q,mode,direction,fields["limit_price"])
@@ -296,7 +261,7 @@ def ticket(data, q, fields, margins=None):
             "close_long":button("SELL","平多","long" in sides),"close_short":button("BUY","平空","short" in sides),
             "close_sides":sides,"preferred_close_side":preferred,"buy_capacity_text":buy_capacity,"sell_capacity_text":sell_capacity,
             "funding_text":funding,"futures_funding":futures_funding,"option_funding":option_funding,
-            "quote_warning":notices[0] if notices else None,
+            "trade_status":trade_status,"quote_warning":notices[0] if notices else None,
             "notices":notices,"limit_notices":limit_notices,"can_step_price":positive(getattr(q,"price_tick",None)) is not None,
             "quote_change":change,"quote_change_text":f"{pct:+.2f}%" if pct is not None else "--"}
 
@@ -314,8 +279,8 @@ def step(q, fields):
     except (InvalidOperation,ValueError,OverflowError):
         return None
 
-def prepare(data,q,fields):
-    t = ticket(data,q,fields)
+def prepare(data,q,fields,trade_status=None):
+    t = ticket(data,q,fields,trade_status=trade_status)
     action = fields["action"]
     side = "long" if action.endswith("long") else "short"
     direction, offset = ACTIONS[action]

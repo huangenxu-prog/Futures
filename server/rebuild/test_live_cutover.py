@@ -917,38 +917,38 @@ def test_expired_quote_is_notice_not_local_limit_order_veto():
     assert payload[1:]==("DCE.m2701","BUY","OPEN",1,1950.)
 
 
-def test_quote_notice_preserves_schedule_without_local_age_threshold(monkeypatch):
-    from datetime import datetime, timezone, timedelta
-    tz=timezone(timedelta(hours=8))
-    day=[["09:00:00","10:15:00"],["10:30:00","11:30:00"],["13:30:00","15:00:00"]]
+def test_quote_notice_uses_only_official_trading_status_without_order_veto():
     q=NS(instrument_id="CZCE.MA701",expired=False,datetime="2026-12-07 23:00:00",
-         trading_time=NS(day=day,night=[["21:00:00","23:00:00"]]),
+         trading_time=NS(day=[["09:00:00","15:00:00"]],night=[]),
          ask_price1=3426.,bid_price1=3425.,last_price=3426.,price_tick=1.)
-    def now(h,m,s=0):
-        return datetime(2026,12,7,h,m,s,tzinfo=tz)
-    for h,m in [(23,58),(0,30),(10,20),(12,0),(16,0)]:
-        assert client_v1.quote_notices(q,now(h,m))==["当前非交易时间"]
-    assert client_v1.quote_notices(q,now(23,0))==["当前非交易时间"]
-    assert client_v1.quote_notices(q,now(22,0))==[]
-    q.datetime="2026-12-07 21:30:00"
-    assert client_v1.quote_notices(q,now(21,30,30))==[]
-    assert client_v1.quote_notices(q,now(20,58))==[]
-    q.trading_time={"day":day,"night":[["21:00:00","26:30:00"]]}
-    assert client_v1.quote_notices(q,now(1,0))==[]
-    assert client_v1.quote_notices(q,now(2,30))==["当前非交易时间"]
-    for schedule in (None,{},{"day":day,"night":[["bad","23:00:00"]]}, {"day":[],"night":[]}):
-        q.trading_time=schedule
-        assert client_v1.quote_notices(q,now(23,58))==[]
-    q.trading_time=NS(day=day,night=[["21:00:00","23:00:00"]])
-    original=client_v1.quote_notices
-    monkeypatch.setattr(client_v1,"quote_notices",lambda quote:original(quote,now(23,58)))
     fields=dict(symbol="CZCE.MA701",price_mode="opponent",limit_price="",quantity="1",
                 holding_side="",change_basis="settlement")
     data=dict(account={"available":1010.},positions=[],order_submission_enabled=True)
-    ticket=client_v1.ticket(data,q,fields)
-    draft,payload=client_v1.prepare(data,q,dict(fields,action="open_long",close_type=""))
-    assert ticket["quote_warning"]=="当前非交易时间" and draft["notices"]==["当前非交易时间"]
-    assert ticket["buy"]["enabled"] and draft["can_confirm"] and payload[5]==3426.
+    for state,notices in [("NOTRADING",["当前非交易时间"]),("AUCTIONORDERING",["集合竞价报单"]),
+                          ("CONTINOUS",[]),(None,[]),("UNKNOWN",[])]:
+        ticket=client_v1.ticket(data,q,fields,trade_status=state)
+        draft,payload=client_v1.prepare(data,q,dict(fields,action="open_long",close_type=""),trade_status=state)
+        assert ticket["trade_status"]==state
+        assert ticket["notices"]==draft["notices"]==notices
+        assert ticket["buy"]["enabled"] and draft["can_confirm"] and payload[5]==3426.
+
+def test_sdk_status_reference_and_unavailable_permission(monkeypatch):
+    session=object.__new__(sdk.Session)
+    session.trading_statuses={}
+    calls=[]
+    status=NS(trade_status="NOTRADING")
+    def get_status(symbol):
+        calls.append(symbol)
+        if symbol=="denied":
+            raise Exception("feature unavailable")
+        return status
+    api=NS(get_trading_status=get_status)
+    assert session.watch_trading_status(api,"CZCE.MA701")=="NOTRADING"
+    status.trade_status="CONTINOUS"
+    assert session.watch_trading_status(api,"CZCE.MA701")=="CONTINOUS"
+    assert session.watch_trading_status(api,"denied") is None
+    assert session.watch_trading_status(api,"denied") is None
+    assert calls==["CZCE.MA701","denied"]
 
 
 def test_scenario_does_not_cache_invalidated_or_failed_trial():
