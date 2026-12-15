@@ -980,5 +980,24 @@
         "after": "100644 blob b6f4845420a951dc5a21567ea31b65c9d714e41b"
       }
     }
+  },
+  {
+    "owner_request": "盘中产生第3001根新K线时，只推送增量（最新那一根和刚收盘的上一根）；那你继续啊",
+    "scope": "主图既有SSE bar事件可替换同根或追加新根；复用现有单一传输快照与WebKit qihuiUpdateTail，镜像SDK窗口3000；原生Vela只接收其订阅回调，不改上游、不新增队列/降级。网关发送路径和实际原生定长裁剪尚未完成。",
+    "basis": "锁定SDK实测test_locked_tqsdk_single_series_rewrites_forming_bar_and_rollover_only；Vela官方applyBar追加新根。当前客户端原先仅允许同时间bar，导致新根必须全量。此提交修正单步增量接收；上游仍没有已确认可重复裁剪同深度的入口，故不得宣称严格原生3000滚动通过。待CI。",
+    "changes": {
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob cf3a557fb50da521f04fcfab8c0ef68d7cd4ebd5",
+        "after": "100644 blob 9511526d94199a6747f6601f2e9bfff45b18e490"
+      },
+      "App/Views/VelaChartHost.swift": {
+        "before": "100644 blob 6542947c7df9cd1a2586249e349e48f4d8071a60",
+        "after": "100644 blob 27e5a3fd83a70adf72167c8c247bf91cab4ec227"
+      },
+      "ChartAssets/Vela/bridge.js": {
+        "before": "100644 blob 1e45889ec26b7526c063f7b1e15abc5f1fc0fa5d",
+        "after": "100644 blob 317f5c21a9fad3d014b748b033f01b1868bf7398"
+      }
+    }
   }
 ]

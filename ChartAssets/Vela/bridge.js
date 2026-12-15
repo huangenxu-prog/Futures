@@ -446,8 +446,14 @@ window.qihuiExternalCrosshair=time=>{
 window.qihuiUpdateTail=async(identity,bar)=>{
   while(marketTransition)await marketTransition;
   if(!chart||!current||identity[0]!==current.symbol||identity[1]!==current.timeframe||
-     !bar||bar.time!==current.bars.at(-1)?.time)throw new Error('K线增量基准失效');
-  current.bars[current.bars.length-1]=bar;
+     !bar||!current.bars.length||bar.time<current.bars.at(-1).time)throw new Error('K线增量基准失效');
+  if(bar.time===current.bars.at(-1).time)current.bars[current.bars.length-1]=bar;
+  else{
+    current.bars.push(bar);
+    // [用户明确授权] The existing provider snapshot mirrors SDK depth.
+    // The official chart owns its independent canonical live series.
+    if(current.sourceKey!=null&&current.bars.length>3000)current.bars.shift();
+  }
   for(const callback of subscribers)callback(bar);
   return true;
 };

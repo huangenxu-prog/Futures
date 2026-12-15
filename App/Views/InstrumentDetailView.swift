@@ -612,11 +612,17 @@ private struct InstrumentDetailPage: View {
             guard !rows.isEmpty else { return false }
             chartFeed.publish(key: chartKey, snapshot: rows)
         } else if let bar = event.bar, event.bars == nil,
-                  let prior = rawBars.last, prior.time == bar.time {
-            // The subject owns the single transport window needed by the
-            // current same-candle wire protocol and a fresh chart mount.
+                  let prior = rawBars.last, prior.time <= bar.time {
+            // [用户明确授权] The same existing transport window follows SDK
+            // tail replacements and new-bar events. No history or second feed.
             var rows = rawBars
-            rows[rows.count - 1] = bar
+            if prior.time == bar.time {
+                rows[rows.count - 1] = bar
+            } else {
+                rows.append(bar)
+                let depth = ChartEnginePreference.usesNative(chartEngine) ? KlineStartupMerge.initialCount : 3000
+                if rows.count > depth { rows.removeFirst() }
+            }
             chartFeed.publish(key: chartKey, snapshot: rows, tailOnly: true)
         } else { return false }
         liveKlineReady = true

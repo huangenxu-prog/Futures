@@ -424,7 +424,7 @@ struct VelaPayload:Encodable,Equatable {
     func matches(_ other: VelaPayload) -> Bool {
         guard sourceRevision != nil else { return self == other }
         // A matching live source frame identifies the unchanged historical
-        // prefix. Subsequent source events can only replace its last candle.
+        // prefix. Subsequent SDK events replace or append the tail candle.
         // A changed tail cannot match. Avoid comparing all chart settings
         // here only to compare them again in tailUpdate for the same tick.
         return bars.last == other.bars.last && sameSettings(as: other)
@@ -439,18 +439,19 @@ struct VelaPayload:Encodable,Equatable {
         return record
     }
 
-    // Only the forming candle changed; any settings or historical changes
-    // must still travel through the full, authoritative snapshot path.
+    // The transport revision is unchanged for each SDK tail event,
+    // including a newly opened bar. An already submitted previous tail
+    // is the baseline; replay keeps its original prefix check.
     func tailUpdate(after old: VelaPayload) -> VelaBar? {
-        guard let bar = bars.last, let prior = old.bars.last, bar.time == prior.time,
-              bar != prior else { return nil }
-        // For live SDK frames, equality of the full-frame revision proves
-        // the prefix is unchanged, including when WebKit coalesces ticks.
-        // Preview/replay retain the existing explicit prefix comparison.
+        guard let bar = bars.last, let prior = old.bars.last,
+              bar.time >= prior.time, bar != prior else { return nil }
         if let sourceRevision {
             guard sourceRevision == old.sourceRevision else { return nil }
+            if bar.time > prior.time {
+                guard bars.dropLast().last?.time == prior.time else { return nil }
+            }
         } else {
-            guard old.sourceRevision == nil, bars.count == old.bars.count,
+            guard bar.time == prior.time, old.sourceRevision == nil, bars.count == old.bars.count,
                   bars.dropLast().elementsEqual(old.bars.dropLast()) else { return nil }
         }
         return sameSettings(as: old) ? VelaBar(bar) : nil
