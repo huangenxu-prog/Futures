@@ -553,4 +553,20 @@
       }
     }
   }
+,
+  {
+    "owner_request": "对，我也觉得移动副图，没有意义。把切换合约，在副图，可以放宽。哈哈哈",
+    "scope": "副图单指数据区滑动不再平移K线；纵向至少40px且纵横位移比至少0.8时分页，否则无动作；双指缩放、长按十字线、分隔线长按拖动、主图和左缘返回保持。副图捏合后的剩余手指不转为平移或分页。",
+    "basis": "复用已有Vela原生触摸区域锁定；分页意图只在抬手时判定，取消副图横向转原生平移的分支。新增距离角度边界、无视口移动和捏合余指回归；CI和真机待验。",
+    "changes": {
+      "scripts/patch-vela-detail-touch-zones.py": {
+        "before": "100644 blob fd1fbccc8ceae5a3bab443c4ec1579da8c1eccd2",
+        "after": "100644 blob 65a04058ae1d3c65b646bcf45b1c13e9e7d74761"
+      },
+      "Experiments/VelaDemo/detail-touch-zones.test.ts": {
+        "before": "100644 blob 02bd4134746892cc01ad5449b8aa1aa4d0832c1d",
+        "after": "100644 blob 2d11935c1695714968a8b23587bb84ab15dfae23"
+      }
+    }
+  }
 ]

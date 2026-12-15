@@ -78,7 +78,7 @@ APPROVED_EXACT_PATCH = {
     # Owner-approved native BOLL/RSI/SAR/Pivot review; exact bytes only.
     "scripts/patch-vela-native-indicator-review.py": "0986916b81cc787134f1fd61a13c57f46543a51f",
     # Owner-approved native touch-zone separation, exact pinned patch only.
-    "scripts/patch-vela-detail-touch-zones.py": "fd1fbccc8ceae5a3bab443c4ec1579da8c1eccd2",
+    "scripts/patch-vela-detail-touch-zones.py": "65a04058ae1d3c65b646bcf45b1c13e9e7d74761",
 }
 def exact_patch_allowed(path, data):
     digest = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()

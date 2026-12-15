@@ -48,13 +48,27 @@ describe('Qihui native touch-zone ownership', () => {
         expect(deps.apply).toHaveBeenCalledTimes(2); // freeze only
         expect(deps.fling).not.toHaveBeenCalled();
     });
-    it('main, horizontal study, and short swipes cannot page', () => {
+    it('main still pans, but horizontal or short study swipes neither pan nor page', () => {
         const {deps, swipe} = harness();
-        swipe(100, 150, 10, -100);
+        swipe(100, 150, 100, 0);
+        expect(deps.apply.mock.calls.length).toBeGreaterThan(1);
+        deps.apply.mockClear();
+        deps.fling.mockClear();
         swipe(100, 240, 100, 20);
-        swipe(100, 240, 0, -40);
+        swipe(100, 240, 0, -39);
         expect(deps.qihuiPage).not.toHaveBeenCalled();
-        expect(deps.apply.mock.calls.length).toBeGreaterThan(3);
+        expect(deps.apply).toHaveBeenCalledTimes(2); // freeze only, no pan
+        expect(deps.fling).not.toHaveBeenCalled();
+    });
+    it('study paging accepts shorter and wider diagonal swipes but not horizontal swipes', () => {
+        const {deps, swipe} = harness();
+        swipe(100, 240, 50, -40);
+        swipe(100, 240, -50, 40);
+        swipe(100, 240, 51, 40);
+        swipe(100, 240, 100, 0);
+        expect(deps.qihuiPage.mock.calls).toEqual([[1], [-1]]);
+        expect(deps.apply).toHaveBeenCalledTimes(4);
+        expect(deps.fling).not.toHaveBeenCalled();
     });
     it('no study pane: vertical swipes from anywhere never page', () => {
         const {deps, swipe} = harness(null);
@@ -98,7 +112,10 @@ describe('Qihui native touch-zone ownership', () => {
         fire('pointerdown', 200, 250, 640, 2);
         fire('pointermove', 220, 230, 660, 2);
         fire('pointerup', 220, 230, 680, 2);
-        fire('pointerup', 100, 210, 700);
+        deps.apply.mockClear();
+        fire('pointermove', 155, 140, 690);
+        fire('pointerup', 155, 140, 700);
+        expect(deps.apply).not.toHaveBeenCalled(); // surviving study finger must not pan
         expect(deps.qihuiPage).not.toHaveBeenCalled();
         const normal = harness('study', false);
         normal.swipe(100, 260, 0, -100);

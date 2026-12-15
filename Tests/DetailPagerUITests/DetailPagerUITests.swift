@@ -780,7 +780,7 @@ final class DetailPagerUITests: XCTestCase {
         drag(0.32,0.67,to:0.62,0.45)
         onPage(0)
         // A short study swipe and a vertical main-chart swipe must stay put.
-        dragStudy(up: true, distance: 35)
+        dragStudy(up: true, distance: 30)
         onPage(0)
         drag(0.50,0.55,to:0.50,0.30)
         onPage(0)
@@ -788,10 +788,10 @@ final class DetailPagerUITests: XCTestCase {
         onPage(1)
         dragStudy(up: false)
         onPage(0)
-        // Natural study thumb diagonal: 75pt vertical / 50pt horizontal (1.5:1).
-        dragStudy(up: true, dx: 50)
+        // Wider thumb diagonal: 50pt vertical / 55pt horizontal, neither horizontal nor short.
+        dragStudy(up: true, dx: 55, distance: 50)
         onPage(1)
-        dragStudy(up: false, dx: -50)
+        dragStudy(up: false, dx: -55, distance: 50)
         onPage(0)
         // A rightward chart pan, even near the edge, must not dismiss.
         drag(0.08,0.45,to:0.65,0.45)
