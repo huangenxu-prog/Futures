@@ -30,10 +30,24 @@ for retired in ('shouldPoll(', 'reconcileSoon(', 'mutationRefreshTask', 'lastPol
     assert retired not in view and retired not in policy, retired
 # Static regressions: asynchronous result ownership and recovery gates.
 # These complement compilation, not a simulated device network test.
-assert "recoverAutomatically" not in view
+# Owner 2026-12-15: foreground login only from saved authorized credentials.
 assert view.count("await session.recover(address: address)") == 1
+assert view.count("await session.recover(address: address, automatic: true)") == 1
 assert view.count("await connectDefault()") == 1
-assert "guard scenePhase == .active, !feedbackLayoutProbe, session.signedIn else { return }" in view
+assert "guard scenePhase == .active, !feedbackLayoutProbe else { return }" in view
+assert "else if !showConnectionSettings {" in view
+recovery = view.split("func recover(",1)[1].split("var actionMessage",1)[0]
+assert "guard !busy, !signedIn, !recovering, !Task.isCancelled" in recovery
+assert "guard !manualLogout, !loginRejected, !automaticRecoveryAttempted" in recovery
+assert "let saved = TradeKeychain.saved(address), saved.complete" in recovery
+assert "!saved.manuallyLoggedOut" in recovery
+assert recovery.index("automaticRecoveryAttempted = true") < recovery.index("await login(address: address, record: record)")
+assert recovery.count("await login(") == 1
+assert "if data.snapshot_ready { automaticRecoveryAttempted = false }" in view
+assert "if case .replaced = reason {" in view
+assert "stopped.manuallyLoggedOut = true" in view
+assert "record.manuallyLoggedOut = true" in view
+assert "func beginForegroundRecovery()" in view
 assert "交易连接中断，正在重连。" in view
 assert "交易连接已断开，请手动重新登录。" not in view
 assert "var canTrade: Bool { signedIn && endpoint != nil && token != nil }" in view

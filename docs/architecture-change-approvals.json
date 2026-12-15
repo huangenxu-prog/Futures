@@ -664,5 +664,16 @@
         "after": "100644 blob d37d283eddf26b353bbdbacf044934107b37a6b0"
       }
     }
+  },
+  {
+    "owner_request": "那就改，构建",
+    "scope": "按用户确认的交易登录策略，仅前台交易页恢复已保存账户、正常会话失效自动登录、明确被替换或凭据拒绝后停止自动登录、保留主动退出；不修改委托/撤单/改价、行情、图表或服务端；构建真机预览IPA。",
+    "basis": "现有CloudTradeSession token仅内存、已有TradeKeychain保存凭据、recover/login及SSE重连，HTTP 401和明确session_replaced分流；复用现有接口与SwiftUI生命周期，不持久化token、不重发委托；自动尝试失败后等用户操作或下一次前台，收到有效快照才解除本次尝试标记。服务器离线期间的其他终端登录未能确认，真机待验。",
+    "changes": {
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob 367a53e23bd1417239c7b976a4059564086e4160",
+        "after": "100644 blob 3f1b604caf07a741c4cebb597348b767cc0292ac"
+      }
+    }
   }
 ]

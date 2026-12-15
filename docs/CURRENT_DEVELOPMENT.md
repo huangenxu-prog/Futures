@@ -469,3 +469,9 @@ quality/performance-audit 的独有提交仅早期基准脚本与工作流，现
 - 用户批准纵向100pt、纵横位移比2.5、起始方向锁定，保护横向拖动与双指缩放。UIKit原生无阈值交互分页停用（dataSource=nil及内层pan禁用），保持 UIPageViewController 容器、相邻页缓存及 setViewControllers 动画。WKWebView 独占图表区域触摸，原生辅助识别器只负责非WebView区域；避免两条路径重复切页。JS在首次12px有效位移锁定方向，拒绝横/斜向起步、短滑、多指、取消、画线工具及最大横向偏移超限；纵向≥100且严格大于最大横向偏移2.5倍。原生起步判方向，记录最大横向位移。不得宣称未经真机验证的交互效果。变更不调整页面几何、交易、行情传输或依赖。
 - 用户追加要求仅删除本次内置SuperTrend：删除原生枚举、内置参数入口和study生成，旧版enabled/toolbarKinds采用已有rawValue过滤，丢弃仅两项内置色值。自定义Pine定义按UUID保留，不根据名称或source过滤、不清空公式设置、不换偏好存储key。新增同名SuperTrend自定义公式迁移测试，检查旧内置标识与自定义并存时只移除内置，自定义source/UUID/启用/toolbar/placement及参数模型保留。其他四项新增指标不动；上游Vela内置实现及PineTS ta.supertrend不删除。
 - 514构建失败于锁定Vela GitHub源码抓取：fatal could not read Username / expected flush after ref listing（非已证实Swift编译失败）。真实浏览器同样准备阶段失败。Gateway Streaming Tests #177 已通过（含新增5000根分页测试）；隔离V8适配完整桥接测试含5000根和本次手势事件测试通过，真实Node、Swift、浏览器及iOS模拟器待CI。上次独立Pivot渲染问题仍未解决。新提交不升级依赖，不用未补丁的npm bundle冒充生产构建，不改生产服务器。
+
+
+## 2026-12-15 — 交易会话前台恢复（用户授权）
+- 用户原话：那就改，构建。基准及回滚点 `c39a360e919befa532413e80eedff365e82afa68`；本条所在提交为源码版本，实际 SHA 以 Git 为准。
+- 仅改 `App/Views/CloudTradingAccountView.swift`（blob 3f1b604caf07a741c4cebb597348b767cc0292ac），复用现有登录及保存凭据；后台/网络断线保留现有SSE重连，明确被替换、拒绝和主动退出禁止自动恢复；正常过期/冷启动交易页自动恢复。既有凭据安全存储、订单代际隔离及无自动重发保持；更新对应静态回归和批准基线。未改变服务器、行情、图表、订单接口。
+- 待验：正式分支架构门禁、交易客户端编译及真机登录生命周期；IPA按用户授权另行触发。未部署生产。离线期间其他终端会话状态不能由本机确认。

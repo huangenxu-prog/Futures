@@ -117,7 +117,11 @@ private final class CloudTradeSession: ObservableObject {
     private var recovering = false
     private var loginRejected = false
     private var manualLogout = false
-    func allowManualLogin() { manualLogout = false; loginRejected = false }
+    // Owner 2026-12-15: one automatic login attempt until a usable SDK snapshot
+    // arrives, or the app returns to the foreground. Never replay an order.
+    private var automaticRecoveryAttempted = false
+    func allowManualLogin() { manualLogout = false; loginRejected = false; automaticRecoveryAttempted = false }
+    func beginForegroundRecovery() { automaticRecoveryAttempted = false }
     private var feedbackScope: TradeFeedbackScope?
     private var feedbackTracker = TradeFeedbackTracker()
     private let orderChanges = PassthroughSubject<[CloudSnapshot.Order], Never>()
@@ -163,18 +167,29 @@ private final class CloudTradeSession: ObservableObject {
         snapshot = data; signedIn = true
         error = nil
     }
-    // Only an explicit login button may establish a new broker session.
-    func recover(address: String) async {
-        allowManualLogin()
-        guard !busy, !signedIn, !recovering else { return }
-        var record = TradeKeychain.settings(address)
-        guard record.complete else { return }
+    // Reuse the existing login endpoint and saved credentials. A foreground
+    // recovery never authorizes legacy, explicitly stopped or replaced sessions.
+    func recover(address: String, automatic: Bool = false) async {
+        guard !busy, !signedIn, !recovering, !Task.isCancelled else { return }
+        let record: TradeSavedLogin
+        if automatic {
+            guard !manualLogout, !loginRejected, !automaticRecoveryAttempted,
+                  let saved = TradeKeychain.saved(address), saved.complete,
+                  !saved.manuallyLoggedOut else { return }
+            automaticRecoveryAttempted = true
+            record = saved
+        } else {
+            allowManualLogin()
+            var settings = TradeKeychain.settings(address)
+            guard settings.complete else { return }
+            settings.manuallyLoggedOut = false
+            guard TradeKeychain.remember(settings, address: address) else {
+                error = CloudTradeError.storage.localizedDescription; return
+            }
+            record = settings
+        }
         recovering = true
         defer { recovering = false }
-        record.manuallyLoggedOut = false
-        guard TradeKeychain.remember(record, address: address) else {
-            error = CloudTradeError.storage.localizedDescription; return
-        }
         await login(address: address, record: record)
     }
     @Published private(set) var actionMessage: String?
@@ -331,7 +346,13 @@ private final class CloudTradeSession: ObservableObject {
             self.error = error.localizedDescription
             if let failure = error as? CloudTradeError {
                 switch failure {
-                case .rejected, .incompatible: loginRejected = true
+                case .rejected, .incompatible:
+                    loginRejected = true
+                    var stopped = record
+                    stopped.manuallyLoggedOut = true
+                    if !TradeKeychain.remember(stopped, address: address) {
+                        _ = TradeKeychain.clear(address)
+                    }
                 default: break
                 }
             }
@@ -387,7 +408,17 @@ private final class CloudTradeSession: ObservableObject {
         snapshotStreamRun = nil
         token = nil; endpoint = nil; accessKey = ""
         snapshot = nil; latencyMS = nil; signedIn = false
-        manualLogout = true
+        // A normal expiry may recover on the existing foreground task. A
+        // reported replacement must remain stopped even across app restarts.
+        if case .replaced = reason {
+            manualLogout = true
+            if !activeAddress.isEmpty, var record = TradeKeychain.saved(activeAddress) {
+                record.manuallyLoggedOut = true
+                if !TradeKeychain.remember(record, address: activeAddress) {
+                    _ = TradeKeychain.clear(activeAddress)
+                }
+            }
+        }
         error = reason.localizedDescription
     }
     func followSnapshots() async {
@@ -421,6 +452,7 @@ private final class CloudTradeSession: ObservableObject {
                     directOpenSupported = data.direct_open_supported == true
                     directCloseSupported = data.direct_close_supported == true
                     snapshot = data; error = nil
+                    if data.snapshot_ready { automaticRecoveryAttempted = false }
                     if first {
                         latencyMS = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
                         first = false
@@ -782,9 +814,16 @@ struct TradingCenterView: View {
                 }
             }
             .navigationDestination(isPresented: $showConnectionSettings) { TradeConnectionSettingsView().environment(\.qihuiInPageStack,true) }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { session.beginForegroundRecovery() }
+            }
             .task(id: "\(address)-\(scenePhase)-\(session.signedIn)-\(!session.signedIn && showConnectionSettings)") {
-                guard scenePhase == .active, !feedbackLayoutProbe, session.signedIn else { return }
-                await session.followSnapshots()
+                guard scenePhase == .active, !feedbackLayoutProbe else { return }
+                if session.signedIn {
+                    await session.followSnapshots()
+                } else if !showConnectionSettings {
+                    await session.recover(address: address, automatic: true)
+                }
             }
         }.tint(MarketPalette.accent)
     }
