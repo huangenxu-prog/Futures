@@ -1,0 +1,5 @@
+source=ed56fb1bca012f717e391e94422b1fb41c39f5a8
+status=device-preview-not-final-acceptance
+engine=Vela
+owner-request=原生均线类型周期、线宽及连续描边，构建新版；其他均线专项核查
+server-deployment=unchanged
