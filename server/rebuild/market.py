@@ -24,6 +24,7 @@ from numbers import Real
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.routing import APIRoute
 from starlette.middleware.gzip import GZipMiddleware
+from sse_gzip import CandleSSEGzip
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from quotes import QuoteBoard, product_for, watch_main, RecoveryBackoff
 from quotes import finite
@@ -799,6 +800,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
             if writer:
                 await archive_writer.close(writer)
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(CandleSSEGzip)
     app.state.snapshots = store
     app.state.quote_board = board
     app.state.catalog = catalog
@@ -1188,7 +1190,8 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
             await event.wait()
 
     # Use Starlette's standard HTTP compression only on finite candle pages.
-    # SSE, quote and trading streams never pass through a compressor.
+    # Candle SSE uses its separate negotiated, immediate-flush middleware.
+    # Quote and trading streams never pass through a compressor.
     class CandlePageRoute(APIRoute):
         async def handle(self, scope, receive, send):
             await GZipMiddleware(super().handle, minimum_size=1024, compresslevel=3)(scope, receive, send)

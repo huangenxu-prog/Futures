@@ -81,7 +81,7 @@ enum MarketDataService {
             guard let start, let end else { return "na" }
             return SSEReceiveTrace.ms(end.timeIntervalSince(start))
         }
-        let line = "SSE_TRANSPORT channel=\(channel) task=\(task.taskIdentifier) protocol=\(tx.networkProtocolName ?? "unknown") reused=\(tx.isReusedConnection) dns_ms=\(elapsed(tx.domainLookupStartDate,tx.domainLookupEndDate)) connect_ms=\(elapsed(tx.connectStartDate,tx.connectEndDate)) tls_ms=\(elapsed(tx.secureConnectionStartDate,tx.secureConnectionEndDate)) ttfb_ms=\(elapsed(tx.requestStartDate,tx.responseStartDate))"
+        let line = "SSE_TRANSPORT channel=\(channel) task=\(task.taskIdentifier) protocol=\(tx.networkProtocolName ?? "unknown") reused=\(tx.isReusedConnection) dns_ms=\(elapsed(tx.domainLookupStartDate,tx.domainLookupEndDate)) connect_ms=\(elapsed(tx.connectStartDate,tx.connectEndDate)) tls_ms=\(elapsed(tx.secureConnectionStartDate,tx.secureConnectionEndDate)) ttfb_ms=\(elapsed(tx.requestStartDate,tx.responseStartDate)) wire_body_bytes=\(tx.countOfResponseBodyBytesReceived) decoded_body_bytes=\(tx.countOfResponseBodyBytesAfterDecoding)"
         SSEReceiveTrace.record(line)
         Task { @MainActor in DevicePerformanceCapture.shared.record(line) }
     }
@@ -451,7 +451,7 @@ enum MarketDataService {
         var request = authorizedRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData)
         request.timeoutInterval = 45
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        request.setValue(endpoint.path.hasSuffix("/stream/klines") ? "gzip" : "identity", forHTTPHeaderField: "Accept-Encoding")
         request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
 
         // [用户授权] B arm: native Data chunks, unchanged SSE decoder and wire.

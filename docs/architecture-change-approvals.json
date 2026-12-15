@@ -1249,5 +1249,24 @@
         "after": "100644 blob 5394775256d885ebb24eabf0dd5de5045e6136f9"
       }
     }
+  },
+  {
+    "owner_request": "不！我们就去抢！你就是想太多，我喜欢先干！哈哈哈哈（承接K线SSE压缩适配及IPA构建）",
+    "scope": "仅K线SSE显式gzip协商、每ASGI body Z_SYNC_FLUSH、URLSession原生解码及任务字节计数；旧客户端identity及其他接口不变；独立中间件测试；不部署生产。",
+    "basis": "3.616.1 真机首帧约425–468KB、服务器3Mbps；现有有限HTTP页已支持gzip但K线SSE明确identity。验证压缩收益仍需真实环境，新增ASGI测试待CI。",
+    "changes": {
+      "App/Models/MarketDataService.swift": {
+        "before": "100644 blob c224c57819c723c9e1336f61491359047626f633",
+        "after": "100644 blob 1c72cd2554073956a0295a495229fadeaa529a3e"
+      },
+      "server/rebuild/market.py": {
+        "before": "100644 blob b0d178942c8f5977c941e070fd52ee3a4a2cd4d9",
+        "after": "100644 blob 5f7fe6e0d0bc1ebe12fff1862355f7ad70c6a765"
+      },
+      "server/rebuild/sse_gzip.py": {
+        "before": null,
+        "after": "100644 blob e30dcec188f1c207970da919e5181d5d34b16a07"
+      }
+    }
   }
 ]
