@@ -122,8 +122,8 @@ async def collect_chain(api,book,underlying,send):
         # https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/api.py#L492-L536
         # Deduplicate service results, but sort only the final display rows.
         codes=list(dict.fromkeys(await api.query_options(underlying,expired=False)))
-        if any(option_underlying(s)!=underlying for s in codes):
-            raise RuntimeError("unsupported_chain")
+        # [用户取消 2026-12-15] 不再按本地正则拒绝 SDK 已发现的期权链。
+        # option_row uses the SDK's underlying_symbol, option_class and strike_price.
         if not codes:
             send(book.publish,underlying,[])
             return

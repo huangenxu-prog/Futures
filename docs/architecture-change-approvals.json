@@ -675,5 +675,20 @@
         "after": "100644 blob 3f1b604caf07a741c4cebb597348b767cc0292ac"
       }
     }
+  },
+  {
+    "owner_request": "不用测试了，删除你这个多余的限制………………",
+    "scope": "仅删除collect_chain对SDK query_options已发现期权代码的本地正则全链拒绝；保留SDK underlying_symbol及期权字段校验、返回数量与顺序、现有其他入口的解析用途。不加品种特例，不改App/交易/行情其他路径。",
+    "basis": "用户实测RM703 HTTP503 options_unavailable，而RM705 HTTP200；独立同步SDK RM703返回100个，字段校验0异常；部署的异步collect_chain独立复现RuntimeError，具体异常文本尚未取得。用户明确要求删除冗余格式限制，不再要求用户现场测试。新增合成SDK标识回归，不冒充真实RM703数据。",
+    "changes": {
+      "server/rebuild/options.py": {
+        "before": "100644 blob ff1db27c912ef39e257cadb0a3003e89836d9fbb",
+        "after": "100644 blob 1af51d6b65ee7823ef65a4d75781803d8a635d59"
+      },
+      "server/rebuild/test_market.py": {
+        "before": "100644 blob d2ca2764df7e09d5284df2bda5cc601237602ec7",
+        "after": "100644 blob 703075e3bfc35d518fbeb66e244b7c9431689199"
+      }
+    }
   }
 ]

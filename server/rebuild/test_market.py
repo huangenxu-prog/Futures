@@ -1079,6 +1079,35 @@ def test_option_sdk_discovery():
         assert book.rows[KEY[0]][0]["last"]==30.
     asyncio.run(run())
 
+def test_option_sdk_discovery_does_not_require_local_symbol_pattern():
+    from options import OptionBook, collect_chain, option_underlying
+    # Synthetic SDK fixture: the identifier is opaque to our legacy parser.
+    root = "CZCE.RM703"
+    code = root + "C2200_TEST"
+    assert option_underlying(code) is None
+    class Changes:
+        async def __aenter__(self): return self
+        async def __aexit__(self,*args): return False
+        async def recv(self): raise asyncio.CancelledError()
+    class SDK:
+        async def query_options(self,underlying,expired):
+            assert underlying == root and expired is False
+            return [code]
+        async def get_quote_list(self,codes):
+            assert codes == [code]
+            return [SimpleNamespace(underlying_symbol=root,expired=False,
+                        option_class="CALL",strike_price=2200.,last_price=20.)]
+        def register_update_notify(self,quotes): return Changes()
+    async def run():
+        book=OptionBook()
+        book.begin(root)
+        with pytest.raises(asyncio.CancelledError):
+            await collect_chain(SDK(),book,root,lambda fn,*args:fn(*args))
+        assert book.rows[root][0]["code"] == code
+        assert book.rows[root][0]["strike"] == 2200.
+        assert root not in book.errors
+    asyncio.run(run())
+
 def test_large_option_chain_not_truncated():
     from options import OptionBook, collect_chain
     class Changes:
