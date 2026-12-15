@@ -173,6 +173,8 @@ enum MarketDataService {
         var highest: Double? = nil
         var lowest: Double? = nil
         let time: String?
+        var tradeStatus: String? = nil
+        var tradingTime: [String:[[String]]]? = nil
 
         var identity: MainContract {
             MainContract(code: code, month: month, last: nil, settlement: nil, bid: nil,
@@ -279,6 +281,8 @@ enum MarketDataService {
         var maxLimitVolume: Int? = nil
         var dailyOpenLimit: Int? = nil
         let time: String?
+        var tradeStatus: String? = nil
+        var tradingTime: [String:[[String]]]? = nil
         var id: String { code }
 
         var change: Double? {
