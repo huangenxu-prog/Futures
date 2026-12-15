@@ -57,12 +57,13 @@ struct InstrumentDetailView: View {
         .padding(.top, immersive ? layout.detailTop : 0)
         .ignoresSafeArea(.container, edges: immersive && layout.detailExtendsBottom ? .bottom : [])
         .background((immersive ? ImmersivePalette.chart : (ThemePalette.storedMode == "light" ? backgroundStyle.raised : backgroundStyle.surface)).ignoresSafeArea())
-        // Reserve only the lower-left thumb area for returning. No full-height
-        // edge recognizer competes with the chart's horizontal drag.
-        .overlay(alignment: .bottomLeading) {
+        // Reserve a narrow full-height left edge for explicit swipe-back.
+        // All chart gestures starting outside this strip remain unchanged.
+        .overlay(alignment: .leading) {
             if !showDetailDestination {
                 Color.clear
-                    .frame(width: 25, height: 150)
+                    .frame(width: 15)
+                    .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 24, coordinateSpace: .local)
                         .onEnded { value in
@@ -72,7 +73,6 @@ struct InstrumentDetailView: View {
                             }
                         })
                     .accessibilityHidden(true)
-                    .padding(.bottom, 16)
             }
         }
         .toolbar(.hidden, for: .navigationBar)
