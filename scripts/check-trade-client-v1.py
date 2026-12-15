@@ -98,6 +98,13 @@ for method, next_method, quote_type in (
     assert "}, onEvent: onEvent)" in body
 events = market.split("private static func events<",1)[1].split("static func streamContractQuote(",1)[0]
 assert events.index("guard validate?(value) ?? true") < events.index("onEvent(value)")
+# Owner 2026-12-15: native SSE transport only, no application-owned frame FIFO.
+for retired in ("AsyncThrowingStream", "SSEConnectionRouter", "SSEEventReceiver", "OperationQueue(", "MainActor.run"):
+    assert retired not in market, retired
+assert "transport.bytes(for: request)" in events
+assert "for try await byte in bytes" in events
+assert "await onEvent(value)" in events
+assert "bytes.task.cancel()" in events
 # Feedback timeout applies equally to rejection, success and pending
 # messages, while leaving the order tracker and record data untouched.
 feedback = view.split("private func showFeedback(",1)[1].split("private func reconcile(",1)[0]

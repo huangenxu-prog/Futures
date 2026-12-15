@@ -66,32 +66,37 @@ enum MarketDataService {
     }
     // Do not forward a private gateway key through HTTP redirects.
     private final class NoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+        private let channel: String?
+        init(channel: String? = nil) { self.channel = channel; super.init() }
         func urlSession(_ session: URLSession, task: URLSessionTask,
                         willPerformHTTPRedirection response: HTTPURLResponse,
                         newRequest request: URLRequest,
                         completionHandler: @escaping (URLRequest?) -> Void) {
             completionHandler(nil)
         }
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        guard let channel, let tx = metrics.transactionMetrics.last else { return }
+        func elapsed(_ start: Date?, _ end: Date?) -> String {
+            guard let start, let end else { return "na" }
+            return SSEReceiveTrace.ms(end.timeIntervalSince(start))
+        }
+        let line = "SSE_TRANSPORT channel=\(channel) task=\(task.taskIdentifier) protocol=\(tx.networkProtocolName ?? "unknown") reused=\(tx.isReusedConnection) dns_ms=\(elapsed(tx.domainLookupStartDate,tx.domainLookupEndDate)) connect_ms=\(elapsed(tx.connectStartDate,tx.connectEndDate)) tls_ms=\(elapsed(tx.secureConnectionStartDate,tx.secureConnectionEndDate)) ttfb_ms=\(elapsed(tx.requestStartDate,tx.responseStartDate))"
+        SSEReceiveTrace.record(line)
+        Task { @MainActor in DevicePerformanceCapture.shared.record(line) }
+    }
     }
     private static let httpSession = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
 
-    // Keep the transport pool alive across contract/period changes. Each
-    // request still owns an independent decoder and cancellation lifecycle.
-    // URLSession serializes each native delegate queue. Give candles a
-    // dedicated transport so a full-market quote decode cannot delay them.
+    // Reuse native URLSession connections. Each request consumes AsyncBytes
+    // directly; no custom delegate router, receive queue, or frame stream.
     private static let quoteTransport = makeStreamTransport("quotes")
     private static let candleTransport = makeStreamTransport("candles")
-    private static func makeStreamTransport(_ channel: String) -> (router: SSEConnectionRouter, session: URLSession) {
-        let router = SSEConnectionRouter(channel: channel)
+    private static func makeStreamTransport(_ channel: String) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.timeoutIntervalForRequest = 45
-        let delegateQueue = OperationQueue()
-        delegateQueue.name = "qihui.sse.receive." + channel
-        delegateQueue.maxConcurrentOperationCount = 1
-        delegateQueue.qualityOfService = .userInitiated
-        return (router, URLSession(configuration: configuration, delegate: router, delegateQueue: delegateQueue))
+        return URLSession(configuration: configuration, delegate: NoRedirect(channel: channel), delegateQueue: nil)
     }
     // Configure via QIHUI_API_BASE_URL in Info.plist at build time.
     // Must be an authenticated HTTPS gateway reachable from the device.
@@ -442,43 +447,48 @@ enum MarketDataService {
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
 
-        // Parse and decode on the serial network delegate, independently
-        // of the main actor. Keep every decoded delta in arrival order.
+        // Consume Apple's native byte stream directly. Retain only the current
+        // SSE line for the existing standards-compliant parser; no frame queue.
         let label = endpoint.path + "?" + (endpoint.query ?? "")
         let streamID = String(UUID().uuidString.prefix(8))
-        let (frames, continuation) = AsyncThrowingStream<SSEDecodedFrame<T>, Error>.makeStream()
-        let receiver = SSEEventReceiver<T>(continuation: continuation, label: label, streamID: streamID)
         let isCandle = endpoint.path.hasSuffix("/stream/klines")
         let channel = isCandle ? "candles" : "quotes"
         let transport = isCandle ? candleTransport : quoteTransport
-        let task = transport.session.dataTask(with: request)
-        transport.router.register(receiver, for: task.taskIdentifier)
-        defer {
-            task.cancel()
-            transport.router.remove(task.taskIdentifier)
-            continuation.finish()
-        }
         let requestStarted = ProcessInfo.processInfo.systemUptime
+        let (bytes, response) = try await transport.bytes(for: request)
+        defer { bytes.task.cancel() }
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+              (http.value(forHTTPHeaderField: "Content-Type") ?? "").hasPrefix("text/event-stream") else {
+            throw MarketDataError.invalidResponse
+        }
+        SSEReceiveTrace.record("connected id=\(streamID) endpoint=\(label)")
+        var parser = SSEFrameDecoder<T>()
+        var line = Data()
         var first = true
-        task.resume()
-        for try await frame in frames {
+        // Unlike a nonempty-lines adapter, feed CR/LF delimiters including
+        // empty lines to the SSE parser; they dispatch complete events.
+        for try await byte in bytes {
+            line.append(byte)
+            guard byte == 10 || byte == 13 else { continue }
             try Task.checkCancellation()
+            let epoch = Date().timeIntervalSince1970
+            let uptime = ProcessInfo.processInfo.systemUptime
+            var decoded: SSEDecodedFrame<T>?
+            try parser.append(line, epoch: epoch, uptime: uptime) { decoded = $0 }
+            line.removeAll(keepingCapacity: true)
+            guard let frame = decoded else { continue }
             let value = stamp?(frame.value, frame.epoch, frame.uptime) ?? frame.value
             guard validate?(value) ?? true else { throw MarketDataError.invalidResponse }
-            let isFirst = first
-            first = false
-            // Preserve order, and measure the actual start of main-actor work
-            // instead of when the background consumer schedules that work.
-            await MainActor.run {
-                guard !Task.isCancelled else { return }
-                let started = ProcessInfo.processInfo.systemUptime
-                onEvent(value)
-                let ended = ProcessInfo.processInfo.systemUptime
-                if isFirst, let candle = value as? CandlePush {
-                    DevicePerformanceCapture.shared.record("SSE_FIRST channel=\(channel) id=\(streamID) task=\(task.taskIdentifier) endpoint=\(label) symbol=\(candle.symbol) bars=\(candle.bars?.count ?? 0) request_to_receive_ms=\(SSEReceiveTrace.ms(frame.uptime-requestStarted)) request_to_apply_ms=\(SSEReceiveTrace.ms(ended-requestStarted)) decode_ms=\(SSEReceiveTrace.ms(frame.decodedUptime-frame.uptime))")
-                }
-                SSEReceiveTrace.record("apply id=\(streamID) seq=\(frame.sequence) queue_ms=\(SSEReceiveTrace.ms(started - frame.decodedUptime)) receive_to_apply_ms=\(SSEReceiveTrace.ms(started - frame.uptime)) apply_ms=\(SSEReceiveTrace.ms(ended - started))")
+            try Task.checkCancellation()
+            // The only actor hop is the actual UI callback. No independent
+            // producer, pending frame FIFO, or extra scheduled UI task.
+            await onEvent(value)
+            let ended = ProcessInfo.processInfo.systemUptime
+            if first, let candle = value as? CandlePush {
+                await DevicePerformanceCapture.shared.record("SSE_FIRST channel=\(channel) id=\(streamID) task=\(bytes.task.taskIdentifier) endpoint=\(label) symbol=\(candle.symbol) bars=\(candle.bars?.count ?? 0) request_to_read_ms=\(SSEReceiveTrace.ms(frame.uptime-requestStarted)) request_to_apply_ms=\(SSEReceiveTrace.ms(ended-requestStarted)) decode_ms=\(SSEReceiveTrace.ms(frame.decodedUptime-frame.uptime))")
             }
+            first = false
+            SSEReceiveTrace.record("apply id=\(streamID) seq=\(frame.sequence) read_to_apply_ms=\(SSEReceiveTrace.ms(ended-frame.uptime))")
         }
         try Task.checkCancellation()
         throw MarketDataError.invalidResponse
@@ -697,133 +707,3 @@ enum MarketDataService {
     }
 }
 
-// The delegate queue is explicitly serial; its parser and decoder never
-// touch SwiftUI state. Network chunks can be decoded while UI work is pending.
-private protocol SSETaskReceiver: AnyObject, Sendable {
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask,
-                    didReceive response: URLResponse,
-                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void)
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data)
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?)
-}
-
-// URLSession owns connection reuse. This router only isolates the existing
-// per-request decoders by task ID. Cancellation cannot tear down other streams.
-private final class SSEConnectionRouter: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-    private let lock = NSLock()
-    private var receivers: [Int: any SSETaskReceiver] = [:]
-    private let channel: String
-    init(channel: String) { self.channel = channel; super.init() }
-
-    func register(_ receiver: any SSETaskReceiver, for id: Int) {
-        lock.lock(); defer { lock.unlock() }
-        receivers[id] = receiver
-    }
-    @discardableResult
-    func remove(_ id: Int) -> (any SSETaskReceiver)? {
-        lock.lock(); defer { lock.unlock() }
-        return receivers.removeValue(forKey: id)
-    }
-    private func receiver(_ id: Int) -> (any SSETaskReceiver)? {
-        lock.lock(); defer { lock.unlock() }
-        return receivers[id]
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask,
-                    willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest,
-                    completionHandler: @escaping (URLRequest?) -> Void) {
-        // Preserve existing key isolation; never follow a redirect.
-        completionHandler(nil)
-    }
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask,
-                    didReceive response: URLResponse,
-                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        guard let target = receiver(dataTask.taskIdentifier) else {
-            completionHandler(.cancel); return
-        }
-        target.urlSession(session, dataTask: dataTask, didReceive: response, completionHandler: completionHandler)
-    }
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        receiver(dataTask.taskIdentifier)?.urlSession(session, dataTask: dataTask, didReceive: data)
-    }
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        remove(task.taskIdentifier)?.urlSession(session, task: task, didCompleteWithError: error)
-    }
-    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
-        guard let tx = metrics.transactionMetrics.last else { return }
-        func elapsed(_ start: Date?, _ end: Date?) -> String {
-            guard let start, let end else { return "na" }
-            return SSEReceiveTrace.ms(end.timeIntervalSince(start))
-        }
-        let line = "SSE_TRANSPORT channel=\(channel) task=\(task.taskIdentifier) protocol=\(tx.networkProtocolName ?? "unknown") reused=\(tx.isReusedConnection) dns_ms=\(elapsed(tx.domainLookupStartDate,tx.domainLookupEndDate)) connect_ms=\(elapsed(tx.connectStartDate,tx.connectEndDate)) tls_ms=\(elapsed(tx.secureConnectionStartDate,tx.secureConnectionEndDate)) ttfb_ms=\(elapsed(tx.requestStartDate,tx.responseStartDate))"
-        SSEReceiveTrace.record(line)
-        Task { @MainActor in DevicePerformanceCapture.shared.record(line) }
-    }
-}
-
-private final class SSEEventReceiver<T: Decodable & Sendable>: NSObject, SSETaskReceiver, @unchecked Sendable {
-    private let continuation: AsyncThrowingStream<SSEDecodedFrame<T>, Error>.Continuation
-    private let label: String
-    private let streamID: String
-    private var parser = SSEFrameDecoder<T>()
-    #if DEBUG
-    private var chunkSequence = 0
-    #endif
-
-    init(continuation: AsyncThrowingStream<SSEDecodedFrame<T>, Error>.Continuation,
-         label: String, streamID: String) {
-        self.continuation = continuation
-        self.label = label
-        self.streamID = streamID
-    }
-
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask,
-                    didReceive response: URLResponse,
-                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-              (http.value(forHTTPHeaderField: "Content-Type") ?? "").hasPrefix("text/event-stream") else {
-            SSEReceiveTrace.record("invalid_response id=\(streamID) endpoint=\(label) status=\((response as? HTTPURLResponse)?.statusCode ?? 0)")
-            continuation.finish(throwing: MarketDataError.invalidResponse)
-            completionHandler(.cancel)
-            return
-        }
-        SSEReceiveTrace.record("connected id=\(streamID) endpoint=\(label)")
-        completionHandler(.allow)
-    }
-
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        let epoch = Date().timeIntervalSince1970
-        let uptime = ProcessInfo.processInfo.systemUptime
-        #if DEBUG
-        chunkSequence += 1
-        let chunkID = chunkSequence
-        SSEReceiveTrace.record("chunk id=\(streamID) chunk=\(chunkID) epoch=\(String(format: "%.3f", epoch)) bytes=\(data.count)")
-        #endif
-        do {
-            try parser.append(data, epoch: epoch, uptime: uptime) { frame in
-                #if DEBUG
-                var details = ""
-                if let push = frame.value as? MarketDataService.CandlePush,
-                   let bar = push.bar ?? push.bars?.last {
-                    details = " symbol=\(push.symbol) candle=\(bar.time) close=\(bar.close) volume=\(bar.volume)"
-                }
-                SSEReceiveTrace.record("decoded id=\(streamID) chunk=\(chunkID) seq=\(frame.sequence) decode_ms=\(SSEReceiveTrace.ms(frame.decodedUptime - frame.uptime))" + details)
-                #endif
-                continuation.yield(frame)
-            }
-        } catch {
-            #if DEBUG
-            SSEReceiveTrace.record("decode_error id=\(streamID) chunk=\(chunkID)")
-            #endif
-            continuation.finish(throwing: error)
-            dataTask.cancel()
-        }
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        let code = error.map { ($0 as NSError).code } ?? 0
-        SSEReceiveTrace.record("disconnected id=\(streamID) endpoint=\(label) error_code=\(code)")
-        continuation.finish(throwing: error)
-    }
-}

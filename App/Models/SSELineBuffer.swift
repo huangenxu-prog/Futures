@@ -15,7 +15,7 @@ private final class SSEPayloadHandler: EventHandler {
     }
 }
 
-/// One parser per serial network delegate. Dispatch only complete SSE events.
+/// One parser per native stream reader. Dispatch only complete SSE events.
 final class SSELineBuffer {
     private let handler = SSEPayloadHandler()
     private let lines = UTF8LineParser()
@@ -37,8 +37,8 @@ struct SSEDecodedFrame<Value: Sendable>: Sendable {
     let decodedUptime: Double
 }
 
-/// Delivers each complete JSON frame at the time its final chunk arrives.
-/// Called exclusively from a serial URLSession delegate queue.
+/// Delivers a complete JSON frame with its final input's observation time.
+/// Called by a single stream reader, with no independent frame queue.
 struct SSEFrameDecoder<Value: Decodable & Sendable> {
     private let lines = SSELineBuffer()
     private let decoder = JSONDecoder()

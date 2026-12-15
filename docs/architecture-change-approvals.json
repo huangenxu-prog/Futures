@@ -581,4 +581,20 @@
       }
     }
   }
+,
+  {
+    "owner_request": "删除了再说",
+    "scope": "删除行情客户端自研AsyncThrowingStream、SSEConnectionRouter、SSEEventReceiver、显式OperationQueue和额外MainActor.run门禁；复用原生URLSession.bytes直接消费，保留SSE解析、身份校验、取消、独立连接池及重定向保护。必要UI actor调用保留；不改行情值、服务端、Vela或交易业务。",
+    "basis": "已定位11月24日引入的接收FIFO。直接消费原生字节流，逐行调用原有解析器，完整事件直接交给现有回调；不增加其他队列或缓存，不丢弃增量。诊断改为原生读取时刻（非网络回调抵达时刻），保留首次应用及网络连接指标。新增原生边界与禁止恢复队列的回归。CI及真机待验。",
+    "changes": {
+      "App/Models/MarketDataService.swift": {
+        "before": "100644 blob aa09179d7d733815d058e2ca2737e4aafe779275",
+        "after": "100644 blob 6e7c7f02e8030abe694cb07333ec5f4b038196cb"
+      },
+      "App/Models/SSELineBuffer.swift": {
+        "before": "100644 blob d7dea76cda1b43296afdf7716334ff879a1da2a7",
+        "after": "100644 blob 758383b987fd4241be5ee019b63ee4c310167810"
+      }
+    }
+  }
 ]

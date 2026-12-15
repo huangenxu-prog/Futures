@@ -29,6 +29,22 @@ struct SSELineBufferSelfTest {
         let multiline = buffer.append(Data("data: two\r\n\r\n".utf8))
         precondition(multiline.map { String(decoding: $0, as: UTF8.self) } == ["one\ntwo"])
         precondition(buffer.append(Data(": heartbeat\n\n".utf8)).isEmpty)
-        print("SSE fragmented, multiline and combined transport chunks: OK")
+        // Exercise the exact native-byte boundary policy (CR, LF, CRLF,
+        // comments, UTF-8 and multiple data lines). No decoded-frame FIFO.
+        struct NamedTick: Codable, Sendable { let name: String; let price: Int }
+        var native = SSEFrameDecoder<NamedTick>()
+        var line = Data()
+        var prices: [Int] = []
+        let wire = ": connected\r\n\r\ndata: {\"name\":\"棉花\",\r\ndata: \"price\":1}\r\n\r\ndata: {\"name\":\"白糖\",\"price\":2}\n\ndata: {\"name\":\"豆粕\",\"price\":3}\r\r"
+        for byte in wire.utf8 {
+            line.append(byte)
+            guard byte == 10 || byte == 13 else { continue }
+            var event: SSEDecodedFrame<NamedTick>?
+            try! native.append(line, epoch: 3, uptime: 30) { event = $0 }
+            line.removeAll(keepingCapacity: true)
+            if let event { prices.append(event.value.price) }
+        }
+        precondition(prices == [1, 2, 3])
+        print("SSE fragmented, multiline and combined transport chunks: OK; native byte boundaries: OK")
     }
 }
