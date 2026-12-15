@@ -569,4 +569,16 @@
       }
     }
   }
+,
+  {
+    "owner_request": "持仓盈亏，我没意见。当日盈亏，能不能显示我平仓的盈亏？",
+    "scope": "交易账户顶部右上角改为平仓盈亏，直接展示有效账户快照account.close_profit；持仓盈亏、手续费、盈亏日历点击、现有统计公式、交易/行情接口及服务器保持不变。",
+    "basis": "603账户明细已展示close_profit，顶部displayDailyProfit为close_profit+position_profit-commission。只修改账户摘要展示和无障碍文字，快照未就绪显示缺失；编译待验。",
+    "changes": {
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob 2e77d9bf92a4bbe02997abc47ceacc7671d96ee3",
+        "after": "100644 blob 367a53e23bd1417239c7b976a4059564086e4160"
+      }
+    }
+  }
 ]

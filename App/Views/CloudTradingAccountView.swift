@@ -962,10 +962,10 @@ struct TradingCenterView: View {
                     .contentShape(Rectangle()).onTapGesture { showAccount = true }
                 Rectangle().fill(MarketPalette.divider).frame(width: 1, height: 25)
                 Button { showProfitCalendar = true } label: {
-                    accountProfitMetric("当日盈亏", session.snapshot?.displayDailyProfit)
+                    accountProfitMetric("平仓盈亏", session.snapshot.flatMap { $0.snapshot_ready ? $0.account.close_profit : nil })
                         .contentShape(Rectangle())
                 }.buttonStyle(.plain)
-                    .accessibilityLabel("当日盈亏")
+                    .accessibilityLabel("平仓盈亏")
                     .accessibilityHint("打开盈亏日历")
             }
             Rectangle().fill(MarketPalette.divider).frame(height: 1)
@@ -984,7 +984,7 @@ struct TradingCenterView: View {
         .padding(.horizontal, 8).padding(.vertical, 12)
         .background(MarketPalette.raised, in: RoundedRectangle(cornerRadius: 12))
         .contentShape(Rectangle())
-        .accessibilityHint("当日盈亏为期货逐日盯市扣费口径，不含期权权利金和市值变化")
+        .accessibilityHint("平仓盈亏为账户快照的当日平仓盈亏，手续费单独显示")
         .accessibilityIdentifier("trade.account.summary")
     }
     private func accountMetric(_ label: String, _ value: String, color: Color = MarketPalette.ink) -> some View {
