@@ -461,8 +461,11 @@ enum MarketDataService {
         let isCandle = endpoint.path.hasSuffix("/stream/klines")
         let channel = isCandle ? "candles" : "quotes"
         let transport = isCandle ? candleTransport : quoteTransport
+        // [用户授权] Diagnostic capture only; never change SSE framing or delivery.
+        let traceFirst = await DevicePerformanceCapture.shared.running
         let requestStarted = ProcessInfo.processInfo.systemUptime
         let (bytes, response) = try await transport.bytes(for: request)
+        let headersReady = ProcessInfo.processInfo.systemUptime
         defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse, http.statusCode == 200,
               (http.value(forHTTPHeaderField: "Content-Type") ?? "").hasPrefix("text/event-stream") else {
@@ -472,16 +475,29 @@ enum MarketDataService {
         var parser = SSEFrameDecoder<T>()
         var line = Data()
         var first = true
+        var firstBodyByte: Double?
+        var firstFrameBytes = 0
+        var firstLineCount = 0
+        var firstParseSeconds = 0.0
         // Unlike a nonempty-lines adapter, feed CR/LF delimiters including
         // empty lines to the SSE parser; they dispatch complete events.
         for try await byte in bytes {
+            if traceFirst && first && firstBodyByte == nil {
+                firstBodyByte = ProcessInfo.processInfo.systemUptime
+            }
             line.append(byte)
             guard byte == 10 || byte == 13 else { continue }
             try Task.checkCancellation()
             let epoch = Date().timeIntervalSince1970
             let uptime = ProcessInfo.processInfo.systemUptime
             var decoded: SSEDecodedFrame<T>?
-            try parser.append(line, epoch: epoch, uptime: uptime) { decoded = $0 }
+            let measure = traceFirst && first
+            try parser.append(line, epoch: epoch, uptime: uptime, measureJSON: measure) { decoded = $0 }
+            if measure {
+                firstParseSeconds += ProcessInfo.processInfo.systemUptime - uptime
+                firstFrameBytes += line.count
+                firstLineCount += 1
+            }
             line.removeAll(keepingCapacity: true)
             guard let frame = decoded else { continue }
             let value = stamp?(frame.value, frame.epoch, frame.uptime) ?? frame.value
@@ -493,6 +509,15 @@ enum MarketDataService {
             let ended = ProcessInfo.processInfo.systemUptime
             if first, let candle = value as? CandlePush {
                 await DevicePerformanceCapture.shared.record("SSE_FIRST channel=\(channel) id=\(streamID) task=\(bytes.task.taskIdentifier) endpoint=\(label) symbol=\(candle.symbol) bars=\(candle.bars?.count ?? 0) request_to_read_ms=\(SSEReceiveTrace.ms(frame.uptime-requestStarted)) request_to_apply_ms=\(SSEReceiveTrace.ms(ended-requestStarted)) decode_ms=\(SSEReceiveTrace.ms(frame.decodedUptime-frame.uptime))")
+            }
+            if traceFirst && first, let body = firstBodyByte {
+                let json = frame.jsonDecodeSeconds ?? 0
+                let textParse = max(0, firstParseSeconds - json)
+                // Read-path residual includes network delivery, AsyncBytes iteration,
+                // Data.append and framing overhead; it is not pure network time.
+                let residual = max(0, frame.decodedUptime - body - firstParseSeconds)
+                let ms = SSEReceiveTrace.ms
+                await DevicePerformanceCapture.shared.record("SSE_FIRST_DETAIL channel=\(channel) id=\(streamID) task=\(bytes.task.taskIdentifier) endpoint=\(label) bytes_through_frame=\(firstFrameBytes) lines=\(firstLineCount) request_to_headers_ms=\(ms(headersReady-requestStarted)) headers_to_first_byte_ms=\(ms(body-headersReady)) first_byte_to_frame_ms=\(ms(frame.uptime-body)) parser_total_ms=\(ms(firstParseSeconds)) text_parse_ms=\(ms(textParse)) json_only_ms=\(ms(json)) read_path_residual_ms=\(ms(residual)) decoded_to_apply_ms=\(ms(ended-frame.decodedUptime)) request_to_apply_ms=\(ms(ended-requestStarted))")
             }
             first = false
             SSEReceiveTrace.record("apply id=\(streamID) seq=\(frame.sequence) read_to_apply_ms=\(SSEReceiveTrace.ms(ended-frame.uptime))")

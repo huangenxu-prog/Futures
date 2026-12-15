@@ -35,6 +35,7 @@ struct SSEDecodedFrame<Value: Sendable>: Sendable {
     let epoch: Double
     let uptime: Double
     let decodedUptime: Double
+    let jsonDecodeSeconds: Double?
 }
 
 /// Delivers a complete JSON frame with its final input's observation time.
@@ -45,12 +46,16 @@ struct SSEFrameDecoder<Value: Decodable & Sendable> {
     private var sequence = 0
 
     mutating func append(_ chunk: Data, epoch: Double, uptime: Double,
+                         measureJSON: Bool = false,
                          onFrame: (SSEDecodedFrame<Value>) -> Void) throws {
         for payload in lines.append(chunk) {
+            let jsonStarted = measureJSON ? ProcessInfo.processInfo.systemUptime : nil
             let value = try decoder.decode(Value.self, from: payload)
+            let decodedAt = ProcessInfo.processInfo.systemUptime
             sequence += 1
             onFrame(SSEDecodedFrame(value: value, sequence: sequence, epoch: epoch,
-                                    uptime: uptime, decodedUptime: ProcessInfo.processInfo.systemUptime))
+                                    uptime: uptime, decodedUptime: decodedAt,
+                                    jsonDecodeSeconds: jsonStarted.map { decodedAt - $0 }))
         }
     }
 }

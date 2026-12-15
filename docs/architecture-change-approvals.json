@@ -1193,5 +1193,20 @@
         "after": "100644 blob 0076440ab5c0618485f367c2b0004dadca8b8339"
       }
     }
+  },
+  {
+    "owner_request": "那就你编译一个加日志的ipa，构建一下，跳过自动化检测，直接构建",
+    "scope": "仅现有真机性能采集打开时记录报价和K线首个SSE完整帧：响应头、首次AsyncBytes可读、字节数/行数、SSE文本解析、JSON解码、读取路径剩余及UI应用耗时；不改变网络传输/增量/页面/指标/服务端。按用户要求本次诊断IPA不等待或执行打包内自动化回归，保留授权、资源完整性和实际Release编译。",
+    "basis": "610.1真机记录首帧完整获取0.445–1.290秒，旧日志无法区分网络和客户端读取；新增计时仅在现有性能采集开启的请求首帧，不发额外请求；残差不是纯网络耗时，未在生产服务端增加计时。诊断预览非最终验收。",
+    "changes": {
+      "App/Models/MarketDataService.swift": {
+        "before": "100644 blob 3ed662915c94d64561d3c64fa5280f4c324b8b74",
+        "after": "100644 blob 0fd85ecf5c470070dc444ce2850309b9641a37f7"
+      },
+      "App/Models/SSELineBuffer.swift": {
+        "before": "100644 blob 758383b987fd4241be5ee019b63ee4c310167810",
+        "after": "100644 blob 704af36165a7a583a2ba8c6d34a4aa158efa067f"
+      }
+    }
   }
 ]
