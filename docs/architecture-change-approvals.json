@@ -1052,5 +1052,32 @@
         "after": "100644 blob d371fb1515b4375bd91830f82f3f6dab4763afea"
       }
     }
+  },
+  {
+    "owner_request": "可以！ 我其实还想你再增加一个： k线页   五角星旁边， 倒计时一下。哈哈哈。 开盘就不显示。",
+    "scope": "交易页原提示位置倒计时，K线页五角星旁开盘倒计时（连续交易隐藏）。SDK官方交易状态和时段字段透传既有主力/精确报价与交易ticket，不增加报价请求、K线更新、交易条件。修复上轮日历接口真实CI失败的旧测试夹具，保留账户隔离断言。",
+    "basis": "用户3.10.4实测，锁定3.10.6 Quote.trading_time和TradingStatus官方实体；既有 FinancialCalendarAPI.holidays 同一 SDK 官方节假日表，范围为日盘。预计边界仅在客户端展示，特殊夜盘不能保证；权限不足不影响行情。CI 49490270970 199通过1失败（旧测试fixture缺commands），补齐fixture。",
+    "changes": {
+      "server/rebuild/quotes.py": {
+        "before": "100644 blob 6f0c68050486b933b282f998834d866480f62204",
+        "after": "100644 blob 8f8245f6bde34093ee5bcf47f1a004ef1652c6dd"
+      },
+      "server/rebuild/catalog.py": {
+        "before": "100644 blob 7d52f9ae59a90cac6cbdfdc7d5a6165e453aebd2",
+        "after": "100644 blob 17edbb4c02079f36c726fa783c2fe877afd0a006"
+      },
+      "server/rebuild/live_cutover/client_v1.py": {
+        "before": "100644 blob 4e2ebfba34e5f9a333162c714a499f8af45b02a0",
+        "after": "100644 blob a0b6c40d9f935d8bf909f6e47045eff5a9664ae4"
+      },
+      "server/rebuild/test_profit_calendar.py": {
+        "before": "100644 blob 5d6c24a6aa512bc6090d6abe9920caa3e35ce100",
+        "after": "100644 blob 3549f09d12b05bd514474f1f8d26c2e5cb3b94b0"
+      },
+      "server/rebuild/test_quote_delta.py": {
+        "before": "100644 blob 00a1c7a32e78b7b97a9b10df443b758a9e9a7bf4",
+        "after": "100644 blob 2411e03dfbe22c19e80fcfe2760bc77126c09cc6"
+      }
+    }
   }
 ]

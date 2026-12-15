@@ -121,3 +121,19 @@ def test_finite_candle_pages_use_negotiated_gzip(tmp_path):
             assert compressed.json() == raw.json()
             assert int(compressed.headers["content-length"]) < len(raw.content)
             assert client.get(path,headers={"Accept-Encoding":"gzip"}).status_code == 403
+
+
+def test_sdk_status_and_schedule_are_display_fields_only():
+    from types import SimpleNamespace as NS
+    from quotes import board_row, trading_status_ref
+    quote=NS(delivery_year=2027,delivery_month=1,datetime="2026-12-15 15:00:00",last_price=3000.,
+             trading_time=NS(day=[["09:00:00","10:15:00"],["10:30:00","11:30:00"]],night=[["21:00:00","26:30:00"]]))
+    status=NS(trade_status="NOTRADING")
+    first=board_row("SHFE.rb2701",quote,status=status)
+    assert first["tradeStatus"]=="NOTRADING" and first["tradingTime"]["night"]==[["21:00:00","26:30:00"]]
+    status.trade_status="CONTINOUS"
+    second=board_row("SHFE.rb2701",quote,status=status)
+    assert second["tradeStatus"]=="CONTINOUS" and second["last"]==first["last"]==3000.
+    assert trading_status_ref(NS(get_trading_status=lambda s:status),"SHFE.rb2701") is status
+    assert trading_status_ref(NS(),"SHFE.rb2701") is None
+    assert "tradeStatus" not in board_row("SHFE.rb2701",quote)

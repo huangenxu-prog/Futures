@@ -1,5 +1,6 @@
 """Read-only profit calendar API tests, no real SDK or brokerage session."""
 import os
+from queue import Queue
 import threading
 from datetime import datetime
 from types import SimpleNamespace as NS
@@ -26,11 +27,19 @@ def test_profit_calendar_account_isolation(tmp_path, monkeypatch):
         assert c.get(endpoint,headers=headers).status_code == 401
         try:
             session = NS(token="fixture-token",stop=threading.Event(),closing=False,
-                         account_scope=lambda:galaxy_scope("fixture-a"))
+                         account_scope=lambda:galaxy_scope("fixture-a"),commands=Queue(),inflight=0)
+            def wake():
+                action,payload,done,result=session.commands.get_nowait()
+                assert action=="trading_calendar" and payload==year
+                result.update(status=200,reply={"trading_days":[{"date":day,"trading":True}]})
+                session.inflight-=1
+                done.set()
+            session.wake_commands=wake
             monkeypatch.setattr(sdk,"SESSION",session)
             response = c.get(endpoint,headers=headers)
             assert response.status_code == 200
             assert response.json()["records"] == [{"trading_day":day,"net_cents":100,"observed_at":10,"settled":True}]
+            assert response.json()["trading_days"] == [{"date":day,"trading":True}]
             assert response.headers["Cache-Control"] == "no-store"
             assert c.get("/v1/trade/profit-calendar?year=1900",headers=headers).status_code == 400
             session.account_scope = lambda:galaxy_scope("fixture-b")

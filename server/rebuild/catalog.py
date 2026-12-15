@@ -8,7 +8,7 @@ import asyncio
 import re
 from contextlib import contextmanager
 
-from quotes import RecoveryBackoff, board_row, finite, product_for
+from quotes import RecoveryBackoff, board_row, finite, product_for, trading_status_ref
 
 EXCHANGES = ("CFFEX", "SHFE", "DCE", "CZCE", "INE", "GFEX")
 
@@ -39,8 +39,8 @@ def meta_row(item, allowed):
     name = re.sub(r"[0-9]{3,4}$","",name).strip()
     return product, row, name or product.split(".")[1]
 
-def exact_row(symbol, quote):
-    row = board_row(symbol, quote)
+def exact_row(symbol, quote, status=None):
+    row = board_row(symbol, quote,status=status)
     if not row:
         return None
     for field,name in (("price_tick","priceTick"),("volume_multiple","volumeMultiple"),
@@ -228,9 +228,11 @@ async def watch_exact(api,catalog,symbol,send):
     while True:
         try:
             quote = await api.get_quote(symbol)
-            async with api.register_update_notify(quote) as changes:
+            status = trading_status_ref(api,symbol)
+            objects = [quote,status] if status is not None else quote
+            async with api.register_update_notify(objects) as changes:
                 while True:
-                    send(catalog.quote,symbol,exact_row(symbol,quote))
+                    send(catalog.quote,symbol,exact_row(symbol,quote,status))
                     await changes.recv()
                     recovery.reset()
         except Exception:

@@ -30,7 +30,29 @@ def product_for(symbol):
 def finite(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
-def board_row(code, quote, *, allow_identity_only=False):
+def trading_time_wire(quote):
+    # [SDK原生/官方] Quote.trading_time.day/night from TqSdk 3.10.6.
+    # The SDK uses hours >=24 for night intervals crossing midnight.
+    schedule = getattr(quote,"trading_time",None)
+    if schedule is None:
+        return None
+    day, night = getattr(schedule,"day",None),getattr(schedule,"night",None)
+    if day is None or night is None:
+        return None
+    return {"day":[list(pair) for pair in day],"night":[list(pair) for pair in night]}
+
+
+def trading_status_ref(api, symbol):
+    # [SDK原生/官方] Public get_trading_status on the running SDK loop
+    # returns an updating entity without blocking for the first status.
+    # A missing entitlement never interferes with the existing quote feed.
+    try:
+        return api.get_trading_status(symbol)
+    except Exception:
+        return None
+
+
+def board_row(code, quote, *, allow_identity_only=False, status=None):
     year, month = getattr(quote, "delivery_year", 0), getattr(quote, "delivery_month", 0)
     stamp = getattr(quote, "datetime", "")
     if not (finite(year) and finite(month)
@@ -40,6 +62,12 @@ def board_row(code, quote, *, allow_identity_only=False):
         return None
     has_stamp = isinstance(stamp, str) and bool(stamp)
     result = dict(code=code, month=f"{int(year)%100:02d}{int(month):02d}", time=stamp if has_stamp else None)
+    schedule = trading_time_wire(quote)
+    if schedule is not None:
+        result["tradingTime"] = schedule
+    state = getattr(status,"trade_status",None)
+    if state:
+        result["tradeStatus"] = state
     # Main identity routes historical charts even during SDK quote reset.
     # Exact quote callers retain strict validation; do not invent prices.
     if not has_stamp:
@@ -139,9 +167,11 @@ async def watch_main(api, product, board, send, on_roll=None):
                     previous_code = code
                     send(board.publish, product, None)
                     quote = await api.get_quote(code)
-                    async with api.register_update_notify([main, quote]) as changes:
+                    status = trading_status_ref(api,code)
+                    objects = [main,quote] + ([status] if status is not None else [])
+                    async with api.register_update_notify(objects) as changes:
                         while main.underlying_symbol == code:
-                            send(board.publish, product, board_row(code, quote, allow_identity_only=True))
+                            send(board.publish, product, board_row(code, quote, allow_identity_only=True,status=status))
                             await changes.recv()
                             recovery.reset()
         except Exception:

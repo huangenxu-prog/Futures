@@ -257,7 +257,10 @@ def ticket(data, q, fields, margins=None, trade_status=None):
         v = positive(getattr(q,attr,None))
         if n is not None and v is not None and v.is_integer() and compare(v):
             limit_notices.append(f"{label} {int(v)}手")
-    return {"symbol":symbol,"buy":buy,"sell":sell,
+    schedule = getattr(q,"trading_time",None)
+    day,night = getattr(schedule,"day",None),getattr(schedule,"night",None)
+    trading_time = {"day":[list(pair) for pair in day],"night":[list(pair) for pair in night]} if day is not None and night is not None else None
+    return {"symbol":symbol,"buy":buy,"sell":sell,"trading_time":trading_time,
             "close_long":button("SELL","平多","long" in sides),"close_short":button("BUY","平空","short" in sides),
             "close_sides":sides,"preferred_close_side":preferred,"buy_capacity_text":buy_capacity,"sell_capacity_text":sell_capacity,
             "funding_text":funding,"futures_funding":futures_funding,"option_funding":option_funding,
