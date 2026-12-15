@@ -302,10 +302,18 @@ def test_explicit_new_subscription_depth_and_warm_isolation(tmp_path):
             store.publish(deep,rows)
             reply=await asyncio.wait_for(pending,2)
             assert reply.status_code==200 and len(reply.json()["bars"])==7000
-            # No second SDK serial or eviction for existing warm/explicit keys.
+            # Existing snapshots remain visible while the SDK worker grows
+            # the same key's requested window. No prewarm eviction.
             assert (await client.get("/v1/klines",params=dict(symbol=warm[0],period=warm[1],count=10000))).json()["bars"]==[bar]
-            assert (await client.get("/v1/klines",params=dict(params,count=10000))).status_code==200
+            deep_reply=await client.get("/v1/klines",params=dict(params,count=10000))
+            assert deep_reply.status_code==200 and deep_reply.json()["bars"]==list(rows)
+            assert app.state.subscription_requests.get_nowait()==(warm,10000)
+            assert app.state.subscription_requests.get_nowait()==(deep,10000)
             assert app.state.subscription_requests.empty()
-            assert store.rows[warm]==(bar,)
+            assert store.rows[warm]==(bar,) and store.rows[deep]==rows
+            expanded=tuple(dict(bar,time=i+100) for i in range(10000))
+            store.publish(deep,expanded)
+            assert (await client.get("/v1/klines",params=dict(params,count=10000))).json()["bars"]==list(expanded)
+            assert app.state.subscription_requests.empty()
             assert (await client.get("/v1/klines",params=dict(params,count=10001))).status_code==422
     asyncio.run(run())

@@ -108,9 +108,11 @@ def test_reused_code_partial_daily_and_intraday_cache(tmp_path,monkeypatch):
             actual=older+actual
         assert actual==minutes and body["history_status"]=="source_window_start"
         assert get(client,900,actual[0]).json()["bars"]==[]
-        assert calls.count((SYMBOL,86400,5000))==1
-        assert calls.count((SYMBOL,900,5000))==1
-        assert calls.count(("open",))==calls.count(("close",))==2
+        # The approved adaptive path requests only the actual first page
+        # depth, then grows from exact verified boundaries to the explicit depth.
+        assert [c[2] for c in calls if len(c)==3 and c[1]==86400]==[500]
+        assert [c[2] for c in calls if len(c)==3 and c[1]==900]==list(range(1400,5001,300))
+        assert calls.count(("open",))==calls.count(("close",))==14
     with sqlite3.connect(cfg.archive) as conn:
         assert conn.execute("SELECT count(*) FROM candles").fetchone()[0]==244
     with sqlite3.connect(str(cfg.pilot_archive)+".serial-v1.sqlite3") as conn:
@@ -123,7 +125,7 @@ def test_reused_code_partial_daily_and_intraday_cache(tmp_path,monkeypatch):
     with TestClient(app) as client:
         setup_client(app,client,{86400:day,900:minute})
         assert [b["time"] for b in get(client,86400,days[-200]).json()["bars"]]==days[:14]
-    assert calls.count(("open",))==2
+    assert calls.count(("open",))==14
 
 def test_full_5000_and_rolling_boundary(tmp_path,monkeypatch):
     serial,times=tape(300,5000)
@@ -140,7 +142,7 @@ def test_full_5000_and_rolling_boundary(tmp_path,monkeypatch):
         assert actual==times
         end=get(client,300,times[0]).json()
         assert end["bars"]==[] and end["history_status"]=="rolling_window_limit"
-    assert calls.count((SYMBOL,300,5000))==1
+    assert [c[2] for c in calls if len(c)==3]==list(range(1400,5001,300))
 
 @pytest.mark.parametrize("wrong_year,fail",[(True,False),(False,True)])
 def test_failure_is_not_end_or_unverified_archive(tmp_path,monkeypatch,wrong_year,fail):
@@ -228,7 +230,11 @@ def test_large_page_requests_load_enough_completed_candles(tmp_path):
         def load(symbol,period,month,requested):
             calls.append(requested)
             key=(identity_for(symbol,month)[0],period)
-            history.cache.save(key,[dict(time=i) for i in range(1,requested+1)],requested,False)
+            # A larger rolling subscription extends left, never invents a
+            # newer timestamp to satisfy an unobserved boundary.
+            newest=7001 if period==300 else MAX_DEPTH
+            bars=[dict(time=i) for i in range(max(1,newest-requested+1),newest+1)]
+            history.cache.save(key,bars,requested,len(bars)<requested)
         history.load=load
         try:
             bars,status=await history.page(SYMBOL,300,MONTH,7001,7000,5000)
@@ -286,7 +292,9 @@ def test_concurrent_same_depth_boundary_miss_is_loaded_once(tmp_path):
             release.set()
             result=await asyncio.gather(*tasks,return_exceptions=True)
             assert all(isinstance(x,ValueError) and str(x)=="history_boundary_outside_serial" for x in result)
-            assert calls==[5000]
+            # Both concurrent callers share each native request, including
+            # the existing SDK maximum fallback for an unverified boundary.
+            assert calls==[5000,10000]
         finally:
             release.set()
             await history.close()
@@ -486,6 +494,9 @@ def test_history_extension_hint_requires_exact_shallow_full_window(tmp_path):
     assert cache.extension_depth(key,100,300,1600)==1600
     assert cache.extension_depth(key,100,300,1500) is None
     assert cache.extension_depth(key,99,300,10000) is None
+    assert cache.extension_depth(key,99,300,1100,adaptive=True)==10000
+    assert cache.extension_depth(key,100,300,1100,adaptive=True)==1800
+    assert cache.extension_depth(key,100,300,1500,adaptive=True) is None
     assert cache.extension_depth(key,101,300,10000) is None
     assert cache.extension_depth((IDENTITY,300),100,300,10000) is None
     cache.save(key,bars,5000,True)

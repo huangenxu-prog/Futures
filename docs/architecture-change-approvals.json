@@ -886,5 +886,24 @@
         "after": "100644 blob e161380bab03845bfad58de191fa471428f8d181"
       }
     }
+  },
+  {
+    "owner_request": "继续",
+    "scope": "仅整改CI剩余7项历史分页及SDK订阅深度：现有已验证窗口的深度提示不再缩回旧初始请求，实时边界超过初始请求时按已有原生10000回退，不将不足页误标结束；保持显式深度边界、身份隔离、原有SDK在途合并和窗口。测试对齐真实左扩展、显式订阅升级和逐页请求，不改界面、交易、SDK或门禁。",
+    "basis": "CI 49478000103 190 passed / 7 failed。1100深度且实时落后50根时只返回250根，旧边界再读出现1100无效请求；其余失败含旧5000固定次数、错误滚动fixture、新的原生回退及升级请求。保留实际K线时间/完整性/并发断言，未本地运行完整锁定环境，待CI。",
+    "changes": {
+      "server/rebuild/serial_history.py": {
+        "before": "100644 blob 29d4885070897fda321253701f2061da719125b3",
+        "after": "100644 blob b16cfe6c040579c824164bb21fd1bce2bd6fb842"
+      },
+      "server/rebuild/test_serial_history.py": {
+        "before": "100644 blob e161380bab03845bfad58de191fa471428f8d181",
+        "after": "100644 blob 1e0abf42ffc125e3faa604d934ce400e6546f3c2"
+      },
+      "server/rebuild/test_market_kline_recovery.py": {
+        "before": "100644 blob d3b9e06b0a5644b6ac25eef7d9312e38ef97f667",
+        "after": "100644 blob bbfe7c2e14edc57e67b0398be8db6545cf90465d"
+      }
+    }
   }
 ]

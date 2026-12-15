@@ -182,19 +182,25 @@ class VerifiedWindows:
                 status = "rolling_window_limit"
             return [json.loads(row[0]) for row in reversed(rows)],status
 
-    def extension_depth(self,key,before,count,requested):
-        """Exact oldest boundary of a verified full, shallower SDK window."""
+    def extension_depth(self,key,before,count,requested,*,adaptive=False):
+        """First-load hint from the existing verified SDK window."""
         if not self.path.exists():
             return None
         with closing(sqlite3.connect(self.path,timeout=2)) as conn:
             conn.execute("PRAGMA query_only=ON")
-            row=conn.execute("SELECT requested FROM serial_windows WHERE identity=? AND period=? "
-                             "AND oldest=? AND observed_end=0 AND requested<?",
-                             (*key,before,requested)).fetchone()
-        # A non-exhausted SDK snapshot contained its full requested depth.
-        # Include that window (forming candle included) and the next page.
-        # This is a first-load hint only: the market may have advanced.
-        return min(requested,row[0]+count) if row is not None else None
+            row=conn.execute("SELECT oldest,requested FROM serial_windows WHERE identity=? AND period=? "
+                             "AND oldest>=? AND observed_end=0",
+                             (*key,before)).fetchone()
+        if row is None:
+            return None
+        oldest,depth=row
+        # A verified window may already exceed a legacy caller's initial
+        # depth. Do not shrink it or declare a false end. Exact boundaries
+        # add one page; an older unknown boundary needs the native fallback.
+        if before<oldest:
+            return MAX_DEPTH if adaptive else None
+        ceiling=MAX_DEPTH if adaptive and depth>requested else requested
+        return min(ceiling,depth+count) if depth<ceiling else None
 
 class SerialHistory:
     def __init__(self, credentials, archive_path, convert):
@@ -258,24 +264,20 @@ class SerialHistory:
         # One SDK row is potentially forming and is excluded from storage.
         # Honor the requested page size as well as the requested history depth.
         # [用户截图取消] 不再强制至少5000；按显式请求及实际分页边界。
-        requested=min(MAX_DEPTH,max(depth,count+1,initial_depth or 0))
-        extension=await asyncio.to_thread(self.cache.extension_depth,key,before,count,MAX_DEPTH)
-        if extension is not None:
-            requested=max(requested,extension)
-        # [项目设计] A verified live boundary gives an exact first-load demand.
-        # Keep requested as the existing full-depth contract: a partial initial
-        # window is not proof of history exhaustion. See DEVELOPMENT_LOG §93.
-        target=requested if initial_depth is None else min(requested,max(initial_depth,count+1))
+        requested=min(MAX_DEPTH,max(depth,count+1))
+        # [项目设计] Exact live or verified archived boundary determines the
+        # first native request. An initial depth smaller than actual demand
+        # must not turn a partial page into a false rolling-window end.
+        if initial_depth is not None:
+            target=min(MAX_DEPTH,max(initial_depth,count+1))
+        else:
+            extension=await asyncio.to_thread(self.cache.extension_depth,key,before,count,requested,adaptive=True)
+            target=extension if extension is not None else requested
+        if target>requested:
+            requested=MAX_DEPTH
         found=await asyncio.to_thread(self.cache.read,key,before,count,requested)
         if found is not None:
             return found
-        if initial_depth is None:
-            # [项目设计] Continue a verified shallow SDK window from its exact
-            # oldest boundary rather than immediately expanding to full depth.
-            # The original full-depth fallback remains authoritative.
-            extension=await asyncio.to_thread(self.cache.extension_depth,key,before,count,requested)
-            if extension is not None:
-                target=extension
         # Different identities may run concurrently, each with its own SDK
         # owner thread. Same identity shares its load; a deeper request may
         # need a second load after the earlier one completes.
