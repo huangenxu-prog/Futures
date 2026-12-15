@@ -1,0 +1,6 @@
+source=92d19e81c0f4bb8a201c5e816f2ffb7b28b6ca23
+status=device-preview-not-final-acceptance
+server-deployment=unchanged
+runner=macos-15
+owner-request=你构建ipa吧
+scope=two-notice-removals-and-custom-formula-capacity-100
