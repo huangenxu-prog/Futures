@@ -1,0 +1,5 @@
+source=d7dc531edad915568ad962268887a9ad138ebf75
+status=device-preview-not-final-acceptance
+engine=Vela
+owner-request=交易账户摘要当日盈亏改为平仓盈亏，直接读取close_profit；其余603功能不变；构建IPA
+server-deployment=unchanged
