@@ -1595,3 +1595,8 @@ App 版本号 / 内部构建号：
 ## 2026-12-15 — 主Vela 3000首帧接通及废弃开关删除（中间提交）
 - 用户明确授权固定3000及物理删除分页；接管 ChatGPT；仅 rebuild/native-chart-dual；基准/回滚点 bc6efcd744ea58aa9879ff59a3aefaf3827032e0。主图SSE count=3000接通此前SDK请求完成门槛，删除Vela historyActive无效开关；保留独立DEBUG原生图表及其他页面。未变更门禁及上游补丁。
 - 注意：盘中新根增量与严格3000裁剪尚未完成。Vela官方0.11.3 EngineOrchestrator.applyBar追加rawBars，setMarket相同bars不触发裁剪；需找到可重复原生定长入口，否则不能声称全部验收。新CI待验。未构建IPA、未部署。
+
+## 2026-12-15 — 哑巴透传强制规范固化
+- 用户本轮明确“从现在开始，所有对接天勤 SDK 与 Vela / 客户端的模块，必须严格遵守‘哑巴透传（Dumb Pipe / Pass-through）’原则”。接管 ChatGPT；仅 rebuild/native-chart-dual；运行源码基准/回滚点 316eb78f84facc705f8d28b9feb2ec054449116b。
+- AGENTS.md、architecture-policy.md 追加强制规则；明确用户新3000一次性注入及最后200根可视取代旧分页设计。此次仅文档，不修改检查器、工作流、任何运行代码或交易规则。
+- 已完成源码阶段：首帧深度等待 ff7efa04，分页桥接清理 bc6efcd7，主Vela3000接入 316eb78f。最新完整CI及全库检索仍待核实；新根严格增量/原生定长裁剪未完成，不得标为交付。未构建IPA、未部署、未真实交易。
