@@ -1,0 +1,5 @@
+source=262b61d6b54f7b4bbcbb0cc980396e5a53efeeda
+status=device-preview-not-final-acceptance
+engine=Vela
+owner-request=详情页全高15pt左缘返回；合约分页纵横比1.6及100pt最小距离；构建新版
+server-deployment=unchanged
