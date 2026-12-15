@@ -611,7 +611,7 @@ enum MarketDataService {
 
     static func streamCandles(
         symbol: String, period: Int, count: Int = 200, intraday: Bool = false,
-        onEvent: @MainActor @escaping (CandlePush) -> Void
+        delta: Bool = true, onEvent: @MainActor @escaping (CandlePush) -> Void
     ) async throws {
         #if DEBUG
         // The offline pager UI suite consumes the same full-window shape as production.
@@ -630,7 +630,7 @@ enum MarketDataService {
                 URLQueryItem(name: "period", value: String(period)),
                 URLQueryItem(name: "count", value: String(count)),
                 URLQueryItem(name: "intraday", value: intraday ? "true" : "false"),
-                URLQueryItem(name: "delta", value: intraday ? "false" : "true")
+                URLQueryItem(name: "delta", value: (!intraday && delta) ? "true" : "false")
             ])
         try await events(from: url, stamp: { (event: CandlePush, epoch, uptime) in
             var timed = event

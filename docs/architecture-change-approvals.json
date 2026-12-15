@@ -767,5 +767,20 @@
         "after": "100644 blob ce80e821fe3d35cc98da2be52a7f7ddeb0ca6d0e"
       }
     }
+  },
+  {
+    "owner_request": "我x的全部删除，或者修改。打勾的，不变。请严格执行！",
+    "scope": "截图期权客户端四项：取消详情报价5秒和K线15秒轮询、52点截断、希腊值60秒轮询；使用SDK默认利率标注，保持手动刷新、原生SSE与旧200初始窗口。修复上一轮DEBT-01，删除新增交易专属重连helper调用，不改门禁。",
+    "basis": "现有MarketDataService.streamCandles/streamOptionQuote/streamContractQuote，服务端原生SSE支持delta=false；完整窗口直接交Vela，不造K线、不合成；仅失败后沿用详情页已有3秒恢复间隔，不属于正常刷新。希腊值按需/手动刷新，非持续实时。",
+    "changes": {
+      "App/Views/OptionChainView.swift": {
+        "before": "100644 blob ceeac85230cd4a40fa7603a2dde0eb312260dd26",
+        "after": "100644 blob 10096b395cdec03997ff6a9c3ea045b464d5e83e"
+      },
+      "App/Models/MarketDataService.swift": {
+        "before": "100644 blob 8bccad75b33db1cbf7d68e8c24baf88c54053d76",
+        "after": "100644 blob 7fd3472dc302a4d884ea7952233b736fb9be0f80"
+      }
+    }
   }
 ]

@@ -116,7 +116,7 @@ struct OptionChainView: View {
                 else {
                     if let error { Text(error).font(.caption).foregroundStyle(MarketPalette.muted) }
                     if wantsGreeks {
-                        Text(greeksNote.isEmpty ? "SDK模型估算 · 隐含波动率 · 利率2.5%" : greeksNote)
+                        Text(greeksNote.isEmpty ? "SDK模型估算 · 隐含波动率 · SDK默认利率" : greeksNote)
                             .font(.caption2).foregroundStyle(MarketPalette.muted)
                     }
                     OptionChainGrid(rows: visibleRows, headings: ["行权价"] + headings,
@@ -156,10 +156,8 @@ struct OptionChainView: View {
             .task(id: "\(activeCode)-\(side)-\(wantsGreeks)-\(greekRowsReady)-\(scenePhase)-\(selected?.code ?? "")") {
                 guard wantsGreeks, greekRowsReady, scenePhase == .active, selected == nil else { return }
                 let symbol = activeCode, direction = side
-                repeat {
-                    await loadGreeks(symbol: symbol, direction: direction)
-                    do { try await Task.sleep(for: .seconds(60)) } catch { return }
-                } while !Task.isCancelled
+                // [用户截图取消] 按需计算，不再固定60秒轮询。
+                await loadGreeks(symbol: symbol, direction: direction)
             }
             .task(id: productID) { await loadMonths() }
             .navigationDestination(isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } })) {
@@ -197,7 +195,7 @@ struct OptionChainView: View {
         if ProcessInfo.processInfo.arguments.contains("-option-grid-ui-test") {
             let data = MarketDataService.OptionGreeks(delta: direction == "PUT" ? -0.5 : 0.5, gamma: 0.001, theta: -0.12, vega: 0.25, rho: symbol == "CZCE.SR2705" ? 0.06 : 0.04)
             greeks = Dictionary(uniqueKeysWithValues: rows.filter { $0.side == direction }.map { ($0.code, data) })
-            greeksNote = "SDK模型估算 · 隐含波动率 · 利率2.5%"
+            greeksNote = "SDK模型估算 · 隐含波动率 · SDK默认利率"
             return
         }
         #endif
@@ -206,7 +204,7 @@ struct OptionChainView: View {
             let result = try await MarketDataService.optionGreeks(symbol: symbol, side: direction)
             guard !Task.isCancelled, activeCode == symbol, side == direction, wantsGreeks else { return }
             greeks = result
-            greeksNote = result.isEmpty ? "暂无有效希腊值 · 行情或模型输入不足" : "SDK模型估算 · 隐含波动率 · 利率2.5%"
+            greeksNote = result.isEmpty ? "暂无有效希腊值 · 行情或模型输入不足" : "SDK模型估算 · 隐含波动率 · SDK默认利率"
         } catch {
             guard !Task.isCancelled, activeCode == symbol, side == direction, wantsGreeks else { return }
             greeks = [:]; greeksNote = "希腊值暂不可用 · 不影响行情"
@@ -235,14 +233,11 @@ struct OptionChainView: View {
         } catch { if !Task.isCancelled { monthError = true } }
     }
     @MainActor private func followChain(symbol: String) async {
-        var retry = TradeReconnectBackoff()
         while !Task.isCancelled && activeCode == symbol && selected == nil {
-            retry.begin()
             if rows.isEmpty { loading = true }
             do {
                 try await MarketDataService.streamOptions(symbol: symbol) { incoming in
                     guard !Task.isCancelled, activeCode == symbol, selected == nil else { return }
-                    retry.delivered()
                     rows = incoming; error = nil; loading = false
                 }
             } catch {
@@ -250,24 +245,21 @@ struct OptionChainView: View {
                 loading = false
                 // Existing HTTP refresh is retained only for a failed connection.
                 await load()
-                do { try await Task.sleep(for: .seconds(retry.failureDelay())) } catch { return }
+                do { try await Task.sleep(for: .seconds(3)) } catch { return }
             }
         }
     }
 
     @MainActor private func followSpot(symbol: String) async {
-        var retry = TradeReconnectBackoff()
         while !Task.isCancelled && activeCode == symbol && selected == nil {
-            retry.begin()
             do {
                 try await MarketDataService.streamContractQuote(symbol: symbol) { quote in
                     guard !Task.isCancelled, activeCode == symbol, selected == nil else { return }
-                    retry.delivered()
                     last = quote.last
                 }
             } catch {
                 guard !Task.isCancelled, activeCode == symbol, selected == nil else { return }
-                do { try await Task.sleep(for: .seconds(retry.failureDelay())) } catch { return }
+                do { try await Task.sleep(for: .seconds(3)) } catch { return }
             }
         }
     }
@@ -306,6 +298,7 @@ struct OptionChainView: View {
             guard !Task.isCancelled, loadID == request, activeCode == symbol else { return }
             rows = result; error = nil
             if let q = try? await MarketDataService.contractQuote(symbol: symbol), !Task.isCancelled, loadID == request, activeCode == symbol { last = q.last }
+            if wantsGreeks { await loadGreeks(symbol: symbol, direction: side) }
         } catch { if !Task.isCancelled, loadID == request, activeCode == symbol { self.error = "行情更新失败，请重试" } }
     }
 }
@@ -659,26 +652,64 @@ private struct OptionDetailView: View {
             guard scenePhase == .active else { return }
             underlyingBars = []; optionBars = []; selectedTime = nil; selectedSource = nil; error = nil
             let p = period
-            repeat {
-                async let u = try? MarketDataService.fetch(symbol: underlying, period: p, count: 200)
-                async let o = try? MarketDataService.fetch(symbol: initial.code, period: p, count: 200)
-                let (ub, ob) = await (u, o)
-                guard !Task.isCancelled, period == p else { return }
-                if let ub, !ub.isEmpty { underlyingBars = ub }
-                if let ob, !ob.isEmpty { optionBars = ob }
-                error = ub == nil || ob == nil ? "部分K线暂不可用，请核对行情网关" : nil
-                do { try await Task.sleep(for: .seconds(15)) } catch { return }
-            } while !Task.isCancelled
+            // [用户截图取消] 两路K线直接订阅SDK事件，取消15秒轮询。
+            async let u: Void = followBars(symbol: underlying, p: p, isUnderlying: true)
+            async let o: Void = followBars(symbol: initial.code, p: p, isUnderlying: false)
+            _ = await (u, o)
         }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
-            repeat {
-                if let updated = try? await MarketDataService.optionQuote(symbol: initial.code, underlying: underlying), !Task.isCancelled { quote = updated }
-                if let updated = try? await MarketDataService.contractQuote(symbol: underlying), !Task.isCancelled { spot = updated.last }
-                do { try await Task.sleep(for: .seconds(5)) } catch { return }
-            } while !Task.isCancelled
+            // [用户截图取消] 两路报价直接使用已有SSE，取消5秒轮询。
+            async let q: Void = followOptionQuote()
+            async let u: Void = followUnderlyingQuote()
+            _ = await (q, u)
         }
     }
+    @MainActor private func followBars(symbol: String, p: Int, isUnderlying: Bool) async {
+        while !Task.isCancelled && period == p {
+            do {
+                try await MarketDataService.streamCandles(symbol: symbol, period: p, count: KlineStartupMerge.initialCount, delta: false) { frame in
+                    guard !Task.isCancelled, period == p, let bars = frame.bars else { return }
+                    if isUnderlying { underlyingBars = bars } else { optionBars = bars }
+                    if !underlyingBars.isEmpty && !optionBars.isEmpty { error = nil }
+                }
+            } catch {
+                guard !Task.isCancelled, period == p else { return }
+                error = "部分K线暂不可用，请核对行情网关"
+                // Failure-only connection recovery, same interval as the existing detail screen.
+                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            }
+        }
+    }
+
+    @MainActor private func followOptionQuote() async {
+        while !Task.isCancelled {
+            do {
+                try await MarketDataService.streamOptionQuote(symbol: initial.code, underlying: underlying) { incoming in
+                    guard !Task.isCancelled else { return }
+                    quote = incoming
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            }
+        }
+    }
+
+    @MainActor private func followUnderlyingQuote() async {
+        while !Task.isCancelled {
+            do {
+                try await MarketDataService.streamContractQuote(symbol: underlying) { incoming in
+                    guard !Task.isCancelled else { return }
+                    spot = incoming.last
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            }
+        }
+    }
+
     private func metric(_ title: String, _ value: String, color: Color = MarketPalette.ink) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title).font(.caption).foregroundStyle(MarketPalette.muted)
@@ -691,9 +722,8 @@ private struct OptionDetailView: View {
             if bars.isEmpty {
                 Text("暂无K线 · 正在请求行情").font(.caption).foregroundStyle(MarketPalette.muted).frame(maxWidth: .infinity).frame(height: 155)
             } else {
-                let axis = Set(Array(Set(underlyingBars.map(\.time) + optionBars.map(\.time))).sorted().suffix(52))
-                let visible = bars.filter { axis.contains($0.time) }
-                OptionVelaChart(symbol: symbol, period: period, bars: visible,
+                // [用户截图取消] 不截断52个时间点，Vela接收完整请求窗口。
+                OptionVelaChart(symbol: symbol, period: period, bars: bars,
                     selectedTime: selectedTime, onSelection: { time in
                         if let time {
                             selectedSource = symbol
