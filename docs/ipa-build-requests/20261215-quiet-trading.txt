@@ -1,0 +1,6 @@
+source=9436ce09eafe1446790d4fd10dbf3a3e1b4e0861
+status=device-preview-not-final-acceptance
+owner-request=编译吧
+scope=remove-session-countdowns-and-routine-sdk-notices
+server-deployment=unchanged
+ui-regression=pending
