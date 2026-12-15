@@ -1,0 +1,5 @@
+source=81d804b54d42014687fea08ec8a11f2b6df27aa3
+status=device-preview-not-final-acceptance
+engine=Vela
+owner-request=BOLL名称及描边、RSI平盘、SAR反转边界、Pivot交易日适配
+server-deployment=unchanged
