@@ -1,0 +1,9 @@
+source=7cc329f145d8c825829b890c0301fc5a8a4981aa
+status=device-preview-not-final-acceptance
+engine=Vela
+owner-request=允许啊。你构建啊
+server-deployment=unchanged
+gateway-regression=49483736044
+architecture-regression=49483736031
+client-regression=pending
+browser-legacy-pagination-test=not-final-acceptance
