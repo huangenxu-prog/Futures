@@ -32,14 +32,14 @@ def test_sdk_validation():
         def itertuples(self, index=False):
             return iter(self.rows)
     assert len(convert(Frame([row(1, 100), row(2, 200)]))) == 2
-    assert not convert(Frame([row(1,100), row(3,200)]))
-    assert not convert(Frame([row(1,100), row(2,100)]))
+    assert [b["time"] for b in convert(Frame([row(1,100), row(3,200)]))]==[100,200]
+    assert [b["time"] for b in convert(Frame([row(1,100), row(2,100)]))]==[100]
     # Never coerce invalid discrete fields or repair inconsistent prices.
     for field, value in (("id", 2.5), ("volume", 10.5), ("volume", -1),
                          ("high", 1.5), ("low", 1.5)):
         broken = row(2, 200)
         setattr(broken, field, value)
-        assert not convert(Frame([row(1,100), broken]))
+        assert [b["time"] for b in convert(Frame([row(1,100), broken,row(3,300)]))]==[100,300]
     # A real trading-session gap is not a missing SDK row.
     actual = convert(Frame([row(1,100), row(2,90000)]))
     assert [b["time"] for b in actual] == [100,90000]

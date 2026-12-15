@@ -23,7 +23,6 @@ CHINA = timezone(timedelta(hours=8))
 # [项目设计·待审计] 5000源于 docs/HISTORY_PAGING_AUDIT_2026-12-06.md
 # 的历史加载目标，不是小Q值或SDK限制；保留原完整回溯深度合同。
 # 第93/98节：有可靠实时边界时，首次请求不受此最低值强制扩大。
-CHART_DEPTH = 5000
 # [SDK原生] TqSdk 3.10.6 get_kline_serial 单序列最大长度；非图表总量上限。
 # https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/api.py
 MAX_DEPTH = 10000  # TqSdk get_kline_serial native per-series maximum
@@ -231,8 +230,10 @@ class SerialHistory:
                 bars[0]["time"] < epoch_floor(delivery) or
                 bars[-1]["time"] >= month_end_exclusive(*delivery)):
                 raise ValueError("history_epoch_invalid")
+            # Invalid individual rows are not evidence of an exhausted SDK window.
+            observed_count=sum(1 for row in retained.itertuples(index=False) if row.datetime>0)
             self.cache.save((identity,period),bars,requested,
-                            old_cycle or len(bars)<requested)
+                            old_cycle or observed_count<requested)
         finally:
             api.close()
 
@@ -256,7 +257,11 @@ class SerialHistory:
     async def _page(self,key,symbol,period,month,before,count,depth,initial_depth):
         # One SDK row is potentially forming and is excluded from storage.
         # Honor the requested page size as well as the requested history depth.
-        requested=min(MAX_DEPTH,max(CHART_DEPTH,depth,count+1))
+        # [用户截图取消] 不再强制至少5000；按显式请求及实际分页边界。
+        requested=min(MAX_DEPTH,max(depth,count+1,initial_depth or 0))
+        extension=await asyncio.to_thread(self.cache.extension_depth,key,before,count,MAX_DEPTH)
+        if extension is not None:
+            requested=max(requested,extension)
         # [项目设计] A verified live boundary gives an exact first-load demand.
         # Keep requested as the existing full-depth contract: a partial initial
         # window is not proof of history exhaustion. See DEVELOPMENT_LOG §93.
@@ -296,7 +301,11 @@ class SerialHistory:
             # A shared load at sufficient depth is just as authoritative as
             # our own. Do not open another SDK session for the same miss.
             if loaded_depth>=requested:
-                raise ValueError("history_boundary_outside_serial")
+                # A shallow request can miss the requested live boundary if
+                # the market advanced. Only then expand to the native maximum.
+                if requested==MAX_DEPTH:
+                    raise ValueError("history_boundary_outside_serial")
+                requested=MAX_DEPTH
             # The live snapshot may lag the SDK or the requested page may have
             # moved outside it. Use the existing full-depth contract, not an
             # invented history-end marker or a second data source.

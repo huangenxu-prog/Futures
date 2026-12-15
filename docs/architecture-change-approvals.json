@@ -782,5 +782,28 @@
         "after": "100644 blob 7fd3472dc302a4d884ea7952233b736fb9be0f80"
       }
     }
+  },
+  {
+    "owner_request": "我x的全部删除，或者修改。打勾的，不变。请严格执行！",
+    "scope": "截图行情深度及历史单条异常：删除1200强制常驻与5000历史最低值，沿用小Q200初始需求、真实分页和SDK原生10000；单条异常只过滤该记录，不伪造数据。保留24可视窗口、3600秒目录补查和10000原生最大。",
+    "basis": "既有SDK watcher和请求队列直接复用，扩大实际请求时取消旧watch并订阅官方更长序列；历史边界不足才扩展SDK窗口，保留交割身份及真实有效字段。回归待验，未部署。",
+    "changes": {
+      "server/rebuild/market.py": {
+        "before": "100644 blob 59bdfd279cec06cfe0f2bbacd33440e8f7151c1a",
+        "after": "100644 blob 01e9b03698b64f4ddae2f7d65f71b207267d693f"
+      },
+      "server/rebuild/serial_history.py": {
+        "before": "100644 blob cb3b266f6205b4cd643e7a50f58f36e4c2f21226",
+        "after": "100644 blob 29d4885070897fda321253701f2061da719125b3"
+      },
+      "server/rebuild/test_serial_history.py": {
+        "before": "100644 blob e4c922f6d6b148f1967cf119f8728d18da59ffdc",
+        "after": "100644 blob 59571618160ff0ee4d26b94ba61a036c6582074e"
+      },
+      "server/rebuild/test_market.py": {
+        "before": "100644 blob d6b7a1a8c350e99349fbcfa899c67bd826c344cf",
+        "after": "100644 blob 04d865327a772bb614b27bd426ce6be12def94eb"
+      }
+    }
   }
 ]

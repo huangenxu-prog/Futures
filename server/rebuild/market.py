@@ -33,7 +33,7 @@ from history import Archive
 from ranking import RankingService, FIELDS, parse_day, CHINA
 from option_greeks import OptionGreeksService
 from datetime import date, datetime
-from serial_history import SerialHistory, current_live_bars, exact_future, CHART_DEPTH, MAX_DEPTH
+from serial_history import SerialHistory, current_live_bars, exact_future, MAX_DEPTH
 
 SYMBOL = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+[0-9]{3,4}")
 
@@ -66,9 +66,9 @@ class Config:
     warm_limit: int | None = None
     warm_all_main: bool = False
     serial_history: bool = False
-    # [项目设计] docs/HISTORY_PAGING_AUDIT_2026-12-06.md:
-    # 1200常驻避免每个订阅常驻5000根；非小Q原始值，非固定上限。
-    live_depth: int = 1200  # initial warm target, not a fixed maximum
+    # [用户截图取消] 不再强制1200常驻；沿用小Q已证实200初始图表需求。
+    # 实际更深需求由已有SDK订阅入口扩展，10000原生上限不变。
+    live_depth: int = 200
 
     def __post_init__(self):
         if not isinstance(self.live_depth, int) or isinstance(self.live_depth, bool) or not 1 <= self.live_depth <= MAX_DEPTH:
@@ -93,7 +93,7 @@ class Config:
                    # Owner uses the free SDK: no paid historical-series credentials.
                    # Use the existing verified rolling-serial history path in production.
                    serial_history=True,
-                   live_depth=int(os.environ.get("QIHUI_MARKET_LIVE_DEPTH", "1200")))
+                   live_depth=200)
 
 def sdk_finite(value):
     # Accept Python/numpy real numbers, not strings, booleans, or NA.
@@ -159,27 +159,23 @@ def convert(serial):
 def _convert_scalar(serial):
     """Reference validation and compatibility path for unusual SDK windows."""
     result = []
-    last_id = None
     for row in serial.itertuples(index=False):
         values = (row.datetime, row.id, row.open, row.high, row.low, row.close, row.volume)
         if not all(sdk_finite(v) for v in values) or row.datetime <= 0:
-            if result:
-                return ()
             continue
         ident, ts = int(row.id), int(row.datetime) // 1_000_000_000
         if (ts <= 0 or int(row.datetime) != row.datetime or ident < 0 or ident != row.id
                 or row.volume < 0 or int(row.volume) != row.volume
                 or row.high < max(row.open, row.close) or row.low > min(row.open, row.close)
-                or (last_id is not None and
-                    (ident != last_id + 1 or ts <= result[-1]["time"]))):
-            return ()
+                or (result and ts <= result[-1]["time"])):
+            # [用户截图取消] 忽略单条无效历史记录，不拒绝其他真实K线。
+            continue
         bar = dict(time=ts, open=float(row.open), high=float(row.high),
                    low=float(row.low), close=float(row.close), volume=int(row.volume))
         for name, source in (("openInterest", "open_oi"), ("closeInterest", "close_oi")):
             v = getattr(row, source, None)
             if sdk_finite(v) and v >= 0 and int(v) == v:
                 bar[name] = int(v)
-        last_id = ident
         result.append(bar)
     return tuple(result)
 
@@ -593,8 +589,8 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                     except Exception as exc:
                         send(store.fail,key,type(exc).__name__)
                         await asyncio.sleep(recovery.next_delay())
-            for key in wanted:
-                api.create_task(watch(key))
+            # One watcher per series; larger actual requests reuse the SDK entry.
+            watch_tasks = {key:api.create_task(watch(key)) for key in wanted}
             for key in wanted_averages:
                 api.create_task(watch_averages(key))
             main_tasks = {}
@@ -637,11 +633,14 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                     # Existing warm requests carry a key; explicit new deep
                     # requests additionally carry their native serial length.
                     key, depth = (item[0], item[1]) if isinstance(item[0],tuple) else (item,config.live_depth)
-                    if key in wanted:
+                    if key in wanted and depth <= depths[key]:
                         continue
+                    previous = watch_tasks.get(key)
+                    if previous is not None:
+                        previous.cancel()
                     wanted.add(key)
                     depths[key] = depth
-                    api.create_task(watch(key))
+                    watch_tasks[key] = api.create_task(watch(key))
                 while True:
                     try:
                         key = average_requests.get_nowait()
@@ -826,10 +825,14 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
     def payload(symbol, period, bars):
         return {"symbol": symbol, "period": period, "bars": list(bars)}
     def register(key, count=None):
+        depth=max(config.live_depth,count or 0)
         if key not in store.keys:
             store.add(key)
-            depth=max(config.live_depth,count or 0)
             requests.put((key,depth) if depth>config.live_depth else key)
+        elif depth>config.live_depth:
+            # An explicit larger SDK window must not be blocked by prewarming.
+            # Existing SDK worker deduplicates already requested lengths.
+            requests.put((key,depth))
 
     @app.get("/v1/cache/warm", dependencies=[Depends(authorize)])
     # [用户取消] 16合约分批、900秒客户端限时不得恢复；生产不设额外容量上限。
@@ -1189,6 +1192,8 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
         # Legacy query flags remain read-only aliases for diagnostics.
         # The current SDK serial is the only market snapshot source.
         rows = store.rows.get(key)
+        if rows and not (local or ready_only) and len(rows)<count:
+            register(key,count)
         if not rows and not (local or ready_only):
             await until_disconnect(request, require_live(key, count))
             # SDK reset may run while the disconnect watcher is being joined.
@@ -1246,7 +1251,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
                 # Preserve explicit intermediate depths and the original full
                 # history contract if that first load cannot supply the page.
                 # See DEVELOPMENT_LOG §§93,98; 5000 is not an SDK minimum.
-                if (depth < CHART_DEPTH or depth == MAX_DEPTH) and end < len(rows) and rows[end]["time"] == before:
+                if end < len(rows) and rows[end]["time"] == before:
                     initial_depth = len(rows) - end + count
                     bars, status = await serial_history.page(key[0],period,delivery,before,count,depth,initial_depth)
                 else:
@@ -1285,6 +1290,8 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
         # connection lifecycle after startup, including for warm requests.
         if key not in store.rows:
             await until_disconnect(request,require_live(key,count))
+        elif len(store.rows[key])<count:
+            register(key,count)
         if intraday:
             average_requests.put(key)
         return key

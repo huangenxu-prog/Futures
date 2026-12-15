@@ -405,7 +405,7 @@ def test_explicit_delivery_mismatch_rejected_before_live_or_serial_page(tmp_path
         assert calls == []
 
 @pytest.mark.parametrize("lag", [0, 50])
-@pytest.mark.parametrize("depth,full_depth", [(10000,10000),(1100,5000)])
+@pytest.mark.parametrize("depth,full_depth", [(10000,10000),(1100,10000)])
 def test_history_uses_actual_live_boundary_then_expands_if_needed(tmp_path, monkeypatch, lag, depth, full_depth):
     serial, times = tape(300, 10000)
     calls = mock_sdk(monkeypatch, {300: serial})
