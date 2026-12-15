@@ -168,11 +168,20 @@ struct OptionChainView: View {
             .task(id: "\(activeCode)-\(scenePhase)-\(selected?.code ?? "")") {
                 guard scenePhase == .active, selected == nil else { return }
                 #if DEBUG
-                let interval = ProcessInfo.processInfo.arguments.contains("-option-grid-ui-test") ? 1 : 20
-                #else
-                let interval = 20
+                if ProcessInfo.processInfo.arguments.contains("-option-grid-ui-test") {
+                    repeat { await load(); do { try await Task.sleep(for: .seconds(1)) } catch { return } } while !Task.isCancelled
+                    return
+                }
                 #endif
-                repeat { await load(); do { try await Task.sleep(for: .seconds(interval)) } catch { return } } while !Task.isCancelled
+                // [用户取消] 正式期权链不再20秒轮询，复用SDK通知和原生SSE。
+                await followChain(symbol: activeCode)
+            }
+            .task(id: "spot-\(activeCode)-\(scenePhase)-\(selected?.code ?? "")") {
+                guard scenePhase == .active, selected == nil else { return }
+                #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("-option-grid-ui-test") { return }
+                #endif
+                await followSpot(symbol: activeCode)
             }
         }.tint(MarketPalette.accent)
     }
@@ -225,6 +234,44 @@ struct OptionChainView: View {
             months = result; monthError = false
         } catch { if !Task.isCancelled { monthError = true } }
     }
+    @MainActor private func followChain(symbol: String) async {
+        var retry = TradeReconnectBackoff()
+        while !Task.isCancelled && activeCode == symbol && selected == nil {
+            retry.begin()
+            if rows.isEmpty { loading = true }
+            do {
+                try await MarketDataService.streamOptions(symbol: symbol) { incoming in
+                    guard !Task.isCancelled, activeCode == symbol, selected == nil else { return }
+                    retry.delivered()
+                    rows = incoming; error = nil; loading = false
+                }
+            } catch {
+                guard !Task.isCancelled, activeCode == symbol, selected == nil else { return }
+                loading = false
+                // Existing HTTP refresh is retained only for a failed connection.
+                await load()
+                do { try await Task.sleep(for: .seconds(retry.failureDelay())) } catch { return }
+            }
+        }
+    }
+
+    @MainActor private func followSpot(symbol: String) async {
+        var retry = TradeReconnectBackoff()
+        while !Task.isCancelled && activeCode == symbol && selected == nil {
+            retry.begin()
+            do {
+                try await MarketDataService.streamContractQuote(symbol: symbol) { quote in
+                    guard !Task.isCancelled, activeCode == symbol, selected == nil else { return }
+                    retry.delivered()
+                    last = quote.last
+                }
+            } catch {
+                guard !Task.isCancelled, activeCode == symbol, selected == nil else { return }
+                do { try await Task.sleep(for: .seconds(retry.failureDelay())) } catch { return }
+            }
+        }
+    }
+
     @MainActor private func load() async {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-option-grid-ui-test") {

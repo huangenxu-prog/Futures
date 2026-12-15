@@ -233,7 +233,8 @@ enum MarketDataService {
         var items = [URLQueryItem(name: "symbol", value: symbol), URLQueryItem(name: "kind", value: kind)]
         if let day { items.append(URLQueryItem(name: "day", value: day)) }
         let url = try baseURL().appendingPathComponent("v1/ranking").appending(queryItems: items)
-        let (data, response) = try await httpSession.data(for: authorizedRequest(url: url, timeoutInterval: 45))
+        // [用户取消] 排名请求沿用现有HTTP通信超时，不再独立限时。
+        let (data, response) = try await httpSession.data(for: authorizedRequest(url: url))
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw MarketDataError.invalidResponse }
         let value = try JSONDecoder().decode(RankingResult.self, from: data)
         guard value.symbol == symbol, value.kind == kind,
@@ -374,7 +375,8 @@ enum MarketDataService {
     static func optionGreeks(symbol: String, side: String) async throws -> [String: OptionGreeks] {
         let url = try baseURL().appendingPathComponent("v1/option-greeks")
             .appending(queryItems: [URLQueryItem(name: "symbol", value: symbol), URLQueryItem(name: "side", value: side)])
-        let (data, response) = try await httpSession.data(for: authorizedRequest(url: url, timeoutInterval: 45, cachePolicy: .reloadIgnoringLocalCacheData))
+        // [用户取消] 不再单独设置希腊值业务截止，使用现有HTTP通信超时。
+        let (data, response) = try await httpSession.data(for: authorizedRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw MarketDataError.invalidResponse }
         let result = try JSONDecoder().decode(OptionGreeksResponse.self, from: data)
         guard result.symbol == symbol, result.side == side else { throw MarketDataError.invalidResponse }
@@ -525,6 +527,22 @@ enum MarketDataService {
         try await events(from: url, validate: { (quote: ContractQuote) in
             quote.code == symbol
         }, onEvent: onEvent)
+    }
+
+    private struct OptionChainPush: Decodable, Sendable {
+        let symbol: String
+        let rows: [OptionQuote]
+    }
+
+    static func streamOptions(symbol: String,
+                              onEvent: @MainActor @escaping ([OptionQuote]) -> Void) async throws {
+        let url = try baseURL().appendingPathComponent("v1/stream/options")
+            .appending(queryItems: [URLQueryItem(name: "symbol", value: symbol)])
+        try await events(from: url, validate: { (frame: OptionChainPush) in
+            frame.symbol == symbol
+        }) { frame in
+            onEvent(frame.rows)
+        }
     }
 
     static func streamOptionQuote(symbol: String, underlying: String,

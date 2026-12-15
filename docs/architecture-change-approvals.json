@@ -729,5 +729,20 @@
         "after": "100644 blob e8ddece90bf9538e85dd873344e9c0ca79e0dd6c"
       }
     }
+  },
+  {
+    "owner_request": "统统删除",
+    "scope": "上一轮清单客户端剩余：删除正式期权链20秒轮询，连接既有SDK通知/SSE服务端入口；标的报价复用已有精确合约SSE；排名和希腊值移除额外45秒客户端专属截止，沿用通用HTTP通信超时。保留手动刷新、断线恢复、页面和业务功能。不改交易、Vela、UI布局。",
+    "basis": "服务端22bb0bbbc4289c934bc77947f460eae17b7723f8已添加SDK通知的SSE入口，复用原生MarketDataService.events和现有TradeReconnectBackoff，不新增行情队列或计算。DEBUG既有测试夹具保留，真机及编译待验。",
+    "changes": {
+      "App/Models/MarketDataService.swift": {
+        "before": "100644 blob 6e7c7f02e8030abe694cb07333ec5f4b038196cb",
+        "after": "100644 blob 8bccad75b33db1cbf7d68e8c24baf88c54053d76"
+      },
+      "App/Views/OptionChainView.swift": {
+        "before": "100644 blob df221dd8a1ccdadfab0592b02fc9069a4615021d",
+        "after": "100644 blob ceeac85230cd4a40fa7603a2dde0eb312260dd26"
+      }
+    }
   }
 ]
