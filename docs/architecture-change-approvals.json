@@ -403,5 +403,16 @@
         "after": null
       }
     }
+  },
+  {
+    "owner_request": "那你再查，构建好了吗；前序明确要求构建 Vela 单引擎 IPA",
+    "scope": "仅补齐 Vela bridge 回归测试 DOM mock 和十字线数值断言，不修改正式运行资源",
+    "basis": "CI 49427383118：Vela bundle 编译成功，bridge-test.cjs 因模拟节点无 replaceChildren() 失败；测试覆盖创建、清空、去重、过滤非有限值及颜色；保持架构检查",
+    "changes": {
+      "Experiments/VelaDemo/bridge-test.cjs": {
+        "before": "100644 blob aee4ed0cc5a17cd782e5c2a74abc6a2dd5685fc7",
+        "after": "100644 blob 5d33831dca6fc053eae1c6e424b2e6591bf4f729"
+      }
+    }
   }
 ]

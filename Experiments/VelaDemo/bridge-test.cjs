@@ -71,11 +71,12 @@ class FakeChart {
   setTheme(){}
   destroy(){this.unsubscribe?.();for(const h of [...this.handles])h.remove()}
 }
-const fields=new Map(),panel={hidden:true,style:{setProperty(){}},querySelector(key){if(!fields.has(key))fields.set(key,{});return fields.get(key)}};
+const makeElement=()=>({children:[],style:{},replaceChildren(...children){this.children=children},append(...children){this.children.push(...children)}});
+const fields=new Map(),panel={hidden:true,style:{setProperty(){}},querySelector(key){if(!fields.has(key))fields.set(key,makeElement());return fields.get(key)}};
 const touchHandlers=new Map();
 const plot={addEventListener(type,fn){if(!touchHandlers.has(type))touchHandlers.set(type,[]);touchHandlers.get(type).push(fn)},querySelector(){return null},getBoundingClientRect(){return {left:0,right:390,top:0,width:390}}};
 const ctx=vm.createContext({window:{webkit:{messageHandlers:{qihuiVela:{postMessage:m=>messages.push(m)}}},addEventListener(){}},
-  document:{body:{style:{}},getElementById:id=>id==='qihui-ohlc'?panel:plot},Vela:{Vela:FakeChart,BarStore:class{},MultiProviderFeed:class{constructor(store){this.store=store}},registerNativeIndicator:s=>nativeSpecs.set(s.type,s),stableSeriesId:o=>o.instanceId+'.'+o.title},VelaPinets:{PineWorkerEngine:class{}},setTimeout,clearTimeout,performance,requestAnimationFrame:cb=>{if(manualFrames){frames.push(cb);return frames.length}cb();return 0}});
+  document:{body:{style:{}},createElement:()=>makeElement(),getElementById:id=>id==='qihui-ohlc'?panel:plot},Vela:{Vela:FakeChart,BarStore:class{},MultiProviderFeed:class{constructor(store){this.store=store}},registerNativeIndicator:s=>nativeSpecs.set(s.type,s),stableSeriesId:o=>o.instanceId+'.'+o.title},VelaPinets:{PineWorkerEngine:class{}},setTimeout,clearTimeout,performance,requestAnimationFrame:cb=>{if(manualFrames){frames.push(cb);return frames.length}cb();return 0}});
 vm.runInContext(fs.readFileSync('ChartAssets/Vela/bridge.js','utf8'),ctx);
 const bar=(time,close)=>({time,open:3200,high:Math.max(3200,close),low:Math.min(3200,close),close,volume:100});
 const wait=()=>new Promise(r=>setImmediate(r));
@@ -170,8 +171,21 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(panel.hidden,false);assert.equal(fields.get('[data-value="close"]').textContent,'3201');
  assert.equal(fields.get('time').textContent,'11/15 06:13');
  assert.equal(panel.style.left,'8px');
+ const extra=fields.get('[data-indicators]');
+ assert.equal(extra.children.length,0);
+ chart.crosshair({paneKind:'price',ohlc:bar(1700000000000,3201),qihuiPlots:[
+   {title:'EMA',indicatorTitle:'MA',value:3200.25,color:'#ff0000'},
+   {title:'趋势基线',indicatorTitle:'BRT',value:3198.5,color:'#00ff00'},
+   {title:'EMA',indicatorTitle:'MA',value:3200.25,color:'#ff0000'},
+   {title:'invalid',value:NaN}
+ ]});
+ assert.equal(extra.children.length,4);
+ assert.deepEqual(extra.children.map(e=>e.textContent),['EMA','3200.25','趋势基线','3198.5']);
+ assert.equal(extra.children[1].style.color,'#ff0000');
+ assert.equal(extra.children[3].style.color,'#00ff00');
  vm.runInContext('detailPointerX=20',ctx);chart.crosshair({paneKind:'price',ohlc:bar(1700000000000,3201)});
  assert.equal(panel.style.left,'auto');assert.equal(panel.style.right,'72px');
+ assert.equal(extra.children.length,0,'no stale values after cursor moves');
  chart.crosshair({paneKind:null,ohlc:null});assert.equal(panel.hidden,true);
  const price=chart.options.formatters.price;
  const fmt=(v,mode='price',surface='priceAxis')=>price(Number(v),{mode,surface,fallback:()=>v});
