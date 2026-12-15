@@ -1903,3 +1903,56 @@ def test_3000_first_frame_waits_for_sdk_depth_not_cached_row_count(tmp_path):
             frames=[json.loads(line[5:]) for line in response.text.splitlines() if line.startswith("data:")]
             assert len(frames)==1 and frames[0]["bars"]==list(complete)
     asyncio.run(run())
+
+
+def test_3000_stream_has_one_init_and_ordered_tail_and_rollover_events(tmp_path):
+    import json
+    import httpx
+    async def run():
+        app=create_app(Config((KEY,),ACCESS,Path("unused"),tmp_path/"unused"),
+                       start_feed=False,sdk_authoritative=True)
+        store=app.state.snapshots
+        initial=tuple(bar(n) for n in range(1,3001))
+        tick=dict(initial[-1],close=1.5)
+        confirmed=dict(tick,close=1.75)
+        opened=bar(3001)
+        rolled=initial[1:-1]+(confirmed,opened)
+        store.publish(KEY,initial,source_depth=3000)
+        sent=0
+        async def wrapped(scope,receive,send):
+            async def observe(message):
+                nonlocal sent
+                await send(message)
+                if message["type"]=="http.response.body" and b"data:" in message.get("body",b""):
+                    sent+=1
+                    if sent==1:
+                        store.publish_tail(KEY,tick,0.,0.)
+                    elif sent==2:
+                        store.publish(KEY,rolled,source_depth=3000)
+                    elif sent==4:
+                        store.invalidate(KEY)
+            await app(scope,receive,observe)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=wrapped),
+                                     base_url="http://fixture") as client:
+            response=await asyncio.wait_for(client.get(
+                "/v1/stream/klines?symbol="+KEY[0]+"&period="+str(KEY[1])+"&count=3000&delta=true",
+                headers=HEADERS),timeout=5)
+        assert response.status_code==200
+        frames=[json.loads(line[5:]) for line in response.text.splitlines() if line.startswith("data:")]
+        assert len(frames)==4
+        assert frames[0]["bars"]==list(initial)
+        assert all("bars" not in f for f in frames[1:])
+        assert [f["bar"] for f in frames[1:]]==[tick,confirmed,opened]
+        assert all(f["symbol"]==KEY[0] and f["period"]==KEY[1] for f in frames)
+        # Apply the same protocol as the single existing client transport
+        # snapshot; values must equal the actual SDK rolling window.
+        actual=frames[0]["bars"]
+        for f in frames[1:]:
+            row=f["bar"]
+            if row["time"]==actual[-1]["time"]:
+                actual[-1]=row
+            else:
+                actual.append(row)
+                actual=actual[-3000:]
+        assert actual==list(rolled)
+    asyncio.run(run())

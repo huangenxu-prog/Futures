@@ -999,5 +999,20 @@
         "after": "100644 blob 317f5c21a9fad3d014b748b033f01b1868bf7398"
       }
     }
+  },
+  {
+    "owner_request": "只推送增量（最新那一根和刚收盘的上一根）；那你继续啊",
+    "scope": "仅主Vela 3000 SSE保持单次首帧，复用现有bar字段按SDK实际时间传递同根及新根，取消正常新根全窗发送；传输游标为已发送末根时间，不新增缓存/队列。真实窗口断裂时结束当前连接，不伪造数据。新增实际ASGI 3001根完整值测试；独立旧请求不改。原生Vela内部严格3000裁剪仍未解决。",
+    "basis": "客户端da8a8d04已支持现有bar事件追加；锁定SDK test_locked_tqsdk_single_series_rewrites_forming_bar_and_rollover_only确认新根同时刷新刚收盘根。原网关每次非tail_only都发送全窗。测试保留原用例，待CI。",
+    "changes": {
+      "server/rebuild/market.py": {
+        "before": "100644 blob 4a6b8ad8387f3e51d00acb7bf49e70ff1a2dfb92",
+        "after": "100644 blob b0d178942c8f5977c941e070fd52ee3a4a2cd4d9"
+      },
+      "server/rebuild/test_market.py": {
+        "before": "100644 blob 844c0507caf8a1d3538cff9d50539b09b07917ae",
+        "after": "100644 blob f78a0e81063d0e5f4a2f3ea0b6fd82ac06c29a24"
+      }
+    }
   }
 ]

@@ -1327,6 +1327,9 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
         # Native routing encodes ServerSentEvent, pings and cancels on disconnect.
         last_revision = None
         last_meta = None
+        # [用户明确授权] Main Vela has exactly one initial snapshot.
+        # The cursor is the last SDK timestamp actually sent on this connection.
+        last_time = None
         while True:
             event = store.events[key]
             rows = store.rows.get(key)
@@ -1342,16 +1345,38 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
                 meta["averages"] = [averages.get(row["time"]) for row in current]
             revision, tail_only = store.frames[key]
             if revision != last_revision or meta != last_meta:
-                # A delta requires the immediately preceding wire revision.
-                # Missed revisions or a full SDK frame carry the full window.
-                use_tail = (delta and not intraday and last_revision is not None
-                            and revision == last_revision + 1 and tail_only and meta == last_meta)
-                if use_tail:
-                    wire = dict(meta, bar=rows[-1])
+                if count == 3000 and delta and not intraday:
+                    # Never use a 200-row prewarm or a full-frame rollover
+                    # fallback in the owner's fixed main-chart stream.
+                    if store.source_depths.get(key,0)<count:
+                        return
+                    if last_time is None:
+                        wire = dict(meta, bars=list(rows[-count:]))
+                        store.timings.observe("sse_prepare", time.monotonic() - prepare_started)
+                        yield ServerSentEvent(data=wire)
+                    else:
+                        # The SDK's previous forming candle is authoritative
+                        # at rollover. Send that candle and every subsequent
+                        # actual SDK bar in order, using the existing bar wire.
+                        # A timestamp outside the retained SDK window cannot
+                        # be bridged without inventing data: end the stream.
+                        start = bisect_left(rows,last_time,key=lambda b:b["time"])
+                        if start==len(rows) or rows[start]["time"]!=last_time:
+                            return
+                        store.timings.observe("sse_prepare", time.monotonic() - prepare_started)
+                        for bar in rows[start:]:
+                            yield ServerSentEvent(data=dict(meta,bar=bar))
+                    last_time = rows[-1]["time"]
                 else:
-                    wire = dict(meta, bars=list(current if current is not None else rows[-count:]))
-                store.timings.observe("sse_prepare", time.monotonic() - prepare_started)
-                yield ServerSentEvent(data=wire)
+                    # Existing secondary/legacy streams keep their contract.
+                    use_tail = (delta and not intraday and last_revision is not None
+                                and revision == last_revision + 1 and tail_only and meta == last_meta)
+                    if use_tail:
+                        wire = dict(meta, bar=rows[-1])
+                    else:
+                        wire = dict(meta, bars=list(current if current is not None else rows[-count:]))
+                    store.timings.observe("sse_prepare", time.monotonic() - prepare_started)
+                    yield ServerSentEvent(data=wire)
                 last_revision, last_meta = revision, meta
             await event.wait()
 
