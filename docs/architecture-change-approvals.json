@@ -1033,5 +1033,24 @@
         "after": "100644 blob 56a933f6012b5b4f0d36c259dbf8ed40162911c6"
       }
     }
+  },
+  {
+    "owner_request": "那你接入吧",
+    "scope": "官方交易日历与TqNotify：原盈亏日历响应增加SDK date/trading；原认证交易SSE快照传递SDK原始通知。复用SDK owner、现有命令及SSE，不新增通知缓存、独立队列、交易限制；其他SDK事件仅额外唤醒现有快照订阅者。",
+    "basis": "用户3.10.4实测日历及通知成功；锁定3.10.6 api.py/calendar.py/lib/notify.py验证官方语义。日历纯同步HTTP/DataFrame工作使用asyncio.to_thread避免阻塞交易owner；通知SDK自有未读列表单消费者。新增接口及通知独立事件测试；待CI，实盘通知未验证。",
+    "changes": {
+      "server/rebuild/live_cutover/trade_gateway.py": {
+        "before": "100644 blob 0cd2c826aadfa61db38e5ddebdc7d005f87cdd3a",
+        "after": "100644 blob e062c3b695cbd19bfcbce014807111ea2169ec92"
+      },
+      "server/rebuild/live_cutover/production_trade.py": {
+        "before": "100644 blob 7ca2525dbad6bad0c51eaec62e5ad0f4c9c7b5e6",
+        "after": "100644 blob 9744c4658244b0da04f523e41219ad2fd62f5e9a"
+      },
+      "server/rebuild/test_live_cutover.py": {
+        "before": "100644 blob 56a933f6012b5b4f0d36c259dbf8ed40162911c6",
+        "after": "100644 blob d371fb1515b4375bd91830f82f3f6dab4763afea"
+      }
+    }
   }
 ]

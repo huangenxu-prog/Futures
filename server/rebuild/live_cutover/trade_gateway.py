@@ -18,7 +18,7 @@ import signal
 import threading
 import time
 import traceback
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 from collections.abc import Mapping
 
 PREFIX = "/v1/trade/"
@@ -410,18 +410,21 @@ class Session:
                 audit("trading_status_unavailable",symbol=symbol,error_type=type(exc).__name__)
         return getattr(self.trading_statuses[symbol],"trade_status",None) or None
 
-    def subscribe_updates(self, loop, event):
+    def subscribe_updates(self, loop, event, *, notifications=False):
         with self.data_lock:
-            self.subscribers.add((loop,event))
+            self.subscribers.add((loop,event,notifications))
 
     def unsubscribe_updates(self, loop, event):
         with self.data_lock:
-            self.subscribers.discard((loop,event))
+            self.subscribers.discard((loop,event,False))
+            self.subscribers.discard((loop,event,True))
 
-    def notify_updates(self):
+    def notify_updates(self, *, notifications_only=False):
         with self.data_lock:
             listeners=tuple(self.subscribers)
-        for loop,event in listeners:
+        for loop,event,notifications in listeners:
+            if notifications_only and not notifications:
+                continue
             try:
                 loop.call_soon_threadsafe(event.set)
             except RuntimeError:
@@ -455,6 +458,14 @@ class Session:
             sdk_loop = asyncio.new_event_loop()
             api = TqApi(sdk_account, auth=auth, loop=sdk_loop)
             self.margin_preview.configure(api,sdk_account)
+            # [SDK原生/官方] TqNotify owns the unread collection.
+            # No additional app queue, retention or classification.
+            notifier = None
+            try:
+                from tqsdk import TqNotify
+                notifier = TqNotify(api)
+            except Exception as exc:
+                audit("sdk_notify_unavailable",error_type=type(exc).__name__)
             phase = progress("get_account")
             account = api.get_account()
             phase = progress("get_position")
@@ -522,6 +533,26 @@ class Session:
                                 result["reply"] = {"draft":public}
                                 result["draft_payload"] = order_payload
                                 result["status"] = 200
+                    elif action == "trading_calendar":
+                        # Official 3.10.6 calendar is synchronous HTTP/DataFrame
+                        # work, not an event-loop or trade operation. Offload
+                        # only this read to avoid blocking order/cancel work.
+                        try:
+                            year = payload
+                            frame = await asyncio.to_thread(api.get_trading_calendar,date(year,1,1),date(year,12,31))
+                            result["reply"] = {"trading_days":[
+                                {"date":row.date.strftime("%Y-%m-%d"),"trading":bool(row.trading)}
+                                for row in frame.itertuples(index=False)]}
+                        except Exception as exc:
+                            audit("trading_calendar_unavailable",error_type=type(exc).__name__)
+                            result["reply"] = {"trading_days":None}
+                        result["status"] = 200
+                    elif action == "sdk_notifications":
+                        # Existing owner command, SDK's own unread collection.
+                        result["reply"] = {"sdk_notifications":(
+                            [dict(item) for item in notifier.get_notifies() if item]
+                            if notifier is not None else [])}
+                        result["status"] = 200
                     elif action == "bank_transfer_capability":
                         result["reply"] = bank_transfer_capability(api, sdk_account)
                         result["status"] = 200
@@ -635,6 +666,11 @@ class Session:
                 if snapshot_changed or (updated and api.is_changing(list(self.quotes.values()) +
                     [ts for ts in self.trading_statuses.values() if ts is not None])):
                     self.notify_updates()
+                elif updated and notifier is not None:
+                    # TqNotify has no public notification-ready callback.
+                    # Wake only the existing snapshot consumer, not tickets
+                    # or order feedback, on otherwise unhandled SDK updates.
+                    self.notify_updates(notifications_only=True)
                 if data is not None:
                     if not self.ready.is_set():
                         progress("initial_snapshot_ready")

@@ -54,6 +54,9 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
             calls.append(("connect",))
         def get_account(self):
             return NS(balance=12345.,available=10000.,margin=2345.,risk_ratio=.25)
+        def get_trading_calendar(self,start,end):
+            import pandas as pd
+            return pd.DataFrame({"date":pd.to_datetime([start,end]),"trading":[True,False]})
         def get_position(self):
             return {
                 "DCE.m2701":NS(pos_long=2,pos_short=0,float_profit=20.,volume_long_frozen=0),
@@ -130,6 +133,11 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
         assert h["broker_connection_verified"] is False
         assert data["working_orders"]==[] and data["fill_total"]==0
         auth=dict(headers,Authorization="Bearer "+login.json()["token"])
+        year=datetime.now(client_v1.TZ).year
+        calendar=c.get(base+"profit-calendar",headers=auth,params={"year":year})
+        assert calendar.status_code==200,calendar.text
+        assert calendar.json()["trading_days"]==[
+            {"date":f"{year}-01-01","trading":True},{"date":f"{year}-12-31","trading":False}]
         route=base+"bank-transfer/capability"
         assert c.get(route).status_code==403
         assert c.get(route,headers=headers).status_code==401
@@ -668,11 +676,16 @@ def test_native_trade_sse_wire_and_update_delivery(monkeypatch,tmp_path):
     q=NS(ask_price1=2001.,bid_price1=1999.,last_price=2000.,price_tick=1.,expired=False)
     s.read=lambda:dict(data,account=dict(data["account"]))
     feedback=[]
+    sdk_notices=[]
     s.read_order_feedback=lambda:list(feedback)
     def wake():
         action,fields,done,result=s.commands.get_nowait()
-        assert action=="ticket"
-        result.update(status=200,reply={"ticket":client_v1.ticket(data,q,fields)})
+        if action=="sdk_notifications":
+            result.update(status=200,reply={"sdk_notifications":list(sdk_notices)})
+            sdk_notices.clear()
+        else:
+            assert action=="ticket"
+            result.update(status=200,reply={"ticket":client_v1.ticket(data,q,fields)})
         s.inflight-=1
         done.set()
     s.wake_commands=wake
@@ -693,13 +706,17 @@ def test_native_trade_sse_wire_and_update_delivery(monkeypatch,tmp_path):
                             frames.append(json.loads(line[5:]))
                     if len(frames)==1:
                         if kind=="snapshot":
-                            data["account"]["balance"]=5678.
+                            sdk_notices.append({"type":"MESSAGE","level":"INFO","code":2019112901,
+                                                "conn_id":"md","content":"SDK原始通知"})
                         elif kind=="orders":
                             feedback.append({"id":"fixture-order","feedback_text":"柜台回报"})
                         else:
                             q.ask_price1=2002.
                         s.notify_updates()
-                    elif len(frames)==2:
+                    elif len(frames)==2 and kind=="snapshot":
+                        data["account"]["balance"]=5678.
+                        s.notify_updates()
+                    elif len(frames)==2 or (len(frames)==3 and kind=="snapshot"):
                         s.token="invalidated"
                         s.notify_updates()
             await app(scope,receive,observe)
@@ -713,9 +730,12 @@ def test_native_trade_sse_wire_and_update_delivery(monkeypatch,tmp_path):
                 call=client.post(path,headers=headers,json=fields)
             reply=await asyncio.wait_for(call,timeout=3)
             assert reply.status_code==200 and reply.headers["content-type"].startswith("text/event-stream")
-            assert len(frames)==2 and not s.subscribers
+            assert len(frames)==(3 if kind=="snapshot" else 2) and not s.subscribers
             if kind=="snapshot":
-                assert [x["snapshot"]["account"]["balance"] for x in frames]==[1234.,5678.]
+                assert [x["snapshot"]["account"]["balance"] for x in frames]==[1234.,1234.,5678.]
+                assert frames[1]["sdk_notifications"]==[{"type":"MESSAGE","level":"INFO","code":2019112901,
+                                                         "conn_id":"md","content":"SDK原始通知"}]
+                assert "sdk_notifications" not in frames[0] and "sdk_notifications" not in frames[2]
             elif kind=="orders":
                 assert frames == [{"order_feedback":[]},{"order_feedback":[{"id":"fixture-order","feedback_text":"柜台回报"}]}]
             else:

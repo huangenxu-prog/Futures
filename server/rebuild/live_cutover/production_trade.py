@@ -246,7 +246,12 @@ def create_app(access, state_path, *, audit_path=None, profit_capture=False):
         with sdk.LOCK:
             if authenticated(authorization) is not session:
                 raise HTTPException(401)
-        return {"year": year, "basis": BASIS, "records": records}
+            attempt = enqueue(session,"trading_calendar",year)
+        calendar = wait(attempt)["reply"]["trading_days"]
+        with sdk.LOCK:
+            if authenticated(authorization) is not session:
+                raise HTTPException(401)
+        return {"year": year, "basis": BASIS, "records": records, "trading_days":calendar}
 
     @app.get("/v1/trade/snapshot")
     def snapshot(authorization: str = Header(default="")):
@@ -313,7 +318,7 @@ def create_app(access, state_path, *, audit_path=None, profit_capture=False):
     async def updates(session, authorization, read, *, snapshot=False):
         loop=asyncio.get_running_loop()
         event=asyncio.Event()
-        session.subscribe_updates(loop,event)
+        session.subscribe_updates(loop,event,notifications=snapshot)
         previous=None
         try:
             while True:
@@ -351,7 +356,7 @@ def create_app(access, state_path, *, audit_path=None, profit_capture=False):
                 if snapshot:
                     comparable={"snapshot":{k:v for k,v in payload["snapshot"].items()
                                 if k not in ("snapshot_age_ms","sdk_update_age_ms")}}
-                if comparable != previous:
+                if payload.get("sdk_notifications") or comparable != previous:
                     yield ServerSentEvent(data=payload)
                     previous=comparable
                 await event.wait()
@@ -365,7 +370,15 @@ def create_app(access, state_path, *, audit_path=None, profit_capture=False):
             with sdk.LOCK:
                 if authenticated(authorization) is not session:
                     raise HTTPException(401)
-                return {"snapshot":current(session)}
+                attempt = enqueue(session,"sdk_notifications",None)
+            notices = wait(attempt)["reply"]["sdk_notifications"]
+            with sdk.LOCK:
+                if authenticated(authorization) is not session:
+                    raise HTTPException(401)
+                payload = {"snapshot":current(session)}
+            if notices:
+                payload["sdk_notifications"] = notices
+            return payload
         async for event in updates(session,authorization,read,snapshot=True):
             yield event
 
