@@ -659,7 +659,6 @@ struct TradingCenterView: View {
     @State private var tradeTicket: CloudTicket?
     @State private var loadedTicketKey = ""
     @State private var ticketUnavailable = false
-    @State private var tradingDays: [String:String] = [:]
     @State private var closingIntent: ConfirmedOpenIntent?
     @State private var pendingCloseType: String?
     @State private var priceMode: PriceMode = .opponent
@@ -798,13 +797,6 @@ struct TradingCenterView: View {
                 let request = selectionRequest
                 await followQuote(c, request: request)
             }
-            .task(id: "calendar-\(scenePhase)-\(session.signedIn)") {
-                tradingDays = [:]
-                guard scenePhase == .active, session.signedIn else { return }
-                if let days = try? await FinancialCalendarAPI.sessionTradingDays(), !Task.isCancelled {
-                    tradingDays = days
-                }
-            }
             .task(id: "ticket-\(ticketKey)-\(scenePhase)-\(session.signedIn)-\(ticketRefreshID)") {
                 tradeTicket = nil; loadedTicketKey = ""; ticketUnavailable = false
                 guard scenePhase == .active, session.signedIn, selected != nil else { return }
@@ -923,9 +915,9 @@ struct TradingCenterView: View {
     }
     private var signedInPanel: some View {
         VStack(spacing: 0) {
-            if ticketQuoteWarning != nil || currentTicket?.trade_status == "CONTINOUS" {
-                TradingSessionCountdown(status:currentTicket?.trade_status,schedule:currentTicket?.trading_time,
-                                        days:tradingDays,openingOnly:false,warning:ticketQuoteWarning)
+            if let warning = ticketQuoteWarning {
+                Text(warning).font(.system(size: 12)).foregroundStyle(Color.orange)
+                    .lineLimit(1).minimumScaleFactor(0.7)
                     .frame(maxWidth: .infinity).frame(height: 25)
                     .background(MarketPalette.background)
             }

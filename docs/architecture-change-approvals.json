@@ -1114,5 +1114,28 @@
         "after": "100644 blob 28f3cec6c2fda6120b5140d3e90247ffb39e6ab4"
       }
     }
+  },
+  {
+    "owner_request": "算了，这个倒计时我不要了！太丑了！哈哈哈哈哈",
+    "scope": "删除交易页及经典/沉浸K线页倒计时，恢复原提示条与标题布局；删除倒计时专用日历请求、定时器和模型自检；保留官方日历休市标注、SDK通知过滤及所有交易逻辑，服务端不变。",
+    "basis": "基于 b1df8b46 精确回退倒计时展示；保留该提交的正常连接与登录成功通知过滤。",
+    "changes": {
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob 677b9bfa9bfadc8458b60005ead5c0ca76754043",
+        "after": "100644 blob 9511526d94199a6747f6601f2e9bfff45b18e490"
+      },
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob 12360c4674be30b265ec03ea6f0141e37418deda",
+        "after": "100644 blob 2ec521901807e00def00073f3bf876efd15ed5d6"
+      },
+      "App/Models/FinancialCalendar.swift": {
+        "before": "100644 blob ea7006f47b9283f72f0594f48e64a7a47fed957e",
+        "after": "100644 blob 764fee8808ec0da649fa9eb85f9688a6efaa162d"
+      },
+      "App/Models/TradeWireV1.swift": {
+        "before": "100644 blob b3c53ae70bd726f0ccfc159a0a47a22741742f41",
+        "after": "100644 blob 7b367af4fcbb536af56bdebdbc7ea8b97978508f"
+      }
+    }
   }
 ]

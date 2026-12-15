@@ -324,7 +324,6 @@ private struct InstrumentDetailPage: View {
     @State private var loadError: String? = nil
     @State private var loading = false
     @State private var statisticsQuote: MarketDataService.ContractQuote?
-    @State private var tradingDays: [String:String] = [:]
     @State private var currentPriceTick: Double?
     @State private var currentVolumeMultiple: Double?
     @AppStorage("qihui.chart.period-hidden.v1") private var hiddenPeriods = "3分,10分,120分"
@@ -418,13 +417,6 @@ private struct InstrumentDetailPage: View {
         .padding(.horizontal, immersive ? 0 : 3)
         .background(immersive ? ImmersivePalette.chart : (ThemePalette.storedMode == "light" ? backgroundStyle.raised : backgroundStyle.surface))
         .toolbar(.hidden, for: .navigationBar)
-        .task(id: "\(networkActive)/\(scenePhase)") {
-            tradingDays = [:]
-            guard networkActive, scenePhase == .active else { return }
-            if let days = try? await FinancialCalendarAPI.sessionTradingDays(), !Task.isCancelled {
-                tradingDays = days
-            }
-        }
         .task(id: chartSymbol + "/" + (selectedContract?.month ?? quote?.month ?? "") + (networkActive ? "/active" : "/preview") + (scenePhase == .active ? "/foreground" : "/paused")) {
             guard networkActive, scenePhase == .active, chartDelivery != nil else { return }
             let symbol = chartSymbol
@@ -712,7 +704,6 @@ private struct InstrumentDetailPage: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(favorites.ids.contains(instrument.id) ? "移出自选" : "加入自选")
                     .accessibilityIdentifier("detail.favorite")
-                    openingCountdown
                     Spacer(minLength: 0)
                 }
                 .foregroundStyle(ImmersivePalette.ink)
@@ -811,19 +802,10 @@ private struct InstrumentDetailPage: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(favorites.ids.contains(instrument.id) ? "移出自选" : "加入自选")
-            openingCountdown
         }
         .foregroundStyle(MarketPalette.ink)
         .padding(.horizontal, 7)
         .frame(height: 34)
-    }
-
-    @ViewBuilder private var openingCountdown: some View {
-        if networkActive, scenePhase == .active {
-            let status = selectedContract != nil ? selectedContract?.tradeStatus : displayMainQuote?.tradeStatus
-            let schedule = selectedContract != nil ? selectedContract?.tradingTime : displayMainQuote?.tradingTime
-            TradingSessionCountdown(status:status,schedule:schedule,days:tradingDays,openingOnly:true,warning:nil)
-        }
     }
 
     private func headerAction(_ title: String, action: @escaping () -> Void) -> some View {
@@ -1260,37 +1242,5 @@ private struct DetailMarketOverview: View {
                     do { try await Task.sleep(for: .seconds(3)) } catch { return }
                 }
             }
-    }
-}
-
-
-// Native display timer only: no polling, quote mutation, or trade condition.
-struct TradingSessionCountdown: View {
-    let status: String?
-    let schedule: [String:[[String]]]?
-    let days: [String:String]
-    let openingOnly: Bool
-    let warning: String?
-
-    var body: some View {
-        if let plan = TradingCountdownPlan.make(status:status,schedule:schedule,days:days,
-                                                now:Date(),openingOnly:openingOnly) {
-            TimelineView(.periodic(from:.now,by:1)) { context in
-                if let label = plan.label(at:context.date,compact:openingOnly) {
-                    Text(label)
-                        .font(.system(size:openingOnly ? 10 : 12,weight:.medium,design:.monospaced))
-                        .foregroundStyle(Color.orange)
-                        .lineLimit(1).minimumScaleFactor(0.65)
-                        .accessibilityIdentifier(openingOnly ? "detail.openCountdown" : "trade.sessionCountdown")
-                } else if !openingOnly {
-                    Text(warning ?? (status == "CONTINOUS" ? "交易中" : "当前非交易时间"))
-                        .font(.system(size:12)).foregroundStyle(Color.orange)
-                        .lineLimit(1)
-                }
-            }
-        } else if !openingOnly, let label = warning ?? (status == "CONTINOUS" ? "交易中" : nil) {
-            Text(label).font(.system(size:12)).foregroundStyle(Color.orange)
-                .lineLimit(1).minimumScaleFactor(0.7)
-        }
     }
 }
