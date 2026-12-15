@@ -570,7 +570,7 @@ final class DetailPagerUITests: XCTestCase {
         app.buttons["关闭"].tap()
         XCTAssertTrue(probe.waitForExistence(timeout: 8))
         // Real pushed profit calendar, no account login or order mutation.
-        let profit = app.buttons["当日盈亏"]
+        let profit = app.buttons["平仓盈亏"]
         XCTAssertTrue(profit.waitForExistence(timeout: 8) && profit.isHittable)
         profit.tap()
         let calendar = app.staticTexts["盈亏日历"]
