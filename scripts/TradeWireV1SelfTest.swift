@@ -214,26 +214,25 @@ import Foundation
         var independent = TradeReconnectBackoff()
         independent.begin(now:28)
         precondition(independent.failureDelay(now:28)==0)
-        let schedule = ["day":[["09:00:00","10:15:00"],["10:30:00","11:30:00"],["13:30:00","15:00:00"]],
-                        "night":[["21:00:00","26:30:00"]]]
-        let iso = ISO8601DateFormatter()
-        let days = ["2026-12-14":"trading","2026-12-15":"trading","2026-12-16":"trading",
-                    "2026-12-18":"trading","2026-12-19":"weekend","2026-12-20":"weekend","2026-12-21":"trading"]
-        let afternoon = iso.date(from:"2026-12-15T15:30:00+08:00")!
-        let next = TradingCountdownPlan.make(status:"NOTRADING",schedule:schedule,days:days,now:afternoon,openingOnly:true)
-        precondition(next?.label(at:afternoon,compact:true) == "预计 05:30:00")
-        let breakTime = iso.date(from:"2026-12-15T10:20:00+08:00")!
-        precondition(TradingCountdownPlan.make(status:"NOTRADING",schedule:schedule,days:days,now:breakTime,openingOnly:true)?.label(at:breakTime,compact:true)=="预计 10:00")
-        let open = iso.date(from:"2026-12-15T09:30:00+08:00")!
-        precondition(TradingCountdownPlan.make(status:"CONTINOUS",schedule:schedule,days:days,now:open,openingOnly:true)==nil)
-        precondition(TradingCountdownPlan.make(status:"CONTINOUS",schedule:schedule,days:days,now:open,openingOnly:false)?.label(at:open,compact:false)=="交易中 · 距本段结束 45:00")
-        precondition(TradingCountdownPlan.make(status:"NOTRADING",schedule:schedule,days:days,now:open,openingOnly:true)==nil)
-        let midnight = iso.date(from:"2026-12-16T01:00:00+08:00")!
-        precondition(TradingCountdownPlan.make(status:"CONTINOUS",schedule:schedule,days:days,now:midnight,openingOnly:false)?.label(at:midnight,compact:false)=="交易中 · 距本段结束 01:30:00")
-        let auction = iso.date(from:"2026-12-15T20:57:00+08:00")!
-        precondition(TradingCountdownPlan.make(status:"AUCTIONORDERING",schedule:schedule,days:days,now:auction,openingOnly:true)?.label(at:auction,compact:true)=="预计 03:00")
         let notices = try decode(["sdk_notifications":[["type":"MESSAGE","level":"INFO","content":"SDK通知"]]])
         precondition(notices.sdk_notifications?.first?.content=="SDK通知")
+        precondition(notices.sdk_notifications?.first?.userFacingContent == nil)
+        let routine = [
+            "与 wss://free-api.shinnytech.com/t/nfmd/front/mobile 的网络连接已建立",
+            "与 wss://kqzj.yhqh.com.cn:37443/trade 的网络连接已建立",
+            "与 wss://trading-status.shinnytech.com/status 的网络连接已建立",
+            "登录成功"
+        ]
+        for content in routine {
+            precondition(SDKNotification(content: content, level: nil).userFacingContent == nil)
+        }
+        for level in ["DEBUG", "INFO", "TRACE", " info "] {
+            precondition(SDKNotification(content: "正常运行日志", level: level).userFacingContent == nil)
+        }
+        for level in ["WARNING", "ERROR", "CRITICAL"] {
+            precondition(SDKNotification(content: "网络连接断开", level: level).userFacingContent == "网络连接断开")
+        }
+        precondition(SDKNotification(content: "未知级别的风险提示", level: nil).userFacingContent == "未知级别的风险提示")
         print("TRADE_CLIENT_V1_CONTRACT_OK")
     }
 }

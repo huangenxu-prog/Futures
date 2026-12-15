@@ -1114,5 +1114,28 @@
         "after": "100644 blob 28f3cec6c2fda6120b5140d3e90247ffb39e6ab4"
       }
     }
+  },
+  {
+    "owner_request": "没必要给我看啊；算了，这个倒计时我不要了！太丑了！哈哈哈哈哈；这种提示，都不要。正常的，给我提示干嘛；编译吧",
+    "scope": "移除交易页和K线页倒计时、计时器及其日历读取，恢复原布局及异常提示；过滤正常SDK连接/登录和INFO/DEBUG/TRACE日志，保留异常及独立订单反馈。保持盈亏日历、服务端、交易逻辑不变。",
+    "basis": "d214316b 已验收设备候选为第一父提交；497ed893 为第二父提交，保留原三次变更全部历史和完全相同运行源码及测试。前次 b1df8b46 缺授权记录及基线更新导致 CI 拒绝；按原门禁精确合并授权范围并同步四个客户端文件，待重新验收。",
+    "changes": {
+      "App/Models/FinancialCalendar.swift": {
+        "before": "100644 blob ea7006f47b9283f72f0594f48e64a7a47fed957e",
+        "after": "100644 blob 764fee8808ec0da649fa9eb85f9688a6efaa162d"
+      },
+      "App/Models/TradeWireV1.swift": {
+        "before": "100644 blob b3c53ae70bd726f0ccfc159a0a47a22741742f41",
+        "after": "100644 blob 54d1210597944e0dcd2eeb97f69f53ccdf7e01cc"
+      },
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob 1fb3532939d2108bf00e33790b67fe849fd446d2",
+        "after": "100644 blob 8fd8eed1b91415ed5d98f448423217d6b7dc7399"
+      },
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob 677b9bfa9bfadc8458b60005ead5c0ca76754043",
+        "after": "100644 blob 9511526d94199a6747f6601f2e9bfff45b18e490"
+      }
+    }
   }
 ]
