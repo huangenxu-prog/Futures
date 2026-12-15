@@ -158,6 +158,7 @@ private struct ThemeColorRow: View {
 }
 
 struct UnifiedAppearanceFields: View {
+    @State private var paneResizeEnabled = ChartDisplaySettings.load().paneResizeEnabled
     @AppStorage("qihui.appearance.mode.v1") private var mode = AppAppearanceMode.dark.rawValue
     @AppStorage(ThemePalette.revisionKey) private var revision = 0
     @Environment(\.colorScheme) private var scheme
@@ -206,6 +207,17 @@ struct UnifiedAppearanceFields: View {
                 }
             }.padding(.vertical,4)
         } footer: { Text("三套固定主题；K线颜色与空心、实心样式仍按主题独立保存。") }
+        .listRowBackground(backgroundStyle.formRow)
+        Section("图表布局") {
+            Toggle("主副图高度调节", isOn: $paneResizeEnabled)
+                .onAppear { paneResizeEnabled = ChartDisplaySettings.load().paneResizeEnabled }
+                .onChange(of: paneResizeEnabled) { _, enabled in
+                    var settings = ChartDisplaySettings.load()
+                    guard settings.paneResizeEnabled != enabled else { return }
+                    settings.paneResizeEnabled = enabled
+                    settings.save()
+                }
+        } footer: { Text("开启后拖动主图与副图之间的分隔线调节高度；关闭后锁定比例。") }
         .listRowBackground(backgroundStyle.formRow)
         CandleAppearanceFields()
     }

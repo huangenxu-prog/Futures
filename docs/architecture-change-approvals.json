@@ -493,4 +493,16 @@
       }
     }
   }
+,
+  {
+    "owner_request": "你把我的veka，主副图拉大拉小的设置呢？",
+    "scope": "恢复外观与配色中的主副图高度调节开关，复用现存 ChartDisplaySettings.paneResizeEnabled；不更改Vela拖动、比例保存、图表布局和其他手势。",
+    "basis": "602源码外观页面没有开关，ChartDisplaySettings、Vela payload 与 renderer paneResize 原有逻辑均保留；仅恢复UI入口，CI和真机待验。",
+    "changes": {
+      "App/Views/AppearanceSettingsView.swift": {
+        "before": "100644 blob cbb3c0b1fb7e56fee3e1b1e4a19f759691f1a3ec",
+        "after": "100644 blob e5de3759b88e42c24fe39682643f3aa515f28043"
+      }
+    }
+  }
 ]
