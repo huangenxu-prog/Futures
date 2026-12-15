@@ -1,0 +1,8 @@
+source=24914e12656c6243795123cd9510f7e38b0865e4
+status=device-preview-not-final-acceptance
+owner-request=给我ipa
+compile-tested-source=7b5b3ffc1a4b97dbc818d60829ddd89b2ccba132
+architecture-run=49530762859
+ui-regression-run=49530762860
+live-device-parity=pending
+server-deployment=unchanged
