@@ -90,6 +90,8 @@ def test_live_wire_preserves_sdk_fields_without_business_filter():
     frame.loc[2,"close"]=3002.
     assert live_wire_bars(frame.iloc[-1:])[0]["close"]==3002.
     frame.loc[2,"close"]=float("nan")
+    assert live_wire_bars(frame)==bars[:1]
+    frame.loc[1,"high"]=float("inf")
     with pytest.raises(ValueError,match="unencodable_sdk_candle"):
         live_wire_bars(frame)
 
@@ -1861,3 +1863,43 @@ def test_offline_gateway_benchmark_contract(capsys):
     with capsys.disabled():
         print("\nOFFLINE_GATEWAY_BENCHMARK_BEGIN\n"+result.stdout+
               "OFFLINE_GATEWAY_BENCHMARK_END", flush=True)
+
+
+def test_3000_first_frame_waits_for_sdk_depth_not_cached_row_count(tmp_path):
+    import json
+    import httpx
+    async def run():
+        app=create_app(Config((KEY,),ACCESS,Path("unused"),tmp_path/"unused"),
+                       start_feed=False,sdk_authoritative=True)
+        store=app.state.snapshots
+        cached=tuple(bar(n) for n in range(1,201))
+        # Complete 3000-row native request, short actual contract history.
+        complete=tuple(bar(n) for n in range(1,251))
+        store.publish(KEY,cached,source_depth=200)
+        emitted=[]
+        async def wrapped(scope,receive,send):
+            async def observe(message):
+                if message["type"]=="http.response.body" and b"data:" in message.get("body",b""):
+                    emitted.append(message["body"])
+                    store.invalidate(KEY)
+                await send(message)
+            await app(scope,receive,observe)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=wrapped),
+                                     base_url="http://fixture") as client:
+            task=asyncio.create_task(client.get(
+                "/v1/stream/klines?symbol="+KEY[0]+"&period="+str(KEY[1])+"&count=3000&delta=true",
+                headers=HEADERS))
+            async with asyncio.timeout(2):
+                while app.state.subscription_requests.empty():
+                    await asyncio.sleep(.001)
+            assert app.state.subscription_requests.get_nowait()==(KEY,3000)
+            assert not emitted and not task.done()
+            store.publish(KEY,cached,source_depth=200)
+            await asyncio.sleep(.02)
+            assert not emitted and not task.done()
+            store.publish(KEY,complete,source_depth=3000)
+            response=await asyncio.wait_for(task,3)
+            assert response.status_code==200
+            frames=[json.loads(line[5:]) for line in response.text.splitlines() if line.startswith("data:")]
+            assert len(frames)==1 and frames[0]["bars"]==list(complete)
+    asyncio.run(run())

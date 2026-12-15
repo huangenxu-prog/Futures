@@ -188,7 +188,11 @@ def live_wire_bars(serial):
     """
     rows = []
     for row in serial.itertuples(index=False):
-        if row.datetime == 0:
+        # [用户明确授权 2026-12-15] SDK padding must not enter Vela.
+        if sdk_finite(row.datetime) and row.datetime <= 0:
+            continue
+        if any(isinstance(v, Real) and not isinstance(v, bool) and math.isnan(v)
+               for v in (row.open, row.close)):
             continue
         if not all(sdk_finite(v) for v in
                    (row.datetime, row.open, row.high, row.low, row.close, row.volume)):
@@ -372,6 +376,8 @@ class Snapshots:
         self.keys = set(keys)
         self.rows = {}
         self.frames = {}  # (wire revision, tail replacement); no previous window
+        # Completed native request depth, independent of valid row count.
+        self.source_depths = {}
         self.averages = {}
         self.events = {key: asyncio.Event() for key in keys}
         self.errors = {}
@@ -400,7 +406,7 @@ class Snapshots:
                 for key in sorted(self.keys-self.rows.keys(),
                                   key=lambda k:self.pending_since.get(k,now))[:30]]
 
-    def publish(self, key, bars, convert_seconds=None, queued_at=None, tail_only=False):
+    def publish(self, key, bars, convert_seconds=None, queued_at=None, tail_only=False, source_depth=None):
         if convert_seconds is not None:
             self.timings.observe("sdk_convert", convert_seconds)
         if queued_at is not None:
@@ -411,6 +417,8 @@ class Snapshots:
         revision = self.frames.get(key, (0, False))[0] + 1
         self.frames[key] = (revision, tail_only and key in self.rows)
         self.rows[key] = bars
+        if source_depth is not None:
+            self.source_depths[key] = source_depth
         self.errors.pop(key, None)
         pending = self.pending_since.pop(key, None)
         if pending is not None:
@@ -441,6 +449,7 @@ class Snapshots:
 
     def invalidate(self, key):
         self.rows.pop(key, None)
+        self.source_depths.pop(key, None)
         self.frames[key] = (self.frames.get(key, (0, False))[0] + 1, False)
         self.averages.pop(key, None)
         self.mark(key,"invalidated")
@@ -530,7 +539,8 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                 queued_closed = ()
                 wire_tail_time = None
                 send(store.mark,key,"await_serial")
-                serial = await api.get_kline_serial(key[0], duration_seconds=key[1], data_length=depths[key])
+                requested_depth = depths[key]
+                serial = await api.get_kline_serial(key[0], duration_seconds=key[1], data_length=requested_depth)
                 def refresh(ready, tail=False):
                     nonlocal queued_closed, wire_tail_time
                     if not ready:
@@ -553,7 +563,7 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                     bars = (current_live_bars(key[0], serial, live_wire_bars)
                             if config.serial_history else live_wire_bars(serial))
                     converted = time.monotonic()
-                    send(store.publish,key,bars,converted-started,converted)
+                    send(store.publish,key,bars,converted-started,converted,False,requested_depth)
                     wire_tail_time = bars[-1]["time"] if bars else None
                     if bars:
                         recovery.reset()
@@ -1288,7 +1298,19 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
         # Match the warm HTTP path: a ready snapshot needs no startup waiter.
         # Cold requests retain disconnect cancellation; native SSE owns the
         # connection lifecycle after startup, including for warm requests.
-        if key not in store.rows:
+        if count == 3000 and not intraday:
+            # [用户明确授权] The main Vela first frame waits for the
+            # completed 3000-row SDK request, never a 200-row warm snapshot.
+            async def wait_window():
+                if key in store.keys and store.source_depths.get(key,0)<count:
+                    register(key,count)
+                await require_live(key,count)
+                while key not in store.rows or store.source_depths.get(key,0)<count:
+                    if key in store.errors:
+                        raise HTTPException(503,"kline_subscription_failed")
+                    await store.events[key].wait()
+            await until_disconnect(request,wait_window())
+        elif key not in store.rows:
             await until_disconnect(request,require_live(key,count))
         elif len(store.rows[key])<count:
             register(key,count)

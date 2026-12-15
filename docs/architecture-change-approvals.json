@@ -916,5 +916,20 @@
         "after": "100644 blob 135fb62db05d976ffbd2e10d07058d58bc6af2c7"
       }
     }
+  },
+  {
+    "owner_request": "若预热缓存中仅存在 200 根旧深度数据，切换合约/周期时禁止先用这 200 根触发 Vela 计算和首帧渲染",
+    "scope": "仅服务端3000首帧等待与SDK占位行过滤；保留其他请求行为，新增实际ASGI测试；客户端接入与新根增量未完成。",
+    "basis": "现有stream_ready直接使用旧预热窗口，缺少已完成原生订阅深度；用户明确要求区分短历史和旧深度。使用原有事件等待，不新增行情缓存或队列。上轮网关49478550524通过。",
+    "changes": {
+      "server/rebuild/market.py": {
+        "before": "100644 blob 01e9b03698b64f4ddae2f7d65f71b207267d693f",
+        "after": "100644 blob 4a6b8ad8387f3e51d00acb7bf49e70ff1a2dfb92"
+      },
+      "server/rebuild/test_market.py": {
+        "before": "100644 blob 04d865327a772bb614b27bd426ce6be12def94eb",
+        "after": "100644 blob 844c0507caf8a1d3538cff9d50539b09b07917ae"
+      }
+    }
   }
 ]
