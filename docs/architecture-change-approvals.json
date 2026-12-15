@@ -744,5 +744,28 @@
         "after": "100644 blob ceeac85230cd4a40fa7603a2dde0eb312260dd26"
       }
     }
+  },
+  {
+    "owner_request": "我x的全部删除，或者修改。打勾的，不变。请严格执行！",
+    "scope": "截图期权三项：生产期权链不依赖目录就绪、希腊值不传固定利率、单条希腊值身份不符不拒绝整批；修复上一轮错误合约HTTP400契约回归。不改三项勾选内容。",
+    "basis": "SDK 3.10.6 query_option_greeks签名r=0.025默认，直接使用SDK默认；真实身份仍校验；原有测试错误期权必须400，恢复HTTP语义，不恢复正则。新增无目录真实SDK链夹具回归。",
+    "changes": {
+      "server/rebuild/market.py": {
+        "before": "100644 blob 07fd0180d3c2390bd9741493c79d4eb22f0b4809",
+        "after": "100644 blob 59bdfd279cec06cfe0f2bbacd33440e8f7151c1a"
+      },
+      "server/rebuild/option_greeks.py": {
+        "before": "100644 blob e543c2af2cef3b976d0dc86dc14e02e6cddccd68",
+        "after": "100644 blob 7eba210bb3f594bac7d0ade4f297dce78ca742f7"
+      },
+      "server/rebuild/test_market.py": {
+        "before": "100644 blob 409512e5f3cebf55e7bae5f2a4d7438f8bcd8993",
+        "after": "100644 blob d6b7a1a8c350e99349fbcfa899c67bd826c344cf"
+      },
+      "server/rebuild/test_option_greeks.py": {
+        "before": "100644 blob 4befd55ece94a2830a3a549213846166cae1f71e",
+        "after": "100644 blob ce80e821fe3d35cc98da2be52a7f7ddeb0ca6d0e"
+      }
+    }
   }
 ]

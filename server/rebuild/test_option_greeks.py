@@ -17,8 +17,8 @@ def test_model_units_and_missing():
     assert result[CODE] == dict(delta=-.5, gamma=None, theta=-1, vega=1, rho=-2)
 
 def test_identity_and_direction():
-    with pytest.raises(ValueError):
-        convert_records([record(underlying_symbol="CZCE.MA705")], {CODE:2000}, ROOT, "PUT")
+    assert not convert_records([record(underlying_symbol="CZCE.MA705")], {CODE:2000}, ROOT, "PUT")
+    assert CODE in convert_records([record(underlying_symbol="CZCE.MA705"),record()], {CODE:2000}, ROOT, "PUT")
     assert not convert_records([record(delta=.5)], {CODE:2000}, ROOT, "PUT")
 
 def test_inflight_coalesces_without_completed_cache():
@@ -125,7 +125,7 @@ def test_worker_uses_one_official_quote_batch(monkeypatch, tmp_path, spot_ready)
     import time
     import tqsdk
     from types import SimpleNamespace
-    from option_greeks import worker, RATE
+    from option_greeks import worker
     bad = ROOT + "P2100"
     expired = ROOT + "P2200"
     calls = []
@@ -146,9 +146,9 @@ def test_worker_uses_one_official_quote_batch(monkeypatch, tmp_path, spot_ready)
                     SimpleNamespace(**valid),
                     SimpleNamespace(**dict(valid, underlying_symbol="CZCE.MA705", strike_price=2100.)),
                     SimpleNamespace(**dict(valid, expired=True, strike_price=2200.))]
-        def query_option_greeks(self, symbols, r):
-            calls.append(("greeks", symbols, r))
-            assert symbols == [CODE] and r == RATE
+        def query_option_greeks(self, symbols):
+            calls.append(("greeks", symbols))
+            assert symbols == [CODE]
             return Frame()
         def close(self):
             calls.append("close")
@@ -159,7 +159,7 @@ def test_worker_uses_one_official_quote_batch(monkeypatch, tmp_path, spot_ready)
     result = worker(auth, dict(underlying=ROOT, side="PUT", codes=[CODE, bad, expired]))
     expected = ["open", ("quotes", [ROOT, CODE, bad, expired])]
     if spot_ready:
-        expected.append(("greeks", [CODE], RATE))
+        expected.append(("greeks", [CODE]))
         assert result[CODE] == dict(delta=-.5, gamma=.001, theta=-1., vega=1., rho=-2.)
     else:
         assert result == {}

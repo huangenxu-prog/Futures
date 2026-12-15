@@ -966,6 +966,27 @@ def test_options_api(tmp_path):
             assert not book.rows and not book.pending
     asyncio.run(run())
 
+def test_production_option_discovery_without_catalog(tmp_path):
+    import httpx
+    async def run():
+        app=create_app(Config((KEY,),ACCESS,Path("unused"),tmp_path/"unused"),
+                       start_feed=False,sdk_authoritative=True,live_wait=None)
+        book=app.state.option_book
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                      base_url="http://test",headers=HEADERS) as client:
+            task=asyncio.create_task(client.get("/v1/options",params={"symbol":KEY[0]}))
+            for _ in range(100):
+                if not app.state.option_requests.empty(): break
+                await asyncio.sleep(.005)
+            assert app.state.option_requests.get_nowait()==KEY[0]
+            row=dict(code=KEY[0]+"P2500_TEST",side="PUT",strike=2500.)
+            book.publish(KEY[0],[row])
+            assert (await task).json()==[row]
+            response=await client.get("/v1/option-quote",params={"symbol":row["code"],"underlying":KEY[0]})
+            assert response.status_code==200 and response.json()==row
+    asyncio.run(run())
+
+
 def test_production_option_admission_unbounded(monkeypatch):
     from options import OptionBook
     monkeypatch.setenv("QIHUI_MARKET_MAX_OPTION_CHAINS", "2")

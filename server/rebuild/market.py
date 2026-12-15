@@ -1025,7 +1025,8 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
             underlying = normalize(symbol)
         except ValueError:
             raise HTTPException(400, "invalid_underlying")
-        if underlying not in catalog.contracts:
+        # [用户截图取消] 生产期权发现由SDK负责，不等待本地目录。
+        if not sdk_authoritative and underlying not in catalog.contracts:
             raise HTTPException(503, "underlying_not_verified")
         if underlying not in options.rows:
             if underlying not in options.pending:
@@ -1099,7 +1100,8 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
             alias = canonical + symbol[len(underlying):]
             if any(row["code"] == alias for row in rows):
                 return alias
-        raise HTTPException(503,"option_quote_unavailable")
+        # Reject the wrong chain member, not a locally guessed symbol format.
+        raise HTTPException(400,"invalid_option")
 
     @app.get("/v1/option-quote", dependencies=[Depends(authorize)])
     async def option_quote(symbol: str, underlying: str, request: Request):

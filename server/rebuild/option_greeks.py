@@ -8,7 +8,6 @@ import time
 from pathlib import Path
 
 FIELDS = ("delta", "gamma", "theta", "vega", "rho")
-RATE = 0.025
 MARKER = "QIHUI_GREEKS_JSON "
 
 
@@ -35,7 +34,8 @@ def convert_records(records, identities, underlying, side):
                 or record.get("underlying_symbol") != underlying
                 or record.get("option_class") != side
                 or finite(record.get("strike_price")) != identities[code]):
-            raise ValueError("greeks identity mismatch")
+            # [用户截图取消] 单个身份错误不得丢弃其他SDK有效结果。
+            continue
         values = {k: finite(record.get(k)) for k in FIELDS}
         d = values["delta"]
         if d is None or not (-1 <= d <= 0 if side == "PUT" else 0 <= d <= 1):
@@ -73,7 +73,9 @@ def worker(auth_path, request):
                         valid[code] = float(quote.strike_price)
         if not valid:
             return {}
-        frame = api.query_option_greeks(list(valid), r=RATE)
+        # [SDK原生] 3.10.6 query_option_greeks 默认r=0.025；期汇不传自定利率。
+        # https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/api.py
+        frame = api.query_option_greeks(list(valid))
         return convert_records(frame.to_dict("records"), valid, underlying, side)
     finally:
         api.close()
