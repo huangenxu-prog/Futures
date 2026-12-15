@@ -1,0 +1,5 @@
+source=a6f42b8cfea0e05328f61e0f14d00c99a220a55f
+status=device-preview-not-final-acceptance
+regression=skipped-by-owner
+server-deployment=unchanged
+owner-request=那就你编译一个加日志的ipa，构建一下，跳过自动化检测，直接构建
