@@ -1,0 +1,6 @@
+source=8224b56bfa78300e87a255f3f7766734db91c973
+status=device-preview-not-final-acceptance
+owner-request=同意。 继续
+scope=overseas-market-device-preview
+server-deployment=unchanged
+ui-regression=pending
