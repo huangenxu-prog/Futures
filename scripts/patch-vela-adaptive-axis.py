@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Qihui compact chart: adaptive shared price gutter on reviewed Vela v0.11.2."""
+"""Qihui compact chart: adaptive shared price gutter on reviewed Vela v0.11.3."""
 import json
 import sys
 from pathlib import Path
 
 root = Path(sys.argv[1])
-if json.loads((root / "package.json").read_text())["version"] != "0.11.2":
+if json.loads((root / "package.json").read_text())["version"] != "0.11.3":
     raise SystemExit("Unexpected Vela package version")
 path = root / "src/renderers/native/NativeRenderer.ts"
 source = path.read_text()
@@ -45,7 +45,7 @@ chrome_edits = json.loads(r'''{
     ],
     [
       "export function axisColumnWidth(column: number): number {\n    return column === 0 ? AXIS_MASTER_W : AXIS_MERGED_W;\n}",
-      "export function axisColumnWidth(column: number): number {\n    return column === 0 ? AXIS_MASTER_W : AXIS_MERGED_W;\n}\n\n// Qihui compact detail uses a measured shared master column. Keep the upstream\n// geometry for merged own-scale columns and for every other chart host.\nexport function qihuiRightAxisEdge(ctx: CanvasRenderingContext2D, scene: SceneGraph, dpr: number): number | null {\n    if (!ctx.canvas.closest('.qihui-detail') ||\n        scene.orderedPanes().some(p => scene.ownScaleIndicatorsForPane(p.id).length > 0)) return null;\n    return ctx.canvas.width / dpr - 4;\n}\n"
+      "export function axisColumnWidth(column: number): number {\n    return column === 0 ? AXIS_MASTER_W : AXIS_MERGED_W;\n}\n\n// Qihui compact detail uses a measured shared master column. Keep the upstream\n// geometry for merged own-scale columns and for every other chart host.\nexport function qihuiRightAxisEdge(ctx: CanvasRenderingContext2D, scene: SceneGraph, dpr: number): number | null {\n    if (!ctx.canvas?.closest?.('.qihui-detail') ||\n        scene.orderedPanes().some(p => scene.ownScaleIndicatorsForPane(p.id).length > 0)) return null;\n    return ctx.canvas.width / dpr - 4;\n}\n"
     ]
   ],
   "src/renderers/native/chrome/ChromeRenderer.ts": [

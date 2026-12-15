@@ -67,19 +67,19 @@ APPROVED_PATCHES = {
     "scripts/patch-vela-native-indicator-review.py",
     "scripts/patch-vela-detail-touch-zones.py",
 }
-# Owner 2026-12-13: exact verified temporary native touch anchor correction.
-# Pin its Git blob digest; all other new/changed patches still fail closed.
-# Remove the exception and prepare step when upstream fixes the same bug.
+# Owner 2026-12-15: migrate the existing seven authorized Vela patches to 0.11.3.
+# Pin every migrated patch's exact Git blob; all other edits still fail closed.
+# Remove the temporary pinch correction when upstream fixes it.
 APPROVED_EXACT_PATCH = {
-    "scripts/patch-vela-touch-series-anchor.py": "ea350f88517fb6a140e7fea453b11bc3c4a7ce5c",
-    # Owner-approved crosshair readout and native MA presentation; exact bytes only.
-    "scripts/patch-vela-crosshair-readout.py": "b2ed2bb68b7fd7f07dcbc6ab303dfa01d1c60dd6",
-    "scripts/patch-vela-native-average-style.py": "dd28b6b2a9594adc76ab3d13c1f72903683a8771",
-    # Owner-approved native BOLL/RSI/SAR/Pivot review; exact bytes only.
-    "scripts/patch-vela-native-indicator-review.py": "0986916b81cc787134f1fd61a13c57f46543a51f",
-    # Owner-approved native touch-zone separation, exact pinned patch only.
-    "scripts/patch-vela-detail-touch-zones.py": "65a04058ae1d3c65b646bcf45b1c13e9e7d74761",
+    "scripts/patch-vela-directional-candles.py": "ed9f63ee3a92f398708afe3fc003aeb8718150eb",
+    "scripts/patch-vela-adaptive-axis.py": "d36b97442d202b8552e273a73020a6b7a63f653b",
+    "scripts/patch-vela-touch-series-anchor.py": "977e7c2ec0238a8bbd670a2b581a6daa3f1b5422",
+    "scripts/patch-vela-crosshair-readout.py": "9a1a97b45d7a4716cbc4801275d24faa32343f57",
+    "scripts/patch-vela-native-average-style.py": "277bca63f8d09ca6b5b56a398869c65d514d27e6",
+    "scripts/patch-vela-native-indicator-review.py": "07e6eb276107a0df8191bffe3ab131b014d355a3",
+    "scripts/patch-vela-detail-touch-zones.py": "d37d283eddf26b353bbdbacf044934107b37a6b0",
 }
+
 def exact_patch_allowed(path, data):
     digest = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
     return APPROVED_EXACT_PATCH.get(path) == digest
@@ -162,7 +162,7 @@ def compare(current, prior, label):
 def self_test():
     base = inspect_files({
         "App/Models/Old.swift": b"class CompletedKlineCache {}",
-        "scripts/patch-vela-adaptive-axis.py": b"approved appearance patch",
+        "scripts/patch-vela-adaptive-axis.py": (ROOT / "scripts/patch-vela-adaptive-axis.py").read_bytes(),
     })
     clean = inspect_files({})
     assert not compare(base, base, "self")

@@ -625,4 +625,44 @@
       }
     }
   }
+,
+  {
+    "owner_request": "你就大胆点，搞到正式分支上去。",
+    "scope": "正式分支锁定Vela官方0.11.3；迁移现有7个补丁，不新增功能、计算或行情机制。仅自适应价格轴DOM探测改为可选链，完整测试前生成官方UI资源；精确重锁7个补丁摘要，原门禁、验收和拒绝未授权补丁规则保持，适配门禁自测实际授权摘要。不修改App、行情、交易、服务器、PineTS版本，不主动构建IPA。",
+    "basis": "候选0e54574a及CI49457912973：七个补丁实际全部成功应用，3945项测试中3899通过，46失败（45项因自适应轴ctx.canvas.closest假设，1项因官方UI生成物不存在），故只做上述两处修正；官方全量测试和原期汇回归重新运行，真机待验。回滚点c49307031f7004cccae10e0a0c6a825861df1360，上游8368a670215bd1f1f6d3f86c24803d9c5af63456。",
+    "changes": {
+      "scripts/prepare-vela.sh": {
+        "before": "100644 blob 1792eeb83e9ba3f5ea6fa0cce3b8d21eb00e4a1c",
+        "after": "100644 blob cde4aaba89bb156dae48cdf431ea33115ed8c3e4"
+      },
+      "scripts/patch-vela-directional-candles.py": {
+        "before": "100644 blob d4781af49dfcfa5941e4b2c23e013e30809d584a",
+        "after": "100644 blob ed9f63ee3a92f398708afe3fc003aeb8718150eb"
+      },
+      "scripts/patch-vela-adaptive-axis.py": {
+        "before": "100644 blob f2db6c3713dc0d7da92dbd85828f52b129c692ca",
+        "after": "100644 blob d36b97442d202b8552e273a73020a6b7a63f653b"
+      },
+      "scripts/patch-vela-touch-series-anchor.py": {
+        "before": "100644 blob ea350f88517fb6a140e7fea453b11bc3c4a7ce5c",
+        "after": "100644 blob 977e7c2ec0238a8bbd670a2b581a6daa3f1b5422"
+      },
+      "scripts/patch-vela-crosshair-readout.py": {
+        "before": "100644 blob b2ed2bb68b7fd7f07dcbc6ab303dfa01d1c60dd6",
+        "after": "100644 blob 9a1a97b45d7a4716cbc4801275d24faa32343f57"
+      },
+      "scripts/patch-vela-native-average-style.py": {
+        "before": "100644 blob dd28b6b2a9594adc76ab3d13c1f72903683a8771",
+        "after": "100644 blob 277bca63f8d09ca6b5b56a398869c65d514d27e6"
+      },
+      "scripts/patch-vela-native-indicator-review.py": {
+        "before": "100644 blob 0986916b81cc787134f1fd61a13c57f46543a51f",
+        "after": "100644 blob 07e6eb276107a0df8191bffe3ab131b014d355a3"
+      },
+      "scripts/patch-vela-detail-touch-zones.py": {
+        "before": "100644 blob 65a04058ae1d3c65b646bcf45b1c13e9e7d74761",
+        "after": "100644 blob d37d283eddf26b353bbdbacf044934107b37a6b0"
+      }
+    }
+  }
 ]
