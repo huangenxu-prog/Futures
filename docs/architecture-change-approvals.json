@@ -481,4 +481,16 @@
       }
     }
   }
+,
+  {
+    "owner_request": "上下滑，有时候也不灵，要求的太垂直了。容易和左右移动K线混",
+    "scope": "合约分页纵横位移比从2降至1.6，100pt最小距离不变；保留原生UIKit观察、原生图表手势及左缘返回；新增1.8:1斜滑上下双向实际UI回归，保留所有既有断言。",
+    "basis": "ContractPageSwipe.direction当前明确2:1及100pt；仅放宽方向角度，避免同时调整两个阈值；不新增识别器。CI及真机待验。",
+    "changes": {
+      "App/Views/ProfessionalChartHost.swift": {
+        "before": "100644 blob 8369f2ada5b328700aaca62714144f69dd14cd8a",
+        "after": "100644 blob 13424cea30c79483d6182da47cdd37ff5d090d35"
+      }
+    }
+  }
 ]

@@ -68,9 +68,9 @@ enum QihuiToolbarTint {
 
 enum ContractPageSwipe {
     static func direction(_ translation: CGPoint) -> Int? {
-        // Existing paging regression specifies a 100pt minimum. Require at
-        // least 2:1 vertical movement so ordinary diagonal chart pans stay put.
-        guard abs(translation.y) >= 100, abs(translation.y) >= 2 * abs(translation.x) else { return nil }
+        // Keep the 100pt minimum; allow natural diagonal thumb swipes.
+        // Horizontal and ambiguous diagonal pans remain chart gestures.
+        guard abs(translation.y) >= 100, abs(translation.y) >= 1.6 * abs(translation.x) else { return nil }
         return translation.y < 0 ? 1 : -1
     }
 }

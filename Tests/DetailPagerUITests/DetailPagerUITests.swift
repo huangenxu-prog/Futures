@@ -777,6 +777,14 @@ final class DetailPagerUITests: XCTestCase {
         onPage(1)
         drag(0.50,0.30,to:0.50,0.70)
         onPage(0)
+        // Natural thumb diagonal: 180pt vertical / 100pt horizontal (1.8:1).
+        // Use point distances, not screen aspect ratio, for the direction test.
+        let dx = 100 / app.frame.width
+        let dy = 180 / app.frame.height
+        drag(0.45, 0.70, to: 0.45 + dx, 0.70 - dy)
+        onPage(1)
+        drag(0.45 + dx, 0.70 - dy, to: 0.45, 0.70)
+        onPage(0)
         // A rightward chart pan, even near the edge, must not dismiss.
         drag(0.08,0.45,to:0.65,0.45)
         onPage(0)
