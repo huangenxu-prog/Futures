@@ -73,7 +73,10 @@ extension ChartDisplaySettings {
             case .smoothSMA,.dma:continue // retired legacy preference values
             }
             let color=String(themedAverageColor(key:a.id.uuidString,type:a.type,period:a.period,mode:mode).pineLiteral.prefix(7))
-            addNative("ma."+a.id.uuidString,a.label,"moving-average",["maType":kind,"length":a.period,"color":color],overlay:true)
+            let key=a.id.uuidString
+            let width=averageWidths[key].flatMap { $0.isFinite && (1...4).contains($0) ? $0 : nil } ?? 1.0
+            let lineStyle=averageLineTypes[key] == "dash" ? "dashed" : averageLineTypes[key] == "dot" ? "dotted" : "solid"
+            addNative("ma."+key,a.label,"moving-average",["maType":kind,"length":a.period,"color":color,"lineWidth":width,"lineStyle":lineStyle],overlay:true)
         }
         func macdColor(_ role:MACDColorRole)->String {
             String(themedMACDColor(role,mode:mode,defaults:defaults).pineLiteral.prefix(7))

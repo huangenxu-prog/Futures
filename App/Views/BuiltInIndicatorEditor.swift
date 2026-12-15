@@ -72,6 +72,23 @@ struct BuiltInIndicatorEditor:View {
                 let c=draft.themedAverageColor(key:key,type:t,period:max(2,min(500,period)),mode:appearanceMode)
                 return Color(red:c.red,green:c.green,blue:c.blue)
             },set:{if let n=CandleAppearance.rgb($0){draft.averageColors[key]=String(format:"%06X",n)}}),supportsOpacity:false).labelsHidden().frame(width:34)
+            Menu {
+                ForEach([1.0,1.5,2.0,2.5,3.0,4.0],id:\.self) { width in
+                    Button {
+                        draft.averageWidths[key]=width
+                    } label: {
+                        if (draft.averageWidths[key] ?? 1.0) == width {
+                            Label(String(format:"%g px",width),systemImage:"checkmark")
+                        } else {
+                            Text(String(format:"%g px",width))
+                        }
+                    }
+                }
+            } label: {
+                Text(String(format:"%g",draft.averageWidths[key].flatMap { (1...4).contains($0) ? $0 : nil } ?? 1.0))
+                    .frame(minWidth:28)
+            }
+            .accessibilityLabel("均线宽度")
             Button(role:.destructive) {
                 IndicatorKeyboard.dismiss()
                 draft.additionalAverages.removeAll{$0.id==id}

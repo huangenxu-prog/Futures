@@ -129,6 +129,12 @@ struct VelaStudySelfTest {
         let row=averages.additionalAverages.first{$0.type == .ema}!
         averages.averageColors[row.id.uuidString]="F1C400"
         precondition(inputs(averages.velaStudies.first{$0.id=="ma."+row.id.uuidString}!)["color"] as? String == "#F1C400")
+        let key=row.id.uuidString
+        precondition(inputs(averages.velaStudies.first{$0.id=="ma."+key}!)["lineWidth"] as? Double == 1)
+        averages.averageWidths[key]=2.5
+        averages.averageLineTypes[key]="dash"
+        let styled=inputs(averages.velaStudies.first{$0.id=="ma."+key}!)
+        precondition(styled["lineWidth"] as? Double == 2.5 && styled["lineStyle"] as? String == "dashed")
         var retiredBuiltins=settings
         retiredBuiltins.enabled.formUnion([.kdj,.opi])
         retiredBuiltins.toolbarKinds.formUnion([.kdj,.opi])

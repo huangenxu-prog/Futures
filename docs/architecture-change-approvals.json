@@ -414,5 +414,32 @@
         "after": "100644 blob 5d33831dca6fc053eae1c6e424b2e6591bf4f729"
       }
     }
+  },
+  {
+    "owner_request": "那就直接修改构建。它的其他均线，你也查一下。",
+    "scope": "Vela 原生 moving-average 名称、线宽、Canvas2D 同色连续路径；复核所有均线类型；保留计算与行情、MACD/Pine 渲染；修复已授权十字线补丁精确摘要校验",
+    "basis": "Vela 0.11.2 锁定源码：ClassicOutput shortTitle、native moving-average 固定宽度、Canvas2D 独立线段；仅该原生类型采用连续路径，断点与颜色分段保留；历史 EMA2→WMA 映射不改；补丁绑定精确 Git blob",
+    "changes": {
+      "App/Models/VelaStudy.swift": {
+        "before": "100644 blob d1faf60cc2cfc931f1c6b357836a0549513d9df3",
+        "after": "100644 blob 78a3dbb52332ffd9cb936ffca515269a14c6fb93"
+      },
+      "App/Views/BuiltInIndicatorEditor.swift": {
+        "before": "100644 blob 72e768e0188376f1681e86cab9a64b459e14ea8c",
+        "after": "100644 blob 09d970aaf1c4cfe713f2d2d8502e61226dacf239"
+      },
+      "scripts/prepare-vela.sh": {
+        "before": "100644 blob cc568f072011c7ae99a73c4f126c4b6c0a13d21c",
+        "after": "100644 blob a6ca7caabc0897e2d6506304b6b83298396613a0"
+      },
+      "scripts/patch-vela-native-average-style.py": {
+        "before": null,
+        "after": "100644 blob dd28b6b2a9594adc76ab3d13c1f72903683a8771"
+      },
+      "Experiments/VelaDemo/native-average-style.test.ts": {
+        "before": null,
+        "after": "100644 blob 0bfa46dd20aaae4cfe1051343a31d2c77fc131c8"
+      }
+    }
   }
 ]
