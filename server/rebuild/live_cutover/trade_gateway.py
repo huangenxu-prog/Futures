@@ -590,6 +590,33 @@ class Session:
                     with self.data_lock:
                         self.data = data
                         self.snapshot_monotonic = time.monotonic() if data is not None else None
+                # [用户截图取消] 持仓、委托、成交类别来自SDK Quote，
+                # reuse existing official quote subscriptions, not symbol regex.
+                if data is not None:
+                    symbols = {row["symbol"] for name in ("positions","orders","fills") for row in data.get(name,())}
+                    if snapshot_changed:
+                        for symbol in symbols:
+                            self.watch_quote(api,symbol)
+                    metadata = {}
+                    for symbol in symbols:
+                        quote = self.quotes.get(symbol)
+                        kind = getattr(quote,"ins_class",None)
+                        identity = getattr(quote,"instrument_id",None)
+                        if identity != symbol or not isinstance(kind,str) or not kind:
+                            continue
+                        item = {"ins_class":kind}
+                        if kind in ("OPTION","FUTURE_OPTION"):
+                            underlying = getattr(quote,"underlying_symbol",None)
+                            side = getattr(quote,"option_class",None)
+                            strike = number(getattr(quote,"strike_price",None))
+                            if isinstance(underlying,str) and underlying and side in ("CALL","PUT") and strike is not None and strike>0:
+                                item.update(underlying=underlying,side=side,strike=strike)
+                        metadata[symbol] = item
+                    if data.get("instrument_metadata") != metadata:
+                        data = dict(data,instrument_metadata=metadata)
+                        with self.data_lock:
+                            self.data = data
+                        snapshot_changed = True
                 if snapshot_changed or (updated and api.is_changing(list(self.quotes.values()))):
                     self.notify_updates()
                 if data is not None:

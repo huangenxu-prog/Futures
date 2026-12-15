@@ -25,8 +25,6 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from . import trade_gateway as sdk, client_v1
 
-MAX_TRADE_BODY = 65536
-
 
 class Body(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
@@ -158,11 +156,8 @@ def create_app(access, state_path, *, audit_path=None, profit_capture=False):
     async def guard(request: Request, call_next):
         if not equal(request.headers.get("x-qihui-access", ""), access):
             return JSONResponse(status_code=403, content={}, headers={"Cache-Control":"no-store"})
-        if request.method == "POST":
-            size = request.headers.get("content-length", "")
-            if (request.headers.get("transfer-encoding") or not size.isdecimal()
-                    or len(size) > len(str(MAX_TRADE_BODY)) or not 0 < int(size) <= MAX_TRADE_BODY):
-                return JSONResponse(status_code=400, content={}, headers={"Cache-Control":"no-store"})
+        # [用户截图取消] 不再自设64KB报文限制，HTTP及Pydantic负责协议解析。
+        # Authentication and typed command validation remain unchanged.
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
         return response

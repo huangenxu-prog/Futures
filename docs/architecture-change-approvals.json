@@ -805,5 +805,24 @@
         "after": "100644 blob 04d865327a772bb614b27bd426ce6be12def94eb"
       }
     }
+  },
+  {
+    "owner_request": "我x的全部删除，或者修改。打勾的，不变。请严格执行！",
+    "scope": "截图交易服务端：删除64KB额外报文准入及60秒本地报价年龄提示，取消交易ticket期权正则猜测，账户记录使用既有SDK Quote合约元数据；不改变委托、撤单、账户隔离。",
+    "basis": "现有Pydantic HTTP校验、SDK watch_quote及snapshot投影直接复用；元数据缺失不伪造。单一SDK会话涉及独立账户隔离、回报、盈亏存储和免费权限，尚无多会话验收，未擅自删除。CI/生产待验。",
+    "changes": {
+      "server/rebuild/live_cutover/production_trade.py": {
+        "before": "100644 blob 4ec71833b444180419dbbf015b009b681157ffd7",
+        "after": "100644 blob 7ca2525dbad6bad0c51eaec62e5ad0f4c9c7b5e6"
+      },
+      "server/rebuild/live_cutover/client_v1.py": {
+        "before": "100644 blob 2809c84e7265ceb42e8637a6125ad29436e5d40d",
+        "after": "100644 blob 722e0f7185e732b44d281ebf78e5ad525ce8cd6e"
+      },
+      "server/rebuild/live_cutover/trade_gateway.py": {
+        "before": "100644 blob 6eafe7e64dff1fecd28f7594a8a6a2306c6bea65",
+        "after": "100644 blob 7c5c0fcb25a9fa7c854539318d77099db9bd39ca"
+      }
+    }
   }
 ]

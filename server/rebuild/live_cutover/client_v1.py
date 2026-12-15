@@ -195,20 +195,12 @@ def quote_notices(q, now=None):
     now = now.replace(tzinfo=TZ) if now.tzinfo is None else now.astimezone(TZ)
     if outside_scheduled_session(q,now):
         return ["当前非交易时间"]
-    stamp = getattr(q,"datetime","")
-    try:
-        ts = datetime.fromisoformat(stamp[:26]).replace(tzinfo=TZ)
-        age = (now-ts).total_seconds()
-        if age < 0 or age >= 60:
-            return ["报价非实时，请核对价格"]
-    except (ValueError,TypeError,AttributeError):
-        return ["报价时间未知，请核对价格"]
+    # [用户截图取消] 不以本地60秒年龄阈值判定SDK报价实时性。
     return []
 
 def quote_is_option(q, symbol):
-    if q is not None and getattr(q,"ins_class",None) in ("OPTION","FUTURE_OPTION"):
-        return True
-    return bool(re.search(r"[0-9](?:[CP]|-[CP]-)[0-9]",symbol))
+    # [用户截图取消] 只依据SDK合约类别，不根据代码猜测。
+    return q is not None and getattr(q,"ins_class",None) in ("OPTION","FUTURE_OPTION")
 
 def funding_projection(data, q, opt, n, buy_price, sell_price, margins):
     """Display-only gross opening estimates; never admission rules.
