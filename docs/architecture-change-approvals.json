@@ -1268,5 +1268,20 @@
         "after": "100644 blob e30dcec188f1c207970da919e5181d5d34b16a07"
       }
     }
+  },
+  {
+    "owner_request": "两个提示，都不要。都删除。哈哈哈！",
+    "scope": "仅客户端隐藏交易页及其确认面板的当前非交易时间文案，其他交易通知保留；删除详情页历史行情 · 等待实时更新浮层；保留SDK状态、交易校验、liveKlineReady、完整快照和重连逻辑。服务端及图表引擎不变。",
+    "basis": "用户提供3.617.1交易页及K线截图；交易提示针对选中合约，非全市场；详情页保留行情的浮层由chartReady && !liveKlineReady触发。只修改展示，未进行真机验收。",
+    "changes": {
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob 4fb50bd63fa6bc8a933b8803ace15c59e6b7f4d9",
+        "after": "100644 blob 90f02e4ded438fc5568cd680f4e0830c6be70a23"
+      },
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob 5394775256d885ebb24eabf0dd5de5045e6136f9",
+        "after": "100644 blob e81280d7485c96695e727e2e3b280989c107c434"
+      }
+    }
   }
 ]

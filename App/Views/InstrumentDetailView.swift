@@ -413,14 +413,6 @@ private struct InstrumentDetailPage: View {
                             externalSettings: immersive ? $idleIndicatorSettings : nil
                         )
                         .frame(maxHeight: .infinity)
-                        .overlay(alignment: .topTrailing) {
-                            if chartReady && !liveKlineReady {
-                                Text("历史行情 · 等待实时更新").font(.caption2)
-                                    .foregroundStyle(.orange).padding(4)
-                                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 4))
-                                    .allowsHitTesting(false)
-                            }
-                        }
                         .opacity(chartReady ? 1 : 0)
                         .allowsHitTesting(chartReady)
                         .accessibilityHidden(!chartReady)

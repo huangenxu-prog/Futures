@@ -1175,7 +1175,7 @@ struct TradingCenterView: View {
         }.frame(height: 40).background(MarketPalette.background).clipShape(RoundedRectangle(cornerRadius: 5)).overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(tradeOutline, lineWidth: 0.6))
     }
     @ViewBuilder private var tradeQuoteNotice: some View {
-        ForEach(currentTicket?.notices ?? [], id: \.self) { notice in
+        ForEach((currentTicket?.notices ?? []).filter { $0 != "当前非交易时间" }, id: \.self) { notice in
             Text(notice).font(.caption).foregroundStyle(Color.yellow)
         }
     }
@@ -1232,7 +1232,10 @@ struct TradingCenterView: View {
             }
         }
     }
-    private var ticketQuoteWarning: String? { currentTicket?.quote_warning ?? (ticketUnavailable ? "交易数据暂不可用" : nil) }
+    private var ticketQuoteWarning: String? {
+        let warning = currentTicket?.quote_warning ?? (ticketUnavailable ? "交易数据暂不可用" : nil)
+        return warning == "当前非交易时间" ? nil : warning
+    }
     private var tradeLatestLine: some View {
         HStack(spacing: 3) {
             Text("新").foregroundStyle(MarketPalette.muted).frame(width: 25, alignment: .leading)
@@ -2062,7 +2065,7 @@ struct TradingCenterView: View {
                     confirmationRow("类型") { Text(intent.buy ? "买入开仓" : "卖出开仓").foregroundStyle(intent.buy ? quickBuy : quickSell) }
                     confirmationRow("价格") { Text(intent.price) }
                     confirmationRow("手数") { Text(String(intent.quantity)) }
-                    ForEach(currentTicket?.notices ?? [], id: \.self) { notice in
+                    ForEach((currentTicket?.notices ?? []).filter { $0 != "当前非交易时间" }, id: \.self) { notice in
                         Text(notice).font(.caption).foregroundStyle(Color.yellow)
                     }
                 } else { Text("委托信息不可用").font(.subheadline) }
