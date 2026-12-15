@@ -350,8 +350,21 @@ struct TradeReconnectBackoff {
 }
 
 
-// [SDK原生/官方] TqSdk 3.10.6 Quote.trading_time.day/night.
-// SDK status is authoritative. Estimated boundaries are display only.
+// SDK operational diagnostics are not trade feedback.
 struct SDKNotification: Decodable {
     let content: String?
+    let level: String?
+
+    var userFacingContent: String? {
+        guard let text = content?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !text.isEmpty else { return nil }
+        // Suppress routine success messages regardless of endpoint or level.
+        if text == "登录成功" ||
+            ((text.hasPrefix("与") || text.hasPrefix("已与")) && text.contains("://") &&
+             text.hasSuffix("的网络连接已建立")) { return nil }
+        let severity = level?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if let severity, ["TRACE", "DEBUG", "INFO"].contains(severity) { return nil }
+        // Unknown levels remain visible rather than silently losing a warning.
+        return text
+    }
 }

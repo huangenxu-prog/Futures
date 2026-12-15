@@ -1137,5 +1137,20 @@
         "after": "100644 blob 7b367af4fcbb536af56bdebdbc7ea8b97978508f"
       }
     }
+  },
+  {
+    "owner_request": "这种提示，都不要。正常的，给我提示干嘛",
+    "scope": "交易页不弹SDK常规 INFO/DEBUG/TRACE 及连接建立/登录成功通知，不依赖地址；保留异常级别及独立订单反馈，不改交易或服务端逻辑。",
+    "basis": "用户实机截图；既有 SDK 原始通知含 level，模型自检覆盖三种连接地址、缺失级别、普通日志和异常。",
+    "changes": {
+      "App/Models/TradeWireV1.swift": {
+        "before": "100644 blob 7b367af4fcbb536af56bdebdbc7ea8b97978508f",
+        "after": "100644 blob 54d1210597944e0dcd2eeb97f69f53ccdf7e01cc"
+      },
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob 2ec521901807e00def00073f3bf876efd15ed5d6",
+        "after": "100644 blob 8fd8eed1b91415ed5d98f448423217d6b7dc7399"
+      }
+    }
   }
 ]

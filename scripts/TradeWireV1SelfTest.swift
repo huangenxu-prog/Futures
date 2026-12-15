@@ -216,6 +216,23 @@ import Foundation
         precondition(independent.failureDelay(now:28)==0)
         let notices = try decode(["sdk_notifications":[["type":"MESSAGE","level":"INFO","content":"SDK通知"]]])
         precondition(notices.sdk_notifications?.first?.content=="SDK通知")
+        precondition(notices.sdk_notifications?.first?.userFacingContent == nil)
+        let routine = [
+            "与 wss://free-api.shinnytech.com/t/nfmd/front/mobile 的网络连接已建立",
+            "与 wss://kqzj.yhqh.com.cn:37443/trade 的网络连接已建立",
+            "与 wss://trading-status.shinnytech.com/status 的网络连接已建立",
+            "登录成功"
+        ]
+        for content in routine {
+            precondition(SDKNotification(content: content, level: nil).userFacingContent == nil)
+        }
+        for level in ["DEBUG", "INFO", "TRACE", " info "] {
+            precondition(SDKNotification(content: "正常运行日志", level: level).userFacingContent == nil)
+        }
+        for level in ["WARNING", "ERROR", "CRITICAL"] {
+            precondition(SDKNotification(content: "网络连接断开", level: level).userFacingContent == "网络连接断开")
+        }
+        precondition(SDKNotification(content: "未知级别的风险提示", level: nil).userFacingContent == "未知级别的风险提示")
         print("TRADE_CLIENT_V1_CONTRACT_OK")
     }
 }
