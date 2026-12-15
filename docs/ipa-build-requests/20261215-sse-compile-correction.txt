@@ -1,0 +1,9 @@
+source=37ebe46facbcaba600a775a803e434d9a704b2cf
+status=device-preview-not-final-acceptance
+regression=skipped-by-owner
+server-deployment=unchanged
+transport=delegate-chunks
+trading-day=calendar-display-only
+runner=macos-15
+compile-correction=swiftui-opaque-view-boundaries
+owner-request=天呐，你构建失败了
