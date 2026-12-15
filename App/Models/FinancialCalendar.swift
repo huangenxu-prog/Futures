@@ -143,6 +143,17 @@ enum FinancialCalendarAPI {
               result.start == start, result.end == end else { throw MarketDataError.invalidResponse }
         return result
     }
+    // [项目设计] Reuse the existing TqSdk upstream holiday table endpoint.
+    // Its documented range is 1–31 days, including yesterday for overnight
+    // sessions. One display request per active page, never a per-second poll.
+    static func sessionTradingDays() async throws -> [String:String] {
+        let today = FinancialCalendarDates.calendar.startOfDay(for: Date())
+        let start = FinancialCalendarDates.key(FinancialCalendarDates.adding(-1,to:today))
+        let end = FinancialCalendarDates.key(FinancialCalendarDates.adding(29,to:today))
+        let response = try await holidays(start:start,end:end)
+        guard response.coverage == "fresh" || response.coverage == "stale" else { return [:] }
+        return Dictionary(response.days.map { ($0.date,$0.status) },uniquingKeysWith:{ first,_ in first })
+    }
     static func holidays(start: String, end: String) async throws -> FinancialHolidayResponse {
         let result: FinancialHolidayResponse = try await get("holidays", start: start, end: end)
         guard result.version == 1, result.timezone == "Asia/Shanghai", result.start == start,

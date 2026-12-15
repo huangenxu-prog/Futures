@@ -11,6 +11,15 @@ struct ProfitCalendarResponse: Decodable {
     let year: Int
     let basis: String
     let records: [Day]
+    struct TradingDay: Decodable {
+        let date: String
+        let trading: Bool
+    }
+    var trading_days: [TradingDay]? = nil
+
+    func isTradingDay(_ key: String) -> Bool? {
+        trading_days?.first(where: { $0.date == key })?.trading
+    }
 
     func isValid(for expectedYear: Int) -> Bool {
         guard year == expectedYear, basis == "futures_mtm_net_commission_v1",

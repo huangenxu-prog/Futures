@@ -184,10 +184,11 @@ struct ProfitCalendarView: View {
     private func dayCell(_ n: Int, key: String, row: ProfitCalendarResponse.Day?) -> some View {
         let tint = row.map { color($0.net_cents) } ?? MarketPalette.muted
         let isToday = key == FinancialCalendarDates.key(anchor)
+        let rest = activeResponse?.isTradingDay(key) == false
         return Button { selected = selected == key ? nil : key } label: {
             VStack(spacing: 3) {
                 Text(String(n)).font(.system(size: 13, weight: .medium))
-                Text(row.map { ProfitCalendarTotals.amount($0.net_cents) } ?? "—")
+                Text(row.map { ProfitCalendarTotals.amount($0.net_cents) } ?? (rest ? "休市" : "—"))
                     .font(.system(size: 10, weight: .medium)).monospacedDigit()
                     .foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.48)
                 Circle().fill(row?.settled == false ? purple : Color.clear).frame(width: 3, height: 3)
@@ -195,7 +196,7 @@ struct ProfitCalendarView: View {
                 .background(row == nil ? MarketPalette.background.opacity(0.55) : tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(selected == key || isToday ? purple : Color.clear, lineWidth: 1.2))
         }.buttonStyle(.plain)
-            .accessibilityLabel(key + " " + (row.map { ProfitCalendarTotals.amount($0.net_cents) + ($0.settled ? " 已结算" : " 未结算") } ?? "无记录"))
+            .accessibilityLabel(key + " " + (row.map { ProfitCalendarTotals.amount($0.net_cents) + ($0.settled ? " 已结算" : " 未结算") } ?? (rest ? "休市" : "无记录")))
     }
 
     private var monthlyCard: some View {

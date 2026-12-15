@@ -1079,5 +1079,48 @@
         "after": "100644 blob 2411e03dfbe22c19e80fcfe2760bc77126c09cc6"
       }
     }
+  },
+  {
+    "owner_request": "可以！ 我其实还想你再增加一个： k线页   五角星旁边， 倒计时一下。哈哈哈。 开盘就不显示。",
+    "scope": "现有交易提示位置倒计时；经典/沉浸K线五角星旁显示预计开盘倒计时，连续交易时不占位。完成此前用户授权的盈亏日历官方休市标注和原SDK通知提示。只做展示/格式转换，复用既有TqSdk官方节假日表接口，一次页面日历读取，不增加报价网络请求、每秒服务器请求或交易条件。",
+    "basis": "SDK官方状态、day/night时段及现有同源节假日表。原生TimelineView每秒展示，日期边界上海时区；假期特殊夜盘不保证，显示预计；无权威状态/日历不猜测。新增模型自检（休市、盘间、集合竞价、连续交易隐藏、跨午夜、通知、日历）。",
+    "changes": {
+      "App/Models/TradeWireV1.swift": {
+        "before": "100644 blob 803731404afbf2282da19d8d3246c935125536c1",
+        "after": "100644 blob b3c53ae70bd726f0ccfc159a0a47a22741742f41"
+      },
+      "App/Models/MarketDataService.swift": {
+        "before": "100644 blob 7e5f8da415faed14fc7d18c8b5c2ad04736bf1c6",
+        "after": "100644 blob 3ed662915c94d64561d3c64fa5280f4c324b8b74"
+      },
+      "App/Models/FinancialCalendar.swift": {
+        "before": "100644 blob 764fee8808ec0da649fa9eb85f9688a6efaa162d",
+        "after": "100644 blob ea7006f47b9283f72f0594f48e64a7a47fed957e"
+      },
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob 9511526d94199a6747f6601f2e9bfff45b18e490",
+        "after": "100644 blob 677b9bfa9bfadc8458b60005ead5c0ca76754043"
+      },
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob fa1fd32f9b474c462f7f594d0a4a613b4c49f40d",
+        "after": "100644 blob 1fb3532939d2108bf00e33790b67fe849fd446d2"
+      },
+      "App/Models/ProfitCalendar.swift": {
+        "before": "100644 blob 64590fe5dcd9d2fb656a8d44019f28de4b8ba6d4",
+        "after": "100644 blob 774a07c77cf33ad4227497dca053ca917558512e"
+      },
+      "App/Views/ProfitCalendarView.swift": {
+        "before": "100644 blob 7a96fb5c14fae83ce8a2b7cc371017d972ddbc70",
+        "after": "100644 blob 28f3cec6c2fda6120b5140d3e90247ffb39e6ab4"
+      },
+      "scripts/TradeWireV1SelfTest.swift": {
+        "before": "100644 blob 015bf42873f6a315dc49789637844806c404a325",
+        "after": "100644 blob 650c748779ec0a0eb1dfea45aa3c9484f4c038d5"
+      },
+      "scripts/ProfitCalendarSelfTest.swift": {
+        "before": "100644 blob 8b198c261860487dc47e3efa6c36fb2555148c8c",
+        "after": "100644 blob efed2e9e0fa4a5ca124d756e8f0aa3080e10f440"
+      }
+    }
   }
 ]
