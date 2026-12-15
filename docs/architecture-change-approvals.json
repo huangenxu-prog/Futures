@@ -505,4 +505,36 @@
       }
     }
   }
+,
+  {
+    "owner_request": "可以！拖动分割线，长按拖动不就好了，分割线稍微给我显示不变，拖动的区域粗点",
+    "scope": "Vela详情页原生输入按主副图划分：主图仅图表，副图上下1.2:1且60pt切合约，无遮副图100pt/1.6:1回退；分隔线保持原绘制、触摸命中±12px、原生350ms长按后拖动。移除并行UIKit分页观察，保留原生缩放、十字线、画线、左缘返回、既有比例保存及设置。",
+    "basis": "锁定Vela 0.11.2真实InputController、NativeRenderer的paneNodeAtY与原生resizeSplit链路。新增精确补丁摘要及专项测试；不改行情、交易、指标、服务器。CI和真机尚未验证。",
+    "changes": {
+      "App/Views/VelaChartHost.swift": {
+        "before": "100644 blob d474b2fe618c0ee9d0fd9d6b445de757619d5b0d",
+        "after": "100644 blob 46e1403498139389519488c02200afe63cd188d5"
+      },
+      "ChartAssets/Vela/bridge.js": {
+        "before": "100644 blob 98e8cc45da381e90bba3bce7e7d69730ac42d994",
+        "after": "100644 blob a2fd802b5340e509d2880648ae277abf74140b78"
+      },
+      "App/Views/AppearanceSettingsView.swift": {
+        "before": "100644 blob e5de3759b88e42c24fe39682643f3aa515f28043",
+        "after": "100644 blob 36dec68798937da1f450bacacdba546389ec350a"
+      },
+      "scripts/prepare-vela.sh": {
+        "before": "100644 blob 97099fbbc68fb579bd105e608bce527af1ae500f",
+        "after": "100644 blob 1792eeb83e9ba3f5ea6fa0cce3b8d21eb00e4a1c"
+      },
+      "scripts/patch-vela-detail-touch-zones.py": {
+        "before": null,
+        "after": "100644 blob 7180cb5a66c0ee09e52d6afcc89f193e874be7d6"
+      },
+      "Experiments/VelaDemo/detail-touch-zones.test.ts": {
+        "before": null,
+        "after": "100644 blob c83bc7ab2f1dfe612d27258a6c0cc3d29ce4b242"
+      }
+    }
+  }
 ]

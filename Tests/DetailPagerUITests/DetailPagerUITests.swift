@@ -98,6 +98,15 @@ final class DetailPagerUITests: XCTestCase {
         point(x, y).press(forDuration: 0.02, thenDragTo: point(endX, endY), withVelocity: .fast, thenHoldForDuration: 0)
     }
 
+    private func dragStudy(up: Bool, dx: CGFloat = 0, distance: CGFloat = 75) {
+        let chart = element("vela.chart.surface")
+        XCTAssertTrue(chart.waitForExistence(timeout: 5) && chart.isHittable)
+        // Default fixture has a lower native study pane; both directions start inside it.
+        let start = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.82))
+        let end = start.withOffset(CGVector(dx: dx, dy: up ? -distance : distance))
+        start.press(forDuration: 0.02, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+    }
+
     func testImmersiveFullBottomChart() {
         app.launchArguments = ["-detail-pager-ui-test", "-test-immersive"]
         app.launch()
@@ -332,10 +341,10 @@ final class DetailPagerUITests: XCTestCase {
         _ = try visibleRange()
         drag(0.22, 0.45, to: 0.65, 0.46)
         requireDetailTitle("CZCE.SR")
-        drag(0.50, 0.72, to: 0.50, 0.30)
+        dragStudy(up: true)
         requireDetailTitle("DCE.m")
         _ = try visibleRange()
-        drag(0.50, 0.30, to: 0.50, 0.70)
+        dragStudy(up: false)
         requireDetailTitle("CZCE.SR")
         _ = try visibleRange()
     }
@@ -398,10 +407,10 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(title.exists, "Near-edge chart pan must not return")
         drag(0.65, 0.45, to: 0.08, 0.45)
         XCTAssertTrue(title.exists, "Leftward chart pan must not return")
-        // Vertical navigation uses the same rule in the main and study panes.
-        drag(0.50, 0.72, to: 0.50, 0.30)
+        // Main chart does not page; the study pane owns contract paging.
+        dragStudy(up: true)
         requireDetailTitle("DCE.m")
-        drag(0.50, 0.30, to: 0.50, 0.70)
+        dragStudy(up: false)
         requireDetailTitle("CZCE.SR")
         app.swipeFromLeftEdge(y: 0.45)
         XCTAssertTrue(row.waitForExistence(timeout: 8) && row.isHittable, "Full edge swipe must return")
@@ -770,20 +779,19 @@ final class DetailPagerUITests: XCTestCase {
         onPage(0)
         drag(0.32,0.67,to:0.62,0.45)
         onPage(0)
-        // Less than 100pt on a phone-sized display.
-        drag(0.50,0.55,to:0.50,0.48)
+        // A short study swipe and a vertical main-chart swipe must stay put.
+        dragStudy(up: true, distance: 35)
         onPage(0)
-        drag(0.50,0.79,to:0.50,0.40)
-        onPage(1)
-        drag(0.50,0.30,to:0.50,0.70)
+        drag(0.50,0.55,to:0.50,0.30)
         onPage(0)
-        // Natural thumb diagonal: 180pt vertical / 100pt horizontal (1.8:1).
-        // Use point distances, not screen aspect ratio, for the direction test.
-        let dx = 100 / app.frame.width
-        let dy = 180 / app.frame.height
-        drag(0.45, 0.70, to: 0.45 + dx, 0.70 - dy)
+        dragStudy(up: true)
         onPage(1)
-        drag(0.45 + dx, 0.70 - dy, to: 0.45, 0.70)
+        dragStudy(up: false)
+        onPage(0)
+        // Natural study thumb diagonal: 75pt vertical / 50pt horizontal (1.5:1).
+        dragStudy(up: true, dx: 50)
+        onPage(1)
+        dragStudy(up: false, dx: -50)
         onPage(0)
         // A rightward chart pan, even near the edge, must not dismiss.
         drag(0.08,0.45,to:0.65,0.45)
@@ -799,8 +807,8 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertEqual(element("detail.viewport").value as? String, "pages=3")
         // Classic and immersive use the same native contract paging.
         for step in 0..<8 {
-            if step % 2 == 0 { drag(0.50, 0.79, to: 0.50, 0.40); verify(1) }
-            else { drag(0.50, 0.30, to: 0.50, 0.70); verify(0) }
+            if step % 2 == 0 { dragStudy(up: true); verify(1) }
+            else { dragStudy(up: false); verify(0) }
         }
         let before = try visibleMinutes()
         element("detail.viewport").pinch(withScale: 3, velocity: 1)
@@ -830,8 +838,8 @@ final class DetailPagerUITests: XCTestCase {
         // The selected timeframe must follow the contract page.
         verify(0)
         for forwards in [true, false] {
-            if forwards { drag(0.50, 0.79, to: 0.50, 0.40); verify(1) }
-            else { drag(0.50, 0.30, to: 0.50, 0.70); verify(0) }
+            if forwards { dragStudy(up: true); verify(1) }
+            else { dragStudy(up: false); verify(0) }
             XCTAssertTrue(app.buttons["5m"].isSelected)
         }
         app.buttons["detail.back"].tap()

@@ -452,6 +452,7 @@ function apply(p){
   const metadataChanged=sameSymbol&&(p.tick!==mounted.tick||p.multiplier!==mounted.multiplier);
   if(changed||(!p.bars.length&&old?.bars.length))generation++;
   current=p;
+  element.setAttribute?.('data-qihui-detail-gestures',p.detailGesturePaging===true?'true':'false');
   if(!p.bars.length)return;
   if(!chart)return build(p);
   // An authoritative older full frame is a source reset, not a rejected
@@ -537,6 +538,11 @@ window.qihuiUpdateTail=async(identity,bar)=>{
 };
 
 const element=document.getElementById('chart');
+// Receive only a completed, opt-in intent from Vela's native input controller.
+element.addEventListener('qihui:page',e=>{
+  if(current?.detailGesturePaging===true&&(e.detail===1||e.detail===-1))
+    post('contractPage',{symbol:current.symbol,timeframe:current.timeframe,direction:e.detail});
+});
 // Capture coordinates before Vela handles the same gesture. No interception.
 for(const type of ['pointerdown','pointermove'])element.addEventListener(type,e=>{detailPointerX=e.clientX},{passive:true,capture:true});
 for(const type of ['touchstart','touchmove'])element.addEventListener(type,e=>{if(e.touches.length===1)detailPointerX=e.touches[0].clientX},{passive:true,capture:true});

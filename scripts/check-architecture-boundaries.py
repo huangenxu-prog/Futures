@@ -65,6 +65,7 @@ APPROVED_PATCHES = {
     "scripts/patch-vela-crosshair-readout.py",
     "scripts/patch-vela-native-average-style.py",
     "scripts/patch-vela-native-indicator-review.py",
+    "scripts/patch-vela-detail-touch-zones.py",
 }
 # Owner 2026-12-13: exact verified temporary native touch anchor correction.
 # Pin its Git blob digest; all other new/changed patches still fail closed.
@@ -76,6 +77,8 @@ APPROVED_EXACT_PATCH = {
     "scripts/patch-vela-native-average-style.py": "dd28b6b2a9594adc76ab3d13c1f72903683a8771",
     # Owner-approved native BOLL/RSI/SAR/Pivot review; exact bytes only.
     "scripts/patch-vela-native-indicator-review.py": "0986916b81cc787134f1fd61a13c57f46543a51f",
+    # Owner-approved native touch-zone separation, exact pinned patch only.
+    "scripts/patch-vela-detail-touch-zones.py": "7180cb5a66c0ee09e52d6afcc89f193e874be7d6",
 }
 def exact_patch_allowed(path, data):
     digest = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()

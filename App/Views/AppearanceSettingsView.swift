@@ -208,7 +208,7 @@ struct UnifiedAppearanceFields: View {
             }.padding(.vertical,4)
         } footer: { Text("三套固定主题；K线颜色与空心、实心样式仍按主题独立保存。") }
         .listRowBackground(backgroundStyle.formRow)
-        Section("图表布局") {
+        Section {
             Toggle("主副图高度调节", isOn: $paneResizeEnabled)
                 .onAppear { paneResizeEnabled = ChartDisplaySettings.load().paneResizeEnabled }
                 .onChange(of: paneResizeEnabled) { _, enabled in
@@ -217,7 +217,7 @@ struct UnifiedAppearanceFields: View {
                     settings.paneResizeEnabled = enabled
                     settings.save()
                 }
-        } footer: { Text("开启后拖动主图与副图之间的分隔线调节高度；关闭后锁定比例。") }
+        } header: { Text("图表布局") } footer: { Text("开启后长按主图与副图之间的分隔线，再拖动调节高度；关闭后锁定比例。") }
         .listRowBackground(backgroundStyle.formRow)
         CandleAppearanceFields()
     }

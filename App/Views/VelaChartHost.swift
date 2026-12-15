@@ -75,7 +75,7 @@ struct VelaChartHost: View {
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:candleAppearance.hollow,
             up:VelaColor.css(candleAppearance.up,dark:dark),
             down:VelaColor.css(candleAppearance.down,dark:dark),
-            background:VelaColor.css(chartBackground,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay && renderer == "vela",drawingDocument:isReplay || renderer != "vela" ? nil : VelaDrawingStore.load(symbol),viewportProbe:viewportProbe,historyLimit:allowHistory ? 1 : 0,hostAttribution:true,drawingCommand:externalDrawingCommand ?? drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode,immersiveNavigation:immersiveControls != nil, paneWeights: immersiveControls == nil ? nil : VelaPanePreferences.load(studies), sourceRevision: isReplay ? nil : sourceRevision, sourceKey:feedKey, paneResizeEnabled:settings.paneResizeEnabled)
+            background:VelaColor.css(chartBackground,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay && renderer == "vela",drawingDocument:isReplay || renderer != "vela" ? nil : VelaDrawingStore.load(symbol),viewportProbe:viewportProbe,historyLimit:allowHistory ? 1 : 0,hostAttribution:true,drawingCommand:externalDrawingCommand ?? drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode,immersiveNavigation:immersiveControls != nil, paneWeights: immersiveControls == nil ? nil : VelaPanePreferences.load(studies), sourceRevision: isReplay ? nil : sourceRevision, sourceKey:feedKey, paneResizeEnabled:settings.paneResizeEnabled, detailGesturePaging:isInteractive && !isReplay && onVerticalSwipe != nil)
     }
     var body:some View {
         VStack(spacing:0) {
@@ -434,6 +434,7 @@ struct VelaPayload:Encodable,Equatable {
     var sourceRevision:UUID? = nil
     var sourceKey:String? = nil
     var paneResizeEnabled:Bool = true
+    var detailGesturePaging:Bool = false
     var linkedSelection:Bool = false
 
     private func sameSettings(as other: VelaPayload) -> Bool {
@@ -589,7 +590,6 @@ struct VelaSurface:UIViewRepresentable {
         view.backgroundColor = .clear
         context.coordinator.web=view
         context.coordinator.updateSource()
-        context.coordinator.installContractSwipes(on: view)
         DevicePerformanceCapture.shared.endTiming("vela_webview_create",creationStarted,detail:"symbol=\(payload.symbol) timeframe=\(payload.timeframe) interactive=\(interactive)")
         if let page=Bundle.main.url(forResource:"index",withExtension:"html",subdirectory:"ChartAssets/Vela"){
             context.coordinator.documentLoadStarted=DevicePerformanceCapture.shared.beginTiming()
@@ -600,7 +600,6 @@ struct VelaSurface:UIViewRepresentable {
     func updateUIView(_ view:WKWebView,context:Context){
         context.coordinator.updateParent(self)
         context.coordinator.updateSource()
-        context.coordinator.updateContractSwipes()
         context.coordinator.flush()
         context.coordinator.updateLinkedCrosshair()
     }
@@ -608,11 +607,10 @@ struct VelaSurface:UIViewRepresentable {
         coordinator.closed=true
         coordinator.detachSource()
         coordinator.cancelHistory()
-        coordinator.removeContractSwipes()
         view.configuration.userContentController.removeScriptMessageHandler(forName:"qihuiVela")
         view.stopLoading()
     }
-    final class Coordinator:NSObject,WKNavigationDelegate,WKScriptMessageHandler,UIGestureRecognizerDelegate {
+    final class Coordinator:NSObject,WKNavigationDelegate,WKScriptMessageHandler {
         var parent:VelaSurface
         weak var web:WKWebView?
         var ready=false,closed=false
@@ -681,34 +679,6 @@ struct VelaSurface:UIViewRepresentable {
             historyTasks.removeAll()
         }
 
-        // Observe the app's contract page turn alongside the chart's native gestures.
-        private var contractPan: UIPanGestureRecognizer?
-        func installContractSwipes(on view: WKWebView) {
-            let recognizer = UIPanGestureRecognizer(target: self, action: #selector(contractPanned(_:)))
-            recognizer.maximumNumberOfTouches = 1
-            recognizer.cancelsTouchesInView = false
-            recognizer.delegate = self
-            view.addGestureRecognizer(recognizer)
-            contractPan = recognizer
-            updateContractSwipes()
-        }
-        func updateContractSwipes() {
-            let enabled = parent.interactive && parent.contractPaging && !closed
-            if let contractPan, contractPan.isEnabled != enabled { contractPan.isEnabled = enabled }
-        }
-        func removeContractSwipes() {
-            if let contractPan { web?.removeGestureRecognizer(contractPan) }
-            contractPan = nil
-        }
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
-                               shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-            true
-        }
-        @objc private func contractPanned(_ recognizer: UIPanGestureRecognizer) {
-            guard recognizer.state == .ended, ready, !closed, parent.interactive, parent.contractPaging,
-                  let direction = ContractPageSwipe.direction(recognizer.translation(in: recognizer.view)) else { return }
-            parent.onSwipe(direction)
-        }
         // Official renderer ghost cursor, independent of the candle payload.
         // Native timestamps stay in seconds; Vela's public port uses milliseconds.
         func updateLinkedCrosshair(force:Bool=false){
@@ -801,6 +771,12 @@ struct VelaSurface:UIViewRepresentable {
                 }
             #endif
             case "error":parent.onError(event["message"] as? String)
+            case "contractPage":
+                guard ready, parent.interactive, parent.contractPaging, parent.payload.detailGesturePaging,
+                      event["symbol"] as? String == parent.payload.symbol,
+                      event["timeframe"] as? String == parent.payload.timeframe,
+                      let direction = event["direction"] as? Int, direction == 1 || direction == -1 else { return }
+                parent.onSwipe(direction)
             case "paneWeights":
                 if parent.interactive, parent.payload.immersiveNavigation,
                    event["symbol"] as? String == parent.payload.symbol,
