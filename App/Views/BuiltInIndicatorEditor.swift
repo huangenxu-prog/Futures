@@ -117,7 +117,7 @@ struct BuiltInIndicatorEditor:View {
         case .atr: Stepper("周期：\(draft.atrPeriod)",value:$draft.atrPeriod,in:2...500)
         case .volume: Text("Vela 原生成交量，显示于主图，不含成交量均线。").font(.caption).foregroundStyle(.secondary)
         case .pivotPoints:
-            Text("Vela 原生枢轴点，采用官方自动周期和时间分组，不再按国内交易日定制计算。").font(.caption).foregroundStyle(.secondary)
+            Text("Vela 原生枢轴点，按天勤交易日口径分组，取前一个有行情的周期。最早载入周期可能不完整，不用于计算下一周期枢轴点；节假日按实际可用行情跳过空周期。").font(.caption).foregroundStyle(.secondary)
             ColorPicker("中轴P",selection:nativeColorBinding("pivot.pivotColor"),supportsOpacity:false)
             ColorPicker("压力线",selection:nativeColorBinding("pivot.resistanceColor"),supportsOpacity:false)
             ColorPicker("支撑线",selection:nativeColorBinding("pivot.supportColor"),supportsOpacity:false)

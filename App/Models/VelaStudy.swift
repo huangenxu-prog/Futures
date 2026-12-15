@@ -112,7 +112,7 @@ extension ChartDisplaySettings {
                 native(k,"vpvr",["rows":vpvrRows,"widthPct":vpvrWidth,"valueAreaPct":vpvrValueArea,
                     "showPoc":vpvrShowPOC,"upColor":nativeColor("vpvr.upColor"),"downColor":nativeColor("vpvr.downColor")],overlay:true)
             case .pivotPoints:
-                native(k,"pivot-points",["pivotColor":nativeColor("pivot.pivotColor"),
+                native(k,"pivot-points",["qihuiTradingDay":true,"pivotColor":nativeColor("pivot.pivotColor"),
                     "resistanceColor":nativeColor("pivot.resistanceColor"),"supportColor":nativeColor("pivot.supportColor")],overlay:true)
             }
         }

@@ -441,5 +441,32 @@
         "after": "100644 blob 0bfa46dd20aaae4cfe1051343a31d2c77fc131c8"
       }
     }
+  },
+  {
+    "owner_request": "Boll显示boll，其他按你建议修改。",
+    "scope": "BOLL简称与原生连续描边；RSI平盘50；SAR已复现的反转边界；Pivot按已锁定天勤交易日口径和实际前序周期分组；不改行情接口、服务器、其他指标及自定义Pine",
+    "basis": "Vela 0.11.2锁定源码；天勤3.10.6 _get_trading_day_from_timestamp 与现有 server/rebuild/market.py intraday_session 同口径；最早周期可能不完整，保守不使用；SAR仅修正已复现的反转点不侵入当前及前两根K线；补丁精确摘要锁定；新增针对性回归测试",
+    "changes": {
+      "App/Models/VelaStudy.swift": {
+        "before": "100644 blob 78a3dbb52332ffd9cb936ffca515269a14c6fb93",
+        "after": "100644 blob c869c93a995febac58406290ff1d2132152b96dc"
+      },
+      "App/Views/BuiltInIndicatorEditor.swift": {
+        "before": "100644 blob 09d970aaf1c4cfe713f2d2d8502e61226dacf239",
+        "after": "100644 blob 7d45cd45f4ddac30829c57601a75d6bdc214e3b0"
+      },
+      "scripts/prepare-vela.sh": {
+        "before": "100644 blob a6ca7caabc0897e2d6506304b6b83298396613a0",
+        "after": "100644 blob 97099fbbc68fb579bd105e608bce527af1ae500f"
+      },
+      "scripts/patch-vela-native-indicator-review.py": {
+        "before": null,
+        "after": "100644 blob 0986916b81cc787134f1fd61a13c57f46543a51f"
+      },
+      "Experiments/VelaDemo/native-indicator-review.test.ts": {
+        "before": null,
+        "after": "100644 blob 12809b982fcd5b470141888df57237218b4c87c3"
+      }
+    }
   }
 ]
