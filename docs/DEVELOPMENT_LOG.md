@@ -1591,3 +1591,7 @@ App 版本号 / 内部构建号：
 
 ## 2026-12-15 — Vela分页桥接物理清理（中间提交）
 - 用户授权“彻底移除历史分页与扩容逻辑”；接管 ChatGPT；仅 rebuild/native-chart-dual；基准/回滚点 ff7efa049b9afd6e588b6b093016f41d16e527e0。主图最后200可视；删除JS左滑监听、历史网络回调/计时器/map/头拼接、原生历史消息/任务/HTTP入口、期权旧空回调；其他独立图表与归档API保留。主图3000调用、新根双增量及严格滚动裁剪尚未完成；待CI。未构建、未部署。
+
+## 2026-12-15 — 主Vela 3000首帧接通及废弃开关删除（中间提交）
+- 用户明确授权固定3000及物理删除分页；接管 ChatGPT；仅 rebuild/native-chart-dual；基准/回滚点 bc6efcd744ea58aa9879ff59a3aefaf3827032e0。主图SSE count=3000接通此前SDK请求完成门槛，删除Vela historyActive无效开关；保留独立DEBUG原生图表及其他页面。未变更门禁及上游补丁。
+- 注意：盘中新根增量与严格3000裁剪尚未完成。Vela官方0.11.3 EngineOrchestrator.applyBar追加rawBars，setMarket相同bars不触发裁剪；需找到可重复原生定长入口，否则不能声称全部验收。新CI待验。未构建IPA、未部署。

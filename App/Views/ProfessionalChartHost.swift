@@ -55,7 +55,7 @@ struct ProfessionalChartHost: View {
         VelaChartHost(backgroundStyle:backgroundStyle,symbol:symbol,period:period,bars:bars,feed:feed,
             feedKey:feedKey,priceTick:priceTick,contractMultiplier:contractMultiplier,
             showingIndicatorSettings:$showingIndicatorSettings,selectedCandleTime:$selectedCandleTime,
-            isReplay:isReplay,onReplayApplied:onReplayApplied,onVerticalSwipe:onVerticalSwipe,isInteractive:isInteractive,historyActive:historyActive,immersiveControls: immersiveControls,externalDrawingCommand: externalDrawingCommand, externalSettings: externalSettings, renderer: isReplay ? "vela" : ChartEnginePreference.selected(engine))
+            isReplay:isReplay,onReplayApplied:onReplayApplied,onVerticalSwipe:onVerticalSwipe,isInteractive:isInteractive,immersiveControls: immersiveControls,externalDrawingCommand: externalDrawingCommand, externalSettings: externalSettings, renderer: isReplay ? "vela" : ChartEnginePreference.selected(engine))
     }
 }
 

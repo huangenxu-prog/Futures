@@ -20,7 +20,6 @@ struct VelaChartHost: View {
     var onReplayApplied:((MarketBar,Double)->Void)?
     var onVerticalSwipe:((Int)->Void)?
     var isInteractive=true
-    var historyActive=true
     var immersiveControls: ImmersiveDetailControls? = nil
     var externalDrawingCommand: VelaDrawingCommand? = nil
     private var chartBackground: Color { immersiveControls == nil ? backgroundStyle.chart : ImmersivePalette.chart }

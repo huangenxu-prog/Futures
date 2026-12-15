@@ -485,7 +485,9 @@ private struct InstrumentDetailPage: View {
             while !Task.isCancelled && streamRun == run {
                 // The SDK gateway may send a full window or a same-candle correction.
                 do {
-                    try await MarketDataService.streamCandles(symbol: symbol, period: seconds, count: KlineStartupMerge.initialCount) { event in
+                    // [用户明确授权 2026-12-15] Main Vela requests one native
+                    // 3000-row window; the independent DEBUG native chart is unchanged.
+                    try await MarketDataService.streamCandles(symbol: symbol, period: seconds, count: ChartEnginePreference.usesNative(chartEngine) ? KlineStartupMerge.initialCount : 3000) { event in
                         guard !Task.isCancelled, streamRun == run,
                               chartKey == key, chartSymbol == symbol, periodSeconds == seconds else { return }
                         if applyLiveCandle(event) { retryDelay = 1 }

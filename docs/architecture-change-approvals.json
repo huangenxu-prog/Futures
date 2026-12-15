@@ -950,5 +950,24 @@
         "after": "100644 blob 2a03d818dda2267fb643a8b35614a49d4029710c"
       }
     }
+  },
+  {
+    "owner_request": "改成直接喂3000根；彻底移除历史分页与扩容逻辑",
+    "scope": "主Vela使用已有SSE请求3000；删除Vela无用historyActive开关及传参。独立DEBUG原生图表、期权和分时保持原请求，不改变用户画线和交易。盘中新根严格增量与裁剪未完成，禁止将中间提交视作可交付。",
+    "basis": "服务端ff7efa04已添加3000首帧深度门槛；bc6efcd7已物理删除Vela分页。官方Vela0.11.3支持3000单次加载；上游新增K线rawBars.push，尚无核实可重复同深度裁剪API。待CI。",
+    "changes": {
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob 41b87fa0dc12e3369e3270f34bb776be099681cc",
+        "after": "100644 blob cf3a557fb50da521f04fcfab8c0ef68d7cd4ebd5"
+      },
+      "App/Views/ProfessionalChartHost.swift": {
+        "before": "100644 blob 13424cea30c79483d6182da47cdd37ff5d090d35",
+        "after": "100644 blob f25d8f4c62be1693bcf85ee5ac58ff42ea33cc59"
+      },
+      "App/Views/VelaChartHost.swift": {
+        "before": "100644 blob 1febf7f7bd625105cabe40f253d1d8bdd4763deb",
+        "after": "100644 blob 6542947c7df9cd1a2586249e349e48f4d8071a60"
+      }
+    }
   }
 ]
