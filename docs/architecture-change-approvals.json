@@ -537,4 +537,20 @@
       }
     }
   }
+,
+  {
+    "owner_request": "那就主图，不要上下切换合约了，也免得不小心切合约。",
+    "scope": "删除无副图时主图上下滑切合约的回退；仅副图允许分页，60pt/1.2:1不变。保留主图全部原生操作、分隔线长按、边缘返回和外观开关。",
+    "basis": "前一补丁NativeRenderer明确按原生pane kind识别；删price回退和对应阈值，替换无副图测试为双方向禁止分页。精确更新补丁摘要，CI及真机待验。",
+    "changes": {
+      "scripts/patch-vela-detail-touch-zones.py": {
+        "before": "100644 blob 7180cb5a66c0ee09e52d6afcc89f193e874be7d6",
+        "after": "100644 blob fd1fbccc8ceae5a3bab443c4ec1579da8c1eccd2"
+      },
+      "Experiments/VelaDemo/detail-touch-zones.test.ts": {
+        "before": "100644 blob c83bc7ab2f1dfe612d27258a6c0cc3d29ce4b242",
+        "after": "100644 blob 02bd4134746892cc01ad5449b8aa1aa4d0832c1d"
+      }
+    }
+  }
 ]

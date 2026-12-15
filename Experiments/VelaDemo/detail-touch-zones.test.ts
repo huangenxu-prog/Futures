@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { InputController, type InputControllerDeps } from '../src/renderers/native/core/InputController';
 import { CoordinateSystem } from '../src/renderers/native/core/CoordinateSystem';
 
-function harness(mode: 'study' | 'fallback' | null = 'study', enabled = true) {
+function harness(mode: 'study' | null = 'study', enabled = true) {
     const cs = new CoordinateSystem();
     cs.setSize(300, 300, 1);
     cs.setBars([1000, 2000, 3000, 4000, 5000]);
@@ -56,11 +56,13 @@ describe('Qihui native touch-zone ownership', () => {
         expect(deps.qihuiPage).not.toHaveBeenCalled();
         expect(deps.apply.mock.calls.length).toBeGreaterThan(3);
     });
-    it('no-study fallback keeps the older stricter direction and distance', () => {
-        const {deps, swipe} = harness('fallback');
+    it('no study pane: vertical swipes from anywhere never page', () => {
+        const {deps, swipe} = harness(null);
         swipe(100, 250, 30, -70);
         swipe(100, 290, 50, -110);
-        expect(deps.qihuiPage.mock.calls).toEqual([[1]]);
+        swipe(100, 80, 0, 170);
+        swipe(100, 150, 0, -130);
+        expect(deps.qihuiPage).not.toHaveBeenCalled();
     });
     it('separator has a wider touch hit zone but requires the native 350ms hold', () => {
         vi.useFakeTimers();
