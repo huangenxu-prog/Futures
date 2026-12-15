@@ -1283,5 +1283,20 @@
         "after": "100644 blob e81280d7485c96695e727e2e3b280989c107c434"
       }
     }
+  },
+  {
+    "owner_request": "改一下，改成100个",
+    "scope": "仅将自定义公式指标库存储上限由12调整为100，同步设置有效性校验、新建按钮禁用条件、新增保存条件；保留原有启用机制、运行时保护、界面、图表、行情及交易逻辑，不改服务端。",
+    "basis": "现有源码中三处12上限；用户明确授权100个。源码差异核对，尚待CI及真机验收。",
+    "changes": {
+      "App/Models/ChartDisplaySettings.swift": {
+        "before": "100644 blob 37ba22a4522246e25ef553988bcab6ed3e38c2c9",
+        "after": "100644 blob 3bfa1f451a8b9db40cde09db37b41805512b59fb"
+      },
+      "App/Views/IndicatorSettingsView.swift": {
+        "before": "100644 blob 4b7adeec44794750fe92e6dfe8a38196acc925e5",
+        "after": "100644 blob 567d1c099300a36f1701860e363ad7d6a421a184"
+      }
+    }
   }
 ]

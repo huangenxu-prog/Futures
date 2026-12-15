@@ -235,7 +235,7 @@ struct ChartDisplaySettings: Codable, Equatable {
         return extraValid && periods.allSatisfy { (2...500).contains($0) }
             && additionalAverages.allSatisfy(\.isValid)
             && Set(additionalAverages.map(\.id)).count == additionalAverages.count
-            && formulas.count <= 12 && Set(formulas.map(\.id)).count == formulas.count
+            && formulas.count <= 100 && Set(formulas.map(\.id)).count == formulas.count
             && !hasDuplicateAverages
             && macdFast < macdSlow
             && sarStep.isFinite && sarMaximum.isFinite && sarStep > 0 && sarStep <= sarMaximum && sarMaximum <= 1

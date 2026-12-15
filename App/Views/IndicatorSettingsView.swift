@@ -73,7 +73,7 @@ struct IndicatorSettingsView: View {
             Button { route = .newFormula } label:{
                 Label("新建公式指标",systemImage:"plus").foregroundStyle(.white).frame(maxWidth:.infinity).padding(13)
                     .background(MarketPalette.accent,in:RoundedRectangle(cornerRadius:10))
-            }.buttonStyle(.plain).disabled(draft.formulas.count>=12).padding(.horizontal,16)
+            }.buttonStyle(.plain).disabled(draft.formulas.count>=100).padding(.horizontal,16)
         }.padding(.top,0).padding(.bottom,12)
         .background(backgroundStyle.raised.ignoresSafeArea()).navigationTitle("指标管理").navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -111,7 +111,7 @@ struct IndicatorSettingsView: View {
     private func formulaEditor(_ formula:FormulaDefinition)->some View {
         FormulaEditorView(draft:formula,onSave:{updated in
             if let i=draft.formulas.firstIndex(where:{$0.id==updated.id}) { draft.formulas[i]=updated }
-            else if draft.formulas.count<12 { draft.formulas.append(updated);draft.toolbarFormulas.insert(updated.id) }
+            else if draft.formulas.count<100 { draft.formulas.append(updated);draft.toolbarFormulas.insert(updated.id) }
             commit(draft)
             route=nil
         },market:pineMarket,onExit:{route=nil}).environment(\.qihuiInPageStack,true)
