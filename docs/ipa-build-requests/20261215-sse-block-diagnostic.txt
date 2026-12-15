@@ -1,0 +1,7 @@
+source=35228c369fa79f9bbbe43c18047c2eaaa19d0c44
+status=device-preview-not-final-acceptance
+regression=skipped-by-owner
+server-deployment=unchanged
+transport=delegate-chunks
+comparison-a=9890c83cc789d070affea772e133b7e939549c1e
+owner-request=那就改吧
