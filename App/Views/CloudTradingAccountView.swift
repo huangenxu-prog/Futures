@@ -468,10 +468,8 @@ private final class CloudTradeSession: ObservableObject {
                     }
                     retry.delivered()
                     if !separateOrderFeedback { reconcile(data) }
-                    // Routine SDK diagnostics must not interrupt trading.
-                    if let messages = reply.sdk_notifications?.compactMap(\.userFacingContent), !messages.isEmpty {
-                        showFeedback(messages.joined(separator:"\n"))
-                    }
+                    // Raw SDK notifications are intentionally not presented in the trading UI.
+                    // Connection state and actionable trade feedback have independent paths.
                 }
             } catch {
                 guard !Task.isCancelled, generation == current, snapshotStreamRun == run else { return }
