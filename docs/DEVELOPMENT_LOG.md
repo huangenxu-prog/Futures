@@ -1505,3 +1505,5 @@ App 版本号 / 内部构建号：
 - 2026-12-15：用户明确删除行情SSE应用层队列。删除AsyncThrowingStream FIFO、路由器、接收器、显式OperationQueue及MainActor.run；改用URLSession原生AsyncBytes消费，原SSE解析及必需UI回调保留，不丢增量。原生读取时间不等于网络回调抵达时间，诊断口径随之调整。保留身份、取消、重定向防护和两个原生连接池。新增原生字节边界及源码回归；未改服务端、Vela及交易业务，CI/真机待验。
 
 - 2026-12-15：用户确立最短链路删除原则。删除详情页rawBars独立存储、VelaHost sourceRows/sourceRowsKey/sourceFrame、live sent完整窗口；直接读取现有Combine单一原生源快照，沿用完整帧revision及末根记录。服务端删除完整窗口相等比较、tail_base及每个SSE订阅的last_snapshot，改为必要标量wire revision和tail标识，保持增量失配发送全帧。原始SDK值、历史/HTTP/SSE协议、交易、Vela官方接口不改；JS提供者源窗口、市场初始化和官方逐根回调暂保留。新增回归，CI/实盘待验，未部署或构建。
+
+- 2026-12-15：用户授权Vela 0.11.3独立候选升级并核对既有优化。接管方ChatGPT；正式基准/回滚点 c49307031f7004cccae10e0a0c6a825861df1360；候选分支 rebuild/vela-0.11.3-candidate；官方 8368a670215bd1f1f6d3f86c24803d9c5af63456。已分组实读上游源码匹配七补丁86处锚点，无缺失；尚未执行完整组合、编译及功能测试。新增独立验证脚本/CI，不改生产运行代码、正式门禁、服务端或IPA；测试范围及限制见 docs/VELA_0113_CANDIDATE.md。CI待验。

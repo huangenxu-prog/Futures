@@ -1,5 +1,9 @@
 # 期汇当前唯一开发基准与全局审计
 
+## 2026-12-15 Vela 0.11.3 独立验证候选（非正式基准）
+
+正式分支保持 c49307031f7004cccae10e0a0c6a825861df1360；本分支 rebuild/vela-0.11.3-candidate 仅验证官方 8368a670215bd1f1f6d3f86c24803d9c5af63456。7个补丁86处源码匹配通过（两组模拟，未完成编译和运行）。独立全量上游/期汇测试与真实App模拟器CI待验；不改变正式门禁或打包入口，不部署、不构建IPA。详见 docs/VELA_0113_CANDIDATE.md。
+
 ## 2026-12-14 SDK直通清理交付候选（最新）
 
 运行源码 fbe3abc5e3a8e053722fc318a3f2ff811c772295，rebuild/native-chart-dual。服务端删除自研ValidatedSerialWindow和实时ID/OHLC筛选，Vela删除通用Promise队列及完整帧本地重叠判断，当前iOS开平只调用直接接口，取消本地持仓准入及旧prepare/confirm降级。保留SDK官方生命周期、真实合约身份/历史归档、已有SSE帧基准、用户确认、同委托ID协议防重及已授权改价语义；旧服务端兼容接口未删。不承诺零缺陷、逐tick无损或生产已更新。架构49320020190成功，网关49320020035原生桥和交易源码合同通过，服务端全量回归待结果。更新脚本 docs/ops/update-sdk-direct-20261214.py 锁定运行源码和两CI，不通过不变更。用户自行更新，交易须先退出且检查挂单。服务端实际部署基准待脚本验证；KLineChart独立分支未合并，Lightweight Charts冻结。
