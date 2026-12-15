@@ -468,7 +468,14 @@ private final class CloudTradeSession: ObservableObject {
                     }
                     retry.delivered()
                     if !separateOrderFeedback { reconcile(data) }
-                    if let messages = reply.sdk_notifications?.compactMap(\.content), !messages.isEmpty {
+                    // Successful SDK connection/login diagnostics are not user-facing feedback.
+                    // Preserve all other notifications, including trading and connection errors.
+                    if let messages = reply.sdk_notifications?.compactMap(\.content).filter({ message in
+                        let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let connected = (text.hasPrefix("与 wss://") || text.hasPrefix("与 ws://"))
+                            && text.hasSuffix("的网络连接已建立")
+                        return text != "登录成功" && !connected
+                    }), !messages.isEmpty {
                         showFeedback(messages.joined(separator:"\n"))
                     }
                 }
