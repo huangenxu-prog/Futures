@@ -88,8 +88,8 @@ enum MarketDataService {
     }
     private static let httpSession = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
 
-    // Reuse native URLSession connections. Each request consumes AsyncBytes
-    // directly; no custom delegate router, receive queue, or frame stream.
+    // Reuse the same native URLSession connection pools. Each data task has
+    // Apple's task-specific delegate; no application router or frame FIFO.
     private static let quoteTransport = makeStreamTransport("quotes")
     private static let candleTransport = makeStreamTransport("candles")
     private static func makeStreamTransport(_ channel: String) -> URLSession {
@@ -454,76 +454,181 @@ enum MarketDataService {
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
 
-        // Consume Apple's native byte stream directly. Retain only the current
-        // SSE line for the existing standards-compliant parser; no frame queue.
+        // [用户授权] B arm: native Data chunks, unchanged SSE decoder and wire.
         let label = endpoint.path + "?" + (endpoint.query ?? "")
-        let streamID = String(UUID().uuidString.prefix(8))
         let isCandle = endpoint.path.hasSuffix("/stream/klines")
         let channel = isCandle ? "candles" : "quotes"
         let transport = isCandle ? candleTransport : quoteTransport
-        // [用户授权] Diagnostic capture only; never change SSE framing or delivery.
         let traceFirst = await DevicePerformanceCapture.shared.running
-        let requestStarted = ProcessInfo.processInfo.systemUptime
-        let (bytes, response) = try await transport.bytes(for: request)
-        let headersReady = ProcessInfo.processInfo.systemUptime
-        defer { bytes.task.cancel() }
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-              (http.value(forHTTPHeaderField: "Content-Type") ?? "").hasPrefix("text/event-stream") else {
-            throw MarketDataError.invalidResponse
-        }
-        SSEReceiveTrace.record("connected id=\(streamID) endpoint=\(label)")
-        var parser = SSEFrameDecoder<T>()
-        var line = Data()
-        var first = true
-        var firstBodyByte: Double?
-        var firstFrameBytes = 0
-        var firstLineCount = 0
-        var firstParseSeconds = 0.0
-        // Unlike a nonempty-lines adapter, feed CR/LF delimiters including
-        // empty lines to the SSE parser; they dispatch complete events.
-        for try await byte in bytes {
-            if traceFirst && first && firstBodyByte == nil {
-                firstBodyByte = ProcessInfo.processInfo.systemUptime
+        let receiver = SSEChunkReceiver<T>(label: label, channel: channel, traceFirst: traceFirst,
+                                          stamp: stamp, validate: validate, onEvent: onEvent)
+        let task = transport.dataTask(with: request)
+        task.delegate = receiver
+        defer { task.cancel() }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                receiver.start(task, continuation: continuation)
             }
-            line.append(byte)
-            guard byte == 10 || byte == 13 else { continue }
-            try Task.checkCancellation()
-            let epoch = Date().timeIntervalSince1970
-            let uptime = ProcessInfo.processInfo.systemUptime
-            var decoded: SSEDecodedFrame<T>?
-            let measure = traceFirst && first
-            try parser.append(line, epoch: epoch, uptime: uptime, measureJSON: measure) { decoded = $0 }
-            if measure {
-                firstParseSeconds += ProcessInfo.processInfo.systemUptime - uptime
-                firstFrameBytes += line.count
-                firstLineCount += 1
-            }
-            line.removeAll(keepingCapacity: true)
-            guard let frame = decoded else { continue }
-            let value = stamp?(frame.value, frame.epoch, frame.uptime) ?? frame.value
-            guard validate?(value) ?? true else { throw MarketDataError.invalidResponse }
-            try Task.checkCancellation()
-            // The only actor hop is the actual UI callback. No independent
-            // producer, pending frame FIFO, or extra scheduled UI task.
-            await onEvent(value)
-            let ended = ProcessInfo.processInfo.systemUptime
-            if first, let candle = value as? CandlePush {
-                await DevicePerformanceCapture.shared.record("SSE_FIRST channel=\(channel) id=\(streamID) task=\(bytes.task.taskIdentifier) endpoint=\(label) symbol=\(candle.symbol) bars=\(candle.bars?.count ?? 0) request_to_read_ms=\(SSEReceiveTrace.ms(frame.uptime-requestStarted)) request_to_apply_ms=\(SSEReceiveTrace.ms(ended-requestStarted)) decode_ms=\(SSEReceiveTrace.ms(frame.decodedUptime-frame.uptime))")
-            }
-            if traceFirst && first, let body = firstBodyByte {
-                let json = frame.jsonDecodeSeconds ?? 0
-                let textParse = max(0, firstParseSeconds - json)
-                // Read-path residual includes network delivery, AsyncBytes iteration,
-                // Data.append and framing overhead; it is not pure network time.
-                let residual = max(0, frame.decodedUptime - body - firstParseSeconds)
-                let ms = SSEReceiveTrace.ms
-                await DevicePerformanceCapture.shared.record("SSE_FIRST_DETAIL channel=\(channel) id=\(streamID) task=\(bytes.task.taskIdentifier) endpoint=\(label) bytes_through_frame=\(firstFrameBytes) lines=\(firstLineCount) request_to_headers_ms=\(ms(headersReady-requestStarted)) headers_to_first_byte_ms=\(ms(body-headersReady)) first_byte_to_frame_ms=\(ms(frame.uptime-body)) parser_total_ms=\(ms(firstParseSeconds)) text_parse_ms=\(ms(textParse)) json_only_ms=\(ms(json)) read_path_residual_ms=\(ms(residual)) decoded_to_apply_ms=\(ms(ended-frame.decodedUptime)) request_to_apply_ms=\(ms(ended-requestStarted))")
-            }
-            first = false
-            SSEReceiveTrace.record("apply id=\(streamID) seq=\(frame.sequence) read_to_apply_ms=\(SSEReceiveTrace.ms(ended-frame.uptime))")
+        } onCancel: {
+            receiver.cancel(task)
         }
         try Task.checkCancellation()
         throw MarketDataError.invalidResponse
+    }
+
+    // The default URLSession delegate queue is serial, independently for
+    // quotes and candles. Parse each native Data chunk on that queue. Hand off
+    // complete events synchronously to MainActor, with no independent producer
+    // or frame buffer. No lifecycle lock is held during the UI handoff.
+    private final class SSEChunkReceiver<T: Decodable & Sendable>: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+        private let label: String
+        private let channel: String
+        private let traceFirst: Bool
+        private let stamp: ((T, Double, Double) -> T)?
+        private let validate: ((T) -> Bool)?
+        private let onEvent: @MainActor (T) -> Void
+        private let streamID = String(UUID().uuidString.prefix(8))
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<Void, Error>?
+        private var finished = false
+        // The fields below are touched only by the serial native delegate
+        // callbacks after resume (requestStarted is set before resume).
+        private var requestStarted = 0.0
+        private var headersReady = 0.0
+        private var parser = SSEFrameDecoder<T>()
+        private var first = true
+        private var firstBodyByte: Double?
+        private var firstChunkBytes = 0
+        private var firstChunkCount = 0
+        private var firstParseSeconds = 0.0
+
+        init(label: String, channel: String, traceFirst: Bool,
+             stamp: ((T, Double, Double) -> T)?, validate: ((T) -> Bool)?,
+             onEvent: @MainActor @escaping (T) -> Void) {
+            self.label = label
+            self.channel = channel
+            self.traceFirst = traceFirst
+            self.stamp = stamp
+            self.validate = validate
+            self.onEvent = onEvent
+        }
+
+        private var active: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return !finished
+        }
+
+        func start(_ task: URLSessionDataTask, continuation: CheckedContinuation<Void, Error>) {
+            lock.lock()
+            if finished {
+                lock.unlock()
+                continuation.resume(throwing: CancellationError())
+                return
+            }
+            self.continuation = continuation
+            requestStarted = ProcessInfo.processInfo.systemUptime
+            lock.unlock()
+            task.resume()
+        }
+
+        private func finish(_ error: Error) {
+            lock.lock()
+            guard !finished else { lock.unlock(); return }
+            finished = true
+            let pending = continuation
+            continuation = nil
+            lock.unlock()
+            pending?.resume(throwing: error)
+        }
+
+        func cancel(_ task: URLSessionTask) {
+            finish(CancellationError())
+            task.cancel()
+        }
+
+        // Task-specific delegate must maintain the existing redirect denial.
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest,
+                        completionHandler: @escaping (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask,
+                        didReceive response: URLResponse,
+                        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+            headersReady = ProcessInfo.processInfo.systemUptime
+            guard active, let http = response as? HTTPURLResponse, http.statusCode == 200,
+                  (http.value(forHTTPHeaderField: "Content-Type") ?? "").hasPrefix("text/event-stream") else {
+                finish(MarketDataError.invalidResponse)
+                completionHandler(.cancel)
+                return
+            }
+            SSEReceiveTrace.record("connected id=\(streamID) endpoint=\(label)")
+            completionHandler(.allow)
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+            guard active, !data.isEmpty else { return }
+            let epoch = Date().timeIntervalSince1970
+            let uptime = ProcessInfo.processInfo.systemUptime
+            let measure = traceFirst && first
+            if measure {
+                if firstBodyByte == nil { firstBodyByte = uptime }
+                firstChunkBytes += data.count
+                firstChunkCount += 1
+            }
+            var rejected = false
+            do {
+                try parser.append(data, epoch: epoch, uptime: uptime, measureJSON: measure) { frame in
+                    guard !rejected, active else { return }
+                    let value = stamp?(frame.value, frame.epoch, frame.uptime) ?? frame.value
+                    guard validate?(value) ?? true else { rejected = true; return }
+                    // No Task-per-frame and no queued frames. The existing
+                    // consumer is MainActor; native delegate callbacks wait for
+                    // its synchronous delivery, exactly once and in order.
+                    let isFirst = first
+                    let parseSeconds = firstParseSeconds + max(0, frame.decodedUptime - uptime)
+                    DispatchQueue.main.sync {
+                        MainActor.assumeIsolated {
+                            guard self.active else { return }
+                            self.onEvent(value)
+                            let ended = ProcessInfo.processInfo.systemUptime
+                            let ms = SSEReceiveTrace.ms
+                            if isFirst, let candle = value as? CandlePush {
+                                DevicePerformanceCapture.shared.record("SSE_FIRST channel=\(self.channel) id=\(self.streamID) task=\(dataTask.taskIdentifier) endpoint=\(self.label) symbol=\(candle.symbol) bars=\(candle.bars?.count ?? 0) request_to_read_ms=\(ms(frame.uptime-self.requestStarted)) request_to_apply_ms=\(ms(ended-self.requestStarted)) decode_ms=\(ms(frame.decodedUptime-frame.uptime))")
+                            }
+                            if self.traceFirst && isFirst, let body = self.firstBodyByte {
+                                let json = frame.jsonDecodeSeconds ?? 0
+                                let residual = max(0, frame.decodedUptime - body - parseSeconds)
+                                // A native callback may contain later events too.
+                                // Byte count covers the chunk containing the frame,
+                                // not necessarily the exact first SSE delimiter.
+                                DevicePerformanceCapture.shared.record("SSE_FIRST_DETAIL transport=delegate-chunks channel=\(self.channel) id=\(self.streamID) task=\(dataTask.taskIdentifier) endpoint=\(self.label) bytes_through_chunk=\(self.firstChunkBytes) chunks=\(self.firstChunkCount) request_to_headers_ms=\(ms(self.headersReady-self.requestStarted)) headers_to_first_byte_ms=\(ms(body-self.headersReady)) first_byte_to_frame_ms=\(ms(frame.uptime-body)) first_byte_to_decoded_ms=\(ms(frame.decodedUptime-body)) parser_total_ms=\(ms(parseSeconds)) text_parse_ms=\(ms(max(0,parseSeconds-json))) json_only_ms=\(ms(json)) read_path_residual_ms=\(ms(residual)) decoded_to_apply_ms=\(ms(ended-frame.decodedUptime)) request_to_apply_ms=\(ms(ended-self.requestStarted))")
+                            }
+                            SSEReceiveTrace.record("apply id=\(self.streamID) seq=\(frame.sequence) read_to_apply_ms=\(ms(ended-frame.uptime))")
+                        }
+                    }
+                    first = false
+                }
+                if measure && first {
+                    firstParseSeconds += ProcessInfo.processInfo.systemUptime - uptime
+                }
+                if rejected {
+                    finish(MarketDataError.invalidResponse)
+                    dataTask.cancel()
+                }
+            } catch {
+                finish(error)
+                dataTask.cancel()
+            }
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        didCompleteWithError error: Error?) {
+            finish(error ?? MarketDataError.invalidResponse)
+        }
     }
 
     static func streamContractQuote(symbol: String,

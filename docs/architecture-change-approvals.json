@@ -1208,5 +1208,16 @@
         "after": "100644 blob 704af36165a7a583a2ba8c6d34a4aa158efa067f"
       }
     }
+  },
+  {
+    "owner_request": "那就改吧",
+    "scope": "仅行情SSE接收层A/B：以诊断A版为基准，URLSession.AsyncBytes改为原生URLSessionTask.delegate（URLSessionDataDelegate）按Data块读取；现有SSEFrameDecoder、共享报价/K线连接池、身份验证、取消/错误恢复、禁止重定向及增量协议保留。串行原生delegate回调同步交付MainActor，不新增行情FIFO、路由表或并发帧Task。3000根、服务端、页面、指标、交易均不改。",
+    "basis": "对比4170169旧块接收与9890c83逐字节A版；已确认接收方式变化，未证明实际延迟归因。Apple task-specific delegate官方支持；日志B记录块数及完成帧所在块的累计字节，和A的准确逐行字节口径有差异。同步UI交付可能阻塞原生delegate回调，需真机检查，不宣称实时验收。",
+    "changes": {
+      "App/Models/MarketDataService.swift": {
+        "before": "100644 blob 0fd85ecf5c470070dc444ce2850309b9641a37f7",
+        "after": "100644 blob c224c57819c723c9e1336f61491359047626f633"
+      }
+    }
   }
 ]
