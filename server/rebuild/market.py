@@ -810,6 +810,9 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
                 canonical = normalize(underlying) + symbol[len(underlying):]
             elif PRODUCT.fullmatch(symbol):
                 canonical = "KQ.m@" + symbol
+            elif sdk_authoritative and not SYMBOL.fullmatch(symbol) and symbol.partition(".")[0] in ("CFFEX","SHFE","DCE","CZCE","INE","GFEX") and symbol.partition(".")[2]:
+                # [用户取消] 旧期权正则无法识别的SDK代码直接交给SDK。
+                canonical = symbol
             else:
                 canonical = normalize(symbol)
             key = canonical, period
@@ -965,7 +968,8 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
             raise HTTPException(400, "contract_delivery_changed")
         async def query():
             try:
-                return await asyncio.wait_for(ranking.get(canonical, kind, selected, delivery=month), timeout=40)
+                # [用户取消] 不再施加额外40秒业务截止。
+                return await ranking.get(canonical, kind, selected, delivery=month)
             except Exception:
                 raise HTTPException(503, "ranking_unavailable")
         result = await until_disconnect(request, query())
@@ -1064,7 +1068,8 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
         codes = [row["code"] for row in chain if row["side"] == side]
         async def query():
             try:
-                return await asyncio.wait_for(greeks.get(underlying, side, codes, delivery=month), timeout=40)
+                # [用户取消] 不再施加额外40秒业务截止。
+                return await greeks.get(underlying, side, codes, delivery=month)
             except Exception:
                 raise HTTPException(503, "greeks_unavailable")
         result = await until_disconnect(request, query())
@@ -1072,32 +1077,46 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
             raise HTTPException(503, "contract_delivery_changed")
         return dict(result, symbol=symbol)
 
+    @app.get("/v1/stream/options", response_class=EventSourceResponse, dependencies=[Depends(authorize)])
+    async def stream_options(symbol: str, request: Request):
+        await until_disconnect(request,option_chain(symbol))
+        canonical = normalize(symbol)
+        # [用户取消] 20秒轮询改为既有SDK通知与原生SSE。
+        with options.chain_stream(canonical):
+            while True:
+                event = options.stream_events[canonical]
+                rows = options.rows.get(canonical)
+                if rows is None:
+                    return
+                yield ServerSentEvent(data={"symbol":symbol,"rows":rows})
+                await event.wait()
+
+    def sdk_option_code(symbol, underlying, canonical, rows):
+        # [用户取消] 用实际SDK期权链成员身份替代本地格式拒绝。
+        if any(row["code"] == symbol for row in rows):
+            return symbol
+        if underlying != canonical and symbol.startswith(underlying):
+            alias = canonical + symbol[len(underlying):]
+            if any(row["code"] == alias for row in rows):
+                return alias
+        raise HTTPException(503,"option_quote_unavailable")
+
     @app.get("/v1/option-quote", dependencies=[Depends(authorize)])
     async def option_quote(symbol: str, underlying: str, request: Request):
-        try:
-            canonical = normalize(underlying)
-            root = option_underlying(symbol)
-            if not root or normalize(root) != canonical:
-                raise ValueError("mismatch")
-            code = canonical + symbol[len(root):]
-        except ValueError:
-            raise HTTPException(400, "invalid_option")
-        for row in await until_disconnect(request,option_chain(underlying)):
-            if row["code"] == code and row.get("time"):
+        rows = await until_disconnect(request,option_chain(underlying))
+        canonical = normalize(underlying)
+        code = sdk_option_code(symbol,underlying,canonical,rows)
+        for row in rows:
+            if row["code"] == code:
+                # [用户取消] 真实字段不因缺少时间戳而被拒绝。
                 return dict(row, code=symbol)
         raise HTTPException(503, "option_quote_unavailable")
 
     @app.get("/v1/stream/option-quote",response_class=EventSourceResponse,dependencies=[Depends(authorize)])
     async def stream_option(symbol: str, underlying: str, request: Request):
-        try:
-            canonical=normalize(underlying)
-            root=option_underlying(symbol)
-            if not root or normalize(root)!=canonical:
-                raise ValueError("mismatch")
-            code=canonical+symbol[len(root):]
-        except ValueError:
-            raise HTTPException(400,"invalid_option")
-        await until_disconnect(request,option_chain(underlying))
+        chain = await until_disconnect(request,option_chain(underlying))
+        canonical=normalize(underlying)
+        code=sdk_option_code(symbol,underlying,canonical,chain)
         with options.chain_stream(canonical):
             previous=None
             while True:
@@ -1108,11 +1127,10 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
                 row=next((r for r in rows if r["code"]==code),None)
                 if row is None:
                     return
-                if row.get("time"):
-                    payload=dict(row,code=symbol)
-                    if payload!=previous:
-                        yield ServerSentEvent(data=payload)
-                        previous=payload
+                payload=dict(row,code=symbol)
+                if payload!=previous:
+                    yield ServerSentEvent(data=payload)
+                    previous=payload
                 await event.wait()
 
     @app.get("/v1/main-contracts", dependencies=[Depends(authorize)])

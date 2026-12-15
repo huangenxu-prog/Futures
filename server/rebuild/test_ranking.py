@@ -29,7 +29,7 @@ def test_reject_wrong_symbol_duplicate_and_mixed_day():
             ranking_payload(rows, "CZCE.MA701", "LONG")
 
 
-def test_cache_reuses_success():
+def test_inflight_coalesces_without_completed_cache():
     calls = []
     def loader(*key):
         calls.append(key)
@@ -37,9 +37,9 @@ def test_cache_reuses_success():
     async def check():
         service = RankingService(None, loader)
         a, b = await asyncio.gather(service.get("CZCE.MA701", "LONG"), service.get("CZCE.MA701", "LONG"))
-        assert a == b
+        assert a == b and len(calls) == 1
         assert await service.get("CZCE.MA701", "LONG") == a
-        assert len(calls) == 1
+        assert len(calls) == 2
     asyncio.run(check())
 
 
@@ -212,7 +212,7 @@ def test_auxiliary_running_call_keeps_lock_after_last_reader_cancels(kind):
     asyncio.run(check())
 
 
-def test_ranking_cache_separates_reused_delivery_identity():
+def test_ranking_inflight_separates_reused_delivery_identity():
     calls=[]
     def loader(*args):
         calls.append(args)
@@ -224,7 +224,7 @@ def test_ranking_cache_separates_reused_delivery_identity():
             service.get("CZCE.MA701","LONG",delivery="3701"))
         assert first!=second and len(calls)==2
         assert all(len(args)==3 for args in calls)
-        assert await service.get("CZCE.MA701","LONG",delivery="2701")==first
-        assert await service.get("CZCE.MA701","LONG",delivery="3701")==second
-        assert len(calls)==2
+        assert await service.get("CZCE.MA701","LONG",delivery="2701")!=first
+        assert await service.get("CZCE.MA701","LONG",delivery="3701")!=second
+        assert len(calls)==4
     asyncio.run(check())

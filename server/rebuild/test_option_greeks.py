@@ -21,7 +21,7 @@ def test_identity_and_direction():
         convert_records([record(underlying_symbol="CZCE.MA705")], {CODE:2000}, ROOT, "PUT")
     assert not convert_records([record(delta=.5)], {CODE:2000}, ROOT, "PUT")
 
-def test_cache_coalesces():
+def test_inflight_coalesces_without_completed_cache():
     calls = []
     def loader(*args):
         calls.append(args)
@@ -29,8 +29,9 @@ def test_cache_coalesces():
     async def check():
         s = OptionGreeksService(None, asyncio.Lock(), loader)
         a,b = await asyncio.gather(s.get(ROOT,"PUT",[CODE]),s.get(ROOT,"PUT",[CODE]))
-        assert a == b and await s.get(ROOT,"PUT",[CODE]) == a
-        assert len(calls) == 1
+        assert a == b and len(calls) == 1
+        assert await s.get(ROOT,"PUT",[CODE]) == a
+        assert len(calls) == 2
     asyncio.run(check())
 
 
@@ -165,7 +166,7 @@ def test_worker_uses_one_official_quote_batch(monkeypatch, tmp_path, spot_ready)
     assert calls == expected + ["close"]
 
 
-def test_greeks_cache_separates_reused_delivery_identity():
+def test_greeks_inflight_separates_reused_delivery_identity():
     calls=[]
     def loader(*args):
         calls.append(args)
@@ -177,7 +178,7 @@ def test_greeks_cache_separates_reused_delivery_identity():
             service.get(ROOT,"PUT",[CODE],delivery="3701"))
         assert first!=second and len(calls)==2
         assert all(len(args)==3 for args in calls)
-        assert await service.get(ROOT,"PUT",[CODE],delivery="2701")==first
-        assert await service.get(ROOT,"PUT",[CODE],delivery="3701")==second
-        assert len(calls)==2
+        assert await service.get(ROOT,"PUT",[CODE],delivery="2701")!=first
+        assert await service.get(ROOT,"PUT",[CODE],delivery="3701")!=second
+        assert len(calls)==4
     asyncio.run(check())

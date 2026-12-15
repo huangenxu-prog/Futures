@@ -5,7 +5,6 @@ import math
 import subprocess
 import sys
 import time
-from collections import OrderedDict
 from pathlib import Path
 
 FIELDS = ("delta", "gamma", "theta", "vega", "rho")
@@ -85,7 +84,6 @@ class OptionGreeksService:
         self.auth = auth
         self.lock = shared_lock
         self.loader = loader or self._load
-        self.cache = OrderedDict()
         self.pending = {}
         self.waiters = {}
         self.running = set()
@@ -93,7 +91,7 @@ class OptionGreeksService:
     def _load(self, underlying, side, codes):
         request = json.dumps(dict(underlying=underlying, side=side, codes=codes))
         completed = subprocess.run([sys.executable, str(Path(__file__).resolve()), str(self.auth)],
-                                   input=request, capture_output=True, text=True, timeout=35, check=True)
+                                   input=request, capture_output=True, text=True, check=True)
         lines = [s[len(MARKER):] for s in completed.stdout.splitlines() if s.startswith(MARKER)]
         if len(lines) != 1:
             raise ValueError("missing greeks result")
@@ -105,15 +103,11 @@ class OptionGreeksService:
     async def get(self, underlying, side, codes, *, delivery=None):
         # [用户取消] 512合约硬上限已删；SDK query_option_greeks接受合约列表。
         # https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/api.py （query_option_greeks）；免费账号实际权限另验。
-        # Keep cached/pending results separate across reused delivery codes.
+        # Keep in-flight results separate across reused delivery codes.
         key = underlying, side, tuple(sorted(set(codes))), delivery
         if not key[2]:
             return {"symbol": underlying, "side": side, "rows": {}}
-        hit = self.cache.get(key)
-        # [待审计] 45秒TTL具体数值未证实；隔离计算设计见docs/ops/option-greeks-integration.md。
-        if hit and time.monotonic() - hit[0] < 45:
-            self.cache.move_to_end(key)
-            return hit[1]
+        # [用户取消] 45秒缓存及32组容量全部移除，只合并同一在途请求。
         if key not in self.pending:
             # [用户取消] 无依据的固定排队数量限制已删除；仍由现有共享锁串行执行。
             task = asyncio.create_task(self._fetch(key))
@@ -148,12 +142,6 @@ class OptionGreeksService:
             finally:
                 self.running.discard(task)
         payload = {"symbol": key[0], "side": key[1], "rows": rows}
-        if rows:
-            self.cache[key] = (time.monotonic(), payload)
-            self.cache.move_to_end(key)
-            # [待审计] 32条缓存容量未证实，非小Q或SDK上限。
-            while len(self.cache) > 32:
-                self.cache.popitem(last=False)
         return payload
 
 

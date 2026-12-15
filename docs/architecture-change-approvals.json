@@ -690,5 +690,44 @@
         "after": "100644 blob 703075e3bfc35d518fbeb66e244b7c9431689199"
       }
     }
+  },
+  {
+    "owner_request": "统统删除",
+    "scope": "上一轮行情限制清单：期权局部有效数据、详情及K线SDK身份、无时间戳真实字段、部分合约目录、20秒轮询所需既有SDK通知/SSE入口、删除希腊值和排名完成结果缓存及附加截止。目录新上市发现所需3600秒兜底暂保留；不改交易/Vela/UI。",
+    "basis": "RM703 SDK 100个且字段正常、旧异步采集RuntimeError、用户已删除发现阶段本地正则。本轮授权上一轮清单。复用OptionBook.chain_stream，不新建队列或行情引擎。保留SDK原生身份通信、在途隔离、新上市发现兜底；CI/生产待验。",
+    "changes": {
+      "server/rebuild/options.py": {
+        "before": "100644 blob 1af51d6b65ee7823ef65a4d75781803d8a635d59",
+        "after": "100644 blob 3760d2b05d5cd2a8e307bbbcd1a2c3aaf9a0e1df"
+      },
+      "server/rebuild/market.py": {
+        "before": "100644 blob 1a52cea48f4eed0444bf38b6924f128e15828425",
+        "after": "100644 blob 07fd0180d3c2390bd9741493c79d4eb22f0b4809"
+      },
+      "server/rebuild/catalog.py": {
+        "before": "100644 blob 12618be2b962bfb5a81334f6e338efe802ac313c",
+        "after": "100644 blob 7d52f9ae59a90cac6cbdfdc7d5a6165e453aebd2"
+      },
+      "server/rebuild/option_greeks.py": {
+        "before": "100644 blob 9359136b357657a387885fd9b38aa9fe57b52011",
+        "after": "100644 blob e543c2af2cef3b976d0dc86dc14e02e6cddccd68"
+      },
+      "server/rebuild/ranking.py": {
+        "before": "100644 blob be6ce4f153231d360157e9ba0feb97864c731175",
+        "after": "100644 blob 14adb7884ff2bcb6bc200057571128839ec53c09"
+      },
+      "server/rebuild/test_market.py": {
+        "before": "100644 blob 703075e3bfc35d518fbeb66e244b7c9431689199",
+        "after": "100644 blob 409512e5f3cebf55e7bae5f2a4d7438f8bcd8993"
+      },
+      "server/rebuild/test_option_greeks.py": {
+        "before": "100644 blob e605c67e4f12f45a835b89cbfaef03de4cf990b1",
+        "after": "100644 blob 4befd55ece94a2830a3a549213846166cae1f71e"
+      },
+      "server/rebuild/test_ranking.py": {
+        "before": "100644 blob f8a000427384657c9880370ef80c93ec55420a7f",
+        "after": "100644 blob e8ddece90bf9538e85dd873344e9c0ca79e0dd6c"
+      }
+    }
   }
 ]

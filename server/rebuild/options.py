@@ -132,11 +132,13 @@ async def collect_chain(api,book,underlying,send):
             raise RuntimeError("incomplete_quote_batch")
         async with api.register_update_notify(quotes) as changes:
             while True:
-                rows=[option_row(code,underlying,q) for code,q in zip(codes,quotes)]
-                if any(row is None for row in rows):
-                    send(book.fail,underlying,"incomplete_chain")
-                else:
+                # [用户取消] 单个无效记录不再阻断其他真实期权。
+                rows=[row for code,q in zip(codes,quotes)
+                      if (row:=option_row(code,underlying,q)) is not None]
+                if rows:
                     send(book.publish,underlying,sorted(rows,key=lambda row:(row["strike"],row["side"],row["code"])))
+                else:
+                    send(book.fail,underlying,"incomplete_chain")
                 await changes.recv()
     except Exception as exc:
         # The task has exited. The next explicit request can subscribe again.

@@ -682,14 +682,15 @@ def test_sdk_catalog_uses_async_metadata():
     class SDK:
         async def query_quotes(self,**kwargs):
             assert kwargs["ins_class"] == "FUTURE" and kwargs["expired"] is False
-            return [KEY[0],OTHER[0]]
+            return [KEY[0],OTHER[0],"CZCE.MA705"]
         async def query_symbol_info(self,symbols):
-            assert set(symbols)=={KEY[0],OTHER[0]}
+            assert set(symbols)=={KEY[0],OTHER[0],"CZCE.MA705"}
             return Frame()
     products,contracts=asyncio.run(discover(SDK()))
     assert products["CZCE.MA"]["name"]=="甲醇"
     assert contracts[KEY[0]]["month"]=="2701"
     assert contracts[OTHER[0]]["priceTick"]==50.
+    assert set(contracts) == {KEY[0],OTHER[0]}
 
 def test_exact_stream_notifications_isolate_symbols_and_release_readers():
     from catalog import Catalog
@@ -768,7 +769,7 @@ def test_catalog_and_exact_quote_http(tmp_path):
         client.portal.call(catalog.reset_quotes)
         assert client.get(url,headers=HEADERS).json()==dict(meta,code="CZCE.MA2701",quoteAvailable=False)
 
-def test_partial_metadata_is_not_catalog():
+def test_missing_all_metadata_is_not_catalog():
     from catalog import discover
     class Frame:
         def itertuples(self,index=False):
@@ -1092,17 +1093,20 @@ def test_option_sdk_discovery_does_not_require_local_symbol_pattern():
     class SDK:
         async def query_options(self,underlying,expired):
             assert underlying == root and expired is False
-            return [code]
+            return [code,root+"P2100"]
         async def get_quote_list(self,codes):
-            assert codes == [code]
+            assert codes == [code,root+"P2100"]
             return [SimpleNamespace(underlying_symbol=root,expired=False,
-                        option_class="CALL",strike_price=2200.,last_price=20.)]
+                        option_class="CALL",strike_price=2200.,last_price=20.),
+                    SimpleNamespace(underlying_symbol="CZCE.RM705",expired=False,
+                        option_class="PUT",strike_price=2100.)]
         def register_update_notify(self,quotes): return Changes()
     async def run():
         book=OptionBook()
         book.begin(root)
         with pytest.raises(asyncio.CancelledError):
             await collect_chain(SDK(),book,root,lambda fn,*args:fn(*args))
+        assert len(book.rows[root]) == 1
         assert book.rows[root][0]["code"] == code
         assert book.rows[root][0]["strike"] == 2200.
         assert root not in book.errors

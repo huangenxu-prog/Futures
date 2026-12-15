@@ -193,8 +193,9 @@ async def discover(api):
             product, row, name = parsed
             contracts[row["code"]] = row
             products.setdefault(product, {"id":product,"name":name,"exchange":product.split(".")[0]})
-    # No partial replacement of a previously complete catalog.
-    if set(contracts) != allowed:
+    # [用户取消] 单个缺失元数据不再拒绝其他已确认合约。
+    # 全部缺失仍是未就绪，不能伪装为空市场。
+    if not contracts:
         raise RuntimeError("incomplete SDK contract metadata")
     return dict(sorted(products.items())),dict(sorted(contracts.items()))
 

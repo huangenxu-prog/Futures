@@ -2,8 +2,6 @@
 import asyncio
 import json
 import math
-import time
-from collections import OrderedDict
 from datetime import date, datetime, timedelta, timezone
 
 FIELDS = {"LONG": ("long_ranking", "long_oi", "long_change"),
@@ -92,11 +90,10 @@ async def query_summary_lists(api, symbol, days, start):
 
 
 class RankingService:
-    """One on-demand SDK session at a time; cache only successful data."""
+    """One on-demand SDK session at a time; no completed-result cache."""
     def __init__(self, auth, loader=None):
         self.auth = auth
         self.loader = loader or self._load
-        self.cache = OrderedDict()
         self.pending = {}
         self.waiters = {}
         self.running = set()
@@ -114,12 +111,9 @@ class RankingService:
                 days = 35 if selected else 20
                 # Both independent official lists are queried concurrently in the same SDK loop.
                 task = api.create_task(query_summary_lists(api, symbol, days, start))
-                deadline = time.time() + 30
+                # [用户取消] 不再施加额外业务截止；SDK负责等待任务。
                 while not task.done():
-                    if not api.wait_update(deadline=deadline):
-                        if not task.done():
-                            task.cancel()
-                            raise TimeoutError("ranking summary timeout")
+                    api.wait_update(_task=task)
                 a, b = task.result()
                 return summary_payload(a.to_dict("records"), b.to_dict("records"), symbol, selected)
             frame = api.query_symbol_ranking(symbol, ranking_type=kind, days=1, start_dt=selected)
@@ -128,14 +122,8 @@ class RankingService:
             api.close()
 
     async def get(self, symbol, kind, selected=None, *, delivery=None):
-        # CZCE short codes recur. Cache and coalesce by the verified
-        # directory delivery identity, without changing SDK query arguments.
+        # [用户取消] 删除已完成结果缓存及128组容量；仅同交割身份的在途请求合并。
         key = symbol, kind, selected, delivery
-        cached = self.cache.get(key)
-        # [待审计] 3600/300秒具体TTL未证实；有限缓存设计见docs/ops/ranking-integration.md。
-        if cached and time.monotonic() - cached[0] < (3600 if selected else 300):
-            self.cache.move_to_end(key)
-            return cached[1]
         if key not in self.pending:
             # [用户取消] 无依据的固定排队数量限制已删除；仍由现有共享锁串行执行。
             task = asyncio.create_task(self._fetch(key))
@@ -169,10 +157,4 @@ class RankingService:
                 payload = await asyncio.to_thread(self.loader, *key[:3])
             finally:
                 self.running.discard(task)
-        if payload["rows"] or payload.get("trend"):
-            self.cache[key] = (time.monotonic(), payload)
-            self.cache.move_to_end(key)
-            # [待审计] 128条缓存容量无具体数值证据，不冒称小Q或SDK上限。
-            while len(self.cache) > 128:
-                self.cache.popitem(last=False)
         return payload
