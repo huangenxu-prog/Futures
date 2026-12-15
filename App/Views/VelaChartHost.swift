@@ -69,19 +69,17 @@ struct VelaChartHost: View {
     private var payload:VelaPayload {
         let dark=scheme == .dark
         let mode=ThemeAppearancePreferences.resolve(ThemePalette.storedMode,light:!dark)
-        let allowHistory = !isReplay && isInteractive && historyActive && scene == .active
         let studies=settings.velaStudies(for:mode)
         return .init(symbol:symbol,timeframe:timeframe,bars:directLive ? bars : (sourceKey==feedKey ? window : []),studies:studies,
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:candleAppearance.hollow,
             up:VelaColor.css(candleAppearance.up,dark:dark),
             down:VelaColor.css(candleAppearance.down,dark:dark),
-            background:VelaColor.css(chartBackground,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay && renderer == "vela",drawingDocument:isReplay || renderer != "vela" ? nil : VelaDrawingStore.load(symbol),viewportProbe:viewportProbe,historyLimit:allowHistory ? 1 : 0,hostAttribution:true,drawingCommand:externalDrawingCommand ?? drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode,immersiveNavigation:immersiveControls != nil, paneWeights: immersiveControls == nil ? nil : VelaPanePreferences.load(studies), sourceRevision: isReplay ? nil : sourceRevision, sourceKey:feedKey, paneResizeEnabled:settings.paneResizeEnabled, detailGesturePaging:isInteractive && !isReplay && onVerticalSwipe != nil)
+            background:VelaColor.css(chartBackground,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay && renderer == "vela",drawingDocument:isReplay || renderer != "vela" ? nil : VelaDrawingStore.load(symbol),viewportProbe:viewportProbe,initialVisibleBars:isReplay ? 100 : 200,hostAttribution:true,drawingCommand:externalDrawingCommand ?? drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode,immersiveNavigation:immersiveControls != nil, paneWeights: immersiveControls == nil ? nil : VelaPanePreferences.load(studies), sourceRevision: isReplay ? nil : sourceRevision, sourceKey:feedKey, paneResizeEnabled:settings.paneResizeEnabled, detailGesturePaging:isInteractive && !isReplay && onVerticalSwipe != nil)
     }
     var body:some View {
         VStack(spacing:0) {
             VelaSurface(payload:payload,interactive:isInteractive || isReplay,
                 onCrosshair:{if selectedCandleTime != $0 {selectedCandleTime=$0}},onError:{if error != $0 {error=$0}},
-                onHistory:{before,count in try await older(before:before,count:count)},
                 onSwipe:{direction in if isInteractive && !isReplay {onVerticalSwipe?(direction)}},
                 onApplied:{bar,ms in
                     if appliedKey != feedKey {appliedKey=feedKey}
@@ -205,26 +203,6 @@ struct VelaChartHost: View {
     @MainActor private func replaceTail(_ tail:MarketBar) {
         guard window.last?.time==tail.time else{return}
         window[window.count-1]=tail
-    }
-    @MainActor private func older(before:Int64,count:Int) async throws -> [VelaBar] {
-        guard isInteractive,historyActive,!isReplay,scene == .active,before>0,count>0 else{throw CancellationError()}
-        // The network adapter owns the SDK per-request maximum and validates
-        // the returned identity, exclusive boundary, order and candle values.
-        // The upstream provider requests an exact exclusive boundary.
-        // Do not merge into SwiftUI state or send a second full snapshot:
-        // Vela's CachingDataFeed and orchestrator own the historical series.
-        // [待审计·非小Q依据] 固定depth=10000是当前滚动窗口可达性策略，
-        // 不等于每页需要10000根；验证按需替代不会误判历史结束或丢失旧边界。
-        let page:[MarketBar]
-        do {
-            page=try await MarketDataService.fetchOlder(symbol:symbol,period:period,before:before,count:count,depth:10_000)
-        } catch MarketDataError.noData {
-            return []
-        }
-        try Task.checkCancellation()
-        guard isInteractive,historyActive,scene == .active else{throw CancellationError()}
-        DevicePerformanceCapture.shared.record("KLINE_HISTORY_PROVIDER symbol=\(symbol) period=\(period) before=\(before) returned=\(page.count)")
-        return page.map(VelaBar.init)
     }
     private func label(_ title:String,active:Bool)->some View {
         Text(title).font(.system(size:12,weight:active ? .semibold:.regular))
@@ -421,8 +399,8 @@ struct VelaPayload:Encodable,Equatable {
     var drawingPersistence:Bool = false
     var drawingDocument:String? = nil
     var viewportProbe:Bool = false
-    // Legacy bridge field: zero disables live history; nonzero enables it.
-    var historyLimit:Int = 0
+    // [用户明确授权 2026-12-15] Visible bars independent of SDK depth.
+    var initialVisibleBars:Int = 100
     var hostAttribution:Bool = false
     var drawingCommand:VelaDrawingCommand? = nil
     var compactDetail:Bool = false
@@ -485,7 +463,6 @@ struct VelaSurface:UIViewRepresentable {
     let interactive:Bool
     let onCrosshair:(Int64?)->Void
     let onError:(String?)->Void
-    let onHistory:(Int64,Int) async throws -> [VelaBar]
     let onSwipe:(Int)->Void
     let onApplied:(Int64,Double)->Void
     var onViewport:((Int64,Int64)->Void)? = nil
@@ -615,7 +592,6 @@ struct VelaSurface:UIViewRepresentable {
     static func dismantleUIView(_ view:WKWebView,coordinator:Coordinator){
         coordinator.closed=true
         coordinator.detachSource()
-        coordinator.cancelHistory()
         view.configuration.userContentController.removeScriptMessageHandler(forName:"qihuiVela")
         view.stopLoading()
     }
@@ -659,25 +635,10 @@ struct VelaSurface:UIViewRepresentable {
             }
             return p
         }
-        // Own only the native tasks currently serving this WebView. Swift
-        // cancellation propagates to URLSession.data(for:); Vela still owns
-        // pagination and its historical cache.
-        private var historyTasks: [Int: Task<Void, Never>] = [:]
         init(_ parent:VelaSurface){self.parent=parent}
 
         func updateParent(_ next: VelaSurface) {
-            let old=parent.payload, new=next.payload
-            let invalidated = old.symbol != new.symbol || old.timeframe != new.timeframe ||
-                old.sourceKey != new.sourceKey || (!old.bars.isEmpty && new.bars.isEmpty) ||
-                (old.historyLimit > 0 && new.historyLimit <= 0) ||
-                (parent.interactive && !next.interactive)
             parent=next
-            if invalidated { cancelHistory() }
-        }
-
-        func cancelHistory() {
-            for task in historyTasks.values { task.cancel() }
-            historyTasks.removeAll()
         }
 
         // Official renderer ghost cursor, independent of the candle payload.
@@ -737,7 +698,6 @@ struct VelaSurface:UIViewRepresentable {
             })
         }
         func recoverApplication(_ message:String){
-            cancelHistory()
             pageEpoch=UUID();sent=nil
             parent.onError(message)
             guard !retried,!closed else{return}
@@ -750,7 +710,7 @@ struct VelaSurface:UIViewRepresentable {
         }
         func webView(_ webView:WKWebView,didFail navigation:WKNavigation!,withError error:Error){documentLoadStarted=nil;parent.onError(error.localizedDescription)}
         func webView(_ webView:WKWebView,didFailProvisionalNavigation navigation:WKNavigation!,withError error:Error){documentLoadStarted=nil;parent.onError(error.localizedDescription)}
-        func webViewWebContentProcessDidTerminate(_ webView:WKWebView){documentLoadStarted=nil;cancelHistory();pageEpoch=UUID();ready=false;sent=nil;retried=false;webView.reload()}
+        func webViewWebContentProcessDidTerminate(_ webView:WKWebView){documentLoadStarted=nil;pageEpoch=UUID();ready=false;sent=nil;retried=false;webView.reload()}
         func webView(_ webView:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping(WKNavigationActionPolicy)->Void){
             if action.request.url?.isFileURL==true {decisionHandler(.allow);return}
             decisionHandler(.cancel)
@@ -791,45 +751,6 @@ struct VelaSurface:UIViewRepresentable {
                       let symbol=event["symbol"] as? String,symbol==parent.payload.symbol,
                       let document=event["document"] as? String else{return}
                 VelaDrawingStore.save(document,symbol:symbol)
-            case "history":
-                guard let id=event["id"] as? Int,let before=event["before"] as? NSNumber else{return}
-                guard parent.payload.historyLimit>0,parent.interactive,
-                      (event["symbol"] as? String)==parent.payload.symbol,
-                      (event["timeframe"] as? String)==parent.payload.timeframe,
-                      (event["sourceKey"] as? String)==parent.payload.sourceKey else{
-                    web?.evaluateJavaScript("window.qihuiHistory(\(id),[],true)",completionHandler:nil)
-                    return
-                }
-                guard let requested=event["count"] as? Int,requested>0 else{
-                    web?.evaluateJavaScript("window.qihuiHistory(\(id),[],true)",completionHandler:nil)
-                    return
-                }
-                let count=min(10_000,requested)
-                guard historyTasks[id] == nil else { return }
-                let symbol=parent.payload.symbol,timeframe=parent.payload.timeframe
-                let sourceKey=parent.payload.sourceKey,epoch=pageEpoch
-                let request=parent.onHistory
-                historyTasks[id]=Task { @MainActor [weak self] in
-                    guard let self else{return}
-                    defer { if pageEpoch == epoch { historyTasks.removeValue(forKey:id) } }
-                    do {
-                        try Task.checkCancellation()
-                        guard !closed,pageEpoch==epoch else{return}
-                        let bars=try await request(before.int64Value/1000,count)
-                        try Task.checkCancellation()
-                        guard !closed,pageEpoch==epoch else{return}
-                        guard parent.payload.symbol==symbol,parent.payload.timeframe==timeframe,
-                              parent.payload.sourceKey==sourceKey,parent.payload.historyLimit>0,
-                              parent.interactive else{throw CancellationError()}
-                        let data=try JSONEncoder().encode(bars)
-                        web?.evaluateJavaScript("window.qihuiHistory(\(id),"+String(decoding:data,as:UTF8.self)+",false)",completionHandler:nil)
-                    }catch{
-                        // A cancelled request is a failure, not source genesis.
-                        // Never settle a reused request ID in a reloaded document.
-                        guard !closed,pageEpoch==epoch else{return}
-                        web?.evaluateJavaScript("window.qihuiHistory(\(id),[],true)",completionHandler:nil)
-                    }
-                }
             default:break
             }
         }
@@ -869,7 +790,7 @@ struct VelaIndicatorPreview: View {
     var body:some View {
         VStack(spacing:4) {
             VelaSurface(payload:payload,interactive:false,onCrosshair:{_ in},onError:{error=$0},
-                onHistory:{_,_ in []},onSwipe:{_ in},onApplied:{_,_ in})
+                onSwipe:{_ in},onApplied:{_,_ in})
             if let error {Text(error).font(.caption2).foregroundStyle(MarketPalette.muted).lineLimit(2)}
         }
         .onChange(of:studies){_,_ in error=nil}

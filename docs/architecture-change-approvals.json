@@ -931,5 +931,24 @@
         "after": "100644 blob 844c0507caf8a1d3538cff9d50539b09b07917ae"
       }
     }
+  },
+  {
+    "owner_request": "彻底移除历史分页与扩容逻辑",
+    "scope": "物理删除Vela JS左滑监听、网络历史请求、头部拼接、历史任务和回调及旗标；主图200可视；不改期权现有数据量及绘图；保留独立原生测试及其他用途归档API。主图3000调用及新根增量尚待后续。",
+    "basis": "锁定Vela 0.11.3官方SINGLE_LOAD_BARS=5000，3000单次加载；既有分页桥接已不需要。待CI。",
+    "changes": {
+      "App/Views/VelaChartHost.swift": {
+        "before": "100644 blob 251dd85463d5ca43931a4860c05fed8f7e55844a",
+        "after": "100644 blob 1febf7f7bd625105cabe40f253d1d8bdd4763deb"
+      },
+      "ChartAssets/Vela/bridge.js": {
+        "before": "100644 blob a2fd802b5340e509d2880648ae277abf74140b78",
+        "after": "100644 blob 1e45889ec26b7526c063f7b1e15abc5f1fc0fa5d"
+      },
+      "App/Views/OptionChainView.swift": {
+        "before": "100644 blob 135fb62db05d976ffbd2e10d07058d58bc6af2c7",
+        "after": "100644 blob 2a03d818dda2267fb643a8b35614a49d4029710c"
+      }
+    }
   }
 ]

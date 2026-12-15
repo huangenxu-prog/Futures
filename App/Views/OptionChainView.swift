@@ -765,7 +765,7 @@ private struct OptionVelaChart: View {
     var body: some View {
         VStack(spacing: 2) {
             VelaSurface(payload: payload, interactive: true, onCrosshair: onSelection,
-                onError: { error = $0 }, onHistory: { _, _ in [] }, onSwipe: { _ in }, onApplied: { _, _ in },
+                onError: { error = $0 }, onSwipe: { _ in }, onApplied: { _, _ in },
                 externalCrosshairTime: selectedTime.flatMap { t in bars.contains(where: { $0.time == t }) ? t : nil })
             if let error { Text(error).font(.caption2).foregroundStyle(MarketPalette.muted).lineLimit(1) }
         }

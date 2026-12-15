@@ -2,8 +2,8 @@
 // The only market-data source is the native authoritative candle stream.
 // No gateway credentials, arbitrary URLs or trade commands cross this bridge.
 const post=(type,extra={})=>window.webkit.messageHandlers.qihuiVela.postMessage({type,...extra});
-let current=null,chart=null,subscribers=new Set(),studies=new Map(),sequence=0,history=new Map();
-let generation=0,lastDrawingCommand=null;
+let current=null,chart=null,subscribers=new Set(),studies=new Map();
+let lastDrawingCommand=null;
 let initialStudyOwner=null,chartMarket=null,barStore=null,marketFeed=null;
 let marketListeners=[];
 function onMarket(owner,event,callback){marketListeners.push(owner.on(event,callback))}
@@ -34,20 +34,6 @@ function ensurePine(owner){
 }
 const tf=x=>({D:'1D',W:'1W',M:'1M','1d':'1D','1w':'1W','1h':'60','2h':'120'}[x]||(/^\d+m$/.test(x)?String(x).slice(0,-1):String(x)));
 function belongs(ticker,timeframe){return current && ticker===current.symbol && tf(timeframe)===tf(current.timeframe)}
-function requestOlder(before,count){
-  return new Promise((resolve,reject)=>{
-    const id=++sequence;
-    // The existing native HTTP history request has a 35-second timeout.
-    const timer=setTimeout(()=>{history.delete(id);reject(new Error('历史查询超时'))},40000);
-    history.set(id,{resolve,reject,timer});
-    post('history',{id,before,count,symbol:current?.symbol,timeframe:current?.timeframe,sourceKey:current?.sourceKey??null});
-  });
-}
-window.qihuiHistory=(id,rows,failed)=>{
-  const item=history.get(id);if(!item)return;
-  clearTimeout(item.timer);history.delete(id);
-  if(failed)item.reject(new Error('历史行情暂不可用'));else item.resolve(rows);
-};
 function selectBars(rows,range){
   const selected=rows.filter(b=>(range.from==null||b.time>=range.from)&&(range.to==null||b.time<=range.to));
   return range.limit==null?selected:selected.slice(-Math.max(1,range.limit));
@@ -58,30 +44,8 @@ function selectBars(rows,range){
 const provider={
   async getBars(ticker,timeframe,range={}){
     if(!belongs(ticker,timeframe))throw new Error('仅支持当前合约及当前周期行情');
-    const epoch=generation;
-    const live=current.bars,first=live[0]?.time;
-    const selected=selectBars(live,range);
-    if(first==null||!current.historyLimit)return selected;
-    // Gateway limits a single source request, not chart history depth.
-    const limit=range.limit??selected.length;
-    if(!Number.isSafeInteger(limit)||limit<=0)return selected;
-    const needsHead=(range.from!=null&&range.from<first)||
-      (range.to!=null&&range.to<=first)||
-      (range.to!=null&&selected.length<limit&&(range.from==null||range.from<first));
-    if(!needsHead||selected.length>=limit)return selected;
-    // Source API is exclusive in whole seconds; Vela's range.to is inclusive
-    // in milliseconds. Request the missing part without inventing bars.
-    const before=Math.min(first,range.to==null?first:(Math.floor(range.to/1000)+1)*1000);
-    // [SDK原生] TqSdk 3.10.6 get_kline_serial 单序列10000；非图表总容量。
-    // https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/api.py
-    const rows=await requestOlder(before,Math.min(10000,limit-selected.length));
-    if(epoch!==generation||!belongs(ticker,timeframe))throw new Error('历史请求已失效：合约或周期已切换');
-    if(!Array.isArray(rows)||rows.some((b,i)=>!Number.isFinite(b.time)||b.time>=before||(i>0&&rows[i-1].time>=b.time)))
-      throw new Error('历史行情时间序列无效');
-    // Historical and live segments are disjoint by the request boundary.
-    // Re-read the current live tail after awaiting transport.
-    if(range.to!=null&&range.to<first)return selectBars(rows,range);
-    return selectBars([...rows,...current.bars],range);
+    // [用户明确授权] No network backfill: serve the existing SDK window.
+    return selectBars(current.bars,range);
   },
   async getSymbolInfo(ticker){
     if(ticker!==current.symbol)throw new Error('未知合约');
@@ -248,13 +212,6 @@ function syncStudies(list){
     }catch(e){post('error',{message:s.title+'：'+String(e)})}
   }
 }
-// Host policy only: ask the official Vela depth-only API for one more page
-// when the user pans near the oldest loaded candles. No duplicate renderer,
-// manual series splice, extra initial request or dependency change.
-function drawingOwnsGesture(owner){
-  return !!owner&&(!!owner.drawings.getTool()||!!owner.drawings.getMode?.()||
-    (!!current?.immersiveNavigation&&!!current?.drawingPersistence&&owner.renderer.get('drawingsInteractive')===true));
-}
 function browseDrawings(owner){
   if(owner!==chart)return;
   const d=owner.drawings;
@@ -273,50 +230,11 @@ function installImmersiveDrawingPolicy(owner){
     });
   });
 }
-// Vela owns backfill, range caching, merging and exhaustion. Its pinned
-// ordinary candle viewport does not request more depth on left-edge pans;
-// this host hook supplies only the next desired depth, not a page size.
-function installHistoryPaging(owner,initial){
-  if(typeof owner.setMarket!=='function'||typeof owner.historyComplete!=='function')return;
-  let loaded=initial.bars.length,oldest=initial.bars[0]?.time,
-      busy=false,exhausted=false,lastFrom=owner.getVisibleRange()?.from;
-  const epoch=generation;
-  const active=()=>chart===owner&&generation===epoch;
-  onMarket(owner,'history:complete',({barsLoaded,oldestTime,reason})=>{
-    if(!active())return;
-    if(Number.isFinite(barsLoaded))loaded=barsLoaded;
-    if(Number.isFinite(oldestTime)&&oldestTime>0)oldest=oldestTime;
-    exhausted=reason==='genesis';
-    post('historyStatus',{symbol:initial.symbol,timeframe:initial.timeframe,barsLoaded,oldestTime,reason});
-  });
-  onMarket(owner,'viewport:changed',({from,to})=>{
-    const previous=lastFrom;lastFrom=from;
-    if(!active()||!current?.historyLimit||busy||exhausted||
-       !Number.isFinite(from)||!Number.isFinite(to)||from>=to||
-       !Number.isFinite(oldest)||!Number.isFinite(previous)||from>=previous||
-       from>oldest||drawingOwnsGesture(owner))return;
-    // [期汇策略·待审计] 倍增的是Vela总目标深度，不是单页大小。
-    // 小Q 1.19.9 原始实现为viewWidth+=100：
-    // https://github.com/rongkai878/shinny-futures-ios/blob/f43809c8779d39ad92a458cc90713f5d55f44b2b/shinnyfutures/Controller/KlineViewController.swift#L165-L173
-    // 协议不同，不照搬+100；减少往返是设计理由，尚无实测最优依据。
-    const target=Math.max(loaded,owner.market.bars??0)*2;
-    if(!Number.isSafeInteger(target)||target<=0)return;
-    busy=true;
-    void (async()=>{
-      try{
-        await owner.setMarket({bars:target});
-        await owner.historyComplete();
-      }catch(e){
-        if(active())post('error',{message:'历史行情：'+String(e?.message||e)});
-      }finally{busy=false}
-    })();
-  });
-}
 function resetMarketInput(){
   hideDetailOHLC();detailPointerX=null;
 }
 function visibleRange(p){
-  const first=p.bars[Math.max(0,p.bars.length-100)]?.time,last=p.bars.at(-1)?.time;
+  const first=p.bars[Math.max(0,p.bars.length-(p.initialVisibleBars??100))]?.time,last=p.bars.at(-1)?.time;
   return first<last?{from:first,to:last}:undefined;
 }
 async function build(p,restoreRange=null,restoreDrawings=null){
@@ -389,7 +307,6 @@ function activateMarket(p,restoreDrawings){
       post('paneWeights',{symbol,weights});
     });
   }
-  installHistoryPaging(chart,p);
   // Restore the official document before listening for user edits. Every
   // closure is bound to its chart and symbol, never the mutable global symbol.
   if(p.drawingPersistence){
@@ -450,7 +367,6 @@ function apply(p){
   if(sameSymbol)p={...p,tick:validMeta(p.tick)?p.tick:mounted.tick,
     multiplier:validMeta(p.multiplier)?p.multiplier:mounted.multiplier};
   const metadataChanged=sameSymbol&&(p.tick!==mounted.tick||p.multiplier!==mounted.multiplier);
-  if(changed||(!p.bars.length&&old?.bars.length))generation++;
   current=p;
   element.setAttribute?.('data-qihui-detail-gestures',p.detailGesturePaging===true?'true':'false');
   if(!p.bars.length)return;
@@ -471,7 +387,6 @@ function apply(p){
     if(sameMountOptions&&!metadataChanged&&reusableFacts){
       resetMarketInput();
       detachMarket();
-      generation++;
       initialStudyOwner=null;
       // Retain the chart, registry and store objects. The locked feed can
       // serve closed bars from a prior visit without refreshing corrections,
