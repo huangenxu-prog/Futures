@@ -675,7 +675,7 @@ private struct OptionDetailView: View {
                 }
             } catch {
                 guard !Task.isCancelled, period == p else { return }
-                error = "部分K线暂不可用，请核对行情网关"
+                self.error = "部分K线暂不可用，请核对行情网关"
                 // Failure-only connection recovery, same interval as the existing detail screen.
                 do { try await Task.sleep(for: .seconds(3)) } catch { return }
             }

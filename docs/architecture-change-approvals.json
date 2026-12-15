@@ -905,5 +905,16 @@
         "after": "100644 blob bbfe7c2e14edc57e67b0398be8db6545cf90465d"
       }
     }
+  },
+  {
+    "owner_request": "继续",
+    "scope": "仅修复实际iOS编译错误：OptionChainView.followBars catch 内 error 隐式变量遮蔽同名界面状态，改为 self.error；不改业务、界面、失败提示或恢复策略。",
+    "basis": "CI 49477402177 / job 152312239743，Swift源码/独立协议检查和模拟器源准备已通过；Xcode编译明确报 OptionChainView.swift:678 cannot assign to value error is immutable / cannot assign String to any Error。原样保留赋值内容，仅限定成员作用域，待新CI。",
+    "changes": {
+      "App/Views/OptionChainView.swift": {
+        "before": "100644 blob 10096b395cdec03997ff6a9c3ea045b464d5e83e",
+        "after": "100644 blob 135fb62db05d976ffbd2e10d07058d58bc6af2c7"
+      }
+    }
   }
 ]
