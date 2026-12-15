@@ -468,8 +468,7 @@
         "after": "100644 blob 12809b982fcd5b470141888df57237218b4c87c3"
       }
     }
-  }
-,
+  },
   {
     "owner_request": "哥，不如你划定左侧一竖着的区域，大不了我从边缘滑。",
     "scope": "详情页返回触发区域由左下25×150pt改为全高左缘15pt，取消底部16pt间距；保持原方向及距离判定、顶部返回和全部其他布局、图表、行情与交易逻辑。",
@@ -480,8 +479,7 @@
         "after": "100644 blob 247b3873f9208fa8b59cd2f464cc0f2f8639179d"
       }
     }
-  }
-,
+  },
   {
     "owner_request": "上下滑，有时候也不灵，要求的太垂直了。容易和左右移动K线混",
     "scope": "合约分页纵横位移比从2降至1.6，100pt最小距离不变；保留原生UIKit观察、原生图表手势及左缘返回；新增1.8:1斜滑上下双向实际UI回归，保留所有既有断言。",
@@ -492,8 +490,7 @@
         "after": "100644 blob 13424cea30c79483d6182da47cdd37ff5d090d35"
       }
     }
-  }
-,
+  },
   {
     "owner_request": "你把我的veka，主副图拉大拉小的设置呢？",
     "scope": "恢复外观与配色中的主副图高度调节开关，复用现存 ChartDisplaySettings.paneResizeEnabled；不更改Vela拖动、比例保存、图表布局和其他手势。",
@@ -504,8 +501,7 @@
         "after": "100644 blob e5de3759b88e42c24fe39682643f3aa515f28043"
       }
     }
-  }
-,
+  },
   {
     "owner_request": "可以！拖动分割线，长按拖动不就好了，分割线稍微给我显示不变，拖动的区域粗点",
     "scope": "Vela详情页原生输入按主副图划分：主图仅图表，副图上下1.2:1且60pt切合约，无遮副图100pt/1.6:1回退；分隔线保持原绘制、触摸命中±12px、原生350ms长按后拖动。移除并行UIKit分页观察，保留原生缩放、十字线、画线、左缘返回、既有比例保存及设置。",
@@ -536,8 +532,7 @@
         "after": "100644 blob c83bc7ab2f1dfe612d27258a6c0cc3d29ce4b242"
       }
     }
-  }
-,
+  },
   {
     "owner_request": "那就主图，不要上下切换合约了，也免得不小心切合约。",
     "scope": "删除无副图时主图上下滑切合约的回退；仅副图允许分页，60pt/1.2:1不变。保留主图全部原生操作、分隔线长按、边缘返回和外观开关。",
@@ -552,8 +547,7 @@
         "after": "100644 blob 02bd4134746892cc01ad5449b8aa1aa4d0832c1d"
       }
     }
-  }
-,
+  },
   {
     "owner_request": "对，我也觉得移动副图，没有意义。把切换合约，在副图，可以放宽。哈哈哈",
     "scope": "副图单指数据区滑动不再平移K线；纵向至少40px且纵横位移比至少0.8时分页，否则无动作；双指缩放、长按十字线、分隔线长按拖动、主图和左缘返回保持。副图捏合后的剩余手指不转为平移或分页。",
@@ -568,8 +562,7 @@
         "after": "100644 blob 2d11935c1695714968a8b23587bb84ab15dfae23"
       }
     }
-  }
-,
+  },
   {
     "owner_request": "持仓盈亏，我没意见。当日盈亏，能不能显示我平仓的盈亏？",
     "scope": "交易账户顶部右上角改为平仓盈亏，直接展示有效账户快照account.close_profit；持仓盈亏、手续费、盈亏日历点击、现有统计公式、交易/行情接口及服务器保持不变。",
@@ -580,8 +573,7 @@
         "after": "100644 blob 367a53e23bd1417239c7b976a4059564086e4160"
       }
     }
-  }
-,
+  },
   {
     "owner_request": "删除了再说",
     "scope": "删除行情客户端自研AsyncThrowingStream、SSEConnectionRouter、SSEEventReceiver、显式OperationQueue和额外MainActor.run门禁；复用原生URLSession.bytes直接消费，保留SSE解析、身份校验、取消、独立连接池及重定向保护。必要UI actor调用保留；不改行情值、服务端、Vela或交易业务。",
@@ -596,8 +588,7 @@
         "after": "100644 blob 758383b987fd4241be5ee019b63ee4c310167810"
       }
     }
-  }
-,
+  },
   {
     "owner_request": "一个原则：删除了，业务没办法整了。你就不删。不然，你的这些，都删除！！！",
     "scope": "删除详情页独立rawBars存储、VelaHost sourceRows/sourceRowsKey/sourceFrame及已发送完整窗口；复用已有Combine快照和一份完整帧revision。删除服务端完整窗口相等比较及tail_base/last_snapshot完整窗口引用，用必要的标量增量基准代替。保留现有HTTP/SSE兼容、合约身份、原生订阅、历史分页、设置和交易业务；不修改Vela官方内核。",
@@ -624,8 +615,7 @@
         "after": "100644 blob d2ca2764df7e09d5284df2bda5cc601237602ec7"
       }
     }
-  }
-,
+  },
   {
     "owner_request": "你就大胆点，搞到正式分支上去。",
     "scope": "正式分支锁定Vela官方0.11.3；迁移现有7个补丁，不新增功能、计算或行情机制。仅自适应价格轴DOM探测改为可选链，完整测试前生成官方UI资源；精确重锁7个补丁摘要，原门禁、验收和拒绝未授权补丁规则保持，适配门禁自测实际授权摘要。不修改App、行情、交易、服务器、PineTS版本，不主动构建IPA。",
@@ -841,6 +831,21 @@
       "App/Models/MarketDataService.swift": {
         "before": "100644 blob 7fd3472dc302a4d884ea7952233b736fb9be0f80",
         "after": "100644 blob 7e5f8da415faed14fc7d18c8b5c2ad04736bf1c6"
+      }
+    }
+  },
+  {
+    "owner_request": "那你继续",
+    "scope": "接续本轮已定位的 TradeWireV1 独立编译错误：仅将原有 PaperOptionDetails 转换移到交易客户端展示适配层，新增 SDK 元数据解码回归，不修改交易语义、界面、SDK 接口或门禁。",
+    "basis": "上一提交 5a83b709cc1a1a1c6cd67784e970f63dcdd83921；CI 49474403507 / job 152302357604 明确报 PaperOptionDetails 不在独立编译作用域。Linux Swift 6.2.1 隔离元数据解码验证通过；完整客户端及CI待验。",
+    "changes": {
+      "App/Models/TradeWireV1.swift": {
+        "before": "100644 blob 2bc99dc2fbb554db2725b69f26dd73af1898883c",
+        "after": "100644 blob 803731404afbf2282da19d8d3246c935125536c1"
+      },
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob 81ef1ca2edd6fb16fd2df14ce607f752bcd5d948",
+        "after": "100644 blob fa1fd32f9b474c462f7f594d0a4a613b4c49f40d"
       }
     }
   }

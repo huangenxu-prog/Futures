@@ -84,10 +84,6 @@ struct CloudSnapshot: Decodable {
         let side: String?
         let strike: Double?
         var isOption: Bool { ins_class == "OPTION" || ins_class == "FUTURE_OPTION" }
-        var option: PaperOptionDetails? {
-            guard isOption, let underlying, let side, let strike else { return nil }
-            return PaperOptionDetails(underlying: underlying, side: side, strike: strike)
-        }
     }
     let instrument_metadata: [String: InstrumentMetadata]?
     let positions: [Position]

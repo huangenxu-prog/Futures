@@ -5,6 +5,14 @@ import UIKit
 import Foundation
 import Security
 
+// Presentation adapter only; the wire model has no UI/model dependency.
+private extension CloudSnapshot.InstrumentMetadata {
+    var option: PaperOptionDetails? {
+        guard isOption, let underlying, let side, let strike else { return nil }
+        return PaperOptionDetails(underlying: underlying, side: side, strike: strike)
+    }
+}
+
 private enum TradeKeychain {
     private static func query(_ address: String, kind: String = "gateway") -> [String: Any]? {
         guard let parts = URLComponents(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),

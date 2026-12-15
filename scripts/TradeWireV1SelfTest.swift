@@ -31,6 +31,20 @@ import Foundation
         let login = try decode(["snapshot":snapshot,"token":"fixture-token"])
         guard let data = login.snapshot else { fatalError("snapshot missing") }
         precondition(data.supportsV1 && data.snapshot_ready)
+        // Old gateways omit metadata; newer gateways provide SDK identities.
+        precondition(data.instrument_metadata == nil)
+        var withMetadata = snapshot
+        withMetadata["instrument_metadata"] = [
+            "DCE.m2701": ["ins_class": "FUTURE"],
+            "DCE.m2701-C-3000": ["ins_class": "OPTION", "underlying": "DCE.m2701", "side": "CALL", "strike": 3000],
+            "SHFE.rb2701P3000": ["ins_class": "FUTURE_OPTION", "underlying": "SHFE.rb2701", "side": "PUT", "strike": 3000],
+            "incomplete": ["ins_class": "OPTION"]
+        ] as [String: [String: Any]]
+        let meta = try decode(["snapshot": withMetadata]).snapshot!.instrument_metadata!
+        precondition(meta["DCE.m2701"]?.isOption == false)
+        precondition(meta["DCE.m2701-C-3000"]?.isOption == true && meta["DCE.m2701-C-3000"]?.side == "CALL")
+        precondition(meta["SHFE.rb2701P3000"]?.isOption == true && meta["SHFE.rb2701P3000"]?.strike == 3000)
+        precondition(meta["incomplete"]?.isOption == true && meta["incomplete"]?.underlying == nil)
         precondition(data.account.risk_text == "服务器风险率")
         precondition(data.positions[0].closable_long == 1 && data.positions[0].closable_short == nil)
         precondition(data.positions[0].profit_long_display == nil && data.position_totals.profit == nil)
