@@ -1,0 +1,8 @@
+source=0c3d938c81121c8b4e7309fea17477a1424656c4
+status=device-preview-not-final-acceptance
+regression=skipped-by-owner
+server-deployment=unchanged
+transport=delegate-chunks
+trading-day=calendar-display-only
+runner=macos-15
+owner-request=你顺便修复一下咯，我刚才说的问题，反正不影响你前面修复的
