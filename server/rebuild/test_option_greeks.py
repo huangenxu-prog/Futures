@@ -47,11 +47,13 @@ def test_sdk_greeks_against_independent_price_derivatives(side, strike, days, vo
     from datetime import datetime, timedelta, timezone
     from types import SimpleNamespace
     from tqsdk import TqApi
-    from option_greeks import RATE
+    from inspect import signature
 
     spot = 2000.0
     t = days / 360.0
-    r = RATE
+    # The production path omits r; verify the pinned SDK's native default.
+    r = signature(TqApi.query_option_greeks).parameters["r"].default
+    assert r == pytest.approx(0.025)
     code = ROOT + side[0] + str(strike)
     direction = 1 if side == "CALL" else -1
 
@@ -95,7 +97,7 @@ def test_sdk_greeks_against_independent_price_derivatives(side, strike, days, vo
         # Execute the real TqApi method and its real TqOptionGreeksDataFrame
         # on the synthetic quote. Only transport is substituted.
         frame = await TqApi.query_option_greeks(
-            OfflineAPI(), [code], v=None if implied else [vol], r=r)
+            OfflineAPI(), [code], v=None if implied else [vol])
         return convert_records(frame.to_dict("records"), {code:float(strike)}, ROOT, side)
     actual = asyncio.run(compute())
     assert set(actual) == {code}

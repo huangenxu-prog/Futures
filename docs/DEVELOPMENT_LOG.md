@@ -1562,3 +1562,12 @@ App 版本号 / 内部构建号：
 - 用户本轮授权“那你继续”；接管方 ChatGPT；基准/回滚点 5a83b709cc1a1a1c6cd67784e970f63dcdd83921，仅 rebuild/native-chart-dual。
 - CI 49474403507 的独立 Swift 协议检查失败（PaperOptionDetails 未定义）；将原转换原样移入 CloudTradingAccountView.swift 文件私有适配扩展，TradeWireV1 保持独立。新增元数据期货/普通期权/期货期权/缺失字段/旧网关回归。保持委托、撤单、改价、界面及旧检查不变。运行源码提交以本次 Git 记录为准。
 - Linux Swift 6.2.1 独立元数据解码样本实测通过，非完整 App 或完整协议自测。完整 CI 待验。服务端 49474281072 仍为 172 passed / 25 failed / 1 warning；单一 SDK 会话尚未替换。本次未构建 IPA、未部署、未执行实盘。
+
+## 2026-12-15 — 希腊值回归测试与 SDK 默认值对齐（待 CI）
+- 用户本轮授权“那你继续”；接管 ChatGPT；基准/回滚点 c5a683deebcc8fc1cac8d7fca729ae5c1580bba2；仅 rebuild/native-chart-dual。
+- CI 49474281072 的12组数值回归均因导入已删除 RATE 常量失败。测试改为读取并核对官方 query_option_greeks 的原生默认 r=0.025，实际调用不传 r；保留12组独立有限差分和原精度断言。生产代码不变，不恢复自设利率。官方文档 https://doc.shinnytech.com/tqsdk/latest/reference/tqsdk.api.html 。
+- 本地无锁定 TqSdk，完整数值验收待新 CI；其余13项失败待逐项核对，不能宣称已通过。未构建IPA、未部署、未真实交易。
+
+## 2026-12-15 — 门禁登记纠偏候选（未推送分支）
+- 原提交 c5a683deebcc8fc1cac8d7fca729ae5c1580bba2 的 CI 49476909563 报 OWNER_SCOPE_FAILED：scripts/TradeWireV1SelfTest.swift 不属于检查器 protected() 路径，误纳入运行代码授权 changes。纠偏候选仅在对应提交中精确记录两个 App 文件，测试源码不变，历史基准 5a83b709cc1a1a1c6cd67784e970f63dcdd83921 及此前授权记录不变；不修改门禁或工作流。
+- 原第二提交 f5e1d29ca42ff576251abfaaf5504958d1639a67 的希腊值测试及其授权记录完整保留。本纠偏链未移动正式分支；需用户明确同意后才可对本轮两个提交执行带租约的历史更正。未部署、未构建IPA。

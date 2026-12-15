@@ -848,5 +848,16 @@
         "after": "100644 blob fa1fd32f9b474c462f7f594d0a4a613b4c49f40d"
       }
     }
+  },
+  {
+    "owner_request": "那你继续",
+    "scope": "接续25项回归整改：仅修正希腊值独立数值测试引用已取消的 RATE 常量，直接核对 SDK 默认利率及默认调用；不改生产计算或数值断言。",
+    "basis": "CI 49474281072 的12组失败均为 ImportError RATE。SDK官方 query_option_greeks 默认 r=0.025；保留独立有限差分、原有公差及12组样本。当前环境未安装锁定TqSdk，待CI实际验收。",
+    "changes": {
+      "server/rebuild/test_option_greeks.py": {
+        "before": "100644 blob ce80e821fe3d35cc98da2be52a7f7ddeb0ca6d0e",
+        "after": "100644 blob 7ae089348548f2b7ffb790b7d5afa83cdba45d50"
+      }
+    }
   }
 ]
