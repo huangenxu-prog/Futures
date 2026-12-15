@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Allow owner-authorized Vela + Lightweight; reject retired paths."""
+"""Require Vela as the sole production chart surface; reject retired assets."""
 import re
 import sys
 from pathlib import Path
@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 
 def check(root, app=None):
-    retired = ("Experiments/CandleKitIntegration", "scripts/prepare-candlekit.sh",
+    retired = ("ChartAssets/Candidates", "Experiments/CandleKitIntegration", "scripts/prepare-candlekit.sh",
                "scripts/patch-candlekit-custom-drawing.py", "docs/candlekit-custom-drawing-contract.md",
                "Vendor/TradingChart", ".native-chart-deps", "Experiments/ChartEngines",
                "ChartAssets/chart.html", "ChartAssets/chart.css", "ChartAssets/chart.js",
@@ -30,15 +30,10 @@ def check(root, app=None):
         for name in ("Vela/index.html","Vela/bridge.js","Vela/vela.global.min.js","Vela/vela-pinets.global.min.js"):
             assert (assets / name).is_file() and (assets / name).stat().st_size, f"Missing Vela resource: {name}"
         approved = {"Vela", "PineRuntime"}
-        if (root / "ChartAssets/Candidates").is_dir():
-            approved.add("Candidates")
-            for name in ("lightweight.html", "bridge.js", "pine-output.js", "renderer.js"):
-                assert (assets / "Candidates" / name).is_file() and (assets / "Candidates" / name).stat().st_size, f"Missing approved candidate resource: {name}"
-                assert (root / "ChartAssets/Candidates" / name).read_bytes() == (assets / "Candidates" / name).read_bytes(), f"Candidate asset mismatch: {name}"
         assert {p.name for p in assets.iterdir()} <= approved, "Unexpected chart assets"
         for path in app.rglob("*"):
             assert path.name != "klc.umd.js", f"Retired packaged asset: {path}"
-            assert not re.search(r"CandleKit|KLineChart|klinecharts", path.name, re.I), f"Retired packaged asset: {path}"
+            assert not re.search(r"CandleKit|KLineChart|klinecharts|Lightweight", path.name, re.I), f"Retired packaged asset: {path}"
 
 
 def self_test():

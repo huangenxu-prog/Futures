@@ -591,13 +591,10 @@ struct VelaSurface:UIViewRepresentable {
         context.coordinator.updateSource()
         context.coordinator.installContractSwipes(on: view)
         DevicePerformanceCapture.shared.endTiming("vela_webview_create",creationStarted,detail:"symbol=\(payload.symbol) timeframe=\(payload.timeframe) interactive=\(interactive)")
-        let folder = renderer == "vela" ? "ChartAssets/Vela" : "ChartAssets/Candidates"
-        let resource = renderer == "vela" ? "index" : renderer
-        if let page=Bundle.main.url(forResource:resource,withExtension:"html",subdirectory:folder){
+        if let page=Bundle.main.url(forResource:"index",withExtension:"html",subdirectory:"ChartAssets/Vela"){
             context.coordinator.documentLoadStarted=DevicePerformanceCapture.shared.beginTiming()
-            let access = renderer == "vela" ? page.deletingLastPathComponent() : page.deletingLastPathComponent().deletingLastPathComponent()
-            view.loadFileURL(page,allowingReadAccessTo:access)
-        }else{DispatchQueue.main.async{onError(renderer + " 资源缺失")}}
+            view.loadFileURL(page,allowingReadAccessTo:page.deletingLastPathComponent())
+        }else{DispatchQueue.main.async{onError("Vela 资源缺失")}}
         return view
     }
     func updateUIView(_ view:WKWebView,context:Context){
@@ -676,7 +673,7 @@ struct VelaSurface:UIViewRepresentable {
                 (old.historyLimit > 0 && new.historyLimit <= 0) ||
                 (parent.interactive && !next.interactive)
             parent=next
-            if invalidated { cancelHistory(); candidateTracking = false }
+            if invalidated { cancelHistory() }
         }
 
         func cancelHistory() {
@@ -707,20 +704,9 @@ struct VelaSurface:UIViewRepresentable {
                                shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
             true
         }
-        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            // Only Lightweight needs explicit direction arbitration; Vela remains unchanged.
-            guard parent.renderer == "lightweight", let pan = contractPan,
-                  gestureRecognizer === pan, let view = pan.view else { return true }
-            let velocity = pan.velocity(in: view)
-            // The detail host reserves only its lower-left overlay for back.
-            // All remaining chart space accepts ordinary vertical paging.
-            return abs(velocity.y) >= 2 * abs(velocity.x) && abs(velocity.y) > 0 && !candidateTracking
-        }
-        private var candidateTracking = false
         @objc private func contractPanned(_ recognizer: UIPanGestureRecognizer) {
             guard recognizer.state == .ended, ready, !closed, parent.interactive, parent.contractPaging,
                   let direction = ContractPageSwipe.direction(recognizer.translation(in: recognizer.view)) else { return }
-            if parent.renderer == "lightweight" && candidateTracking { return }
             parent.onSwipe(direction)
         }
         // Official renderer ghost cursor, independent of the candle payload.
@@ -802,7 +788,6 @@ struct VelaSurface:UIViewRepresentable {
             switch type {
             case "crosshair":
                 let time = (event["time"] as? NSNumber).map{$0.int64Value/1000}
-                if parent.renderer == "lightweight" { candidateTracking = time != nil }
                 parent.onCrosshair(time)
             case "viewport":
                 guard parent.payload.viewportProbe,
