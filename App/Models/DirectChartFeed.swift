@@ -22,6 +22,22 @@ final class DirectChartFeed<Snapshot> {
                           revision: isTail ? (previous?.revision ?? UUID()) : UUID()))
     }
 
+    // Keep the sole retained snapshot on activity changes; never reuse it
+    // under a different symbol, delivery month or timeframe.
+    @MainActor
+    func prepare(key: String, empty: Snapshot) {
+        guard frames.value?.key != key else { return }
+        publish(key: key, snapshot: empty)
+    }
+
+    // A full SDK resync is compared exactly, once per full frame, not per tick.
+    // Unchanged history preserves the existing source revision and indicators.
+    @MainActor
+    func publishFullIfChanged(key: String, snapshot: Snapshot) where Snapshot: Equatable {
+        if let previous = frames.value, previous.key == key, previous.snapshot == snapshot { return }
+        publish(key: key, snapshot: snapshot)
+    }
+
     // The existing subject owns the single native transport snapshot.
     // Read it directly instead of retaining copies in the view and host.
     @MainActor

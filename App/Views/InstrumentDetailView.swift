@@ -464,25 +464,26 @@ private struct InstrumentDetailPage: View {
         }
         .task(id: chartKey + (scenePhase == .active ? "/foreground" : "/paused") + (networkActive ? "/live" : "/inactive") + (isActive ? "/selected" : "/neighbor")) {
             guard !Task.isCancelled else { return }
-            // A pushed child owns its own data. Preserve the hidden chart
-            // while cancelling its networking, rather than rebuilding it now.
-            if isActive && !networkActive { return }
-            // Start from the SDK source. No separate iOS historical preview
-            // cache: Vela alone owns the displayed historical series.
+            // Preserve the existing transport snapshot and mounted chart when
+            // a retained page becomes inactive or reconnects. Only a different
+            // contract/delivery/period may invalidate this page's snapshot.
             let run = UUID()
             streamRun = run
             displayedKey = chartKey
             liveKlineReady = false
-            chartFeed.publish(key: chartKey, snapshot: [])
+            chartFeed.prepare(key: chartKey, empty: [])
             selectedCandleTime = nil
             loadError = nil
-            loading = networkActive && scenePhase == .active
+            loading = networkActive && scenePhase == .active && rawBars.isEmpty
             guard networkActive, scenePhase == .active, chartDelivery != nil else { return }
             let symbol = chartSymbol
             let seconds = periodSeconds
             let key = chartKey
             var retryDelay = 1.0
             while !Task.isCancelled && streamRun == run {
+                // Each connection needs its own authoritative full baseline.
+                // Retained bars are for display only until that baseline arrives.
+                liveKlineReady = false
                 // The SDK gateway may send a full window or a same-candle correction.
                 do {
                     // [用户明确授权 2026-12-15] Main Vela requests one native
@@ -502,6 +503,8 @@ private struct InstrumentDetailPage: View {
                         loading = false
                     }
                 }
+                guard !Task.isCancelled, streamRun == run, chartKey == key else { return }
+                liveKlineReady = false
                 do { try await Task.sleep(for: .seconds(retryDelay + Double.random(in: 0...0.5))) } catch { return }
                 retryDelay = min(30, retryDelay * 2)
             }
@@ -610,7 +613,9 @@ private struct InstrumentDetailPage: View {
         // order. Keep only its transport snapshot, never a chart history.
         if let rows = event.bars, event.bar == nil {
             guard !rows.isEmpty else { return false }
-            chartFeed.publish(key: chartKey, snapshot: rows)
+            // An identical SDK resynchronization must not reset the mounted
+            // chart or its indicator state. A changed window is authoritative.
+            chartFeed.publishFullIfChanged(key: chartKey, snapshot: rows)
         } else if let bar = event.bar, event.bars == nil,
                   let prior = rawBars.last, prior.time <= bar.time {
             // [用户明确授权] The same existing transport window follows SDK

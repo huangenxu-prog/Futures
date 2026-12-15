@@ -48,6 +48,38 @@ struct DirectChartFeedSelfTest {
         feed.publish(key: "CF/900", snapshot: [5, 8, 10], tailOnly: true)
         feed.attach(key: "CF/900", owner: UUID(), fallback: [], receiveTail: { tails.append($0) }) { incoming in full.append(incoming) }
         precondition(full.last == [5, 8, 10] && tails.count == 2)
+        // Retained pages reuse their exact transport frame and revision.
+        let retained = DirectChartFeed<[Int]>()
+        let key = "SHFE.cu2701/2701/15"
+        retained.prepare(key: key, empty: [])
+        precondition(retained.current(key: key)?.snapshot == [])
+        retained.publishFullIfChanged(key: key, snapshot: [100, 101, 102])
+        let revision = retained.current(key: key)!.revision
+        var resumed: [[Int]] = []
+        let owner = UUID()
+        retained.attach(key: key, owner: owner, fallback: []) { resumed.append($0) }
+        retained.detach(owner: owner)
+        retained.prepare(key: key, empty: [])
+        precondition(retained.current(key: key)?.snapshot == [100, 101, 102])
+        precondition(retained.current(key: key)?.revision == revision)
+        retained.attach(key: key, owner: owner, fallback: []) { resumed.append($0) }
+        retained.publishFullIfChanged(key: key, snapshot: [100, 101, 102])
+        precondition(resumed == [[100, 101, 102], [100, 101, 102]])
+        precondition(retained.current(key: key)?.revision == revision)
+        // Same-tail correction, missed bars during disconnect, then live tail.
+        retained.publishFullIfChanged(key: key, snapshot: [101, 103, 104])
+        let syncedRevision = retained.current(key: key)!.revision
+        precondition(syncedRevision != revision)
+        retained.publish(key: key, snapshot: [103, 104, 105], tailOnly: true)
+        precondition(retained.current(key: key)?.revision == syncedRevision)
+        precondition(retained.current(key: key)?.snapshot == [103, 104, 105])
+        // Delivery or period changes cannot show a retained mismatched frame.
+        retained.prepare(key: "SHFE.cu2701/2701/5", empty: [])
+        precondition(retained.current(key: key) == nil)
+        precondition(retained.current(key: "SHFE.cu2701/2701/5")?.snapshot == [])
+        retained.prepare(key: "SHFE.cu2702/2702/5", empty: [])
+        precondition(retained.current(key: "SHFE.cu2701/2701/5") == nil)
+        precondition(retained.current(key: "SHFE.cu2702/2702/5")?.snapshot == [])
         print("Direct chart delivery, replay, ordered events, explicit tail path and lifecycle: OK")
     }
 }

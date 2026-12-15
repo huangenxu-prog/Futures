@@ -1178,5 +1178,20 @@
         "after": null
       }
     }
+  },
+  {
+    "owner_request": "那你改一下，然后告诉我改了啥。会不会引起实时行情滞后或者跳K",
+    "scope": "现有相邻保留页面同合约、交割月及周期复用唯一DirectChartFeed快照；不清空有效图表；重新订阅每次完整SDK快照后才处理增量；完全相同快照不改变图表revision。不同合约/周期清空；保留历史等待实时标识。无新增HTTP预取、缓存层、并发实时通道、服务器或Vela/PineTS修改。",
+    "basis": "真机610.1日志与录屏确认切换时重复加载；现有DetailPager仅保留相邻host，DirectChartFeed为唯一已保留传输快照。新增回放、断开恢复、全量修正、增量与身份隔离自检；真机验收待完成。",
+    "changes": {
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob 9511526d94199a6747f6601f2e9bfff45b18e490",
+        "after": "100644 blob a3099370afe2629440e8c8c2b5a39fda78d8ca7a"
+      },
+      "App/Models/DirectChartFeed.swift": {
+        "before": "100644 blob 74369089dde74e228fae194cc11c3e3ce91644fc",
+        "after": "100644 blob 0076440ab5c0618485f367c2b0004dadca8b8339"
+      }
+    }
   }
 ]
