@@ -1,0 +1,5 @@
+source=652f89206084974d4d563f4ea345239889a598b3
+status=device-preview-not-final-acceptance
+engine=Vela
+owner-request=修复构建阻塞；Vela单引擎、十字线彩点、数值面板、左下固定返回区
+server-deployment=unchanged
