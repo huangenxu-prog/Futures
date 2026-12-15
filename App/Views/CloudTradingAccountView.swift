@@ -681,165 +681,178 @@ struct TradingCenterView: View {
 
     var body: some View {
         let _ = themeRevision
-        QihuiPageStack {
-            Group {
-                if layout.compactTrade {
-                    ScrollView(.vertical) { tradeContent.fixedSize(horizontal: false, vertical: true) }
-                } else {
-                    tradeContent
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .disabled(pendingAction != nil || cancelID != nil || closingSide != nil)
-            .overlay {
-                if pendingAction != nil || cancelID != nil || closingSide != nil {
-                    ZStack {
-                        Color.black.opacity(0.25).ignoresSafeArea()
-                        ViewThatFits(in: .vertical) {
-                            confirmationContent
-                            ScrollView { confirmationContent }
-                        }
-                        .frame(maxWidth: 314)
-                        .padding(.horizontal, 24)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .accessibilityAddTraits(.isModal)
-                }
-            }
-            .background(MarketPalette.background)
-            .toolbar(.visible, for: .navigationBar)
-            .navigationBarBackButtonHidden(nativeDetailNavigation && (pendingAction != nil || cancelID != nil || closingSide != nil))
-            .navigationTitle(session.signedIn ? "银河期货" : "交易")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if !inPageStack {
-                    ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
-                }
-                if session.signedIn {
-                    ToolbarItem(placement: .topBarTrailing) { connectionIndicator }
-                }
-            }
-            .navigationDestination(isPresented: $selecting) {
-                PaperContractPicker(instruments: catalog, favoriteIDs: favoriteIDs, mainCodes: mainCodes, optionsOnly: optionsMode) { c in
-                    choose(c); selecting = false
-                }.environment(\.qihuiInPageStack,true)
-            }
-            .navigationDestination(isPresented: $selectingOptionChain) {
-                if let contract = selected, let option = contract.option {
-                    TradeOptionPicker(underlying: option.underlying, name: contract.name) { c in
-                        choose(c); selectingOptionChain = false
-                    }.environment(\.qihuiInPageStack, true)
-                }
-            }
-            .navigationDestination(isPresented: $showProfitCalendar) {
-                ProfitCalendarView(loadYear: { year in try await session.profitCalendar(year: year) })
-            }
-            .navigationDestination(isPresented: $showHoldingChart) {
-                if let chartProduct, let chartQuote {
-                    InstrumentDetailView(instrument: chartProduct, selectedContract: chartQuote)
-                }
-            }
-            .alert(repriceManual ? "手动改价" : "对价跟进", isPresented: $showReprice, presenting: repriceOrder) { original in
-                if repriceManual {
-                    TextField("新的委托价格", text: $repricePrice).keyboardType(.decimalPad)
-                }
-                Button("确认改价") {
-                    guard let expected = repriceGeneration, let price = Double(repricePrice) else { return }
-                    Task { await session.replaceOrder(original, price: price, generation: expected) }
-                }.disabled(!session.canTrade || !validRepricePrice(original))
-                Button("取消", role: .cancel) {}
-            } message: { original in
-                Text(repriceMessage(original))
-            }
-            .sheet(isPresented: $showAccount) {
-                NavigationStack {
-                    Form {
-                        // Keep the rows mounted even when a live frame is
-                        // temporarily absent. Never use stale values for trading.
-                        Section {
-                            LabeledContent("账户权益", value: money(session.snapshot?.account.balance))
-                            LabeledContent("可用资金", value: money(session.snapshot?.account.available))
-                            LabeledContent("占用保证金", value: money(session.snapshot?.account.margin))
-                            LabeledContent("风险度", value: usage)
-                            LabeledContent("浮动盈亏", value: money(session.snapshot?.account.float_profit))
-                            LabeledContent("平仓盈亏", value: money(session.snapshot?.account.close_profit))
-                            LabeledContent("累计手续费", value: money(session.snapshot?.account.commission))
-                            LabeledContent("期权市值", value: money(session.snapshot?.account.market_value))
-                            Toggle("快捷下单（免二次确认）", isOn: $quickOrder)
-                            Text("开启后直接提交开仓及无需选择今昨仓的平仓；平今、平昨仍须明确选择。")
-                                .font(.caption).foregroundStyle(.secondary)
-                        } footer: {
-                            if !session.snapshotUsable {
-                                Text("账户快照待更新，未收到的数据以 -- 显示。")
-                            }
-                        }
-                        Button("退出账户", role: .destructive) {
-                            Task { await session.logout(); showAccount = false }
-                        }.disabled(session.busy || !session.signedIn)
-                    }
-                    .navigationTitle("账户")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("关闭") { showAccount = false }
-                        }
-                    }
-                }
-            }
-            .task(id: "\(selectionRequest)-\(scenePhase)-\(session.signedIn)") {
-                guard scenePhase == .active, session.signedIn, let c = selected else { return }
-                let request = selectionRequest
-                await followQuote(c, request: request)
-            }
-            .task(id: "ticket-\(ticketKey)-\(scenePhase)-\(session.signedIn)-\(ticketRefreshID)") {
-                tradeTicket = nil; loadedTicketKey = ""; ticketUnavailable = false
-                guard scenePhase == .active, session.signedIn, selected != nil else { return }
-                let key = ticketKey
-                await session.followTicket(previewTicketInput) { ticket in
-                    guard !Task.isCancelled, ticketKey == key, session.signedIn else { return }
-                    tradeTicket = ticket
-                    loadedTicketKey = ticket?.symbol == selected?.symbol ? key : ""
-                    ticketUnavailable = loadedTicketKey.isEmpty
-                }
-            }
-            .onAppear {
-                openInitialIfReady()
-            }
-            .onChange(of: session.error) { _, message in
-                if message == CloudTradeError.replaced.localizedDescription {
-                    showSessionReplaced = true
-                }
-            }
-            .alert("交易账户已在其他终端登录", isPresented: $showSessionReplaced) {
-                Button("确定", role: .cancel) {}
-            } message: {
-                Text("本机交易已下线，请手动重新登录。")
-            }
-            .onChange(of: session.signedIn) { _, signedIn in
-                if signedIn {
-                    openInitialIfReady()
-                } else {
-                    pendingAction = nil; openingIntent = nil; cancelID = nil; closingSide = nil; closingIntent = nil; tradeTicket = nil; loadedTicketKey = ""
-                    expandedHolding = nil
+        QihuiPageStack { tradePageLifecycle }
+            .tint(MarketPalette.accent)
+    }
 
-                    selected = nil; detailedQuote = nil; optionQuote = nil; openedInitial = false
-                    lastFuture = nil; lastOption = nil; optionsMode = false; tab = "持仓"
-                    recordTradingDays = [:]; recordCalendarScope = ""
+    // Opaque view boundaries reduce SwiftUI type-check complexity. Modifier
+    // order and the mounted layout are unchanged.
+    private var tradePageBase: some View {
+        Group {
+            if layout.compactTrade {
+                ScrollView(.vertical) { tradeContent.fixedSize(horizontal: false, vertical: true) }
+            } else {
+                tradeContent
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .disabled(pendingAction != nil || cancelID != nil || closingSide != nil)
+        .overlay {
+            if pendingAction != nil || cancelID != nil || closingSide != nil {
+                ZStack {
+                    Color.black.opacity(0.25).ignoresSafeArea()
+                    ViewThatFits(in: .vertical) {
+                        confirmationContent
+                        ScrollView { confirmationContent }
+                    }
+                    .frame(maxWidth: 314)
+                    .padding(.horizontal, 24)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityAddTraits(.isModal)
+            }
+        }
+        .background(MarketPalette.background)
+        .toolbar(.visible, for: .navigationBar)
+        .navigationBarBackButtonHidden(nativeDetailNavigation && (pendingAction != nil || cancelID != nil || closingSide != nil))
+        .navigationTitle(session.signedIn ? "银河期货" : "交易")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !inPageStack {
+                ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
+            }
+            if session.signedIn {
+                ToolbarItem(placement: .topBarTrailing) { connectionIndicator }
+            }
+        }
+    }
+
+    private var tradePagePresentation: some View {
+        tradePageBase
+        .navigationDestination(isPresented: $selecting) {
+            PaperContractPicker(instruments: catalog, favoriteIDs: favoriteIDs, mainCodes: mainCodes, optionsOnly: optionsMode) { c in
+                choose(c); selecting = false
+            }.environment(\.qihuiInPageStack,true)
+        }
+        .navigationDestination(isPresented: $selectingOptionChain) {
+            if let contract = selected, let option = contract.option {
+                TradeOptionPicker(underlying: option.underlying, name: contract.name) { c in
+                    choose(c); selectingOptionChain = false
+                }.environment(\.qihuiInPageStack, true)
+            }
+        }
+        .navigationDestination(isPresented: $showProfitCalendar) {
+            ProfitCalendarView(loadYear: { year in try await session.profitCalendar(year: year) })
+        }
+        .navigationDestination(isPresented: $showHoldingChart) {
+            if let chartProduct, let chartQuote {
+                InstrumentDetailView(instrument: chartProduct, selectedContract: chartQuote)
+            }
+        }
+        .alert(repriceManual ? "手动改价" : "对价跟进", isPresented: $showReprice, presenting: repriceOrder) { original in
+            if repriceManual {
+                TextField("新的委托价格", text: $repricePrice).keyboardType(.decimalPad)
+            }
+            Button("确认改价") {
+                guard let expected = repriceGeneration, let price = Double(repricePrice) else { return }
+                Task { await session.replaceOrder(original, price: price, generation: expected) }
+            }.disabled(!session.canTrade || !validRepricePrice(original))
+            Button("取消", role: .cancel) {}
+        } message: { original in
+            Text(repriceMessage(original))
+        }
+        .sheet(isPresented: $showAccount) {
+            NavigationStack {
+                Form {
+                    // Keep the rows mounted even when a live frame is
+                    // temporarily absent. Never use stale values for trading.
+                    Section {
+                        LabeledContent("账户权益", value: money(session.snapshot?.account.balance))
+                        LabeledContent("可用资金", value: money(session.snapshot?.account.available))
+                        LabeledContent("占用保证金", value: money(session.snapshot?.account.margin))
+                        LabeledContent("风险度", value: usage)
+                        LabeledContent("浮动盈亏", value: money(session.snapshot?.account.float_profit))
+                        LabeledContent("平仓盈亏", value: money(session.snapshot?.account.close_profit))
+                        LabeledContent("累计手续费", value: money(session.snapshot?.account.commission))
+                        LabeledContent("期权市值", value: money(session.snapshot?.account.market_value))
+                        Toggle("快捷下单（免二次确认）", isOn: $quickOrder)
+                        Text("开启后直接提交开仓及无需选择今昨仓的平仓；平今、平昨仍须明确选择。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } footer: {
+                        if !session.snapshotUsable {
+                            Text("账户快照待更新，未收到的数据以 -- 显示。")
+                        }
+                    }
+                    Button("退出账户", role: .destructive) {
+                        Task { await session.logout(); showAccount = false }
+                    }.disabled(session.busy || !session.signedIn)
+                }
+                .navigationTitle("账户")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("关闭") { showAccount = false }
+                    }
                 }
             }
-            .navigationDestination(isPresented: $showConnectionSettings) { TradeConnectionSettingsView().environment(\.qihuiInPageStack,true) }
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .active { session.beginForegroundRecovery() }
+        }
+    }
+
+    private var tradePageLifecycle: some View {
+        tradePagePresentation
+        .task(id: "\(selectionRequest)-\(scenePhase)-\(session.signedIn)") {
+            guard scenePhase == .active, session.signedIn, let c = selected else { return }
+            let request = selectionRequest
+            await followQuote(c, request: request)
+        }
+        .task(id: "ticket-\(ticketKey)-\(scenePhase)-\(session.signedIn)-\(ticketRefreshID)") {
+            tradeTicket = nil; loadedTicketKey = ""; ticketUnavailable = false
+            guard scenePhase == .active, session.signedIn, selected != nil else { return }
+            let key = ticketKey
+            await session.followTicket(previewTicketInput) { ticket in
+                guard !Task.isCancelled, ticketKey == key, session.signedIn else { return }
+                tradeTicket = ticket
+                loadedTicketKey = ticket?.symbol == selected?.symbol ? key : ""
+                ticketUnavailable = loadedTicketKey.isEmpty
             }
-            .task(id: "\(address)-\(scenePhase)-\(session.signedIn)-\(!session.signedIn && showConnectionSettings)") {
-                guard scenePhase == .active, !feedbackLayoutProbe else { return }
-                if session.signedIn {
-                    await session.followSnapshots()
-                } else if !showConnectionSettings {
-                    await session.recover(address: address, automatic: true)
-                }
+        }
+        .onAppear {
+            openInitialIfReady()
+        }
+        .onChange(of: session.error) { _, message in
+            if message == CloudTradeError.replaced.localizedDescription {
+                showSessionReplaced = true
             }
-        }.tint(MarketPalette.accent)
+        }
+        .alert("交易账户已在其他终端登录", isPresented: $showSessionReplaced) {
+            Button("确定", role: .cancel) {}
+        } message: {
+            Text("本机交易已下线，请手动重新登录。")
+        }
+        .onChange(of: session.signedIn) { _, signedIn in
+            if signedIn {
+                openInitialIfReady()
+            } else {
+                pendingAction = nil; openingIntent = nil; cancelID = nil; closingSide = nil; closingIntent = nil; tradeTicket = nil; loadedTicketKey = ""
+                expandedHolding = nil
+
+                selected = nil; detailedQuote = nil; optionQuote = nil; openedInitial = false
+                lastFuture = nil; lastOption = nil; optionsMode = false; tab = "持仓"
+                recordTradingDays = [:]; recordCalendarScope = ""
+            }
+        }
+        .navigationDestination(isPresented: $showConnectionSettings) { TradeConnectionSettingsView().environment(\.qihuiInPageStack,true) }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { session.beginForegroundRecovery() }
+        }
+        .task(id: "\(address)-\(scenePhase)-\(session.signedIn)-\(!session.signedIn && showConnectionSettings)") {
+            guard scenePhase == .active, !feedbackLayoutProbe else { return }
+            if session.signedIn {
+                await session.followSnapshots()
+            } else if !showConnectionSettings {
+                await session.recover(address: address, automatic: true)
+            }
+        }
     }
     private func connectDefault() async {
         if address == "https://8.153.96.190" || address == "https://8.153.96.190/" {

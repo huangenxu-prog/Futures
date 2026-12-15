@@ -1234,5 +1234,20 @@
         "after": "100644 blob 9c0d84a22cd7f9e022ffd9b993bfa375a1c2e7cf"
       }
     }
+  },
+  {
+    "owner_request": "天呐，你构建失败了（继续完成已授权IPA构建）",
+    "scope": "仅修复实际Xcode 26.2归档日志中两个body类型检查超时：交易页与详情页将原View表达式拆成opaque some View计算属性，保持布局、修饰器顺序、任务条件和业务代码；同步修正过期的AsyncBytes静态断言（不删除检查）。",
+    "basis": "Run 49559064138 job 152606465959: CloudTradingAccountView.swift:682:25 and InstrumentDetailView.swift:359:25 compiler unable to type-check in reasonable time; archive exit 65. Prior independent run 49558909088 failed obsolete source contract requiring AsyncBytes. No additional feature changes or server deployment; compile not yet verified.",
+    "changes": {
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob 9c0d84a22cd7f9e022ffd9b993bfa375a1c2e7cf",
+        "after": "100644 blob 4fb50bd63fa6bc8a933b8803ace15c59e6b7f4d9"
+      },
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob a3099370afe2629440e8c8c2b5a39fda78d8ca7a",
+        "after": "100644 blob 5394775256d885ebb24eabf0dd5de5045e6136f9"
+      }
+    }
   }
 ]

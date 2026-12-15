@@ -115,10 +115,17 @@ assert events.index("guard validate?(value) ?? true") < events.index("onEvent(va
 # Owner 2026-12-15: native SSE transport only, no application-owned frame FIFO.
 for retired in ("AsyncThrowingStream", "SSEConnectionRouter", "SSEEventReceiver", "OperationQueue(", "MainActor.run"):
     assert retired not in market, retired
-assert "transport.bytes(for: request)" in events
-assert "for try await byte in bytes" in events
-assert "await onEvent(value)" in events
-assert "bytes.task.cancel()" in events
+# Owner approved native Data chunks for the B-arm diagnostic preview.
+assert "transport.dataTask(with: request)" in events
+assert "task.delegate = receiver" in events
+assert "URLSessionDataDelegate" in events
+assert "didReceive data: Data" in events
+assert "try parser.append(data," in events
+assert "DispatchQueue.main.sync" in events and "self.onEvent(value)" in events
+assert "withTaskCancellationHandler" in events and "receiver.cancel(task)" in events
+assert "task.cancel()" in events and "completionHandler(nil)" in events
+assert "for try await byte in bytes" not in events
+assert "transport.bytes(for: request)" not in events
 # Feedback timeout applies equally to rejection, success and pending
 # messages, while leaving the order tracker and record data untouched.
 feedback = view.split("private func showFeedback(",1)[1].split("private func reconcile(",1)[0]

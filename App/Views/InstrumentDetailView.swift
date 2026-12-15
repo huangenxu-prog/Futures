@@ -357,6 +357,35 @@ private struct InstrumentDetailPage: View {
     }
     private var periodSeconds: Int { QihuiPeriods.seconds[period] ?? 900 }
     var body: some View {
+        detailLiveContent
+        .onChange(of: idleIndicatorSettings) { _, value in if value.isValid { value.save() } }
+        .sheet(isPresented: $showNoChartIndicators) {
+            IndicatorSettingsView(settings: idleIndicatorSettings, toolbarVisibilityOnly: true,
+                nativeOnly: ChartEnginePreference.usesNative(chartEngine)) { idleIndicatorSettings = $0 }
+                .environment(\.qihuiInPageStack, false)
+        }
+        .confirmationDialog("清空当前合约画线？", isPresented: $confirmHeaderClear, titleVisibility: .visible) {
+            Button("清空画线", role: .destructive) { chooseHeaderDrawing("clear") }
+            Button("取消", role: .cancel) {}
+        }
+        .sheet(isPresented: $showPeriodOrder) {
+            PeriodOrderView(order: periods, label: periodLabel) { updated in
+                storedPeriodOrder = updated.joined(separator: ",")
+                hiddenPeriods = QihuiPeriods.all.filter { !updated.contains($0) }.joined(separator: ",")
+                if !updated.contains(period) { period = updated.first ?? "15分" }
+            }
+        }
+        .onChange(of: isActive) { _, active in
+            // A newly activated host receives the latest board snapshot in its
+            // root. Clear an old page-local quote on deactivation, so its next
+            // activation cannot prefer a stale contract over the fresh board.
+            if !active { selectedCandleTime = nil; liveQuote = nil; receivedMainQuote = false }
+            else if immersive { idleIndicatorSettings = ChartDisplaySettings.load() }
+        }
+    }
+
+    // Split only the opaque SwiftUI expression; no layout or task changes.
+    private var detailChartContent: some View {
         VStack(spacing: immersive ? 0 : 2) {
                 if immersive {
                     immersiveHeader
@@ -417,6 +446,10 @@ private struct InstrumentDetailPage: View {
         .padding(.horizontal, immersive ? 0 : 3)
         .background(immersive ? ImmersivePalette.chart : (ThemePalette.storedMode == "light" ? backgroundStyle.raised : backgroundStyle.surface))
         .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private var detailQuoteContent: some View {
+        detailChartContent
         .task(id: chartSymbol + "/" + (selectedContract?.month ?? quote?.month ?? "") + (networkActive ? "/active" : "/preview") + (scenePhase == .active ? "/foreground" : "/paused")) {
             guard networkActive, scenePhase == .active, chartDelivery != nil else { return }
             let symbol = chartSymbol
@@ -462,6 +495,10 @@ private struct InstrumentDetailPage: View {
                 await followMainQuote()
             }
         }
+    }
+
+    private var detailLiveContent: some View {
+        detailQuoteContent
         .task(id: chartKey + (scenePhase == .active ? "/foreground" : "/paused") + (networkActive ? "/live" : "/inactive") + (isActive ? "/selected" : "/neighbor")) {
             guard !Task.isCancelled else { return }
             // Preserve the existing transport snapshot and mounted chart when
@@ -508,30 +545,6 @@ private struct InstrumentDetailPage: View {
                 do { try await Task.sleep(for: .seconds(retryDelay + Double.random(in: 0...0.5))) } catch { return }
                 retryDelay = min(30, retryDelay * 2)
             }
-        }
-        .onChange(of: idleIndicatorSettings) { _, value in if value.isValid { value.save() } }
-        .sheet(isPresented: $showNoChartIndicators) {
-            IndicatorSettingsView(settings: idleIndicatorSettings, toolbarVisibilityOnly: true,
-                nativeOnly: ChartEnginePreference.usesNative(chartEngine)) { idleIndicatorSettings = $0 }
-                .environment(\.qihuiInPageStack, false)
-        }
-        .confirmationDialog("清空当前合约画线？", isPresented: $confirmHeaderClear, titleVisibility: .visible) {
-            Button("清空画线", role: .destructive) { chooseHeaderDrawing("clear") }
-            Button("取消", role: .cancel) {}
-        }
-        .sheet(isPresented: $showPeriodOrder) {
-            PeriodOrderView(order: periods, label: periodLabel) { updated in
-                storedPeriodOrder = updated.joined(separator: ",")
-                hiddenPeriods = QihuiPeriods.all.filter { !updated.contains($0) }.joined(separator: ",")
-                if !updated.contains(period) { period = updated.first ?? "15分" }
-            }
-        }
-        .onChange(of: isActive) { _, active in
-            // A newly activated host receives the latest board snapshot in its
-            // root. Clear an old page-local quote on deactivation, so its next
-            // activation cannot prefer a stale contract over the fresh board.
-            if !active { selectedCandleTime = nil; liveQuote = nil; receivedMainQuote = false }
-            else if immersive { idleIndicatorSettings = ChartDisplaySettings.load() }
         }
     }
     @MainActor
