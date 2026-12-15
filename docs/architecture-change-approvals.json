@@ -1163,5 +1163,20 @@
         "after": "100644 blob 620614c5bcff4e5dc3d6f094c2a059007c4c6be5"
       }
     }
+  },
+  {
+    "owner_request": "算了 算了放弃吧 哈哈哈。删除这个",
+    "scope": "移除独立外盘模块及行情入口，恢复接入外盘前的 LightMarketView.swift；不改变其他现有代码、交易、国内行情、服务器及图表引擎。",
+    "basis": "用户真机截图显示免费组件无报价且黄金图表不可用；用户明确取消外盘功能。最新分支的 LightMarketView 和 OverseasMarketView blob 均与原外盘提交一致，因此仅恢复前者并删除后者，同时同步客户端基线。",
+    "changes": {
+      "App/Views/LightMarketView.swift": {
+        "before": "100644 blob 1acaa956980760da75d9607e858f2dd310f9ace2",
+        "after": "100644 blob d9b147aa8eeb749c51acd12e435940a74a139320"
+      },
+      "App/Views/OverseasMarketView.swift": {
+        "before": "100644 blob b5afcde036a08d46f8800378f3f439890782bfe7",
+        "after": null
+      }
+    }
   }
 ]

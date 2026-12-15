@@ -124,7 +124,6 @@ struct LightMarketView: View {
         case favorites = "自选"
         case catalog = "全部品种"
         case rankings = "行情排行"
-        case overseas = "外盘"
     }
 
     @Environment(\.scenePhase) private var marketScenePhase
@@ -166,7 +165,6 @@ struct LightMarketView: View {
     @State private var showingSettings = false
     @State private var showingTradingCenter = false
     @State private var showingCalendar = false
-    @State private var overseasSelection: OverseasInstrument?
     @State private var selectedCategory = "全部"
     @State private var sortBy = "默认"
     @State private var homeMorePresented = false
@@ -190,7 +188,7 @@ struct LightMarketView: View {
     }
 
     private var homeVisible: Bool {
-        detailSelection == nil && overseasSelection == nil && scope != .overseas && !showingTradingCenter && !showingSettings && !showingCalendar
+        detailSelection == nil && !showingTradingCenter && !showingSettings && !showingCalendar
     }
 
     private var favoriteWarmKey: String {
@@ -418,22 +416,14 @@ struct LightMarketView: View {
         VStack(spacing: 0) {
             if immersive {
                 immersiveHeader
-                if scope == .overseas {
-                    OverseasMarketBoard(onSelect: { overseasSelection = $0 })
-                } else {
-                    if immersiveSearching { immersiveSearchField }
-                    immersiveList
-                }
+                if immersiveSearching { immersiveSearchField }
+                immersiveList
             } else {
-                if scope != .overseas { searchField }
+                searchField
                 scopeSelector
-                if scope == .overseas {
-                    OverseasMarketBoard(onSelect: { overseasSelection = $0 })
-                } else {
-                    if scope != .favorites { categorySelector }
-                    columnHeadings
-                    classicList
-                }
+                if scope != .favorites { categorySelector }
+                columnHeadings
+                classicList
             }
         }
         .allowsHitTesting(!homeMorePresented && !homeScopePresented)
@@ -489,18 +479,12 @@ struct LightMarketView: View {
                             homeScopePresented = false
                             selectImmersiveScope(.rankings)
                         }
-                        ImmersiveMenuSelectionRow(title: "外盘", selected: scope == .overseas, rowHeight: scopeMenuRowHeight) {
-                            homeScopePresented = false
-                            selectImmersiveScope(.overseas)
-                        }
-                        if scope != .overseas {
                         ForEach(["涨幅", "成交量", "日增仓"], id: \.self) { option in
                             ImmersiveMenuSelectionRow(title: option, selected: sortBy == option, rowHeight: scopeMenuRowHeight) {
                                 sortBy = option
                                 editing = false
                                 homeScopePresented = false
                             }
-                        }
                         }
                     }
                     .padding(.vertical, 8)
@@ -530,9 +514,6 @@ struct LightMarketView: View {
 
     private var marketDestinations: some View {
         marketContent
-            .navigationDestination(item: $overseasSelection) { instrument in
-                OverseasChartView(instrument: instrument)
-            }
             .navigationDestination(item: $detailSelection) { selection in
                 InstrumentDetailView(instrument: selection.instrument, selectedContract: selection.contract, sequence: selection.sequence)
                     .id(selection.contract?.code ?? selection.instrument.id)
@@ -619,8 +600,6 @@ struct LightMarketView: View {
                     .frame(width: 42, height: 42)
                     .immersiveGlass()
             }.accessibilityLabel("搜索")
-                .disabled(scope == .overseas)
-                .opacity(scope == .overseas ? 0 : 1)
         }
         .buttonStyle(.plain)
         .foregroundStyle(ImmersivePalette.ink)
@@ -835,7 +814,6 @@ struct LightMarketView: View {
                     scope = option
                     selectedCategory = "全部"
                     editing = false
-                    if option == .overseas { sortBy = "默认" }
                 } label: {
                     VStack(spacing: 9) {
                         Text(option.rawValue)
@@ -852,7 +830,6 @@ struct LightMarketView: View {
             }
             Spacer(minLength: 4)
 
-            if scope != .overseas {
             Menu {
                 Picker("排序", selection: $sortBy) {
                     Text("默认").tag("默认")
@@ -867,7 +844,6 @@ struct LightMarketView: View {
                     .frame(width: 25, height: 30)
             }
             .padding(.bottom, 6)
-            }
         }
         .padding(.horizontal, 12)
         .padding(.top, 10)
