@@ -34,6 +34,7 @@ on:
       - 'docs/ipa-build-requests/20261215-trade-login-recovery.txt'
       - 'docs/ipa-build-requests/20261215-vela-3000-direct.txt'
       - 'docs/ipa-build-requests/20261215-session-countdown.txt'
+      - 'docs/ipa-build-requests/20261215-quiet-trading.txt'
   workflow_dispatch:
     inputs:
       acceptance_gateway:
@@ -106,7 +107,7 @@ jobs:
 
   build-unsigned-ipa:
     needs: accept-final-dual-chart
-    if: always() && (github.ref == 'refs/heads/rebuild/pinets-pilot' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.event.head_commit.message == 'Request authorized 2026-12-09 live performance IPA' || github.event.head_commit.message == 'Request authorized calendar preview IPA'))) || (github.ref == 'refs/heads/rebuild/ipad-adaptive' && github.event_name == 'push' && (github.event.head_commit.message == 'Request universal device verification preview' || github.event.head_commit.message == 'Request accepted universal device IPA' || github.event.head_commit.message == 'Request authorized 2026-12-13 device acceptance preview' || github.event.head_commit.message == 'Request authorized edge return device preview' || github.event.head_commit.message == 'Request authorized corrected edge return device preview')) || (github.ref == 'refs/heads/rebuild/native-chart-dual' && github.event_name == 'push' && (github.event.head_commit.message == 'Request authorized dual-chart trade device preview' || github.event.head_commit.message == 'Request authorized Vela direct live device preview' || github.event.head_commit.message == 'Request authorized market direct device preview' || github.event.head_commit.message == 'Request authorized Vela no-queue device preview' || github.event.head_commit.message == 'Request authorized SDK direct cleanup device preview' || github.event.head_commit.message == 'Request authorized three-engine comparison IPA' || github.event.head_commit.message == 'Request authorized Lightweight grid and crosshair comparison IPA' || github.event.head_commit.message == 'Request authorized Lightweight detail refinement IPA' || github.event.head_commit.message == 'Request authorized Lightweight pane navigation comparison IPA' || github.event.head_commit.message == 'Request authorized Lightweight thumb zone comparison IPA' || github.event.head_commit.message == 'Request authorized Vela single-engine device IPA' || github.event.head_commit.message == 'Request authorized Vela single-engine regression fix IPA' || github.event.head_commit.message == 'Request authorized Vela native average style IPA' || github.event.head_commit.message == 'Request authorized Vela native indicator review IPA' || github.event.head_commit.message == 'Request authorized Vela detail gestures IPA' || github.event.head_commit.message == 'Request authorized Vela final touch zones IPA' || github.event.head_commit.message == 'Request authorized trade close profit display IPA' || github.event.head_commit.message == 'Request authorized native SSE direct IPA' || github.event.head_commit.message == 'Request authorized trade login recovery IPA' || github.event.head_commit.message == 'Request authorized Vela 3000 direct device IPA' || github.event.head_commit.message == 'Request authorized session countdown device IPA' || (github.event.head_commit.message == 'Request accepted dual-chart device IPA' && needs.accept-final-dual-chart.result == 'success'))))
+    if: always() && (github.ref == 'refs/heads/rebuild/pinets-pilot' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.event.head_commit.message == 'Request authorized 2026-12-09 live performance IPA' || github.event.head_commit.message == 'Request authorized calendar preview IPA'))) || (github.ref == 'refs/heads/rebuild/ipad-adaptive' && github.event_name == 'push' && (github.event.head_commit.message == 'Request universal device verification preview' || github.event.head_commit.message == 'Request accepted universal device IPA' || github.event.head_commit.message == 'Request authorized 2026-12-13 device acceptance preview' || github.event.head_commit.message == 'Request authorized edge return device preview' || github.event.head_commit.message == 'Request authorized corrected edge return device preview')) || (github.ref == 'refs/heads/rebuild/native-chart-dual' && github.event_name == 'push' && (github.event.head_commit.message == 'Request authorized dual-chart trade device preview' || github.event.head_commit.message == 'Request authorized Vela direct live device preview' || github.event.head_commit.message == 'Request authorized market direct device preview' || github.event.head_commit.message == 'Request authorized Vela no-queue device preview' || github.event.head_commit.message == 'Request authorized SDK direct cleanup device preview' || github.event.head_commit.message == 'Request authorized three-engine comparison IPA' || github.event.head_commit.message == 'Request authorized Lightweight grid and crosshair comparison IPA' || github.event.head_commit.message == 'Request authorized Lightweight detail refinement IPA' || github.event.head_commit.message == 'Request authorized Lightweight pane navigation comparison IPA' || github.event.head_commit.message == 'Request authorized Lightweight thumb zone comparison IPA' || github.event.head_commit.message == 'Request authorized Vela single-engine device IPA' || github.event.head_commit.message == 'Request authorized Vela single-engine regression fix IPA' || github.event.head_commit.message == 'Request authorized Vela native average style IPA' || github.event.head_commit.message == 'Request authorized Vela native indicator review IPA' || github.event.head_commit.message == 'Request authorized Vela detail gestures IPA' || github.event.head_commit.message == 'Request authorized Vela final touch zones IPA' || github.event.head_commit.message == 'Request authorized trade close profit display IPA' || github.event.head_commit.message == 'Request authorized native SSE direct IPA' || github.event.head_commit.message == 'Request authorized trade login recovery IPA' || github.event.head_commit.message == 'Request authorized Vela 3000 direct device IPA' || github.event.head_commit.message == 'Request authorized session countdown device IPA' || github.event.head_commit.message == 'Request authorized quiet trading device IPA' || (github.event.head_commit.message == 'Request accepted dual-chart device IPA' && needs.accept-final-dual-chart.result == 'success'))))
     permissions:
       contents: read
       actions: read
@@ -526,6 +527,45 @@ jobs:
           python3 scripts/check-client-baseline.py
           python3 scripts/check-trade-client-v1.py
           printf 'status=device-preview-not-final-acceptance\nsource=%s\ncompile-tested-source=%s\nserver-tested-source=%s\nserver-deployed-by-owner=%s\nui-regression=pending\n' "$source" "$compile_tested" "$server_tested" "$server_tested" > "$RUNNER_TEMP/acceptance-source.txt"
+
+      - name: Verify authorized quiet trading device IPA
+        if: github.ref == 'refs/heads/rebuild/native-chart-dual' && github.event.head_commit.message == 'Request authorized quiet trading device IPA'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          request=docs/ipa-build-requests/20261215-quiet-trading.txt
+          source=9436ce09eafe1446790d4fd10dbf3a3e1b4e0861
+          test "$(git rev-parse HEAD^)" = "$source"
+          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' '.github/workflows/ios-device-ipa.yml' "$request" | sort)"
+          grep -Fx "source=$source" "$request"
+          grep -Fx 'status=device-preview-not-final-acceptance' "$request"
+          test -z "$(git diff --name-only ac0d42661ee46329931f3acacdb8e3337ed24e79 "$source" -- server)"
+          python3 scripts/check-owner-change-scope.py --self-test
+          python3 scripts/check-owner-change-scope.py
+          python3 scripts/check-architecture-boundaries.py --self-test
+          python3 scripts/check-architecture-boundaries.py --before d214316ba7cbe4f2eb9dc836b5fee42b2170afac
+          python3 scripts/check-chart-engines.py --self-test
+          python3 scripts/check-chart-engines.py
+          python3 scripts/check-client-baseline.py
+          python3 scripts/check-trade-client-v1.py
+          for workflow in architecture-boundaries.yml trade-client-compile.yml; do
+            passed=0
+            for attempt in $(seq 1 90); do
+              run="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" -f head_sha="$source" -f branch=rebuild/native-chart-dual -f per_page=100 --jq '.workflow_runs | max_by(.id) | [.head_sha,.head_branch,.status,.conclusion] | @tsv')"
+              if [ -n "$run" ]; then
+                IFS=$'\t' read -r sha branch status conclusion <<< "$run"
+                test "$sha" = "$source" && test "$branch" = rebuild/native-chart-dual
+                if [ "$status" = completed ]; then
+                  test "$conclusion" = success
+                  passed=1
+                  break
+                fi
+              fi
+              sleep 10
+            done
+            test "$passed" = 1
+          done
+          printf 'status=device-preview-not-final-acceptance\nsource=%s\nserver-deployment=unchanged\nui-regression=pending\n' "$source" > "$RUNNER_TEMP/acceptance-source.txt"
 
       - name: Record accepted dual-chart source
         if: needs.accept-final-dual-chart.result == 'success'
