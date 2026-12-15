@@ -1,0 +1,5 @@
+source=e51bbe4d203b06c9dd1e3b36935188328a291620
+status=device-preview-not-final-acceptance
+engine=Vela
+owner-request=主图禁止分页，副图单指禁止平移，40px/0.8分页，原生350ms长按分隔线及24px命中，恢复设置开关；构建IPA
+server-deployment=unchanged
