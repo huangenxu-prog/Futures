@@ -969,5 +969,16 @@
         "after": "100644 blob 6542947c7df9cd1a2586249e349e48f4d8071a60"
       }
     }
+  },
+  {
+    "owner_request": "禁止保留任何历史遗留的分页/扩展逻辑；严格代码审计、逐项验收",
+    "scope": "更新已取消Vela历史分页的真实桥接回归：反向断言零历史请求、原始3000条一次接入、最后200视口、十次左滑不扩容、切换身份拒绝旧合约。保留其余画线/交互/增量断言；不改运行源码或门禁。",
+    "basis": "CI 49480910527 两平台均在 Experiments/VelaDemo/bridge-test.cjs:259 旧预期1次history请求实际0失败，锁定上游3945/3945通过。测试假图原硬编码1200改为实际请求值。尚待CI，不宣称盘中严格3000完成。",
+    "changes": {
+      "Experiments/VelaDemo/bridge-test.cjs": {
+        "before": "100644 blob 5d33831dca6fc053eae1c6e424b2e6591bf4f729",
+        "after": "100644 blob b6f4845420a951dc5a21567ea31b65c9d714e41b"
+      }
+    }
   }
 ]

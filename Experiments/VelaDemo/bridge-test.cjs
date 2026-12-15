@@ -42,7 +42,7 @@ class FakeChart {
   async ready(){
     if(readyGate)await readyGate;
     const ticker=this.options.symbol.slice(3);
-    this.rows=await this.provider.getBars(ticker,this.options.timeframe,{limit:1200});
+    this.rows=await this.provider.getBars(ticker,this.options.timeframe,{limit:this.options.bars});
     this.unsubscribe=this.provider.subscribe(ticker,this.options.timeframe,b=>{
       received.push(b);
       // Match pinned Vela applyBar/reviseClosedBar: tail/new bar calls native
@@ -81,7 +81,7 @@ vm.runInContext(fs.readFileSync('ChartAssets/Vela/bridge.js','utf8'),ctx);
 const bar=(time,close)=>({time,open:3200,high:Math.max(3200,close),low:Math.min(3200,close),close,volume:100});
 const wait=()=>new Promise(r=>setImmediate(r));
 (async()=>{
- let p={symbol:'CZCE.MA701',timeframe:'15',historyLimit:5000,bars:[bar(1700000000000,3200),bar(1700000900000,3201)],studies:[],tick:1,dark:true,up:'#ff0000',down:'#00ff00',background:'#111111',compactDetail:true};
+ let p={symbol:'CZCE.MA701',timeframe:'15',bars:[bar(1700000000000,3200),bar(1700000900000,3201)],studies:[],tick:1,dark:true,up:'#ff0000',down:'#00ff00',background:'#111111',compactDetail:true};
  // Acknowledgement must wait for actual chart initialization.
  let release;
  readyGate=new Promise(resolve=>{release=resolve});
@@ -250,40 +250,23 @@ const wait=()=>new Promise(r=>setImmediate(r));
  await assert.rejects(chart.provider.getBars('OTHER',p.timeframe,{limit:2}),/当前合约/);
  assert.equal(other.length,0);off();
  assert.equal(messages.filter(m=>m.type.startsWith('secondary')).length,0);
- // Provider tests exercise the transport contract, not the official
- // CachingDataFeed's separate cache/request behavior.
+ // Owner requires a fixed SDK window: a request before its oldest bar
+ // must return only genuine local overlap, never initiate native history IO.
  const oldest=p.bars[0].time,earlier=oldest-900000;
- const overlapping=chart.provider.getBars(p.symbol,p.timeframe,{from:earlier,to:oldest,limit:2});
- await wait();
- let requests=messages.filter(m=>m.type==='history');
- assert.equal(requests.length,1);assert.equal(requests[0].before,oldest);assert.equal(requests[0].count,1);
- ctx.window.qihuiHistory(requests[0].id,[bar(earlier,3199)],false);
- assert.equal((await overlapping).map(b=>b.time).join(','),[earlier,oldest].join(','));
- // Native transport baseline must NOT grow after a historical read.
+ const countHistory=()=>messages.filter(m=>m.type==='history').length;
+ const historyBefore=countHistory();
+ assert.equal((await chart.provider.getBars(p.symbol,p.timeframe,{from:earlier,to:oldest,limit:2})).map(b=>b.time).join(','),String(oldest));
+ assert.equal((await chart.provider.getBars(p.symbol,p.timeframe,{to:earlier,limit:2})).length,0);
+ assert.equal(countHistory(),historyBefore);
  assert.equal(vm.runInContext('current.bars[0].time',ctx),oldest);
- const atBoundary=chart.provider.getBars(p.symbol,p.timeframe,{to:earlier,limit:2});
- await wait();requests=messages.filter(m=>m.type==='history');
- assert.equal(requests.length,2);assert.equal(requests[1].before,earlier+1000);
- ctx.window.qihuiHistory(requests[1].id,[bar(earlier-900000,3198),bar(earlier,3199)],false);
- assert.equal((await atBoundary).length,2);
- const older=chart.provider.getBars(p.symbol,p.timeframe,{to:earlier-1800000,limit:1});
- await wait();requests=messages.filter(m=>m.type==='history');
- assert.equal(requests.length,3);assert.equal(requests[2].before,earlier-1800000+1000);
- ctx.window.qihuiHistory(requests[2].id,[bar(earlier-1800000,3197)],false);
- assert.equal((await older)[0].close,3197);
- // A response from the old contract must not populate a new chart, including
- // an intermediate empty snapshot while the new contract loads.
- const stale=chart.provider.getBars(p.symbol,p.timeframe,{to:earlier-2700000,limit:1});
- const rejected=assert.rejects(stale,/已失效/);
- await wait();requests=messages.filter(m=>m.type==='history');
  const q={...p,symbol:'SHFE.ag2702',bars:[],drawingToolbar:false,drawingPersistence:false};
- ctx.window.qihuiUpdate(q);await wait();
- ctx.window.qihuiUpdate({...q,bars:[bar(oldest,5000)]});await wait();
+ await ctx.window.qihuiUpdate(q);
+ await ctx.window.qihuiUpdate({...q,bars:[bar(oldest,5000)]});
  assert.equal(builds,2);assert.equal(chart.rows[0].close,5000);assert.equal(chart.options.drawings.toolbar,false);
-  assert.notEqual(chart.feed,initialFeed);assert.notEqual(chart.feed.store,initialFeed.store);
- ctx.window.qihuiHistory(requests[3].id,[bar(earlier-2700000,3196)],false);
- await rejected;
+ assert.notEqual(chart.feed,initialFeed);assert.notEqual(chart.feed.store,initialFeed.store);
+ await assert.rejects(chart.provider.getBars(p.symbol,p.timeframe,{limit:2}),/当前合约/);
  assert.equal((await chart.provider.getBars(q.symbol,q.timeframe,{limit:100})).length,1);
+ assert.equal(countHistory(),historyBefore);
  // Official drawings are saved on create/edit/delete/undo and restored per symbol.
  const document={version:1,drawings:[{id:'line1',type:'trendline'}]};
  const live={...p,drawingPersistence:true,drawingDocument:JSON.stringify(document)};
@@ -316,38 +299,27 @@ const wait=()=>new Promise(r=>setImmediate(r));
  await assert.rejects(ctx.window.qihuiUpdateTail(['wrong',q.timeframe],bar(oldest,9999)),/基准失效/);
  assert.equal(chart.rows.at(-1).close,5012);
  assert.equal(messages.filter(x=>x.type==='applied').length,0);
- // Host requests geometric depth growth; Vela handles source pages.
- // This mock tests bridge lifecycle and requests; the browser suite tests
- // the actual official Vela setMarket/backfill implementation separately.
- const tape=Array.from({length:5300},(_,i)=>bar(1700000000000+i*300000,3200+i%20));
- const pagePayload={...q,symbol:'CZCE.MA701',timeframe:'5',bars:tape.slice(-200),historyLimit:1,drawingPersistence:false};
+ // A single native 3000-row initialization and a 200-row right viewport.
+ const tape=Array.from({length:3000},(_,i)=>bar(1700000000000+i*300000,3200+i%20));
+ const pagePayload={...q,symbol:'CZCE.MA701',timeframe:'5',bars:tape,initialVisibleBars:200,drawingPersistence:false,viewportProbe:true};
+ const beforeWindow=countHistory();
  await ctx.window.qihuiUpdate(pagePayload);
- const pager=chart,baseRequests=messages.filter(m=>m.type==='history').length;
- assert.equal(pager.rows.length,200);
- let responded=baseRequests;
- for(const expected of [400,800,1600,3200,5300]){
-   const left=pager.rows[0].time;
-   // Previous viewport must actually move toward the older edge.
-   pager.events['viewport:changed']({from:pager.rows.at(-20).time,to:pager.rows.at(-1).time});
-   pager.events['viewport:changed']({from:left,to:pager.rows[50].time});
-   for(let spins=0;spins<20;spins++){
-     await wait();
-     const pending=messages.filter(m=>m.type==='history');
-     for(;responded<pending.length;responded++){
-       const m=pending[responded];
-       assert.ok(m.before<=left+1000);
-       ctx.window.qihuiHistory(m.id,tape.filter(b=>b.time<m.before).slice(-m.count),false);
-     }
-   }
+ const pager=chart;
+ assert.equal(pager.rows.length,3000);
+ assert.equal(pager.options.bars,3000);
+ assert.equal(vm.runInContext('visibleRange(current).from',ctx),tape.at(-200).time);
+ assert.equal(vm.runInContext('visibleRange(current).to',ctx),tape.at(-1).time);
+ for(let pan=0;pan<10;pan++){
+   pager.events['viewport:changed']?.({from:pager.rows.at(-200).time,to:pager.rows.at(-1).time});
+   pager.events['viewport:changed']?.({from:pager.rows[0].time,to:pager.rows[199].time});
    await wait();
-   assert.equal(pager.rows.length,expected);assert.equal(chart,pager);
+   assert.equal(chart,pager);assert.equal(pager.rows.length,3000);
+   assert.equal(countHistory(),beforeWindow);
  }
- assert.ok(responded>baseRequests);
- pager.events['viewport:changed']({from:pager.rows.at(-20).time,to:pager.rows.at(-1).time});
- pager.events['viewport:changed']({from:pager.rows[0].time,to:pager.rows[50].time});
- await wait();assert.equal(messages.filter(m=>m.type==='history').length,responded);
+ assert.equal((await pager.provider.getBars(pagePayload.symbol,pagePayload.timeframe,{to:tape[0].time-1,limit:3000})).length,0);
+ assert.equal(countHistory(),beforeWindow);
  // Exercise the immersive bridge state; only explicit buttons own return.
- const immersive={...pagePayload,symbol:'SHFE.rb2705',historyLimit:0,drawingPersistence:true,
+ const immersive={...pagePayload,symbol:'SHFE.rb2705',drawingPersistence:true,
    immersiveNavigation:true,drawingDocument:null,drawingCommand:null};
  await ctx.window.qihuiUpdate(immersive);
  const owner=chart;
@@ -445,5 +417,5 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(linked.externalCrosshair,selection.bars[0].time);
  assert.equal(messages.filter(m=>m.type==='crosshair').length,eventCount,'External cursor does not echo');
  await ctx.window.qihuiExternalCrosshair(null);assert.equal(linked.externalCrosshair,null);
- console.log('Native snapshot provider: tail, append, studies, history overlap, coalescing, stale contract, source genesis and immersive gestures passed');
+ console.log('Native snapshot provider: tail, append, studies, fixed-window no backfill, coalescing, stale contract, source genesis and immersive gestures passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
