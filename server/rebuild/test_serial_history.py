@@ -159,12 +159,13 @@ def test_failure_is_not_end_or_unverified_archive(tmp_path,monkeypatch,wrong_yea
 
 def test_old_epoch_is_removed_before_sdk_validation():
     serial,times=tape(86400,214,244)
-    # An ID discontinuity at the decade boundary is irrelevant; one
-    # within the current contract must never be silently repaired.
+    # An ID discontinuity does not authorize fabricating or rejecting otherwise
+    # authentic rows; the delivery epoch still excludes the older contract.
     serial.loc[:243,"id"]-=10000
-    assert [b["time"] for b in current_live_bars(SYMBOL,serial,convert)]==times
+    expected=current_live_bars(SYMBOL,serial,convert)
+    assert [b["time"] for b in expected]==times
     serial.loc[250,"id"]+=3
-    assert not current_live_bars(SYMBOL,serial,convert)
+    assert current_live_bars(SYMBOL,serial,convert)==expected
     assert identity_for(SYMBOL,MONTH)[0]==IDENTITY
     with pytest.raises(ValueError):
         identity_for(SYMBOL,f"{(YEAR-10)%100:02d}01")

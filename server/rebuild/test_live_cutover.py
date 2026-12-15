@@ -28,7 +28,16 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
     calls,orders,tasks=[],{},[]
     q = NS(ask_price1=2001.,bid_price1=1999.,last_price=2000.,price_tick=1.,
            datetime=datetime.now(client_v1.TZ).strftime("%Y-%m-%d %H:%M:%S"),
-           pre_settlement=1980.,open=1990.,volume_multiple=10,expired=False)
+           pre_settlement=1980.,open=1990.,volume_multiple=10,expired=False,
+           instrument_id="DCE.m2701",ins_class="FUTURE")
+    # Distinct SDK quote identities, not a single synthetic object for all symbols.
+    quotes = {
+        "DCE.m2701": q,
+        "SHFE.rb2701": NS(**dict(vars(q), instrument_id="SHFE.rb2701")),
+        "DCE.m2701-C-2000": NS(**dict(vars(q), instrument_id="DCE.m2701-C-2000",
+            ins_class="FUTURE_OPTION", underlying_symbol="DCE.m2701",
+            option_class="CALL", strike_price=2000.)),
+    }
     class API:
         def __init__(self,account,auth,loop):
             self.loop=loop
@@ -57,7 +66,7 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
         def get_trade(self): return {}
         async def get_quote(self,symbol):
             assert threading.get_ident()==self.owner
-            return q
+            return quotes[symbol]
         def create_task(self,coro):
             assert threading.get_ident()==self.owner
             return self.loop.create_task(coro)
@@ -73,8 +82,8 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
             # Match the official SDK list contract, without rechecking orders.
             if isinstance(obj, list):
                 assert all(item is not orders for item in obj)
-                return any(item is q for item in obj)
-            return obj is q
+                return any(any(item is quote for quote in quotes.values()) for item in obj)
+            return any(obj is quote for quote in quotes.values())
         def insert_order(self,**kw):
             assert threading.get_ident()==self.owner
             calls.append(("insert",kw))
@@ -232,7 +241,10 @@ def test_galaxy_live_api(monkeypatch,tmp_path):
         assert c.post(base+"cancel",headers=auth,json={"id":"unknown-order"}).status_code==503
         assert len([x for x in calls if x[0]=="cancel"])==3
         opt=dict(fields,symbol="DCE.m2701-C-2000")
-        assert "权利金" in ticket(opt)["funding_text"]
+        option_ticket = ticket(opt)
+        assert "权利金" in option_ticket["funding_text"]
+        assert option_ticket["option_funding"]["premium"] == "20010.00"
+        assert option_ticket["futures_funding"] is None
         assert confirm(prepare(opt,"open_short")).status_code==200
         with monkeypatch.context() as patch:
             patch.setattr(client_v1, "project_snapshot", no_projection)
@@ -905,7 +917,7 @@ def test_expired_quote_is_notice_not_local_limit_order_veto():
     assert payload[1:]==("DCE.m2701","BUY","OPEN",1,1950.)
 
 
-def test_quote_notice_distinguishes_scheduled_closure_from_staleness(monkeypatch):
+def test_quote_notice_preserves_schedule_without_local_age_threshold(monkeypatch):
     from datetime import datetime, timezone, timedelta
     tz=timezone(timedelta(hours=8))
     day=[["09:00:00","10:15:00"],["10:30:00","11:30:00"],["13:30:00","15:00:00"]]
@@ -917,16 +929,16 @@ def test_quote_notice_distinguishes_scheduled_closure_from_staleness(monkeypatch
     for h,m in [(23,58),(0,30),(10,20),(12,0),(16,0)]:
         assert client_v1.quote_notices(q,now(h,m))==["当前非交易时间"]
     assert client_v1.quote_notices(q,now(23,0))==["当前非交易时间"]
-    assert client_v1.quote_notices(q,now(22,0))==["报价非实时，请核对价格"]
+    assert client_v1.quote_notices(q,now(22,0))==[]
     q.datetime="2026-12-07 21:30:00"
     assert client_v1.quote_notices(q,now(21,30,30))==[]
-    assert client_v1.quote_notices(q,now(20,58))==["报价非实时，请核对价格"]
+    assert client_v1.quote_notices(q,now(20,58))==[]
     q.trading_time={"day":day,"night":[["21:00:00","26:30:00"]]}
-    assert client_v1.quote_notices(q,now(1,0))==["报价非实时，请核对价格"]
+    assert client_v1.quote_notices(q,now(1,0))==[]
     assert client_v1.quote_notices(q,now(2,30))==["当前非交易时间"]
     for schedule in (None,{},{"day":day,"night":[["bad","23:00:00"]]}, {"day":[],"night":[]}):
         q.trading_time=schedule
-        assert client_v1.quote_notices(q,now(23,58))==["报价非实时，请核对价格"]
+        assert client_v1.quote_notices(q,now(23,58))==[]
     q.trading_time=NS(day=day,night=[["21:00:00","23:00:00"]])
     original=client_v1.quote_notices
     monkeypatch.setattr(client_v1,"quote_notices",lambda quote:original(quote,now(23,58)))

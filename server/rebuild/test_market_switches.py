@@ -154,7 +154,7 @@ def test_100_switches_over_http(tmp_path, monkeypatch):
                 assert health["ready"] == len(keys)
                 assert health["sdk_sessions"] == sdk.connections == 1
                 assert sorted(sdk.registrations) == sorted(keys)
-                expected_depths=sorted((key,1500 if key==deep else 1200) for key in keys)
+                expected_depths=sorted((key,1500 if key==deep else 200) for key in keys)
                 assert sorted(sdk.depths)==expected_depths
                 print(f"loopback fixture, 100 warm switches, p50={sorted(durations)[49]:.2f} "
                       f"p95={sorted(durations)[94]:.2f} max={max(durations):.2f} ms")

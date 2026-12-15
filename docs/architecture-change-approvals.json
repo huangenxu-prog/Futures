@@ -859,5 +859,32 @@
         "after": "100644 blob 7ae089348548f2b7ffb790b7d5afa83cdba45d50"
       }
     }
+  },
+  {
+    "owner_request": "那你继续",
+    "scope": "继续实际回归失败整改：仅对齐已明确取消的报价年龄、1200常驻/旧环境深度覆盖及单条无效K线整窗拒绝；修正交易离线模拟SDK为每合约独立权威类别。保留实际金额、历史时间/行、SDK最大深度和全部其他断言，生产代码不变。",
+    "basis": "最新服务端CI 49477402199：184 passed, 13 failed, 1 warning；12组希腊值已通过。此次涉及6个失败测试，真实交易功能仍须CI与真机验收。其余历史分页及深度扩展7项未改；不把预期调整等同测试通过。",
+    "changes": {
+      "server/rebuild/test_live_cutover.py": {
+        "before": "100644 blob d2d0893cbab783500b80df849197808ea74e2160",
+        "after": "100644 blob a3a922c9d74791b4abe75253d85768db088419c4"
+      },
+      "server/rebuild/test_market_kline_recovery.py": {
+        "before": "100644 blob 2907b1bad69559b8f493556a7623a6d98a2cbba5",
+        "after": "100644 blob d3b9e06b0a5644b6ac25eef7d9312e38ef97f667"
+      },
+      "server/rebuild/test_market_switches.py": {
+        "before": "100644 blob dd966d83754b84a967eea73dd5336fcc4f9898ff",
+        "after": "100644 blob f0b095ea8a0f8bc66929a8a1d11b4addf9096e2a"
+      },
+      "server/rebuild/test_release_quality.py": {
+        "before": "100644 blob cf76b81f629dbfc3ccfe4b6de5b8da446c34158e",
+        "after": "100644 blob 47622506f12e8686c9fd94b49c337549d70a3086"
+      },
+      "server/rebuild/test_serial_history.py": {
+        "before": "100644 blob 59571618160ff0ee4d26b94ba61a036c6582074e",
+        "after": "100644 blob e161380bab03845bfad58de191fa471428f8d181"
+      }
+    }
   }
 ]

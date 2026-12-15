@@ -52,7 +52,8 @@ def test_sdk_candle_discrete_fields_not_coerced():
                         ("volume","10"),("close",None),("close","2")):
         invalid=row(2,200)
         setattr(invalid,field,value)
-        assert not market.convert(Frame([first,invalid]))
+        # Reject only the invalid row; keep the authentic preceding SDK bar.
+        assert market.convert(Frame([first,invalid])) == market.convert(Frame([first]))
     for value in (True,12.5,"12",None,float("nan"),-1):
         current=row(2,200)
         current.open_oi=value

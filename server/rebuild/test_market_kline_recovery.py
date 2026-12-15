@@ -247,10 +247,14 @@ def test_live_depth_configuration_respects_sdk_limit(tmp_path, monkeypatch):
         monkeypatch.setenv(k,v)
     monkeypatch.setenv("QIHUI_MARKET_LIVE_DEPTH",str(MAX_DEPTH))
     cfg=Config.from_env()
-    assert cfg.live_depth==MAX_DEPTH
+    # Retired environment override no longer changes the 200-row startup request.
+    assert cfg.live_depth==200
     monkeypatch.setenv("QIHUI_MARKET_LIVE_DEPTH",str(MAX_DEPTH+1))
+    assert Config.from_env().live_depth==200
+    from dataclasses import replace
+    assert replace(cfg,live_depth=MAX_DEPTH).live_depth==MAX_DEPTH
     with pytest.raises(ValueError,match="live Kline depth"):
-        Config.from_env()
+        replace(cfg,live_depth=MAX_DEPTH+1)
 
 
 def test_catalog_refresh_wakes_on_main_roll(monkeypatch):
