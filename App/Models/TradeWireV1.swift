@@ -368,3 +368,63 @@ struct SDKNotification: Decodable {
         return text
     }
 }
+
+// Display-only session boundary, based on the existing SDK trading calendar.
+// The wire currently has no CTP TradingDay. Never use this to authorize
+// orders, cancel them, reset P&L, or remove any stored records.
+enum TradeRecordWindow {
+    static var calendar: Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        return c
+    }
+    static func key(_ date: Date) -> String {
+        let c = calendar
+        let p = c.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", p.year!, p.month!, p.day!)
+    }
+    static func years(at now: Date) -> [Int] {
+        let c = calendar
+        return Array(Set([-10, 0, 3].compactMap { offset in
+            c.date(byAdding: .day, value: offset, to: now).map { c.component(.year, from: $0) }
+        })).sorted()
+    }
+    private static func weekday(from day: Date, direction: Int) -> Date? {
+        let c = calendar
+        var date = day
+        for _ in 0..<3 {
+            guard let next = c.date(byAdding: .day, value: direction, to: date) else { return nil }
+            date = next
+            if !c.isDateInWeekend(date) { return date }
+        }
+        return nil
+    }
+    private static func evening(_ day: Date) -> Date? {
+        calendar.date(bySettingHour: 20, minute: 55, second: 0, of: day)
+    }
+    static func start(at now: Date, tradingDays: [String: Bool]) -> Date? {
+        let c = calendar
+        let today = c.startOfDay(for: now)
+        var recent: Date?
+        for offset in 0...10 {
+            guard let day = c.date(byAdding: .day, value: -offset, to: today),
+                  let trading = tradingDays[key(day)] else { return nil }
+            if trading { recent = day; break }
+        }
+        guard let day = recent, let next = weekday(from: day, direction: 1),
+              let nextTrades = tradingDays[key(next)], let night = evening(day) else { return nil }
+        // Friday evening belongs to Monday only if Monday actually trades.
+        // A holiday before the next weekday suppresses the evening session.
+        if nextTrades && now >= night { return night }
+        guard let previous = weekday(from: day, direction: -1),
+              let previousTrades = tradingDays[key(previous)] else { return nil }
+        if previousTrades { return evening(previous) }
+        // First trading day after a holiday starts without a preceding night.
+        return day
+    }
+    static func includes(_ timestamp: Int64?, since start: Date?) -> Bool {
+        // No calendar / invalid timestamp: retain the row instead of hiding it.
+        guard let start, let timestamp, timestamp > 0 else { return true }
+        return timestamp / 1_000_000_000 >= Int64(start.timeIntervalSince1970)
+    }
+}

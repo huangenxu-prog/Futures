@@ -555,7 +555,7 @@ private final class CloudTradeSession: ObservableObject {
         if !stored { error = "退出成功，但本机安全存储清理失败，请检查交易设置" }
     }
     // Read-only, on demand. Does not change login, snapshot or order state.
-    func profitCalendar(year: Int) async throws -> ProfitCalendarResponse {
+    func profitCalendar(year: Int, expireOnUnauthorized: Bool = true) async throws -> ProfitCalendarResponse {
         guard signedIn, let endpoint, let token,
               var parts = URLComponents(url: endpoint.appendingPathComponent("v1/trade/profit-calendar"), resolvingAgainstBaseURL: false) else {
             throw CloudTradeError.expired
@@ -570,7 +570,7 @@ private final class CloudTradeSession: ObservableObject {
         guard signedIn, generation == currentGeneration, !Task.isCancelled else { throw CancellationError() }
         if let response = response as? HTTPURLResponse, response.statusCode == 401 {
             let failure = CloudTradeError.authenticationFailure(response)
-            expireSession(failure)
+            if expireOnUnauthorized { expireSession(failure) }
             throw failure
         }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw CloudTradeError.unavailable }
@@ -666,6 +666,8 @@ struct TradingCenterView: View {
     @State private var chooseCloseSide = false
     @State private var closingSide: Bool? = nil
     @State private var tab = "持仓"
+    @State private var recordTradingDays: [String: Bool] = [:]
+    @State private var recordCalendarScope = ""
     @State private var optionsMode = false
     @State private var lastFuture: PaperContract?
     @State private var lastOption: PaperContract?
@@ -822,6 +824,7 @@ struct TradingCenterView: View {
 
                     selected = nil; detailedQuote = nil; optionQuote = nil; openedInitial = false
                     lastFuture = nil; lastOption = nil; optionsMode = false; tab = "持仓"
+                    recordTradingDays = [:]; recordCalendarScope = ""
                 }
             }
             .navigationDestination(isPresented: $showConnectionSettings) { TradeConnectionSettingsView().environment(\.qihuiInPageStack,true) }
@@ -1606,10 +1609,10 @@ struct TradingCenterView: View {
                         if let snapshot = session.snapshot {
                             if tab == "持仓" {
                                 compactPositions(snapshot.positions.filter { belongsToTradeProduct($0.symbol) }, width: max(1, geometry.size.width - 30))
-                            } else if tab == "成交" {
-                                compactFills((snapshot.fills ?? []).filter { belongsToTradeProduct($0.symbol) }, width: max(1, geometry.size.width - 30))
+                            } else if tab == "挂单" {
+                                compactOrders(snapshot.working_orders.filter { belongsToTradeProduct($0.symbol) }, width: max(1, geometry.size.width - 30))
                             } else {
-                                compactOrders((tab == "挂单" ? snapshot.working_orders : (snapshot.orders ?? [])).filter { belongsToTradeProduct($0.symbol) }, width: max(1, geometry.size.width - 30))
+                                tradingDayRecords(snapshot, width: max(1, geometry.size.width - 30))
                             }
                         } else {
                             Text("账户数据暂不可用").font(.caption).foregroundStyle(.secondary)
@@ -1620,6 +1623,53 @@ struct TradingCenterView: View {
             .id(tab + (optionsMode ? "/option" : "/future"))
 
         }.frame(maxHeight: .infinity, alignment: .top).background(MarketPalette.background)
+    }
+
+    // Only the two history tabs use this projection. Real working orders,
+    // order lookup, feedback, account data and transaction actions stay intact.
+    private func tradingDayRecords(_ snapshot: CloudSnapshot, width: CGFloat) -> some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            let scope = address + "/" + TradeRecordWindow.key(context.date)
+            let cutoff = recordCalendarScope == scope
+                ? TradeRecordWindow.start(at: context.date, tradingDays: recordTradingDays) : nil
+            VStack(spacing: 0) {
+                if cutoff == nil {
+                    Text("交易日待确认 · 显示全部记录")
+                        .font(.caption2).foregroundStyle(MarketPalette.muted)
+                        .padding(.vertical, 4)
+                }
+                if tab == "成交" {
+                    compactFills((snapshot.fills ?? []).filter {
+                        belongsToTradeProduct($0.symbol) && TradeRecordWindow.includes($0.time_ns, since: cutoff)
+                    }, width: width)
+                } else {
+                    compactOrders((snapshot.orders ?? []).filter {
+                        belongsToTradeProduct($0.symbol) && TradeRecordWindow.includes($0.time_ns, since: cutoff)
+                    }, width: width)
+                }
+            }
+            .task(id: scope + "/\(scenePhase)") {
+                guard scenePhase == .active, session.signedIn, !feedbackLayoutProbe,
+                      recordCalendarScope != scope else { return }
+                var days: [String: Bool] = [:]
+                do {
+                    for year in TradeRecordWindow.years(at: context.date) {
+                        let response = try await session.profitCalendar(year: year, expireOnUnauthorized: false)
+                        guard let entries = response.trading_days, !entries.isEmpty else { return }
+                        for entry in entries {
+                            if let prior = days[entry.date], prior != entry.trading { return }
+                            days[entry.date] = entry.trading
+                        }
+                    }
+                    guard !Task.isCancelled, session.signedIn, address + "/" + TradeRecordWindow.key(Date()) == scope,
+                          TradeRecordWindow.start(at: Date(), tradingDays: days) != nil else { return }
+                    recordTradingDays = days
+                    recordCalendarScope = scope
+                } catch {
+                    // No reliable calendar: keep the original unfiltered data.
+                }
+            }
+        }
     }
 
     private func fixedRecords<Left: View, Right: View>(

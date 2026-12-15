@@ -1219,5 +1219,20 @@
         "after": "100644 blob c224c57819c723c9e1336f61491359047626f633"
       }
     }
+  },
+  {
+    "owner_request": "你顺便修复一下咯，我刚才说的问题，反正不影响你前面修复的",
+    "scope": "仅委托/成交记录展示按交易日；原交易快照不含TradingDay，复用现有profit-calendar返回的SDK日历及时间戳推定列表边界；北京时间20:55常规集合竞价，周五延续至下个周一（须官方日历确认），法定节假日前不切夜盘，日历缺失/时间戳不明保留记录。持仓、挂单、账户值、反馈、交易指令、SSE接收B组及服务端均不变。只在历史标签读取日历，不由辅助读取触发交易会话失效。",
+    "basis": "CloudSnapshot.Order/Fill only time_ns, server snapshot order_row/fill_row and client_v1 project_snapshot do not provide TradingDay. Existing authenticated profitCalendar trading_days optional. No broker exact TradingDay; exceptional session timing and production availability require live validation. Build not final acceptance.",
+    "changes": {
+      "App/Models/TradeWireV1.swift": {
+        "before": "100644 blob 54d1210597944e0dcd2eeb97f69f53ccdf7e01cc",
+        "after": "100644 blob 62aad3b0a875b198e193ab459910190d88e840be"
+      },
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob 620614c5bcff4e5dc3d6f094c2a059007c4c6be5",
+        "after": "100644 blob 9c0d84a22cd7f9e022ffd9b993bfa375a1c2e7cf"
+      }
+    }
   }
 ]
