@@ -314,9 +314,9 @@ private struct InstrumentDetailPage: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("qihui.chart.period-order.v1") private var storedPeriodOrder = ""
     @State private var showPeriodOrder = false
-    @State private var rawBars: [MarketBar] = []
     @State private var liveKlineReady = false
     @State private var chartFeed = DirectChartFeed<[MarketBar]>()
+    private var rawBars: [MarketBar] { chartFeed.current(key: chartKey)?.snapshot ?? [] }
     @State private var hasMountedChart = false
     @State private var liveQuote: MarketDataService.MainContract?
     @State private var receivedMainQuote = false
@@ -473,8 +473,7 @@ private struct InstrumentDetailPage: View {
             streamRun = run
             displayedKey = chartKey
             liveKlineReady = false
-            rawBars = []
-            chartFeed.publish(key: chartKey, snapshot: rawBars)
+            chartFeed.publish(key: chartKey, snapshot: [])
             selectedCandleTime = nil
             loadError = nil
             loading = networkActive && scenePhase == .active
@@ -609,14 +608,14 @@ private struct InstrumentDetailPage: View {
         // order. Keep only its transport snapshot, never a chart history.
         if let rows = event.bars, event.bar == nil {
             guard !rows.isEmpty else { return false }
-            rawBars = rows
             chartFeed.publish(key: chartKey, snapshot: rows)
         } else if let bar = event.bar, event.bars == nil,
                   let prior = rawBars.last, prior.time == bar.time {
-            // Explicit SDK delta: no reconstruction or validation of the
-            // unchanged window. The unchanged prefix is a wire contract.
-            rawBars[rawBars.count - 1] = bar
-            chartFeed.publish(key: chartKey, snapshot: rawBars, tailOnly: true)
+            // The subject owns the single transport window needed by the
+            // current same-candle wire protocol and a fresh chart mount.
+            var rows = rawBars
+            rows[rows.count - 1] = bar
+            chartFeed.publish(key: chartKey, snapshot: rows, tailOnly: true)
         } else { return false }
         liveKlineReady = true
         KlineDiagnostics.record(event, period: periodSeconds, newest: rawBars.last, started: applyStarted)

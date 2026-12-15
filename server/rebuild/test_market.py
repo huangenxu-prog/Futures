@@ -101,11 +101,18 @@ def test_sdk_tail_wire_transport_keeps_exact_values():
     update=dict(old[-1],close=8.5,high=7.0)
     store.publish_tail(KEY,update,0.0,0.0)
     assert store.rows[KEY]==(old[0],update)
-    assert store.tail_base[KEY] is old
+    assert store.frames[KEY] == (2, True)
     # A full source reset is accepted even when its timestamp moves backwards.
     store.publish(KEY,(bar(90),))
     assert store.rows[KEY]==(bar(90),)
-    assert store.tail_base[KEY] is None
+    assert store.frames[KEY] == (3, False)
+    # An identical authoritative full frame is not filtered by an app comparison.
+    store.publish(KEY,(bar(90),))
+    assert store.frames[KEY] == (4, False)
+    store.invalidate(KEY)
+    assert store.frames[KEY] == (5, False)
+    store.publish(KEY,(bar(90),))
+    assert store.frames[KEY] == (6, False)
 
 
 def test_locked_tqsdk_single_series_rewrites_forming_bar_and_rollover_only():

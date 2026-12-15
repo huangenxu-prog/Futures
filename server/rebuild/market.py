@@ -375,7 +375,7 @@ class Snapshots:
     def __init__(self, keys):
         self.keys = set(keys)
         self.rows = {}
-        self.tail_base = {}
+        self.frames = {}  # (wire revision, tail replacement); no previous window
         self.averages = {}
         self.events = {key: asyncio.Event() for key in keys}
         self.errors = {}
@@ -412,10 +412,8 @@ class Snapshots:
         if not bars:
             self.invalidate(key)
             return
-        previous_rows = self.rows.get(key)
-        if not tail_only and previous_rows == bars:
-            return
-        self.tail_base[key] = previous_rows if tail_only else None
+        revision = self.frames.get(key, (0, False))[0] + 1
+        self.frames[key] = (revision, tail_only and key in self.rows)
         self.rows[key] = bars
         self.errors.pop(key, None)
         pending = self.pending_since.pop(key, None)
@@ -447,7 +445,7 @@ class Snapshots:
 
     def invalidate(self, key):
         self.rows.pop(key, None)
-        self.tail_base.pop(key, None)
+        self.frames[key] = (self.frames.get(key, (0, False))[0] + 1, False)
         self.averages.pop(key, None)
         self.mark(key,"invalidated")
         self.notify(key)
@@ -1278,7 +1276,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
                      delta: bool = False,
                      key=Depends(stream_ready)):
         # Native routing encodes ServerSentEvent, pings and cancels on disconnect.
-        last_snapshot = None
+        last_revision = None
         last_meta = None
         while True:
             event = store.events[key]
@@ -1293,18 +1291,19 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
             if intraday:
                 averages = store.averages.get(key, {})
                 meta["averages"] = [averages.get(row["time"]) for row in current]
-            if rows is not last_snapshot or meta != last_meta:
-                # Only the source adapter classifies a tail replacement. If
-                # this subscriber missed its baseline, send the full window.
-                use_tail = (delta and not intraday and last_snapshot is not None
-                            and store.tail_base.get(key) is last_snapshot and meta == last_meta)
+            revision, tail_only = store.frames[key]
+            if revision != last_revision or meta != last_meta:
+                # A delta requires the immediately preceding wire revision.
+                # Missed revisions or a full SDK frame carry the full window.
+                use_tail = (delta and not intraday and last_revision is not None
+                            and revision == last_revision + 1 and tail_only and meta == last_meta)
                 if use_tail:
                     wire = dict(meta, bar=rows[-1])
                 else:
                     wire = dict(meta, bars=list(current if current is not None else rows[-count:]))
                 store.timings.observe("sse_prepare", time.monotonic() - prepare_started)
                 yield ServerSentEvent(data=wire)
-                last_snapshot, last_meta = rows, meta
+                last_revision, last_meta = revision, meta
             await event.wait()
 
     return app

@@ -597,4 +597,32 @@
       }
     }
   }
+,
+  {
+    "owner_request": "一个原则：删除了，业务没办法整了。你就不删。不然，你的这些，都删除！！！",
+    "scope": "删除详情页独立rawBars存储、VelaHost sourceRows/sourceRowsKey/sourceFrame及已发送完整窗口；复用已有Combine快照和一份完整帧revision。删除服务端完整窗口相等比较及tail_base/last_snapshot完整窗口引用，用必要的标量增量基准代替。保留现有HTTP/SSE兼容、合约身份、原生订阅、历史分页、设置和交易业务；不修改Vela官方内核。",
+    "basis": "604/605只读链路审查：rawBars、Combine、VelaHost均持有同一数据；官方provider.getBars仍需要源窗口，故JS来源窗口不删；官方subscribe逐根接口与市场初始化生命周期暂保留。保留源窗口以支持首次挂载/重连及增量协议，不恢复队列。新增Combine同步读取/完整及tail revision、服务端完整和失效帧回归。编译及生产运行待验证，不部署、不触发IPA。",
+    "changes": {
+      "App/Models/DirectChartFeed.swift": {
+        "before": "100644 blob 83b28803d5c8e2a3060129802b64d1abcf6873d5",
+        "after": "100644 blob 74369089dde74e228fae194cc11c3e3ce91644fc"
+      },
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob 247b3873f9208fa8b59cd2f464cc0f2f8639179d",
+        "after": "100644 blob 41b87fa0dc12e3369e3270f34bb776be099681cc"
+      },
+      "App/Views/VelaChartHost.swift": {
+        "before": "100644 blob 46e1403498139389519488c02200afe63cd188d5",
+        "after": "100644 blob 251dd85463d5ca43931a4860c05fed8f7e55844a"
+      },
+      "server/rebuild/market.py": {
+        "before": "100644 blob 5790d98dbd0b2cc453d6f052dc0e5c39c864c284",
+        "after": "100644 blob 1a52cea48f4eed0444bf38b6924f128e15828425"
+      },
+      "server/rebuild/test_market.py": {
+        "before": "100644 blob 6dd2aaa663d788ff08cc56201e4602669d2c09b1",
+        "after": "100644 blob d2ca2764df7e09d5284df2bda5cc601237602ec7"
+      }
+    }
+  }
 ]

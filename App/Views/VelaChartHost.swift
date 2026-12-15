@@ -453,18 +453,27 @@ struct VelaPayload:Encodable,Equatable {
         return bars.last == other.bars.last && sameSettings(as: other)
     }
 
+    // For a live revision, the last bar and settings are enough to track
+    // a submitted frame. Do not retain another complete candle window.
+    var submitted: VelaPayload {
+        guard sourceRevision != nil else { return self }
+        var record = self
+        record.bars = bars.last.map { [$0] } ?? []
+        return record
+    }
+
     // Only the forming candle changed; any settings or historical changes
     // must still travel through the full, authoritative snapshot path.
     func tailUpdate(after old: VelaPayload) -> VelaBar? {
         guard let bar = bars.last, let prior = old.bars.last, bar.time == prior.time,
-              bar != prior, bars.count == old.bars.count else { return nil }
+              bar != prior else { return nil }
         // For live SDK frames, equality of the full-frame revision proves
         // the prefix is unchanged, including when WebKit coalesces ticks.
         // Preview/replay retain the existing explicit prefix comparison.
         if let sourceRevision {
             guard sourceRevision == old.sourceRevision else { return nil }
         } else {
-            guard old.sourceRevision == nil,
+            guard old.sourceRevision == nil, bars.count == old.bars.count,
                   bars.dropLast().elementsEqual(old.bars.dropLast()) else { return nil }
         }
         return sameSettings(as: old) ? VelaBar(bar) : nil
@@ -626,9 +635,6 @@ struct VelaSurface:UIViewRepresentable {
         private let sourceOwner=UUID()
         private var attachedFeed:DirectChartFeed<[MarketBar]>?
         private var attachedKey:String?
-        private var sourceRows:[MarketBar]?
-        private var sourceRowsKey:String?
-        private var sourceFrame=UUID()
 
         func detachSource(){
             attachedFeed?.detach(owner:sourceOwner)
@@ -641,20 +647,15 @@ struct VelaSurface:UIViewRepresentable {
             detachSource()
             attachedFeed=feed;attachedKey=key
             feed.attach(key:key,owner:sourceOwner,fallback:parent.payload.bars,
-                receiveTail:{[weak self] rows in self?.receiveSource(rows,key:key,tail:true)},
-                receive:{[weak self] rows in self?.receiveSource(rows,key:key,tail:false)})
-        }
-        private func receiveSource(_ rows:[MarketBar],key:String,tail:Bool){
-            guard !closed,attachedKey==key,parent.payload.sourceKey==key else{return}
-            if !tail || sourceRowsKey != key || sourceRows?.last?.time != rows.last?.time {sourceFrame=UUID()}
-            sourceRows=rows;sourceRowsKey=key
-            // No SwiftUI state write, debounce, or next render pass.
-            flush()
+                receive:{[weak self] _ in
+                    guard let self,!closed,attachedKey==key,parent.payload.sourceKey==key else{return}
+                    flush()
+                })
         }
         private var sourcePayload:VelaPayload {
             var p=parent.payload
-            if parent.sourceFeed != nil, sourceRowsKey==p.sourceKey,let rows=sourceRows {
-                p.bars=rows;p.sourceRevision=sourceFrame
+            if let key=p.sourceKey,let frame=parent.sourceFeed?.current(key:key) {
+                p.bars=frame.snapshot;p.sourceRevision=frame.revision
             }
             return p
         }
@@ -709,7 +710,9 @@ struct VelaSurface:UIViewRepresentable {
             }else{
                 body="return await window.qihuiUpdate(JSON.parse(json));"
             }
-            sent=snapshot
+            let record=snapshot.submitted
+            let barCount=snapshot.bars.count
+            sent=record
             let epoch=pageEpoch
             let started=ProcessInfo.processInfo.systemUptime
             // Native WebKit async API; no acknowledgement gate.
@@ -720,14 +723,14 @@ struct VelaSurface:UIViewRepresentable {
                     recoverApplication(error.localizedDescription)
                 case .success:
                     retried=false
-                    if sent?.matches(snapshot) == true {
+                    if sent?.matches(record) == true {
                         parent.onError(nil)
-                        if snapshot.linkedSelection { updateLinkedCrosshair(force:true) }
+                        if record.linkedSelection { updateLinkedCrosshair(force:true) }
                     }
-                    if parent.payload.symbol==snapshot.symbol,parent.payload.timeframe==snapshot.timeframe,
-                       parent.payload.sourceKey==snapshot.sourceKey,
-                       let last=snapshot.bars.last {
-                        DevicePerformanceCapture.shared.endTiming("vela_first_nonempty_apply",firstApplyStarted,detail:"symbol=\(snapshot.symbol) timeframe=\(snapshot.timeframe) bars=\(snapshot.bars.count)")
+                    if parent.payload.symbol==record.symbol,parent.payload.timeframe==record.timeframe,
+                       parent.payload.sourceKey==record.sourceKey,
+                       let last=record.bars.last {
+                        DevicePerformanceCapture.shared.endTiming("vela_first_nonempty_apply",firstApplyStarted,detail:"symbol=\(record.symbol) timeframe=\(record.timeframe) bars=\(barCount)")
                         parent.onApplied(last.time,(ProcessInfo.processInfo.systemUptime-started)*1000)
                     }
                 }

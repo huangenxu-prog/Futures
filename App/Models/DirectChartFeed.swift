@@ -8,6 +8,7 @@ final class DirectChartFeed<Snapshot> {
         let key: String
         let snapshot: Snapshot
         let tailOnly: Bool
+        let revision: UUID
     }
     private let frames = CurrentValueSubject<Frame?, Never>(nil)
     private var owner: UUID?
@@ -16,8 +17,17 @@ final class DirectChartFeed<Snapshot> {
     @MainActor
     func publish(key: String, snapshot: Snapshot, tailOnly: Bool = false) {
         let previous = frames.value
-        frames.send(Frame(key: key, snapshot: snapshot,
-                          tailOnly: tailOnly && previous?.key == key))
+        let isTail = tailOnly && previous?.key == key
+        frames.send(Frame(key: key, snapshot: snapshot, tailOnly: isTail,
+                          revision: isTail ? (previous?.revision ?? UUID()) : UUID()))
+    }
+
+    // The existing subject owns the single native transport snapshot.
+    // Read it directly instead of retaining copies in the view and host.
+    @MainActor
+    func current(key: String) -> (snapshot: Snapshot, revision: UUID)? {
+        guard let frame = frames.value, frame.key == key else { return nil }
+        return (frame.snapshot, frame.revision)
     }
 
     @MainActor
@@ -27,7 +37,7 @@ final class DirectChartFeed<Snapshot> {
         subscription?.cancel()
         self.owner = owner
         if frames.value?.key != key {
-            frames.send(Frame(key: key, snapshot: fallback, tailOnly: false))
+            frames.send(Frame(key: key, snapshot: fallback, tailOnly: false, revision: UUID()))
         }
         var hasDeliveredBaseline = false
         subscription = frames.compactMap { $0 }.filter { $0.key == key }.sink { frame in

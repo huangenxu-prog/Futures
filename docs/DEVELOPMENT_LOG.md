@@ -1503,3 +1503,5 @@ App 版本号 / 内部构建号：
 - 2026-12-15：用户要求顶部当日盈亏改显示平仓盈亏，直接使用已就绪账户快照close_profit（不扣手续费、不计持仓）；维持持仓盈亏、手续费、日历点击及交易接口、服务端不变。编译待验。
 
 - 2026-12-15：用户明确删除行情SSE应用层队列。删除AsyncThrowingStream FIFO、路由器、接收器、显式OperationQueue及MainActor.run；改用URLSession原生AsyncBytes消费，原SSE解析及必需UI回调保留，不丢增量。原生读取时间不等于网络回调抵达时间，诊断口径随之调整。保留身份、取消、重定向防护和两个原生连接池。新增原生字节边界及源码回归；未改服务端、Vela及交易业务，CI/真机待验。
+
+- 2026-12-15：用户确立最短链路删除原则。删除详情页rawBars独立存储、VelaHost sourceRows/sourceRowsKey/sourceFrame、live sent完整窗口；直接读取现有Combine单一原生源快照，沿用完整帧revision及末根记录。服务端删除完整窗口相等比较、tail_base及每个SSE订阅的last_snapshot，改为必要标量wire revision和tail标识，保持增量失配发送全帧。原始SDK值、历史/HTTP/SSE协议、交易、Vela官方接口不改；JS提供者源窗口、市场初始化和官方逐根回调暂保留。新增回归，CI/实盘待验，未部署或构建。
