@@ -57,9 +57,10 @@ enum MarketDataError: LocalizedError {
 }
 
 enum MarketDataService {
-    private static func authorizedRequest(url: URL, timeoutInterval: TimeInterval = 60,
+    // [用户截图取消] 行情HTTP不再设置12/25/35秒专属业务截止，使用URLSession原生默认通信设置。
+    private static func authorizedRequest(url: URL,
                                           cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy) -> URLRequest {
-        var request = URLRequest(url: url, cachePolicy: cachePolicy, timeoutInterval: timeoutInterval)
+        var request = URLRequest(url: url, cachePolicy: cachePolicy)
         let key = MarketAccessKey.load()
         if !key.isEmpty { request.setValue(key, forHTTPHeaderField: "X-Qihui-Market-Access") }
         return request
@@ -127,7 +128,7 @@ enum MarketDataService {
                 URLQueryItem(name: "symbol", value: $0)
             })
         let (data, response) = try await httpSession.data(
-            for: authorizedRequest(url: url, timeoutInterval: 12)
+            for: authorizedRequest(url: url)
         )
         guard (response as? HTTPURLResponse)?.statusCode == 200,
               (try? JSONSerialization.jsonObject(with: data)) != nil else {
@@ -138,7 +139,7 @@ enum MarketDataService {
     static func catalogProducts() async throws -> [FuturesInstrument] {
         let url = try baseURL().appendingPathComponent("v1/catalog")
         let (data, response) = try await httpSession.data(
-            for: authorizedRequest(url: url, timeoutInterval: 35)
+            for: authorizedRequest(url: url)
         )
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             throw MarketDataError.invalidResponse
@@ -155,7 +156,7 @@ enum MarketDataService {
         let url = try baseURL().appendingPathComponent("v1/product-quotes")
             .appending(queryItems: products.map { URLQueryItem(name: "product", value: $0) })
         let (data, response) = try await httpSession.data(
-            for: authorizedRequest(url: url, timeoutInterval: 12)
+            for: authorizedRequest(url: url)
         )
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             throw MarketDataError.invalidResponse
@@ -313,7 +314,7 @@ enum MarketDataService {
         let url = try baseURL().appendingPathComponent("v1/quote")
             .appending(queryItems: [URLQueryItem(name: "symbol", value: symbol)])
         let (data, response) = try await httpSession.data(
-            for: authorizedRequest(url: url, timeoutInterval: 12, cachePolicy: .reloadIgnoringLocalCacheData)
+            for: authorizedRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         )
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             throw MarketDataError.invalidResponse
@@ -333,7 +334,7 @@ enum MarketDataService {
         let url = try baseURL().appendingPathComponent("v1/contracts")
             .appending(queryItems: [URLQueryItem(name: "product", value: product)])
         let (data, response) = try await httpSession.data(
-            for: authorizedRequest(url: url, timeoutInterval: 35)
+            for: authorizedRequest(url: url)
         )
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             throw MarketDataError.invalidResponse
@@ -386,7 +387,7 @@ enum MarketDataService {
     static func optionQuote(symbol: String, underlying: String) async throws -> OptionQuote {
         let url = try baseURL().appendingPathComponent("v1/option-quote")
             .appending(queryItems: [URLQueryItem(name: "symbol", value: symbol), URLQueryItem(name: "underlying", value: underlying)])
-        let (data, response) = try await httpSession.data(for: authorizedRequest(url: url, timeoutInterval: 12, cachePolicy: .reloadIgnoringLocalCacheData))
+        let (data, response) = try await httpSession.data(for: authorizedRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
         if (response as? HTTPURLResponse)?.statusCode == 404 {
             guard let row = try await options(for: underlying).first(where: { $0.code == symbol }) else { throw MarketDataError.noData }
             return row
@@ -400,7 +401,7 @@ enum MarketDataService {
     static func options(for code: String) async throws -> [OptionQuote] {
         let url = try baseURL().appendingPathComponent("v1/options")
             .appending(queryItems: [URLQueryItem(name: "symbol", value: code)])
-        let (data, response) = try await httpSession.data(for:authorizedRequest(url: url, timeoutInterval: 35))
+        let (data, response) = try await httpSession.data(for:authorizedRequest(url: url))
         if (response as? HTTPURLResponse)?.statusCode == 404 {
             throw NSError(domain: "Futures", code: 404, userInfo: [NSLocalizedDescriptionKey: "请升级行情网关以查看期权"])
         }
@@ -410,7 +411,7 @@ enum MarketDataService {
 
     static func mainContracts() async throws -> [String: MainContract] {
         let url = try baseURL().appendingPathComponent("v1/main-contracts")
-        let (data, response) = try await httpSession.data(for: authorizedRequest(url: url, timeoutInterval: 25))
+        let (data, response) = try await httpSession.data(for: authorizedRequest(url: url))
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw MarketDataError.invalidResponse }
         return try JSONDecoder().decode([String: MainContract].self, from: data)
     }
@@ -674,8 +675,7 @@ enum MarketDataService {
                 URLQueryItem(name: "count", value: String(min(10_000, count))),
                 URLQueryItem(name: "depth", value: String(min(10_000, depth)))
             ])
-        var request = authorizedRequest(url: url)
-        request.timeoutInterval = 35
+        let request = authorizedRequest(url: url)
         let (data, response) = try await httpSession.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             throw MarketDataError.invalidResponse
@@ -704,8 +704,7 @@ enum MarketDataService {
             URLQueryItem(name: "count", value: String(count))
         ]
         guard let endpoint = parts.url else { throw MarketDataError.invalidResponse }
-        var request = authorizedRequest(url: endpoint)
-        request.timeoutInterval = 25
+        let request = authorizedRequest(url: endpoint)
         let (data, response) = try await httpSession.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             throw MarketDataError.invalidResponse

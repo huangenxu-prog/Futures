@@ -270,12 +270,14 @@ private final class CloudTradeSession: ObservableObject {
                 _ = continuation.yield(row)
             }
         }
-        let deadline = ProcessInfo.processInfo.systemUptime + 10
-        let timeout = Task {
-            do { try await Task.sleep(for: .seconds(10)) } catch { return }
-            continuation.finish()
+        // [用户截图取消] 等待真实撤单终态，不设10秒业务截止。
+        // Losing the account snapshot or foreground cancels the confirmed intent.
+        let lifecycle = $snapshot.dropFirst().sink { value in
+            if case nil = value { continuation.finish() }
         }
-        defer { observer.cancel(); timeout.cancel(); continuation.finish() }
+        let foreground = NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)
+            .sink { _ in continuation.finish() }
+        defer { observer.cancel(); lifecycle.cancel(); foreground.cancel(); continuation.finish() }
         showFeedback("正在撤销原委托，等待SDK回报")
         do {
             _ = try await request(base: url, action: .cancel, key: accessKey, token: token, body: TradeWireV1.cancel(current.id))
@@ -288,8 +290,7 @@ private final class CloudTradeSession: ObservableObject {
         }
         for await final in updates {
             guard !Task.isCancelled, generation == expected, signedIn else { return }
-            guard ProcessInfo.processInfo.systemUptime < deadline,
-                  UIApplication.shared.applicationState == .active else {
+            guard UIApplication.shared.applicationState == .active else {
                 showFeedback("交易连接或操作已中断，未重报，请核对原委托")
                 return
             }
@@ -1412,7 +1413,7 @@ struct TradingCenterView: View {
     }
     private func tradeContractName(_ symbol: String) -> String {
         let code = String(symbol.split(separator: ".").last ?? Substring(symbol))
-        if code.range(of: #"\d-?[CPcp]-?\d"#, options: .regularExpression) != nil { return code }
+        if sdkOption(symbol) == true { return code }
         return contractName(symbol)
     }
     private func tradePrice(_ value: Double?, option: Bool) -> String {
@@ -1435,24 +1436,33 @@ struct TradingCenterView: View {
         }
         return p.name + suffix
     }
-    private func holdingContract(_ symbol: String) -> PaperContract {
-        // Exchange option symbols use C/P with an optional hyphen before/after it.
-        let pattern = #"^([A-Za-z]+\.[A-Za-z]+[0-9]{3,4})-?([CPcp])-?([0-9]+(?:\.[0-9]+)?)$"#
-        var option: PaperOptionDetails?
-        if let regex = try? NSRegularExpression(pattern: pattern),
-           let match = regex.firstMatch(in: symbol, range: NSRange(symbol.startIndex..., in: symbol)),
-           let u = Range(match.range(at: 1), in: symbol),
-           let side = Range(match.range(at: 2), in: symbol),
-           let strikeRange = Range(match.range(at: 3), in: symbol),
-           let strike = Double(symbol[strikeRange]), strike > 0 {
-            option = PaperOptionDetails(underlying: String(symbol[u]), side: symbol[side].uppercased() == "C" ? "CALL" : "PUT", strike: strike)
+    // [用户截图取消] 只用SDK元数据识别记录，不解析期权代码。
+    private func sdkOption(_ symbol: String) -> Bool? {
+        if let meta = session.snapshot?.instrument_metadata?[symbol] {
+            return meta.isOption
         }
+        if let selected, selected.symbol == symbol, selected.option != nil { return true }
+        return nil
+    }
+
+    private func holdingContract(_ symbol: String) -> PaperContract {
+        let option = session.snapshot?.instrument_metadata?[symbol]?.option
+            ?? (selected?.symbol == symbol ? selected?.option : nil)
         return PaperContract(symbol: symbol, name: product(symbol)?.name ?? contractName(symbol), tick: nil, multiplier: nil, last: nil, bid: nil, ask: nil, option: option)
     }
 
     private func selectHolding(_ symbol: String) {
         if selected?.symbol == symbol { priceMode = .opponent; selectionRequest = UUID(); return }
+        // Do not route an unclassified record to the wrong quote endpoint.
+        guard sdkOption(symbol) != nil else {
+            session.reportReprice("SDK合约资料尚未返回，请重试")
+            return
+        }
         let contract = holdingContract(symbol)
+        guard sdkOption(symbol) != true || contract.option != nil else {
+            session.reportReprice("SDK期权资料尚未返回，请重试")
+            return
+        }
         choose(contract)
     }
 
@@ -1529,8 +1539,8 @@ struct TradingCenterView: View {
     }
 
     private func belongsToTradeProduct(_ symbol: String) -> Bool {
-        // Same exchange option identity grammar as holdingContract; no network.
-        PaperContract.isOptionSymbol(symbol) == optionsMode
+        // Unclassified records remain visible rather than being hidden or guessed.
+        sdkOption(symbol).map { $0 == optionsMode } ?? true
     }
     private var recordsPanel: some View {
         VStack(spacing: 5) {
@@ -1683,7 +1693,7 @@ struct TradingCenterView: View {
             ForEach(fills) { f in
                 recordBand(height: recordRowHeight) {
                     recordGrid(layout, [tradeContractName(f.symbol), f.action_text,
-                        tradePrice(f.price, option: PaperContract.isOptionSymbol(f.symbol)), String(f.quantity),
+                        tradePrice(f.price, option: sdkOption(f.symbol) == true), String(f.quantity),
                         recordTime(f.time_ns)], colors: [nil, f.direction == "BUY" ? MarketPalette.up : MarketPalette.down,
                         nil, nil, nil])
                 }
@@ -1713,7 +1723,7 @@ struct TradingCenterView: View {
                         expandedOrderID = expandedOrderID == o.id ? nil : o.id
                     } label: {
                         recordGrid(layout, [tradeContractName(o.symbol), o.action_text,
-                            tradePrice(o.price, option: PaperContract.isOptionSymbol(o.symbol)), String(o.remaining) + "手",
+                            tradePrice(o.price, option: sdkOption(o.symbol) == true), String(o.remaining) + "手",
                             expandedOrderID == o.id ? "⌃" : "⌄"],
                             colors: [nil, o.direction == "BUY" ? MarketPalette.up : MarketPalette.down, nil, nil, MarketPalette.muted],
                             bold: true)
@@ -1754,7 +1764,7 @@ struct TradingCenterView: View {
     }
     private func repriceMessage(_ order: CloudSnapshot.Order) -> String {
         let contract = tradeContractName(order.symbol)
-        let oldPrice = tradePrice(order.price, option: PaperContract.isOptionSymbol(order.symbol))
+        let oldPrice = tradePrice(order.price, option: sdkOption(order.symbol) == true)
         var lines = [contract + " · " + order.action_text, "原委托价 " + oldPrice]
         if !repriceManual {
             lines.append("新委托价 " + repricePrice)
@@ -1783,7 +1793,15 @@ struct TradingCenterView: View {
             do {
                 let price: Double?
                 let time: String?
-                if let option = holdingContract(order.symbol).option {
+                guard let isOption = sdkOption(order.symbol) else {
+                    session.reportReprice("SDK合约资料尚未返回，请重试")
+                    return
+                }
+                if isOption {
+                    guard let option = holdingContract(order.symbol).option else {
+                        session.reportReprice("SDK期权资料尚未返回，请重试")
+                        return
+                    }
                     let q = try await MarketDataService.optionQuote(symbol: order.symbol, underlying: option.underlying)
                     guard q.code == order.symbol else { return }
                     price = order.direction == "BUY" ? q.ask : q.bid

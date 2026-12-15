@@ -824,5 +824,24 @@
         "after": "100644 blob 7c5c0fcb25a9fa7c854539318d77099db9bd39ca"
       }
     }
+  },
+  {
+    "owner_request": "我x的全部删除，或者修改。打勾的，不变。请严格执行！",
+    "scope": "截图交易客户端及行情HTTP：持仓/委托/成交以SDK类别和标的关系识别，未识别记录不隐藏；取消改价10秒业务等待，保留确认、会话和前台失效终止；行情HTTP取消12/25/35秒专属超时、沿用原生通信默认。三项勾选不改。单一SDK会话尚未修改。",
+    "basis": "服务端8293376296380f35b586c2f10d7e1de66711c7e5已经提供SDK元数据，旧网关可能没有元数据；不得猜测期权或错误路由。已确认撤单终态才重报原剩余量，绝不自动重试委托，离开前台/丢失账户快照即结束等待。原生URLSession通信保留。CI/实盘待验。",
+    "changes": {
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob 3f1b604caf07a741c4cebb597348b767cc0292ac",
+        "after": "100644 blob 81ef1ca2edd6fb16fd2df14ce607f752bcd5d948"
+      },
+      "App/Models/TradeWireV1.swift": {
+        "before": "100644 blob c9ab154f757e2ef040b0e26b8654cd054cc45880",
+        "after": "100644 blob 2bc99dc2fbb554db2725b69f26dd73af1898883c"
+      },
+      "App/Models/MarketDataService.swift": {
+        "before": "100644 blob 7fd3472dc302a4d884ea7952233b736fb9be0f80",
+        "after": "100644 blob 7e5f8da415faed14fc7d18c8b5c2ad04736bf1c6"
+      }
+    }
   }
 ]

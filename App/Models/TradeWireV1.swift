@@ -77,6 +77,19 @@ struct CloudSnapshot: Decodable {
     let working_orders: [Order]
     let fill_total: Int?
     let held_symbols: [String]
+    // Optional for older gateways. Only SDK-provided instrument identity.
+    struct InstrumentMetadata: Decodable {
+        let ins_class: String
+        let underlying: String?
+        let side: String?
+        let strike: Double?
+        var isOption: Bool { ins_class == "OPTION" || ins_class == "FUTURE_OPTION" }
+        var option: PaperOptionDetails? {
+            guard isOption, let underlying, let side, let strike else { return nil }
+            return PaperOptionDetails(underlying: underlying, side: side, strike: strike)
+        }
+    }
+    let instrument_metadata: [String: InstrumentMetadata]?
     let positions: [Position]
 
     // Display only: the SDK's mark-to-market holding P&L is distinct
