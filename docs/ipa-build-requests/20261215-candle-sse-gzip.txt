@@ -1,0 +1,8 @@
+source=80118eb336cd36427af7cdc4616fd4637428bdf0
+status=device-preview-not-final-acceptance
+regression=skipped-by-owner
+server-deployment=unchanged
+transport=delegate-chunks
+candle-encoding=gzip-opt-in
+runner=macos-15
+owner-request=不！我们就去抢！

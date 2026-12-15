@@ -42,6 +42,7 @@ on:
       - 'docs/ipa-build-requests/20261215-sse-block-diagnostic.txt'
       - 'docs/ipa-build-requests/20261215-sse-trading-day-diagnostic.txt'
       - 'docs/ipa-build-requests/20261215-sse-compile-correction.txt'
+      - 'docs/ipa-build-requests/20261215-candle-sse-gzip.txt'
   workflow_dispatch:
     inputs:
       acceptance_gateway:
@@ -51,7 +52,7 @@ on:
 
 # A newer commit supersedes older builds of the same branch and workflow.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}${{ (github.event.head_commit.message == 'Request authorized SSE block diagnostic IPA' || github.event.head_commit.message == 'Request authorized SSE trading-day diagnostic IPA' || github.event.head_commit.message == 'Request authorized SSE diagnostic compile correction IPA') && '-sse-block' || '' }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ (github.event.head_commit.message == 'Request authorized SSE block diagnostic IPA' || github.event.head_commit.message == 'Request authorized SSE trading-day diagnostic IPA' || github.event.head_commit.message == 'Request authorized SSE diagnostic compile correction IPA' || github.event.head_commit.message == 'Request authorized candle SSE gzip IPA') && '-sse-block' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -114,11 +115,11 @@ jobs:
 
   build-unsigned-ipa:
     needs: accept-final-dual-chart
-    if: always() && (github.ref == 'refs/heads/rebuild/pinets-pilot' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.event.head_commit.message == 'Request authorized 2026-12-09 live performance IPA' || github.event.head_commit.message == 'Request authorized calendar preview IPA'))) || (github.ref == 'refs/heads/rebuild/ipad-adaptive' && github.event_name == 'push' && (github.event.head_commit.message == 'Request universal device verification preview' || github.event.head_commit.message == 'Request accepted universal device IPA' || github.event.head_commit.message == 'Request authorized 2026-12-13 device acceptance preview' || github.event.head_commit.message == 'Request authorized edge return device preview' || github.event.head_commit.message == 'Request authorized corrected edge return device preview')) || (github.ref == 'refs/heads/rebuild/native-chart-dual' && github.event_name == 'push' && (github.event.head_commit.message == 'Request authorized dual-chart trade device preview' || github.event.head_commit.message == 'Request authorized Vela direct live device preview' || github.event.head_commit.message == 'Request authorized market direct device preview' || github.event.head_commit.message == 'Request authorized Vela no-queue device preview' || github.event.head_commit.message == 'Request authorized SDK direct cleanup device preview' || github.event.head_commit.message == 'Request authorized three-engine comparison IPA' || github.event.head_commit.message == 'Request authorized Lightweight grid and crosshair comparison IPA' || github.event.head_commit.message == 'Request authorized Lightweight detail refinement IPA' || github.event.head_commit.message == 'Request authorized Lightweight pane navigation comparison IPA' || github.event.head_commit.message == 'Request authorized Lightweight thumb zone comparison IPA' || github.event.head_commit.message == 'Request authorized Vela single-engine device IPA' || github.event.head_commit.message == 'Request authorized Vela single-engine regression fix IPA' || github.event.head_commit.message == 'Request authorized Vela native average style IPA' || github.event.head_commit.message == 'Request authorized Vela native indicator review IPA' || github.event.head_commit.message == 'Request authorized Vela detail gestures IPA' || github.event.head_commit.message == 'Request authorized Vela final touch zones IPA' || github.event.head_commit.message == 'Request authorized trade close profit display IPA' || github.event.head_commit.message == 'Request authorized native SSE direct IPA' || github.event.head_commit.message == 'Request authorized trade login recovery IPA' || github.event.head_commit.message == 'Request authorized Vela 3000 direct device IPA' || github.event.head_commit.message == 'Request authorized session countdown device IPA' || github.event.head_commit.message == 'Request authorized quiet trading device IPA' || github.event.head_commit.message == 'Request authorized overseas market device preview' || github.event.head_commit.message == 'Request authorized clean trading device IPA without overseas module' || github.event.head_commit.message == 'Request authorized chart retention device IPA' || github.event.head_commit.message == 'Request authorized SSE first-frame diagnostic IPA' || github.event.head_commit.message == 'Request authorized SSE block diagnostic IPA' || github.event.head_commit.message == 'Request authorized SSE trading-day diagnostic IPA' || github.event.head_commit.message == 'Request authorized SSE diagnostic compile correction IPA' || (github.event.head_commit.message == 'Request accepted dual-chart device IPA' && needs.accept-final-dual-chart.result == 'success'))))
+    if: always() && (github.ref == 'refs/heads/rebuild/pinets-pilot' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.event.head_commit.message == 'Request authorized 2026-12-09 live performance IPA' || github.event.head_commit.message == 'Request authorized calendar preview IPA'))) || (github.ref == 'refs/heads/rebuild/ipad-adaptive' && github.event_name == 'push' && (github.event.head_commit.message == 'Request universal device verification preview' || github.event.head_commit.message == 'Request accepted universal device IPA' || github.event.head_commit.message == 'Request authorized 2026-12-13 device acceptance preview' || github.event.head_commit.message == 'Request authorized edge return device preview' || github.event.head_commit.message == 'Request authorized corrected edge return device preview')) || (github.ref == 'refs/heads/rebuild/native-chart-dual' && github.event_name == 'push' && (github.event.head_commit.message == 'Request authorized dual-chart trade device preview' || github.event.head_commit.message == 'Request authorized Vela direct live device preview' || github.event.head_commit.message == 'Request authorized market direct device preview' || github.event.head_commit.message == 'Request authorized Vela no-queue device preview' || github.event.head_commit.message == 'Request authorized SDK direct cleanup device preview' || github.event.head_commit.message == 'Request authorized three-engine comparison IPA' || github.event.head_commit.message == 'Request authorized Lightweight grid and crosshair comparison IPA' || github.event.head_commit.message == 'Request authorized Lightweight detail refinement IPA' || github.event.head_commit.message == 'Request authorized Lightweight pane navigation comparison IPA' || github.event.head_commit.message == 'Request authorized Lightweight thumb zone comparison IPA' || github.event.head_commit.message == 'Request authorized Vela single-engine device IPA' || github.event.head_commit.message == 'Request authorized Vela single-engine regression fix IPA' || github.event.head_commit.message == 'Request authorized Vela native average style IPA' || github.event.head_commit.message == 'Request authorized Vela native indicator review IPA' || github.event.head_commit.message == 'Request authorized Vela detail gestures IPA' || github.event.head_commit.message == 'Request authorized Vela final touch zones IPA' || github.event.head_commit.message == 'Request authorized trade close profit display IPA' || github.event.head_commit.message == 'Request authorized native SSE direct IPA' || github.event.head_commit.message == 'Request authorized trade login recovery IPA' || github.event.head_commit.message == 'Request authorized Vela 3000 direct device IPA' || github.event.head_commit.message == 'Request authorized session countdown device IPA' || github.event.head_commit.message == 'Request authorized quiet trading device IPA' || github.event.head_commit.message == 'Request authorized overseas market device preview' || github.event.head_commit.message == 'Request authorized clean trading device IPA without overseas module' || github.event.head_commit.message == 'Request authorized chart retention device IPA' || github.event.head_commit.message == 'Request authorized SSE first-frame diagnostic IPA' || github.event.head_commit.message == 'Request authorized SSE block diagnostic IPA' || github.event.head_commit.message == 'Request authorized SSE trading-day diagnostic IPA' || github.event.head_commit.message == 'Request authorized SSE diagnostic compile correction IPA' || github.event.head_commit.message == 'Request authorized candle SSE gzip IPA' || (github.event.head_commit.message == 'Request accepted dual-chart device IPA' && needs.accept-final-dual-chart.result == 'success'))))
     permissions:
       contents: read
       actions: read
-    runs-on: ${{ (github.event.head_commit.message == 'Request authorized SSE trading-day diagnostic IPA' || github.event.head_commit.message == 'Request authorized SSE diagnostic compile correction IPA') && 'macos-15' || 'macos-26' }}
+    runs-on: ${{ (github.event.head_commit.message == 'Request authorized SSE trading-day diagnostic IPA' || github.event.head_commit.message == 'Request authorized SSE diagnostic compile correction IPA' || github.event.head_commit.message == 'Request authorized candle SSE gzip IPA') && 'macos-15' || 'macos-26' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -689,6 +690,20 @@ jobs:
           test "$(git diff --name-only d6c3947b2d618653a56570b792f2ca24fe19722a "$source" -- App | sort)" = "$(printf '%s\n' 'App/Views/CloudTradingAccountView.swift' 'App/Views/InstrumentDetailView.swift' | sort)"
           printf 'status=device-preview-not-final-acceptance\nsource=%s\nregression=skipped-by-owner\nserver-deployment=unchanged\ndiagnostic=SSE_FIRST_DETAIL\ntransport=delegate-chunks\ntrading-day=calendar-display-only\nrunner=macos-15\ncompile-correction=swiftui-opaque-view-boundaries\n' "$source" > "$RUNNER_TEMP/acceptance-source.txt"
 
+      - name: Verify authorized candle SSE gzip preview
+        if: github.ref == 'refs/heads/rebuild/native-chart-dual' && github.event.head_commit.message == 'Request authorized candle SSE gzip IPA'
+        run: |
+          request=docs/ipa-build-requests/20261215-candle-sse-gzip.txt
+          source=80118eb336cd36427af7cdc4616fd4637428bdf0
+          test "$(git rev-parse HEAD^)" = "$source"
+          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' '.github/workflows/ios-device-ipa.yml' "$request" | sort)"
+          grep -Fx "source=$source" "$request"
+          grep -Fx 'status=device-preview-not-final-acceptance' "$request"
+          grep -Fx 'regression=skipped-by-owner' "$request"
+          test "$(git diff --name-only e0a4fd608b6e1ac8c34c0ab68c8aff9eba6d7ccb "$source" -- App server ChartAssets Vendor project.yml | sort)" = "$(printf '%s\n' 'App/Models/MarketDataService.swift' 'server/rebuild/market.py' 'server/rebuild/sse_gzip.py' | sort)"
+          python3 scripts/test-candle-sse-gzip.py
+          printf 'status=device-preview-not-final-acceptance\nsource=%s\nregression=skipped-by-owner\nserver-deployment=unchanged\ntransport=delegate-chunks\ncandle-encoding=gzip-opt-in\nrunner=macos-15\n' "$source" > "$RUNNER_TEMP/acceptance-source.txt"
+
       - name: Record accepted dual-chart source
         if: needs.accept-final-dual-chart.result == 'success'
         env:
@@ -716,13 +731,13 @@ jobs:
       - name: Prepare official Vela browser assets
         run: |
           bash scripts/prepare-vela.sh
-          if [ "${{ github.event.head_commit.message == 'Request authorized SSE first-frame diagnostic IPA' || github.event.head_commit.message == 'Request authorized SSE block diagnostic IPA' || github.event.head_commit.message == 'Request authorized SSE trading-day diagnostic IPA' || github.event.head_commit.message == 'Request authorized SSE diagnostic compile correction IPA' }}" != "true" ]; then
+          if [ "${{ github.event.head_commit.message == 'Request authorized SSE first-frame diagnostic IPA' || github.event.head_commit.message == 'Request authorized SSE block diagnostic IPA' || github.event.head_commit.message == 'Request authorized SSE trading-day diagnostic IPA' || github.event.head_commit.message == 'Request authorized SSE diagnostic compile correction IPA' || github.event.head_commit.message == 'Request authorized candle SSE gzip IPA' }}" != "true" ]; then
             node Experiments/VelaDemo/bridge-test.cjs
           fi
 
       - name: Select Xcode
         run: |
-          if [ "${{ github.event.head_commit.message }}" = 'Request authorized SSE trading-day diagnostic IPA' ] || [ "${{ github.event.head_commit.message }}" = 'Request authorized SSE diagnostic compile correction IPA' ]; then
+          if [ "${{ github.event.head_commit.message }}" = 'Request authorized SSE trading-day diagnostic IPA' ] || [ "${{ github.event.head_commit.message }}" = 'Request authorized SSE diagnostic compile correction IPA' ] || [ "${{ github.event.head_commit.message }}" = 'Request authorized candle SSE gzip IPA' ]; then
             sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           else
             sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
@@ -733,7 +748,7 @@ jobs:
         run: brew install xcodegen
 
       - name: Verify independent theme appearance preferences
-        if: github.event.head_commit.message != 'Request authorized SSE first-frame diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE block diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE trading-day diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE diagnostic compile correction IPA'
+        if: github.event.head_commit.message != 'Request authorized SSE first-frame diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE block diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE trading-day diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE diagnostic compile correction IPA' && github.event.head_commit.message != 'Request authorized candle SSE gzip IPA'
         run: |
           swiftc App/Models/ThemeAppearancePreferences.swift scripts/ThemeAppearanceSelfTest.swift -o "$RUNNER_TEMP/theme-appearance-test"
           "$RUNNER_TEMP/theme-appearance-test"
@@ -743,13 +758,13 @@ jobs:
 
 
       - name: Verify direct live chart delivery
-        if: github.event.head_commit.message != 'Request authorized SSE first-frame diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE block diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE trading-day diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE diagnostic compile correction IPA'
+        if: github.event.head_commit.message != 'Request authorized SSE first-frame diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE block diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE trading-day diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE diagnostic compile correction IPA' && github.event.head_commit.message != 'Request authorized candle SSE gzip IPA'
         run: |
           swiftc App/Models/DirectChartFeed.swift scripts/DirectChartFeedSelfTest.swift -o /tmp/direct-chart-feed-test
           /tmp/direct-chart-feed-test
 
       - name: Verify exchange-time trade quote integrity
-        if: github.event.head_commit.message != 'Request authorized SSE first-frame diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE block diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE trading-day diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE diagnostic compile correction IPA'
+        if: github.event.head_commit.message != 'Request authorized SSE first-frame diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE block diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE trading-day diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE diagnostic compile correction IPA' && github.event.head_commit.message != 'Request authorized candle SSE gzip IPA'
         run: |
           swiftc App/Models/TradeQuotePolicy.swift scripts/TradeQuotePolicySelfTest.swift -o /tmp/trade-quote-policy-test
           /tmp/trade-quote-policy-test
@@ -759,7 +774,7 @@ jobs:
 
 
       - name: Verify production quote snapshot and delta decoder
-        if: github.event.head_commit.message != 'Request authorized SSE first-frame diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE block diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE trading-day diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE diagnostic compile correction IPA'
+        if: github.event.head_commit.message != 'Request authorized SSE first-frame diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE block diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE trading-day diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE diagnostic compile correction IPA' && github.event.head_commit.message != 'Request authorized candle SSE gzip IPA'
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -774,25 +789,25 @@ jobs:
           "$RUNNER_TEMP/quote-board-wire"
 
       - name: Verify immediate SSE line parsing
-        if: github.event.head_commit.message != 'Request authorized SSE first-frame diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE block diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE trading-day diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE diagnostic compile correction IPA'
+        if: github.event.head_commit.message != 'Request authorized SSE first-frame diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE block diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE trading-day diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE diagnostic compile correction IPA' && github.event.head_commit.message != 'Request authorized candle SSE gzip IPA'
         run: |
           swiftc App/ThirdParty/LDSSE/*.swift App/Models/SSELineBuffer.swift scripts/SSELineBufferSelfTest.swift -o /tmp/sse-line-test
           /tmp/sse-line-test
 
       - name: Verify futures price formatting
-        if: github.event.head_commit.message != 'Request authorized SSE first-frame diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE block diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE trading-day diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE diagnostic compile correction IPA'
+        if: github.event.head_commit.message != 'Request authorized SSE first-frame diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE block diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE trading-day diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE diagnostic compile correction IPA' && github.event.head_commit.message != 'Request authorized candle SSE gzip IPA'
         run: |
           swiftc App/Models/MarketPricePrecision.swift scripts/MarketPricePrecisionSelfTest.swift -o /tmp/market-price-precision-test
           /tmp/market-price-precision-test
 
 
       - name: Verify authoritative candle wire validation
-        if: github.event.head_commit.message != 'Request authorized SSE first-frame diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE block diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE trading-day diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE diagnostic compile correction IPA'
+        if: github.event.head_commit.message != 'Request authorized SSE first-frame diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE block diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE trading-day diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE diagnostic compile correction IPA' && github.event.head_commit.message != 'Request authorized candle SSE gzip IPA'
         run: |
           swiftc App/Models/MarketBar.swift App/Models/KlineStartupMerge.swift scripts/KlineStartupMergeSelfTest.swift -o /tmp/kline-startup-merge-test
           /tmp/kline-startup-merge-test
       - name: Verify Vela studies and Pine-only preference migration
-        if: github.event.head_commit.message != 'Request authorized SSE first-frame diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE block diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE trading-day diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE diagnostic compile correction IPA'
+        if: github.event.head_commit.message != 'Request authorized SSE first-frame diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE block diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE trading-day diagnostic IPA' && github.event.head_commit.message != 'Request authorized SSE diagnostic compile correction IPA' && github.event.head_commit.message != 'Request authorized candle SSE gzip IPA'
         run: |
           swiftc -O App/Models/FormulaEngine.swift App/Models/MovingAverageConfiguration.swift App/Models/IndicatorAppearance.swift App/Models/ChartDisplaySettings.swift App/Models/ThemeAppearancePreferences.swift App/Models/VelaStudy.swift scripts/VelaStudySelfTest.swift -o "$RUNNER_TEMP/vela-study-test"
           "$RUNNER_TEMP/vela-study-test"
