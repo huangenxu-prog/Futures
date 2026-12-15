@@ -1,0 +1,5 @@
+source=bb28e0960e96180e5ee6c8ba4e0e207e48e51491
+status=device-preview-not-final-acceptance
+engine=Vela
+owner-request=删除应用层SSE队列后构建IPA；其他模块保持原样
+server-deployment=unchanged
