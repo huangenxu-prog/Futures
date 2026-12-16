@@ -171,8 +171,12 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(vm.runInContext("chartBodyClass({compactDetail:true,appearanceMode:'dark'})",ctx),'qihui-detail');
  assert.equal(vm.runInContext("chartBodyClass({compactDetail:false,appearanceMode:'navy'})",ctx),'qihui-navy');
  assert.equal(vm.runInContext("chartBodyClass({compactDetail:false,appearanceMode:'light'})",ctx),'');
- const navyCSS=fs.readFileSync('ChartAssets/Vela/index.html','utf8');
- assert.ok(navyCSS.includes('body.qihui-navy #chart div:has(> button.vela-pc-btn):not([style*="background: transparent"]){background-color:#192438!important}'));
+ const paneCSS=fs.readFileSync('ChartAssets/Vela/index.html','utf8');
+ // Theme-independent suppression of ordinary pane hover controls; only restore chips can receive touches.
+ assert.ok(paneCSS.includes('#chart div:has(> button.vela-pc-btn):not(:has(> button.vela-pc-on)){display:none!important}'));
+ assert.ok(paneCSS.includes('#chart div:has(> button.vela-pc-on){background:transparent!important;pointer-events:none!important}'));
+ assert.ok(paneCSS.includes('#chart div:has(> button.vela-pc-on)>button.vela-pc-btn:not(.vela-pc-on){visibility:hidden!important;pointer-events:none!important}'));
+ assert.ok(paneCSS.includes('#chart button.vela-pc-on{pointer-events:auto!important}'));
  for(const [appearanceMode,dark,background,expected] of [
    ['dark',true,'#111318','#16181d'],
    ['dark',true,'#000000','#050505'],

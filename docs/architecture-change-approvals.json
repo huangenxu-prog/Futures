@@ -1520,5 +1520,20 @@
         "after": "100644 blob c1f912d0c2b2abc949591977e1037778b8d69a1d"
       }
     }
+  },
+  {
+    "owner_request": "那就4个主题里，都隐藏。",
+    "scope": "四套主题统一隐藏Vela主图最大化及副图上移/下移/折叠/最大化浮动工具栏；已折叠或最大化状态保留原生恢复按钮，其他按钮和透明容器不拦截手势。不删除底层功能；不改配色、网格、价格轴、分隔线、布局及交易逻辑。",
+    "basis": "用户提供真机截图并同意隐藏方案，依据固定Vela 0.11.3 PaneControls的原生类vela-pc-btn、vela-pc-on，使用现有HTML CSS，不新增引擎补丁；更新桥接静态回归。",
+    "changes": {
+      "ChartAssets/Vela/index.html": {
+        "before": "100644 blob 43c89a8dba6e74a70793bbc3921fa9ac94c860b3",
+        "after": "100644 blob 4e2345adc5b44f5f09198db08a6a1306cbb80a6d"
+      },
+      "Experiments/VelaDemo/bridge-test.cjs": {
+        "before": "100644 blob c1f912d0c2b2abc949591977e1037778b8d69a1d",
+        "after": "100644 blob 87491efd6ea2943feac539fdef40c90924889a5e"
+      }
+    }
   }
 ]
