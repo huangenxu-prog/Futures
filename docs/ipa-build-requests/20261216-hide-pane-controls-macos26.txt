@@ -1,0 +1,8 @@
+source=f269220726e24efc8c0135dcd39fda53a1cab63a
+status=device-preview-not-final-acceptance
+server-deployment=unchanged
+runner=macos-26
+owner-request=四主题隐藏窗格工具栏，重新构建
+scope=alternate-runner-only
+previous-run=49799952376
+reason=both macos-15 attempts cancelled before any build step; exact cancellation cause unavailable
