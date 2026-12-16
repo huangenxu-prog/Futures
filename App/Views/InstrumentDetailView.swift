@@ -425,10 +425,10 @@ private struct InstrumentDetailPage: View {
                     }
                 }
                 .frame(maxHeight: .infinity)
-                .overlay(alignment: .bottomTrailing) {
+                .overlay(alignment: .bottomLeading) {
                     if immersive && !layout.isLandscape {
                         detailActions
-                            .padding(.trailing, 48)
+                            .padding(.leading, 12)
                         // The chart extends below the home indicator; only the
                         // interactive capsule stays above the system gesture strip.
                         .padding(.bottom, 36)
@@ -682,7 +682,7 @@ private struct InstrumentDetailPage: View {
                 if !rawBars.isEmpty && displayedKey == chartKey { showChartIndicatorSettings = true }
                 else { showNoChartIndicators = true }
             },
-            openTrade: openTrade)
+            openTrade: openTrade, leadingAnchor: !layout.isLandscape)
     }
 
     private var immersiveHeader: some View {

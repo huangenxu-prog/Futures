@@ -121,13 +121,14 @@ struct ImmersiveDetailControls {
 
 }
 
-// A trailing native Liquid Glass capsule expands over the chart without relayout.
+// Native Liquid Glass capsule expands from its anchored edge without relayout.
 // Navigation remains owned by the existing detail actions, not a new pager.
 struct DetailActionCapsule: View {
     @Binding var settings: ChartDisplaySettings
     let contractReady: Bool
     let openIndicatorSettings: () -> Void
     let openTrade: () -> Void
+    var leadingAnchor = false
     @State private var indicatorsPresented = false
     @State private var expanded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -138,15 +139,12 @@ struct DetailActionCapsule: View {
 
     var body: some View {
         HStack(spacing: 0) {
+            if leadingAnchor { toggle }
             if expanded {
                 actions
-                    .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .trailing)))
+                    .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: leadingAnchor ? .leading : .trailing)))
             }
-            action(expanded ? "收起图表操作" : "展开图表操作",
-                   icon: expanded ? "xmark" : "square.3.layers.3d", id: "toggle") {
-                setExpanded(!expanded)
-            }
-            .accessibilityValue(expanded ? "已展开" : "已收起")
+            if !leadingAnchor { toggle }
         }
         .padding(4)
         .immersiveGlass()
@@ -155,6 +153,14 @@ struct DetailActionCapsule: View {
         .onChange(of: indicatorsPresented) { _, presented in
             if !presented { setExpanded(false) }
         }
+    }
+
+    private var toggle: some View {
+        action(expanded ? "收起图表操作" : "展开图表操作",
+               icon: expanded ? "xmark" : "square.3.layers.3d", id: "toggle") {
+            setExpanded(!expanded)
+        }
+        .accessibilityValue(expanded ? "已展开" : "已收起")
     }
 
     private var actions: some View {

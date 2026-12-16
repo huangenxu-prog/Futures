@@ -214,6 +214,8 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertLessThanOrEqual(viewportFrame.maxY - chartFrame.maxY, 24,
                                  "Only the debug viewport probe may occupy bottom chart space")
         let toggleFrame = toggle.frame
+        XCTAssertEqual(toggleFrame.minX - chartFrame.minX, 16, accuracy: 3,
+                       "Portrait capsule keeps its left anchor and original inner padding")
         toggle.tap()
         for entry in entries {
             XCTAssertTrue(entry.waitForExistence(timeout: 5) && entry.isHittable)
@@ -221,13 +223,15 @@ final class DetailPagerUITests: XCTestCase {
             XCTAssertGreaterThanOrEqual(entry.frame.height, 44)
         }
         XCTAssertLessThan(entries[0].frame.midX, entries[1].frame.midX)
-        XCTAssertLessThan(entries[1].frame.midX, toggle.frame.midX)
+        XCTAssertLessThan(toggle.frame.midX, entries[0].frame.midX)
         XCTAssertEqual(entries[0].frame.width, 66, accuracy: 1)
         XCTAssertEqual(entries[1].frame.width, 66, accuracy: 1)
         XCTAssertEqual(entries[1].frame.maxX - entries[0].frame.minX, 132, accuracy: 2)
         XCTAssertFalse(app.buttons["detail.action.option"].exists)
         XCTAssertGreaterThan(entries[1].frame.midY, headerPeriod.frame.midY)
         XCTAssertEqual(toggle.frame.midX, toggleFrame.midX, accuracy: 2)
+        XCTAssertEqual(toggle.frame.midY, toggleFrame.midY, accuracy: 2)
+        XCTAssertEqual(entries[1].frame.maxX - toggle.frame.minX, 176, accuracy: 2)
         XCTAssertEqual(chart.frame.height, chartFrame.height, accuracy: 2)
         XCTAssertGreaterThan(entries[1].frame.midY, chartFrame.minY)
         XCTAssertLessThan(entries[1].frame.midY, chartFrame.maxY)

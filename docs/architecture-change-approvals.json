@@ -1367,5 +1367,20 @@
         "after": null
       }
     }
+  },
+  {
+    "owner_request": "哈哈哈，不好看！算了，还是啥都别动，你就给我平移一下，即可。",
+    "scope": "仅竖屏详情胶囊移到左下角；左边距12pt、底部36pt不变，收起按钮固定左侧并向右展开；原图标、尺寸、玻璃、菜单、交易、指标、缩放及横屏不变。",
+    "basis": "用户明确撤回Ft设计，只移动现有胶囊；保持收起/展开锚点不跳动；同步UI回归。",
+    "changes": {
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob 2ad98310cbad6f47edecb9c3e6ddc7c628459162",
+        "after": "100644 blob 9acd8af9e66b4c2f7da259577e52e5251c668d66"
+      },
+      "App/Views/ImmersiveInterface.swift": {
+        "before": "100644 blob 84a88667afd9d183b0398f42b80e8be2e47670b9",
+        "after": "100644 blob 566c24b92a0a6375d83f5e25891a5ab2bee09d78"
+      }
+    }
   }
 ]
