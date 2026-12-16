@@ -1,0 +1,6 @@
+source=5a2a127bb7b577057be37124846316c41e837323
+status=device-preview-not-final-acceptance
+server-deployment=unchanged
+runner=macos-15
+owner-request=构建吧
+scope=portrait-capsule-left-anchor-only
