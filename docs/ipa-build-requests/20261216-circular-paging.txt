@@ -1,0 +1,7 @@
+source=6a72cfe759c9d76433066c9a6000d7b44d780aeb
+status=device-preview-not-final-acceptance
+server-deployment=unchanged
+runner=macos-26
+owner-request=品种上下滑首尾循环
+scope=circular-paging-and-previously-approved-hidden-pane-controls
+supersedes=49807252011
