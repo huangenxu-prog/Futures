@@ -1,0 +1,6 @@
+source=f269220726e24efc8c0135dcd39fda53a1cab63a
+status=device-preview-not-final-acceptance
+server-deployment=unchanged
+runner=macos-15
+owner-request=那就4个主题里，都隐藏；优化构建
+scope=hide-pane-hover-controls-preserve-restore
