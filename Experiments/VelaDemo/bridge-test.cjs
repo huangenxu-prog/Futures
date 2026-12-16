@@ -158,12 +158,12 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(chart.config.layout.background,p.background);
  assert.equal(chart.config.priceScale.borderColor,p.background);
  assert.equal(chart.config.grid.vertLines.color,chart.config.grid.horzLines.color);
- assert.equal(chart.config.grid.vertLines.color,'#191919');
- assert.equal(vm.runInContext("detailTheme({compactDetail:true,dark:true,appearanceMode:'wenhua',background:'#151515'}).gridColor",ctx),'#431616');
- assert.equal(vm.runInContext("detailTheme({compactDetail:true,dark:false,appearanceMode:'light',background:'#ffffff'}).gridColor",ctx),'#d0d0d0');
+ assert.equal(chart.config.grid.vertLines.color,'#161616');
+ assert.equal(vm.runInContext("detailTheme({compactDetail:true,dark:true,appearanceMode:'wenhua',background:'#151515'}).gridColor",ctx),'#1c1818');
+ assert.equal(vm.runInContext("detailTheme({compactDetail:true,dark:false,appearanceMode:'light',background:'#ffffff'}).gridColor",ctx),'#f2f2f2');
  for(const compactDetail of [true,false]){
    const navy=vm.runInContext("detailTheme({compactDetail:"+compactDetail+",dark:true,appearanceMode:'navy',background:'#131c2d',up:'#df4778',down:'#65c9af'})",ctx);
-   assert.equal(navy.background,'#131c2d');assert.equal(navy.gridColor,'#202c40');
+   assert.equal(navy.background,'#131c2d');assert.equal(navy.gridColor,'#182233');
    assert.equal(navy.ui.tokens['surface-overlay'],'#192438');
    assert.equal(navy.upColor,'#df4778');assert.equal(navy.downColor,'#65c9af');
  }
@@ -173,6 +173,15 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(vm.runInContext("chartBodyClass({compactDetail:false,appearanceMode:'light'})",ctx),'');
  const navyCSS=fs.readFileSync('ChartAssets/Vela/index.html','utf8');
  assert.ok(navyCSS.includes('body.qihui-navy #chart div:has(> button.vela-pc-btn):not([style*="background: transparent"]){background-color:#192438!important}'));
+ for(const [appearanceMode,dark,background,expected] of [
+   ['dark',true,'#111318','#16181d'],
+   ['dark',true,'#000000','#050505'],
+   ['light',false,'#ffffff','#f2f2f2'],
+   ['wenhua',true,'#151515','#1c1818'],
+   ['navy',true,'#131c2d','#182233']
+ ]) {
+   assert.equal(vm.runInContext('quietGridColor('+JSON.stringify({appearanceMode,dark,background})+')',ctx),expected);
+ }
  assert.equal(chart.config.grid.vertLines.visible,false);
  assert.equal(chart.config.grid.horzLines.visible,true);
  assert.equal(chart.config.priceScale.indicatorValueLabels,false);

@@ -90,7 +90,7 @@ struct TradingChartDetailHost: View {
         t.hollowRisingCandles = candleAppearance.hollow
         t.showsNeutralDoji = true; t.dojiCandleColor = .white
         t.candleCornerRadius = 0; t.candleBodyWidthFactor = 0.75
-        t.grid = backgroundStyle.divider.opacity(0.55)
+        t.grid = backgroundStyle.divider.opacity(0.25)
         t.axisLabel = MarketPalette.muted; t.axisFont = .system(size:9, weight:.medium); t.yAxisLabelWidth = 42
         t.crosshair = MarketPalette.ink.opacity(0.65); t.line = MarketPalette.accent
         t.currentPriceLine = MarketPalette.accent.opacity(0.65)

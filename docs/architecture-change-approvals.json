@@ -1482,5 +1482,24 @@
         "after": "100644 blob 02e511e2a676391e9a5ee2e01994fced2fa0f610"
       }
     }
+  },
+  {
+    "owner_request": "你4个模版，都把横线减到极淡，可以不？",
+    "scope": "四套主题普通横向网格线极淡化。Vela按主题采用低对比色，纵线可见性不变；TradingChart使用原生网格配色接口降低共同网格不透明度至0.25（该接口横纵线共享颜色）。不修改价格线、十字线、零轴、画线、分隔线、背景、涨跌色、手势及布局。",
+    "basis": "用户选择极淡网格；沿用现有两套引擎配置接口，更新Vela桥接四主题色值与可见性回归，不修改上游引擎。",
+    "changes": {
+      "ChartAssets/Vela/bridge.js": {
+        "before": "100644 blob 4dfb70c9b4ce8d4814a93e2807f564a22b0ca809",
+        "after": "100644 blob 74d739c8a9feb6712120d83880200631f2fe3c7f"
+      },
+      "App/Views/TradingChartDetailHost.swift": {
+        "before": "100644 blob 17d82fa536a3c448c2cecdc78d43bb2f936b1d07",
+        "after": "100644 blob 5dfe690d1ad5cac1a589fa9a3ec8fbb15df078e8"
+      },
+      "Experiments/VelaDemo/bridge-test.cjs": {
+        "before": "100644 blob 32f4dd84067dec7835f3b0d7ff5f5df3fb90a939",
+        "after": "100644 blob 364be11e8ec32fb36ea26f6430fece48c7ca9273"
+      }
+    }
   }
 ]

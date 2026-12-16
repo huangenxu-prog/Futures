@@ -71,9 +71,18 @@ function mixSurface(hex, toward, amount){
 function chartBodyClass(p){
   return [p.compactDetail?'qihui-detail':'',p.appearanceMode==='navy'?'qihui-navy':''].filter(Boolean).join(' ');
 }
+// Quiet, visible price-level guides. Never reuse these colors for separators or price lines.
+function quietGridColor(p){
+  switch(p.appearanceMode){
+    case 'navy': return '#182233';
+    case 'wenhua': return '#1c1818';
+    case 'light': return '#f2f2f2';
+    default: return mixSurface(p.background,p.dark?255:0,p.dark?0.02:0.05);
+  }
+}
 function detailTheme(p){
   if(p.appearanceMode==='navy'){
-    return {background:p.background,textColor:'#929db0',gridColor:'#202c40',
+    return {background:p.background,textColor:'#929db0',gridColor:quietGridColor(p),
       borderColor:'#263247',upColor:p.up,downColor:p.down,
       fontFamily:'-apple-system, BlinkMacSystemFont, sans-serif',
       ui:{accent:'#388ce7',tokens:{fg:'#eef2f8','fg-bright':'#eef2f8','fg-muted':'#929db0',
@@ -84,7 +93,7 @@ function detailTheme(p){
   const toward=p.dark?255:0;
   const wenhua=p.appearanceMode==='wenhua',light=p.appearanceMode==='light';
   return {background:p.background,textColor:wenhua?'#aaaaaa':light?'#7d7d7d':p.dark?'#aab4c3':'#526074',
-    gridColor:wenhua?'#431616':light?'#d0d0d0':mixSurface(p.background,toward,p.dark?0.035:0.06),
+    gridColor:quietGridColor(p),
     borderColor:mixSurface(p.background,toward,p.dark?0.025:0.045),
     upColor:p.up,downColor:p.down,fontFamily:'-apple-system, BlinkMacSystemFont, sans-serif'};
 }
@@ -160,7 +169,7 @@ function settings(p){
   chart.renderer.set({upColor:p.up,downColor:p.down,timezone:'Asia/Shanghai',animLiveBar:0});
   // Directional body visibility is the pinned Vela source patch; retain opaque
   // direction colors for the real candle wicks, borders and last-price label.
-  const cosmetics={candles:candleCosmetics(p)};
+  const cosmetics={candles:candleCosmetics(p),grid:{horzLines:{color:quietGridColor(p)}}};
   if(p.compactDetail){
     const theme=detailTheme(p);
     Object.assign(cosmetics,{
