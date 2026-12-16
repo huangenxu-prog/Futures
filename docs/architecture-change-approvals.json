@@ -1432,5 +1432,28 @@
         "after": "100644 blob d6cf89bc74ce139f435162ef8c2656eeba61c90b"
       }
     }
+  },
+  {
+    "owner_request": "对啊，就喜欢它自己配套的颜色，涨跌。你修改，在刚才手势的基础上",
+    "scope": "深海蓝独立默认行情及K线涨跌色：涨#DF4778、跌#65C9AF；仅深海蓝Vela原生主副图浮动按钮底色#192438，保留透明单按钮状态。其他三套主题、用户自定义K线色、BRT及MACD流焰源码、刚完成的手势分区、界面布局、行情和交易逻辑不变。",
+    "basis": "用户提供的深海蓝真机截图及明确确认的配色方案；沿用现有主题配置和Vela DOM按钮类，限定深海蓝CSS，避免新上游补丁。默认值和主题隔离回归覆盖。",
+    "changes": {
+      "App/Models/ThemeAppearancePreferences.swift": {
+        "before": "100644 blob 887e8c08015da1510298115b564edff4c6d18b0a",
+        "after": "100644 blob 8e94347dca002a7d64a713149b5929715e7bd3ed"
+      },
+      "ChartAssets/Vela/bridge.js": {
+        "before": "100644 blob d2baf767fb58f31fe7c19281e428489e9e327ca7",
+        "after": "100644 blob 4dfb70c9b4ce8d4814a93e2807f564a22b0ca809"
+      },
+      "ChartAssets/Vela/index.html": {
+        "before": "100644 blob 347bb6232682a122ddf94357d6078450195f7654",
+        "after": "100644 blob 43c89a8dba6e74a70793bbc3921fa9ac94c860b3"
+      },
+      "Experiments/VelaDemo/bridge-test.cjs": {
+        "before": "100644 blob 0676dfdeab17cb50108231dcc393828fa8fe16a4",
+        "after": "100644 blob 32f4dd84067dec7835f3b0d7ff5f5df3fb90a939"
+      }
+    }
   }
 ]

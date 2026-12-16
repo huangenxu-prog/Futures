@@ -162,11 +162,17 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(vm.runInContext("detailTheme({compactDetail:true,dark:true,appearanceMode:'wenhua',background:'#151515'}).gridColor",ctx),'#431616');
  assert.equal(vm.runInContext("detailTheme({compactDetail:true,dark:false,appearanceMode:'light',background:'#ffffff'}).gridColor",ctx),'#d0d0d0');
  for(const compactDetail of [true,false]){
-   const navy=vm.runInContext("detailTheme({compactDetail:"+compactDetail+",dark:true,appearanceMode:'navy',background:'#131c2d',up:'#ff5b5b',down:'#23c6c8'})",ctx);
+   const navy=vm.runInContext("detailTheme({compactDetail:"+compactDetail+",dark:true,appearanceMode:'navy',background:'#131c2d',up:'#df4778',down:'#65c9af'})",ctx);
    assert.equal(navy.background,'#131c2d');assert.equal(navy.gridColor,'#202c40');
    assert.equal(navy.ui.tokens['surface-overlay'],'#192438');
-   assert.equal(navy.upColor,'#ff5b5b');assert.equal(navy.downColor,'#23c6c8');
+   assert.equal(navy.upColor,'#df4778');assert.equal(navy.downColor,'#65c9af');
  }
+ assert.equal(vm.runInContext("chartBodyClass({compactDetail:true,appearanceMode:'navy'})",ctx),'qihui-detail qihui-navy');
+ assert.equal(vm.runInContext("chartBodyClass({compactDetail:true,appearanceMode:'dark'})",ctx),'qihui-detail');
+ assert.equal(vm.runInContext("chartBodyClass({compactDetail:false,appearanceMode:'navy'})",ctx),'qihui-navy');
+ assert.equal(vm.runInContext("chartBodyClass({compactDetail:false,appearanceMode:'light'})",ctx),'');
+ const navyCSS=fs.readFileSync('ChartAssets/Vela/index.html','utf8');
+ assert.ok(navyCSS.includes('body.qihui-navy #chart div:has(> button.vela-pc-btn):not([style*="background: transparent"]){background-color:#192438!important}'));
  assert.equal(chart.config.grid.vertLines.visible,false);
  assert.equal(chart.config.grid.horzLines.visible,true);
  assert.equal(chart.config.priceScale.indicatorValueLabels,false);

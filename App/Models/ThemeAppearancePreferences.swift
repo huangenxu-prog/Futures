@@ -22,6 +22,14 @@ enum ThemeAppearancePreferences {
         "qihui.theme.market-style.v2." + mode + "." + role.rawValue
     }
     static func defaultValue(_ role: Role, _ mode: String) -> Int {
+        if mode == "navy" {
+            switch role {
+            case .quoteUp, .candleUp: return 0xDF4778
+            case .quoteDown, .candleDown: return 0x65C9AF
+            case .risingHollow: return 1
+            case .fallingHollow: return 0
+            }
+        }
         switch role {
         case .risingHollow: return 1
         case .fallingHollow: return 0

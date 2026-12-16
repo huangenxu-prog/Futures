@@ -68,6 +68,9 @@ function mixSurface(hex, toward, amount){
   const channels=[1,3,5].map(i=>Math.round(parseInt(hex.slice(i,i+2),16)*(1-amount)+toward*amount));
   return '#'+channels.map(v=>v.toString(16).padStart(2,'0')).join('');
 }
+function chartBodyClass(p){
+  return [p.compactDetail?'qihui-detail':'',p.appearanceMode==='navy'?'qihui-navy':''].filter(Boolean).join(' ');
+}
 function detailTheme(p){
   if(p.appearanceMode==='navy'){
     return {background:p.background,textColor:'#929db0',gridColor:'#202c40',
@@ -169,7 +172,7 @@ function settings(p){
     });
   }
   chart.renderer.applyConfig(cosmetics);
-  document.body.className=p.compactDetail?'qihui-detail':'';
+  document.body.className=chartBodyClass(p);
   if(p.compactDetail)chart.renderer.set('crosshairOverride',{qihuiSeriesPoints:true});
   if(p.hostAttribution)chart.renderer.set('attribution',false);
   document.body.style.background=p.background;
@@ -312,7 +315,7 @@ async function build(p,restoreRange=null,restoreDrawings=null){
   subscribers.clear();studies.clear();
   // Establish the host geometry before Vela mounts, so hiding the time strip
   // does not cause a second resize or viewport jump after initial paint.
-  document.body.className=p.compactDetail?'qihui-detail':'';
+  document.body.className=chartBodyClass(p);
   barStore=new Vela.BarStore();
   marketFeed=new Vela.MultiProviderFeed(barStore);
   chart=new Vela.Vela('#chart',{symbol:'TQ:'+p.symbol,timeframe:p.timeframe,bars:p.bars.length,live:true,
