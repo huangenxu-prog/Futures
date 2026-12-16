@@ -3,7 +3,7 @@ let builds=0,received=[],messages=[],chart,nativeSpecs=new Map(),readyGate=null;
 let frames=[],manualFrames=true;
 const advanceFrame=()=>{const pending=frames;frames=[];for(const cb of pending)cb()};
 class FakeChart {
-  constructor(_,options,deps){this.feed=deps.dataFeed;builds++;this.options=options;this.handles=[];this.data={registerProvider:(_,p)=>{this.provider=p}};this.renderer={onCrosshairMove:fn=>{this.crosshair=fn;return ()=>{}},onClick:fn=>{this.click=fn;return ()=>{}},setExternalCrosshair:time=>{this.externalCrosshair=time},get:k=>k==='drawingsInteractive'?this.drawingsInteractive:undefined,set:(k,v)=>{if(k==='scalePriceOnly')this.scale=v;if(k==='drawingsInteractive')this.drawingsInteractive=v;if(k==='paneResize')this.paneResize=v},applyConfig:c=>{this.config=c;this.configWrites=(this.configWrites||0)+1}};this.events={};this.document={version:1,drawings:[]};this.drawings={getTool:()=>this.tool??null,getMode:()=>this.mode??null,toolDefaults:()=>this.defaults||{},setToolDefaults:d=>{this.defaults=d},setTool:t=>{this.tool=t;this.toolWrites=(this.toolWrites||0)+1},setMode:m=>{this.mode=m},undo(){},redo(){},clear(){},toJSON:()=>this.document,fromJSON:d=>{this.document=d}};chart=this}
+  constructor(_,options,deps){this.feed=deps.dataFeed;builds++;this.options=options;this.handles=[];this.data={registerProvider:(_,p)=>{this.provider=p}};this.renderer={onCrosshairMove:fn=>{this.crosshair=fn;return ()=>{}},onClick:fn=>{this.click=fn;return ()=>{}},setExternalCrosshair:time=>{this.externalCrosshair=time},get:k=>k==='drawingsInteractive'?this.drawingsInteractive:k==='qihuiViewportMetrics'?this.zoomMetrics:undefined,set:(k,v)=>{if(k==='scalePriceOnly')this.scale=v;if(k==='drawingsInteractive')this.drawingsInteractive=v;if(k==='paneResize')this.paneResize=v},applyConfig:c=>{this.config=c;this.configWrites=(this.configWrites||0)+1}};this.events={};this.document={version:1,drawings:[]};this.drawings={getTool:()=>this.tool??null,getMode:()=>this.mode??null,toolDefaults:()=>this.defaults||{},setToolDefaults:d=>{this.defaults=d},setTool:t=>{this.tool=t;this.toolWrites=(this.toolWrites||0)+1},setMode:m=>{this.mode=m},undo(){},redo(){},clear(){},toJSON:()=>this.document,fromJSON:d=>{this.document=d}};chart=this}
   registerEngine(){this.pineRegistrations=(this.pineRegistrations||0)+1}
   on(event,fn){
     let listeners=this.listeners?.[event];
@@ -18,13 +18,14 @@ class FakeChart {
   emit(event){this.events[event]?.()}
   get market(){return {bars:this.requested??this.options.bars}}
   getVisibleRange(){return this.range||{from:this.rows[0].time,to:this.rows.at(-1).time}}
-  async setMarket({bars,symbol,timeframe,force}){
+  setVisibleRange(range){this.range=range;this.events['viewport:changed']?.(range)}
+  async setMarket({bars,symbol,timeframe,force,visibleRange}){
     this.requested=bars;
     if(force){
       this.unsubscribe?.();
       if(symbol!==this.options.symbol&&this.options.drawings.clearOnSymbolChange)
         this.document={version:1,drawings:[]};
-      this.options={...this.options,symbol,timeframe,bars};
+      this.options={...this.options,symbol,timeframe,bars,visibleRange};this.range=visibleRange;
       await this.ready();
       return;
     }
@@ -417,5 +418,38 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(linked.externalCrosshair,selection.bars[0].time);
  assert.equal(messages.filter(m=>m.type==='crosshair').length,eventCount,'External cursor does not echo');
  await ctx.window.qihuiExternalCrosshair(null);assert.equal(linked.externalCrosshair,null);
+ // Live zoom: same pitch on pan does not save, actual zoom does; inactive
+ // preloaded pages and replay cannot overwrite the shared preference.
+ const zoomRows=Array.from({length:300},(_,i)=>bar(oldest+i*900000,3200+i));
+ const live={...selection,symbol:'CZCE.SR2705',sourceKey:'SR/2705/15',linkedSelection:false,
+   bars:zoomRows,rememberLiveZoom:true,zoomActive:true,initialVisibleBars:200};
+ await ctx.window.qihuiUpdate(live);
+ chart.zoomMetrics={width:398,pitch:2};
+ chart.events['viewport:changed']?.({from:zoomRows[100].time,to:zoomRows[299].time});
+ const zoomMessages=()=>messages.filter(m=>m.type==='liveZoom');
+ const saved=zoomMessages().length;
+ chart.events['viewport:changed']?.({from:zoomRows[50].time,to:zoomRows[249].time});
+ assert.equal(zoomMessages().length,saved,'Pan must not save zoom');
+ chart.zoomMetrics={width:398,pitch:398/79};
+ chart.events['viewport:changed']?.({from:zoomRows[220].time,to:zoomRows[299].time});
+ assert.equal(zoomMessages().at(-1).count,80);
+ assert.equal(zoomMessages().at(-1).sourceKey,live.sourceKey);
+ await ctx.window.qihuiUpdate({...live,zoomActive:false});
+ chart.zoomMetrics={width:398,pitch:10};
+ chart.events['viewport:changed']?.({from:zoomRows[259].time,to:zoomRows[299].time});
+ assert.equal(zoomMessages().length,saved+1,'Inactive neighbor must not save');
+ await ctx.window.qihuiUpdate({...live,initialVisibleBars:80});
+ assert.equal(chart.range.from,zoomRows[220].time);
+ assert.equal(chart.range.to,zoomRows[299].time);
+ assert.equal(zoomMessages().length,saved+1,'Restoration must not save');
+ const next={...live,symbol:'SHFE.cu2705',sourceKey:'CU/2705/15',initialVisibleBars:80};
+ await ctx.window.qihuiUpdate(next);
+ assert.equal(chart.options.visibleRange.from,zoomRows[220].time);
+ assert.equal(chart.options.visibleRange.to,zoomRows[299].time);
+ assert.equal(chart.rows.length,300);
+ await ctx.window.qihuiUpdate({...next,sourceKey:'replay',rememberLiveZoom:false,zoomActive:false,initialVisibleBars:100});
+ chart.zoomMetrics={width:398,pitch:20};
+ chart.events['viewport:changed']?.({from:zoomRows[280].time,to:zoomRows[299].time});
+ assert.equal(zoomMessages().length,saved+1,'Replay must not save');
  console.log('Native snapshot provider: tail, append, studies, fixed-window no backfill, coalescing, stale contract, source genesis and immersive gestures passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

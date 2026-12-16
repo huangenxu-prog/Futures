@@ -23,10 +23,10 @@ final class OptionGridUITests: XCTestCase {
         let row = item("immersive.home.CZCE.SR")
         XCTAssertTrue(row.waitForExistence(timeout:8))
         row.tap()
-        let toggle = app.buttons["detail.action.toggle"]
-        XCTAssertTrue(toggle.waitForExistence(timeout:8) && toggle.isHittable)
-        toggle.tap()
-        let options = app.buttons["detail.action.option"]
+        let tools = app.buttons["图表工具"]
+        XCTAssertTrue(tools.waitForExistence(timeout:8) && tools.isHittable)
+        tools.tap()
+        let options = app.buttons["期权"]
         XCTAssertTrue(options.waitForExistence(timeout:8))
         XCTAssertTrue(options.isHittable)
         options.tap()
@@ -94,10 +94,10 @@ final class OptionGridUITests: XCTestCase {
         let row = item("immersive.home.CZCE.SR")
         XCTAssertTrue(row.waitForExistence(timeout:8))
         row.tap()
-        let toggle = app.buttons["detail.action.toggle"]
-        XCTAssertTrue(toggle.waitForExistence(timeout:8) && toggle.isHittable)
-        toggle.tap()
-        let options = app.buttons["detail.action.option"]
+        let tools = app.buttons["图表工具"]
+        XCTAssertTrue(tools.waitForExistence(timeout:8) && tools.isHittable)
+        tools.tap()
+        let options = app.buttons["期权"]
         XCTAssertTrue(options.waitForExistence(timeout:8))
         XCTAssertTrue(options.isHittable)
         options.tap()

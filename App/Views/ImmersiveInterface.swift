@@ -127,7 +127,6 @@ struct DetailActionCapsule: View {
     @Binding var settings: ChartDisplaySettings
     let contractReady: Bool
     let openIndicatorSettings: () -> Void
-    let openOptions: () -> Void
     let openTrade: () -> Void
     @State private var indicatorsPresented = false
     @State private var expanded = false
@@ -160,7 +159,7 @@ struct DetailActionCapsule: View {
 
     private var actions: some View {
         HStack(spacing: 0) {
-            action("指标", icon: "indicatorTrend", id: "indicator") {
+            action("指标", icon: "indicatorTrend", id: "indicator", width: 66) {
                 indicatorsPresented = true
             }
             .popover(isPresented: $indicatorsPresented, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
@@ -170,25 +169,25 @@ struct DetailActionCapsule: View {
                 })
                 .presentationCompactAdaptation(.popover)
             }
-            action("期权", icon: "optionLayers", id: "option") {
-                setExpanded(false)
-                openOptions()
-            }
-            .disabled(!contractReady)
-            action("交易", icon: "bolt.fill", id: "trade") {
+            action("交易", icon: "bolt.fill", id: "trade", width: 66) {
                 setExpanded(false)
                 openTrade()
             }
             .disabled(!contractReady)
         }
+        .overlay(alignment: .center) {
+            Rectangle().fill(ImmersivePalette.divider)
+                .frame(width: 0.5, height: 24)
+                .allowsHitTesting(false).accessibilityHidden(true)
+        }
     }
 
-    private func action(_ title: String, icon: String, id: String, perform: @escaping () -> Void) -> some View {
+    private func action(_ title: String, icon: String, id: String, width: CGFloat = 44, perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
             glyph(icon)
                 .frame(width: 24, height: 24)
                 .foregroundStyle(ImmersivePalette.ink)
-                .frame(width: 44, height: 44)
+                .frame(width: width, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -216,25 +215,6 @@ struct DetailActionCapsule: View {
                     for point in [CGPoint(x: 3.5, y: 12), CGPoint(x: 10.5, y: 6.5), CGPoint(x: 21, y: 2)] {
                         path.addEllipse(in: CGRect(x: point.x - 1.5, y: point.y - 1.5, width: 3, height: 3))
                     }
-                }.fill()
-            }
-        } else if icon == "optionLayers" {
-            ZStack {
-                Path { path in
-                    path.move(to: CGPoint(x: 1, y: 15))
-                    path.addLine(to: CGPoint(x: 5, y: 12.7))
-                    path.addLine(to: CGPoint(x: 12, y: 16.8))
-                    path.addLine(to: CGPoint(x: 19, y: 12.7))
-                    path.addLine(to: CGPoint(x: 23, y: 15))
-                    path.addLine(to: CGPoint(x: 12, y: 21.5))
-                    path.closeSubpath()
-                }.fill()
-                Path { path in
-                    path.move(to: CGPoint(x: 12, y: 2))
-                    path.addLine(to: CGPoint(x: 23, y: 8.5))
-                    path.addLine(to: CGPoint(x: 12, y: 15))
-                    path.addLine(to: CGPoint(x: 1, y: 8.5))
-                    path.closeSubpath()
                 }.fill()
             }
         } else {

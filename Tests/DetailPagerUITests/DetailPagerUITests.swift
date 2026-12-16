@@ -201,7 +201,7 @@ final class DetailPagerUITests: XCTestCase {
         let capsule = element("detail.action.capsule")
         XCTAssertTrue(capsule.waitForExistence(timeout: 5))
         XCTAssertFalse(element("detail.page.strip").exists)
-        let entries = ["indicator", "option", "trade"].map { app.buttons["detail.action." + $0] }
+        let entries = ["indicator", "trade"].map { app.buttons["detail.action." + $0] }
         let toggle = app.buttons["detail.action.toggle"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5) && toggle.isHittable)
         for entry in entries { XCTAssertFalse(entry.exists, "Actions start collapsed") }
@@ -221,9 +221,11 @@ final class DetailPagerUITests: XCTestCase {
             XCTAssertGreaterThanOrEqual(entry.frame.height, 44)
         }
         XCTAssertLessThan(entries[0].frame.midX, entries[1].frame.midX)
-        XCTAssertLessThan(entries[1].frame.midX, entries[2].frame.midX)
-        XCTAssertLessThan(entries[2].frame.midX, toggle.frame.midX)
-        XCTAssertLessThan(entries[2].frame.maxX - entries[0].frame.minX, 150)
+        XCTAssertLessThan(entries[1].frame.midX, toggle.frame.midX)
+        XCTAssertEqual(entries[0].frame.width, 66, accuracy: 1)
+        XCTAssertEqual(entries[1].frame.width, 66, accuracy: 1)
+        XCTAssertEqual(entries[1].frame.maxX - entries[0].frame.minX, 132, accuracy: 2)
+        XCTAssertFalse(app.buttons["detail.action.option"].exists)
         XCTAssertGreaterThan(entries[1].frame.midY, headerPeriod.frame.midY)
         XCTAssertEqual(toggle.frame.midX, toggleFrame.midX, accuracy: 2)
         XCTAssertEqual(chart.frame.height, chartFrame.height, accuracy: 2)
@@ -235,6 +237,9 @@ final class DetailPagerUITests: XCTestCase {
         toolsButton.tap()
         let overviewEntry = app.buttons["行情概览"]
         XCTAssertTrue(overviewEntry.waitForExistence(timeout: 5))
+        let optionEntry = app.buttons["期权"]
+        XCTAssertTrue(optionEntry.waitForExistence(timeout: 5) && optionEntry.isHittable)
+        XCTAssertLessThan(optionEntry.frame.midY, overviewEntry.frame.midY)
         for name in ["指标", "期权", "交易"] {
             XCTAssertLessThanOrEqual(app.buttons.matching(NSPredicate(format: "label == %@", name)).count, 1,
                                      "No duplicate entry in the top tools menu")
@@ -493,7 +498,7 @@ final class DetailPagerUITests: XCTestCase {
     }
 
     private func openDetailTool(_ name: String) {
-        if let id = ["指标": "indicator", "期权": "option", "交易": "trade"][name] {
+        if let id = ["指标": "indicator", "交易": "trade"][name] {
             let entry = app.buttons["detail.action." + id]
             if !entry.exists {
                 let toggle = app.buttons["detail.action.toggle"]

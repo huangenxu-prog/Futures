@@ -682,7 +682,7 @@ private struct InstrumentDetailPage: View {
                 if !rawBars.isEmpty && displayedKey == chartKey { showChartIndicatorSettings = true }
                 else { showNoChartIndicators = true }
             },
-            openOptions: openOptions, openTrade: openTrade)
+            openTrade: openTrade)
     }
 
     private var immersiveHeader: some View {

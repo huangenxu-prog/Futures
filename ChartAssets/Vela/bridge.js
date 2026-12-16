@@ -233,9 +233,38 @@ function installImmersiveDrawingPolicy(owner){
 function resetMarketInput(){
   hideDetailOHLC();detailPointerX=null;
 }
-function visibleRange(p){
-  const first=p.bars[Math.max(0,p.bars.length-(p.initialVisibleBars??100))]?.time,last=p.bars.at(-1)?.time;
+function visibleRange(p,count=p.initialVisibleBars??100){
+  const first=p.bars[Math.max(0,p.bars.length-count)]?.time,last=p.bars.at(-1)?.time;
   return first<last?{from:first,to:last}:undefined;
+}
+// Read the native renderer's actual horizontal pitch, not elapsed time or
+// the data-clipped visible range (weekends, pan and right whitespace).
+let zoomMetrics=null,liveZoomCount=null,restoringZoom=false;
+function readZoom(owner){
+  const m=owner.renderer.get('qihuiViewportMetrics');
+  return m&&Number.isFinite(m.width)&&m.width>0&&Number.isFinite(m.pitch)&&m.pitch>0?m:null;
+}
+function observeZoom(owner,p){
+  zoomMetrics=readZoom(owner);
+  liveZoomCount=p.rememberLiveZoom?p.initialVisibleBars:null;
+  if(!p.rememberLiveZoom)return;
+  onMarket(owner,'viewport:changed',()=>{
+    if(chart!==owner||current?.sourceKey!==p.sourceKey||current?.symbol!==p.symbol||current?.timeframe!==p.timeframe)return;
+    const before=zoomMetrics,now=readZoom(owner);
+    zoomMetrics=now;
+    if(restoringZoom||!current.zoomActive||!before||!now||
+       Math.abs(now.width-before.width)>0.5||Math.abs(now.pitch-before.pitch)<=before.pitch*0.001)return;
+    const count=Math.max(2,Math.min(3000,Math.round(now.width/now.pitch)+1));
+    if(count===liveZoomCount||current.bars.length<count)return;
+    liveZoomCount=count;
+    post('liveZoom',{sourceKey:p.sourceKey,symbol:p.symbol,timeframe:p.timeframe,count});
+  });
+}
+function restoreLiveZoom(p){
+  const range=visibleRange(p);
+  restoringZoom=true;
+  try{if(range)chart.setVisibleRange(range)}
+  finally{zoomMetrics=readZoom(chart);liveZoomCount=p.initialVisibleBars;restoringZoom=false}
 }
 async function build(p,restoreRange=null,restoreDrawings=null){
   resetMarketInput();
@@ -266,6 +295,7 @@ async function build(p,restoreRange=null,restoreDrawings=null){
 function activateMarket(p,restoreDrawings){
   const {symbol,tick,multiplier,drawingToolbar,compactDetail}=p;
   chartMarket={symbol,tick,multiplier,drawingToolbar,compactDetail};
+  observeZoom(chart,p);
   if(p.viewportProbe)onMarket(chart,'viewport:changed',({from,to})=>{
     if(Number.isFinite(from)&&Number.isFinite(to)&&from<to)post('viewport',{from,to});
   });
@@ -374,6 +404,10 @@ function apply(p){
   // An authoritative older full frame is a source reset, not a rejected
   // tick. Only Vela's official market reload can replace the canonical series.
   const sourceReset=old?.bars.at(-1)?.time>p.bars.at(-1)?.time;
+  const reactivated=p.rememberLiveZoom&&p.zoomActive&&!old.zoomActive;
+  if(!changed&&!reactivated&&p.rememberLiveZoom&&liveZoomCount!=null&&(metadataChanged||sourceReset)){
+    p={...p,initialVisibleBars:liveZoomCount};current=p;
+  }
   if(changed||!old.bars.length||metadataChanged||sourceReset){
     const sameMountOptions=(mounted.drawingToolbar!==false)===(p.drawingToolbar!==false)&&
       !!mounted.compactDetail===!!p.compactDetail;
@@ -400,12 +434,15 @@ function apply(p){
         bars:p.bars.length,visibleRange:visibleRange(p),force:true})
         .then(()=>activateMarket(p,drawings));
     }
-    const range=metadataChanged&&!changed?chart.getVisibleRange():null;
+    const range=metadataChanged&&!changed&&!reactivated?chart.getVisibleRange():null;
     const drawings=sameSymbol&&p.drawingPersistence?chart.drawings.toJSON():null;
     detachMarket();
     chart.destroy();chart=null;chartMarket=null;
     return build(p,range,drawings);
   }
+  // Adjacent retained pages may already have a chart. Reframe exactly once
+  // on selection, using the latest shared preference, not the old pan position.
+  if(reactivated)restoreLiveZoom(p);
   // The upstream provider accepts individual bars. Translate a full wire
   // frame to those callbacks without classifying or filtering its contents.
   // Vela alone owns same/closed/new bar reconciliation.

@@ -73,7 +73,7 @@ struct VelaChartHost: View {
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:candleAppearance.hollow,
             up:VelaColor.css(candleAppearance.up,dark:dark),
             down:VelaColor.css(candleAppearance.down,dark:dark),
-            background:VelaColor.css(chartBackground,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay && renderer == "vela",drawingDocument:isReplay || renderer != "vela" ? nil : VelaDrawingStore.load(symbol),viewportProbe:viewportProbe,initialVisibleBars:isReplay ? 100 : 200,hostAttribution:true,drawingCommand:externalDrawingCommand ?? drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode,immersiveNavigation:immersiveControls != nil, paneWeights: immersiveControls == nil ? nil : VelaPanePreferences.load(studies), sourceRevision: isReplay ? nil : sourceRevision, sourceKey:feedKey, paneResizeEnabled:settings.paneResizeEnabled, detailGesturePaging:isInteractive && !isReplay && onVerticalSwipe != nil)
+            background:VelaColor.css(chartBackground,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay && renderer == "vela",drawingDocument:isReplay || renderer != "vela" ? nil : VelaDrawingStore.load(symbol),viewportProbe:viewportProbe,initialVisibleBars:isReplay ? 100 : 200,rememberLiveZoom:!isReplay,zoomActive:!isReplay && isInteractive,hostAttribution:true,drawingCommand:externalDrawingCommand ?? drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode,immersiveNavigation:immersiveControls != nil, paneWeights: immersiveControls == nil ? nil : VelaPanePreferences.load(studies), sourceRevision: isReplay ? nil : sourceRevision, sourceKey:feedKey, paneResizeEnabled:settings.paneResizeEnabled, detailGesturePaging:isInteractive && !isReplay && onVerticalSwipe != nil)
     }
     var body:some View {
         VStack(spacing:0) {
@@ -280,6 +280,8 @@ struct VelaDrawingPopover: View {
         .popover(isPresented: $presented, arrowEdge: controls == nil ? .bottom : .top) {
             if let controls, !drawingPage {
                 VStack(spacing: 0) {
+                    toolEntry("期权", "square.2.layers.3d") { presented = false; controls.onOptions() }
+                        .disabled(!controls.contractReady)
                     toolEntry("行情概览", "chart.line.uptrend.xyaxis") { presented = false; controls.onOverview() }
                     toolEntry("期限结构", "chart.xyaxis.line") { presented = false; controls.onTerm() }
                     toolEntry("龙虎榜", "list.number") { presented = false; controls.onRanking() }
@@ -400,6 +402,8 @@ struct VelaPayload:Encodable,Equatable {
     var viewportProbe:Bool = false
     // [用户明确授权 2026-12-15] Visible bars independent of SDK depth.
     var initialVisibleBars:Int = 100
+    var rememberLiveZoom:Bool = false
+    var zoomActive:Bool = false
     var hostAttribution:Bool = false
     var drawingCommand:VelaDrawingCommand? = nil
     var compactDetail:Bool = false
@@ -633,6 +637,17 @@ struct VelaSurface:UIViewRepresentable {
             if let key=p.sourceKey,let frame=parent.sourceFeed?.current(key:key) {
                 p.bars=frame.snapshot;p.sourceRevision=frame.revision
             }
+            // Resolve only on market entry/reactivation. A saved zoom must not
+            // turn ordinary same-market ticks into full historical submissions.
+            if p.rememberLiveZoom {
+                if let previous=sent,previous.sourceKey==p.sourceKey,
+                   previous.symbol==p.symbol,previous.timeframe==p.timeframe,
+                   !p.zoomActive || previous.zoomActive {
+                    p.initialVisibleBars=previous.initialVisibleBars
+                }else{
+                    p.initialVisibleBars=VelaZoomPreferences.load()
+                }
+            }
             return p
         }
         init(_ parent:VelaSurface){self.parent=parent}
@@ -740,6 +755,14 @@ struct VelaSurface:UIViewRepresentable {
                       event["timeframe"] as? String == parent.payload.timeframe,
                       let direction = event["direction"] as? Int, direction == 1 || direction == -1 else { return }
                 parent.onSwipe(direction)
+            case "liveZoom":
+                guard ready,parent.interactive,parent.payload.rememberLiveZoom,parent.payload.zoomActive,
+                      let key=parent.payload.sourceKey,key==sent?.sourceKey,
+                      event["sourceKey"] as? String == key,
+                      event["symbol"] as? String == parent.payload.symbol,
+                      event["timeframe"] as? String == parent.payload.timeframe,
+                      let count=event["count"] as? Int else{return}
+                VelaZoomPreferences.save(count)
             case "paneWeights":
                 if parent.interactive, parent.payload.immersiveNavigation,
                    event["symbol"] as? String == parent.payload.symbol,
@@ -824,6 +847,19 @@ private enum VelaDrawingStore {
     }
 }
 
+
+// One horizontal zoom preference for active live detail charts only.
+private enum VelaZoomPreferences {
+    private static let key="qihui.vela.live.visible-bars.v1"
+    static func load()->Int {
+        let value=UserDefaults.standard.integer(forKey:key)
+        return (2...3000).contains(value) ? value : 200
+    }
+    static func save(_ value:Int) {
+        guard (2...3000).contains(value),value != load() else{return}
+        UserDefaults.standard.set(value,forKey:key)
+    }
+}
 
 private enum VelaPanePreferences {
     private static func key(_ studies: [VelaStudy]) -> String {
