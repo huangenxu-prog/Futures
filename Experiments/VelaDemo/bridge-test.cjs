@@ -418,6 +418,7 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(linked.externalCrosshair,selection.bars[0].time);
  assert.equal(messages.filter(m=>m.type==='crosshair').length,eventCount,'External cursor does not echo');
  await ctx.window.qihuiExternalCrosshair(null);assert.equal(linked.externalCrosshair,null);
+ {
  // Live zoom: same pitch on pan does not save, actual zoom does; inactive
  // preloaded pages and replay cannot overwrite the shared preference.
  const zoomRows=Array.from({length:300},(_,i)=>bar(oldest+i*900000,3200+i));
@@ -451,5 +452,6 @@ const wait=()=>new Promise(r=>setImmediate(r));
  chart.zoomMetrics={width:398,pitch:20};
  chart.events['viewport:changed']?.({from:zoomRows[280].time,to:zoomRows[299].time});
  assert.equal(zoomMessages().length,saved+1,'Replay must not save');
+ }
  console.log('Native snapshot provider: tail, append, studies, fixed-window no backfill, coalescing, stale contract, source genesis and immersive gestures passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -1333,5 +1333,16 @@
         "after": "100644 blob 3d11979d510a2e39da155ab36e44fe4265c70fcd"
       }
     }
+  },
+  {
+    "owner_request": "那就修改，顺便，把详情页，右下胶囊菜单，中间的期权，移动到右上角菜单的第一个。胶囊大小宽度不要变。让指标和交易平分空间，中间|隔开。",
+    "scope": "仅新增缩放桥接测试的局部变量作用域修复，不改生产源码。",
+    "basis": "提交后检查发现新增测试与现有绘图测试的live及saved常量同名；用独立块隔离。",
+    "changes": {
+      "Experiments/VelaDemo/bridge-test.cjs": {
+        "before": "100644 blob df7cbab9beb15ae0a8e10c122f0cae4d5c0576ec",
+        "after": "100644 blob 9e50e4dae1bdb85434260543d6e4a1d129c92aa1"
+      }
+    }
   }
 ]
