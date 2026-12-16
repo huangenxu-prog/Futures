@@ -1,0 +1,6 @@
+source=8f237cdb05e6fe8190058158239ff66b1dccc8e0
+status=device-preview-not-final-acceptance
+server-deployment=unchanged
+runner=macos-15
+owner-request=那就构建
+scope=navy-palette-completeness-and-right-axis-paging
