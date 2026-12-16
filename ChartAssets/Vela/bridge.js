@@ -231,40 +231,72 @@ function installImmersiveDrawingPolicy(owner){
   });
 }
 function resetMarketInput(){
-  hideDetailOHLC();detailPointerX=null;
+  hideDetailOHLC();detailPointerX=null;resetZoomObservation();
 }
 function visibleRange(p,count=p.initialVisibleBars??100){
   const first=p.bars[Math.max(0,p.bars.length-count)]?.time,last=p.bars.at(-1)?.time;
   return first<last?{from:first,to:last}:undefined;
 }
-// Read the native renderer's actual horizontal pitch, not elapsed time or
-// the data-clipped visible range (weekends, pan and right whitespace).
-let zoomMetrics=null,liveZoomCount=null,restoringZoom=false;
-function readZoom(owner){
-  const m=owner.renderer.get('qihuiViewportMetrics');
-  return m&&Number.isFinite(m.width)&&m.width>0&&Number.isFinite(m.pitch)&&m.pitch>0?m:null;
+// Save only Vela's actual visible bar count during a manual pinch.
+// Passive contact observation identifies zoom versus ordinary pan. It never
+// cancels events, changes native input, or computes a renderer viewport.
+let liveZoomCount=null,restoringZoom=false,zoomSample=false;
+const zoomContacts=new Map();
+function resetZoomObservation(){zoomContacts.clear();zoomSample=false}
+function contactDistance(){
+  if(zoomContacts.size!==2)return null;
+  const [a,b]=Array.from(zoomContacts.values());
+  return Math.hypot(a.x-b.x,a.y-b.y);
+}
+function zoomContactDown(e){
+  if(e.pointerType!=='touch'||!current?.rememberLiveZoom||!current.zoomActive)return;
+  if(e.isPrimary)resetZoomObservation();
+  zoomContacts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  zoomSample=false;
+}
+function zoomContactMove(e){
+  zoomSample=false;
+  if(e.pointerType!=='touch'||!zoomContacts.has(e.pointerId))return;
+  const before=contactDistance();
+  zoomContacts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  const after=contactDistance();
+  zoomSample=before!=null&&after!=null&&Math.abs(after-before)>0.05;
+}
+function zoomContactEnd(e){zoomContacts.delete(e.pointerId);zoomSample=false}
+function visibleBarCount(rows,from,to){
+  if(!rows.length||!Number.isFinite(from)||!Number.isFinite(to)||from>=to||
+     from<rows[0].time||to>rows.at(-1).time)return null;
+  const bound=(time,inclusive)=>{
+    let lo=0,hi=rows.length;
+    while(lo<hi){
+      const mid=(lo+hi)>>>1;
+      if(rows[mid].time<time||(inclusive&&rows[mid].time===time))lo=mid+1;
+      else hi=mid;
+    }
+    return lo;
+  };
+  return bound(to,true)-bound(from,false);
 }
 function observeZoom(owner,p){
-  zoomMetrics=readZoom(owner);
+  resetZoomObservation();
   liveZoomCount=p.rememberLiveZoom?p.initialVisibleBars:null;
   if(!p.rememberLiveZoom)return;
-  onMarket(owner,'viewport:changed',()=>{
+  onMarket(owner,'viewport:changed',({from,to})=>{
     if(chart!==owner||current?.sourceKey!==p.sourceKey||current?.symbol!==p.symbol||current?.timeframe!==p.timeframe)return;
-    const before=zoomMetrics,now=readZoom(owner);
-    zoomMetrics=now;
-    if(restoringZoom||!current.zoomActive||!before||!now||
-       Math.abs(now.width-before.width)>0.5||Math.abs(now.pitch-before.pitch)<=before.pitch*0.001)return;
-    const count=Math.max(2,Math.min(3000,Math.round(now.width/now.pitch)+1));
-    if(count===liveZoomCount||current.bars.length<count)return;
+    if(restoringZoom||!current.zoomActive||!zoomSample)return;
+    zoomSample=false;
+    const count=visibleBarCount(current.bars,from,to);
+    if(count==null||count<2||count>3000||count===liveZoomCount)return;
     liveZoomCount=count;
     post('liveZoom',{sourceKey:p.sourceKey,symbol:p.symbol,timeframe:p.timeframe,count});
   });
 }
 function restoreLiveZoom(p){
   const range=visibleRange(p);
+  resetZoomObservation();
   restoringZoom=true;
   try{if(range)chart.setVisibleRange(range)}
-  finally{zoomMetrics=readZoom(chart);liveZoomCount=p.initialVisibleBars;restoringZoom=false}
+  finally{liveZoomCount=p.initialVisibleBars;restoringZoom=false}
 }
 async function build(p,restoreRange=null,restoreDrawings=null){
   resetMarketInput();
@@ -504,6 +536,11 @@ element.addEventListener('qihui:page',e=>{
 // Capture coordinates before Vela handles the same gesture. No interception.
 for(const type of ['pointerdown','pointermove'])element.addEventListener(type,e=>{detailPointerX=e.clientX},{passive:true,capture:true});
 for(const type of ['touchstart','touchmove'])element.addEventListener(type,e=>{if(e.touches.length===1)detailPointerX=e.touches[0].clientX},{passive:true,capture:true});
+// Read-only contact observation for saving the native pinch viewport.
+element.addEventListener('pointerdown',zoomContactDown,{passive:true,capture:true});
+window.addEventListener('pointermove',zoomContactMove,{passive:true,capture:true});
+for(const type of ['pointerup','pointercancel'])window.addEventListener(type,zoomContactEnd,{passive:true,capture:true});
+window.addEventListener('blur',resetZoomObservation);
 // Read-only pane persistence; no WebKit navigation or input arbitration.
 let restoringPaneWeights=false;
 function orderedPanes(owner){return owner?.panes?.supported?owner.panes.list().slice().sort((a,b)=>a.order-b.order):[]}

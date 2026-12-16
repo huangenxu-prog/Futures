@@ -1344,5 +1344,28 @@
         "after": "100644 blob 9e50e4dae1bdb85434260543d6e4a1d129c92aa1"
       }
     }
+  },
+  {
+    "owner_request": "那就修改，顺便，把详情页，右下胶囊菜单，中间的期权，移动到右上角菜单的第一个。胶囊大小宽度不要变。让指标和交易平分空间，中间|隔开。",
+    "scope": "缩放记忆改用Vela公开viewport:changed真实可视范围；仅被动观察触控距离变化，不改变手势或调用输入控制器。撤回新增底层只读补丁、恢复原构建脚本，保留所有原有架构门禁。",
+    "basis": "架构检查49692385091拒绝未预先许可的底层补丁；回归覆盖捏合、平移、相邻页、回放与最新K线定位。",
+    "changes": {
+      "ChartAssets/Vela/bridge.js": {
+        "before": "100644 blob 473cf8fcd6ea649603b7b3e38cf3d775ade61f39",
+        "after": "100644 blob 727b7314c1ff4ddd1e2cc3d0ae550de3841acbac"
+      },
+      "Experiments/VelaDemo/bridge-test.cjs": {
+        "before": "100644 blob 9e50e4dae1bdb85434260543d6e4a1d129c92aa1",
+        "after": "100644 blob 518b211ce296cc1fe9a262ad88e107065463b6f2"
+      },
+      "scripts/prepare-vela.sh": {
+        "before": "100644 blob c099fc8f007794994db4ca690f43191845627e30",
+        "after": "100644 blob cde4aaba89bb156dae48cdf431ea33115ed8c3e4"
+      },
+      "scripts/patch-vela-viewport-metrics.py": {
+        "before": "100644 blob 3d11979d510a2e39da155ab36e44fe4265c70fcd",
+        "after": null
+      }
+    }
   }
 ]
