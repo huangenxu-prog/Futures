@@ -1,0 +1,6 @@
+source=cf947b1a32d64fb982b38dbf39b10a7525a5adb3
+status=device-preview-not-final-acceptance
+server-deployment=unchanged
+runner=macos-15
+owner-request=那就构建吧
+scope=independent-navy-theme-four-presets-one-row
