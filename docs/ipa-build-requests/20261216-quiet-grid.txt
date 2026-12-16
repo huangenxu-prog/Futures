@@ -1,0 +1,6 @@
+source=a7082284e8b48046904ec83328b84f3c32fc671b
+status=device-preview-not-final-acceptance
+server-deployment=unchanged
+runner=macos-15
+owner-request=那就构建，其他别改
+scope=quiet-grid-all-four-presets-wenhua-red
