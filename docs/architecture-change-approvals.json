@@ -1535,5 +1535,16 @@
         "after": "100644 blob 87491efd6ea2943feac539fdef40c90924889a5e"
       }
     }
+  },
+  {
+    "owner_request": "现在上滑，下滑，到第一个或者最后一个，就不能滑了，可以循环嘛？",
+    "scope": "现有品种列表首尾双向循环。保留原顺序和翻页动画方向、手势区域与阈值、最多三个相邻控制器及当前页网络活动；单品种不切换，双品种不重复创建缓存。不改主题、图表指标、交易及服务端。",
+    "basis": "现有DetailPager.Coordinator.neighbor及keepNeighbors仅处理列表边界，使用共享取模索引并对相邻缓存去重；现有真实滑动UI测试增加完整双向循环。",
+    "changes": {
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob bfa0828ef284c786f62f7bebbfff1e0389d4fa5c",
+        "after": "100644 blob f786cae46a918708e2e3b3ab577247432cadf0df"
+      }
+    }
   }
 ]

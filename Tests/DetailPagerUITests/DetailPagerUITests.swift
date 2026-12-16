@@ -816,6 +816,15 @@ final class DetailPagerUITests: XCTestCase {
         enter(0)
         verify(0)
         XCTAssertEqual(element("detail.viewport").value as? String, "pages=3")
+        // Verify the seam in both directions and an entire forward/reverse cycle.
+        for index in [2, 1, 0] {
+            dragPriceAxis(up: false)
+            verify(index)
+        }
+        for index in [1, 2, 0] {
+            dragPriceAxis(up: true)
+            verify(index)
+        }
         // Classic and immersive use the same native contract paging.
         for step in 0..<8 {
             if step % 2 == 0 { dragPriceAxis(up: true); verify(1) }

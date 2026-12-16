@@ -236,7 +236,10 @@ private struct DetailPager: UIViewControllerRepresentable {
                 if refreshRetained { refresh() }
                 return
             }
-            let neighbors = parent.pages[max(0, center - 1)...min(parent.pages.count - 1, center + 1)]
+            // Keep the same three-controller limit, including across the list seam.
+            var retainedIDs = Set<String>()
+            let neighbors = [-1, 0, 1].map { parent.pages[wrappedIndex(center, offset: $0)] }
+                .filter { retainedIDs.insert($0.id).inserted }
             let ids = Set(neighbors.map(\.id))
             hosts = hosts.filter { ids.contains($0.key) }
             // The departing far neighbor is already inactive. Do not replace
@@ -256,11 +259,17 @@ private struct DetailPager: UIViewControllerRepresentable {
             }
         }
 
+        // Callers supply a valid page index and offset -1, 0 or +1.
+        private func wrappedIndex(_ index: Int, offset: Int) -> Int {
+            let count = parent.pages.count
+            return (index + offset + count) % count
+        }
+
         private func neighbor(of controller: UIViewController, offset: Int) -> UIViewController? {
-            guard let id = hosts.first(where: { $0.value === controller })?.key,
-                  let index = parent.pages.firstIndex(where: { $0.id == id }),
-                  parent.pages.indices.contains(index + offset) else { return nil }
-            return host(for: parent.pages[index + offset])
+            guard parent.pages.count > 1, offset == -1 || offset == 1,
+                  let id = hosts.first(where: { $0.value === controller })?.key,
+                  let index = parent.pages.firstIndex(where: { $0.id == id }) else { return nil }
+            return host(for: parent.pages[wrappedIndex(index, offset: offset)])
         }
 
         func pageViewController(_ pager: UIPageViewController, willTransitionTo pendingViewControllers: [UIViewController]) {
