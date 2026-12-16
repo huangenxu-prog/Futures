@@ -60,7 +60,7 @@
     "App/Views/ProfitCalendarView.swift": " Owner-approved profit calendar mockup 2026-12-11: daily profit entry, private read-only calendar, shared scoped edge return, no order logic changes. Build/device and server endpoint pending. Recorded totals include provisional snapshot values, explicitly labeled; official settlement precedence unchanged.; 2026-12-13 owner explicitly requires native iOS navigation and Vela chart input; remove custom edge fallback, navigation gesture overrides and chart swipe arbitration where present; retain business callbacks, persistence and layout; simulator regression pending.; Owner 2026-12-13 explicitly requires restoring native physical left-edge swipe return, without changing frozen header, chart dimensions, other gesture logic or gateway. Page-scoped UIKit recognizer via SwiftUI representable; no navigation delegate takeover. Simulator and device verification pending.; Owner 2026-12-15 explicitly approved SDK status, official calendar/notifications and existing-position trading countdown plus K-line star-adjacent opening countdown hidden during continuous trading. Display only, no chart dimensions, price or order logic changed; CI/device pending.",
     "App/Models/QihuiLayoutProfile.swift": "; 2026-12-12 owner-approved device and viewport display profile.",
     "App/Views/QihuiPageStack.swift": "; iPad-only scoped edge return; phone behavior retained; pending device regression.; 2026-12-13 owner explicitly requires native iOS navigation and Vela chart input; remove custom edge fallback, navigation gesture overrides and chart swipe arbitration where present; retain business callbacks, persistence and layout; simulator regression pending.",
-    "App/Views/TradingChartDetailHost.swift": "; Owner 2026-12-14: TradingChart replacement and previously approved solid falling candles. Compile/device acceptance pending.; Owner-approved BRT visual adapter acceptance probe (native geometry unchanged).; 2026-12-16 owner requested ultra-faint grid in all four appearance presets; visual grid color only, retain price guides and existing gesture/layout."
+    "App/Views/TradingChartDetailHost.swift": "; Owner 2026-12-14: TradingChart replacement and previously approved solid falling candles. Compile/device acceptance pending.; Owner-approved BRT visual adapter acceptance probe (native geometry unchanged).; 2026-12-16 owner requested ultra-faint grid in all four appearance presets; visual grid color only, retain price guides and existing gesture/layout.; 2026-12-16 owner clarified Wenhua grid must retain red hue; ultra-faint #251515 on both engines."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "369bfab835a6f9c04ed99184ba19a15d52792dd4",
@@ -118,7 +118,7 @@
     "App/Views/QihuiSettingsView.swift": "140b006db4bd8e735e609a4f881a71fdc2e69f35",
     "App/Views/TermStructureView.swift": "43ecdce62aa80c6cfe06601ffe3c73936ffec295",
     "App/Views/TradingCenterView.swift": "c79403c31e078dbfae2631ccffeb9f7b723114c4",
-    "App/Views/TradingChartDetailHost.swift": "5dfe690d1ad5cac1a589fa9a3ec8fbb15df078e8",
+    "App/Views/TradingChartDetailHost.swift": "3ed074947f77c88513d187855ee0e9f9e5e3128b",
     "App/Views/VelaChartHost.swift": "1f70c36f97cb2f6512847001bfcb1d61b5ca53b5"
   }
 }

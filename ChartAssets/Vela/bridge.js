@@ -75,7 +75,7 @@ function chartBodyClass(p){
 function quietGridColor(p){
   switch(p.appearanceMode){
     case 'navy': return '#182233';
-    case 'wenhua': return '#1c1818';
+    case 'wenhua': return '#251515';
     case 'light': return '#f2f2f2';
     default: return mixSurface(p.background,p.dark?255:0,p.dark?0.02:0.05);
   }

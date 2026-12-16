@@ -159,7 +159,7 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(chart.config.priceScale.borderColor,p.background);
  assert.equal(chart.config.grid.vertLines.color,chart.config.grid.horzLines.color);
  assert.equal(chart.config.grid.vertLines.color,'#161616');
- assert.equal(vm.runInContext("detailTheme({compactDetail:true,dark:true,appearanceMode:'wenhua',background:'#151515'}).gridColor",ctx),'#1c1818');
+ assert.equal(vm.runInContext("detailTheme({compactDetail:true,dark:true,appearanceMode:'wenhua',background:'#151515'}).gridColor",ctx),'#251515');
  assert.equal(vm.runInContext("detailTheme({compactDetail:true,dark:false,appearanceMode:'light',background:'#ffffff'}).gridColor",ctx),'#f2f2f2');
  for(const compactDetail of [true,false]){
    const navy=vm.runInContext("detailTheme({compactDetail:"+compactDetail+",dark:true,appearanceMode:'navy',background:'#131c2d',up:'#df4778',down:'#65c9af'})",ctx);
@@ -177,7 +177,7 @@ const wait=()=>new Promise(r=>setImmediate(r));
    ['dark',true,'#111318','#16181d'],
    ['dark',true,'#000000','#050505'],
    ['light',false,'#ffffff','#f2f2f2'],
-   ['wenhua',true,'#151515','#1c1818'],
+   ['wenhua',true,'#151515','#251515'],
    ['navy',true,'#131c2d','#182233']
  ]) {
    assert.equal(vm.runInContext('quietGridColor('+JSON.stringify({appearanceMode,dark,background})+')',ctx),expected);

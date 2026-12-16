@@ -1501,5 +1501,24 @@
         "after": "100644 blob 364be11e8ec32fb36ea26f6430fece48c7ca9273"
       }
     }
+  },
+  {
+    "owner_request": "文华的横线，是红色的",
+    "scope": "文华经典普通网格保留原红色调，极淡化至#251515；两引擎配色统一，仅文华网格颜色，其他三主题、分隔线、价格线、指标、手势和布局不变。TradingChart共享网格色接口，横纵网格同色。",
+    "basis": "原文华Vela网格#431616，背景#151515；降低红色亮度对比而非转向中性灰，保留文华识别特征。同步桥接回归预期。",
+    "changes": {
+      "ChartAssets/Vela/bridge.js": {
+        "before": "100644 blob 74d739c8a9feb6712120d83880200631f2fe3c7f",
+        "after": "100644 blob 4e8fa5862d243870055b98525df2c556f19297e1"
+      },
+      "App/Views/TradingChartDetailHost.swift": {
+        "before": "100644 blob 5dfe690d1ad5cac1a589fa9a3ec8fbb15df078e8",
+        "after": "100644 blob 3ed074947f77c88513d187855ee0e9f9e5e3128b"
+      },
+      "Experiments/VelaDemo/bridge-test.cjs": {
+        "before": "100644 blob 364be11e8ec32fb36ea26f6430fece48c7ca9273",
+        "after": "100644 blob c1f912d0c2b2abc949591977e1037778b8d69a1d"
+      }
+    }
   }
 ]
