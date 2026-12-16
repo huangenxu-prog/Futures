@@ -69,6 +69,14 @@ function mixSurface(hex, toward, amount){
   return '#'+channels.map(v=>v.toString(16).padStart(2,'0')).join('');
 }
 function detailTheme(p){
+  if(p.appearanceMode==='navy'){
+    return {background:p.background,textColor:'#929db0',gridColor:'#202c40',
+      borderColor:'#263247',upColor:p.up,downColor:p.down,
+      fontFamily:'-apple-system, BlinkMacSystemFont, sans-serif',
+      ui:{accent:'#388ce7',tokens:{fg:'#eef2f8','fg-bright':'#eef2f8','fg-muted':'#929db0',
+        surface:'#192438','surface-elev':'#192438','surface-overlay':'#192438',
+        'surface-sunken':'#131c2d',border:'#263247','border-strong':'#35445d','border-soft':'#263247'}}};
+  }
   if(!p.compactDetail)return p.dark?'dark':'light';
   const toward=p.dark?255:0;
   const wenhua=p.appearanceMode==='wenhua',light=p.appearanceMode==='light';
@@ -134,7 +142,7 @@ function renderDetailOHLC(event){
       extra.append(name,value);
     }
   }
-  panel.style.background=current.dark?'rgba(39,43,51,.85)':'rgba(255,255,255,.90)';
+  panel.style.background=current.appearanceMode==='navy'?'rgba(25,36,56,.90)':current.dark?'rgba(39,43,51,.85)':'rgba(255,255,255,.90)';
   panel.style.color=current.dark?'#e0e4ea':'#252b35';
   panel.style.setProperty('--ohlc-muted',current.dark?'#aab3c1':'#596575');
   panel.hidden=false;

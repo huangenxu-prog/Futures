@@ -5,7 +5,7 @@ enum ThemeAppearancePreferences {
         case quoteUp, quoteDown, candleUp, candleDown, risingHollow, fallingHollow
         var isColor: Bool { self != .risingHollow && self != .fallingHollow }
     }
-    static let modes = ["dark","light","wenhua"]
+    static let modes = ["dark","light","wenhua","navy"]
     static let revisionKey = "qihui.theme.revision.v1"
     static let migratedKey = "qihui.theme.market-style.migrated.v2"
     static func resolve(_ raw: String, light: Bool) -> String {
@@ -117,6 +117,18 @@ enum ThemeColorRole: String, CaseIterable, Identifiable {
         }
     }
     func rgb(_ mode: String) -> Int {
+        // Independent Webull-inspired navy preset; existing theme values stay intact.
+        if mode == "navy" {
+            switch self {
+            case .surface, .chart: return 0x131C2D
+            case .raised, .control, .dialog: return 0x192438
+            case .ink, .contractName, .detailContractName: return 0xEEF2F8
+            case .muted: return 0x929DB0
+            case .divider: return 0x263247
+            case .accent, .periodFill: return 0x388CE7
+            case .periodInk: return 0xFFFFFF
+            }
+        }
         let colors: (Int,Int,Int)
         switch self {
         case .surface, .chart: colors=(0x111318,0xFFFFFF,0x151515)

@@ -161,6 +161,12 @@ const wait=()=>new Promise(r=>setImmediate(r));
  assert.equal(chart.config.grid.vertLines.color,'#191919');
  assert.equal(vm.runInContext("detailTheme({compactDetail:true,dark:true,appearanceMode:'wenhua',background:'#151515'}).gridColor",ctx),'#431616');
  assert.equal(vm.runInContext("detailTheme({compactDetail:true,dark:false,appearanceMode:'light',background:'#ffffff'}).gridColor",ctx),'#d0d0d0');
+ for(const compactDetail of [true,false]){
+   const navy=vm.runInContext("detailTheme({compactDetail:"+compactDetail+",dark:true,appearanceMode:'navy',background:'#131c2d',up:'#ff5b5b',down:'#23c6c8'})",ctx);
+   assert.equal(navy.background,'#131c2d');assert.equal(navy.gridColor,'#202c40');
+   assert.equal(navy.ui.tokens['surface-overlay'],'#192438');
+   assert.equal(navy.upColor,'#ff5b5b');assert.equal(navy.downColor,'#23c6c8');
+ }
  assert.equal(chart.config.grid.vertLines.visible,false);
  assert.equal(chart.config.grid.horzLines.visible,true);
  assert.equal(chart.config.priceScale.indicatorValueLabels,false);

@@ -58,7 +58,7 @@ enum MarketPalette {
         let light=ThemePalette.resolvedMode(raw,light:true)
         // Preserve the original dark/light trade control defaults unless the role is customized.
         func value(_ mode: AppAppearanceMode) -> Int? {
-            if mode == .light || mode == .wenhua {
+            if mode == .light || mode == .wenhua || mode == .navy {
                 return ThemePalette.effectiveRGB(.control,mode)
             }
             return nil

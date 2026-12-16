@@ -1382,5 +1382,32 @@
         "after": "100644 blob 566c24b92a0a6375d83f5e25891a5ab2bee09d78"
       }
     }
+  },
+  {
+    "owner_request": "哈哈哈！此言，甚合我意！干！说干就干",
+    "scope": "新增独立深海蓝主题；只调整页面、控件、文字、图表及原生Vela弹窗颜色，现有三个主题及红涨青跌默认值不变；保持布局、胶囊、PineTS、行情交易、服务端不变。设置页四个主题并列。",
+    "basis": "用户提供Webull截图并同意新增深海蓝而非替换原主题；复用ThemeAppearancePreferences和Vela公开setTheme，新增主题隔离和配色测试。",
+    "changes": {
+      "App/Models/ThemeAppearancePreferences.swift": {
+        "before": "100644 blob e65b61e8086943c4e2bddac0c9d281da6a57b1b2",
+        "after": "100644 blob 887e8c08015da1510298115b564edff4c6d18b0a"
+      },
+      "App/Views/AppearanceSettingsView.swift": {
+        "before": "100644 blob 36dec68798937da1f450bacacdba546389ec350a",
+        "after": "100644 blob 2a28ddebb48f2dcbdfec052486bdfa5b954b9f0a"
+      },
+      "App/Views/LightMarketView.swift": {
+        "before": "100644 blob d9b147aa8eeb749c51acd12e435940a74a139320",
+        "after": "100644 blob 2ea79b6122ad82340f9f74248de55ba11c6b69db"
+      },
+      "ChartAssets/Vela/bridge.js": {
+        "before": "100644 blob 727b7314c1ff4ddd1e2cc3d0ae550de3841acbac",
+        "after": "100644 blob d2baf767fb58f31fe7c19281e428489e9e327ca7"
+      },
+      "Experiments/VelaDemo/bridge-test.cjs": {
+        "before": "100644 blob 518b211ce296cc1fe9a262ad88e107065463b6f2",
+        "after": "100644 blob 0676dfdeab17cb50108231dcc393828fa8fe16a4"
+      }
+    }
   }
 ]

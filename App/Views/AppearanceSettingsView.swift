@@ -3,9 +3,9 @@ import UIKit
 
 /// User-selected appearance. Default is dark, with an explicit system option.
 enum AppAppearanceMode: String, CaseIterable, Identifiable {
-    case system, dark, light, black, gray, wenhua
+    case system, dark, light, black, gray, wenhua, navy
 
-    static var allCases: [Self] { [.dark,.light,.wenhua] }
+    static var allCases: [Self] { [.dark,.light,.wenhua,.navy] }
 
     var id: String { rawValue }
     var title: String {
@@ -16,6 +16,7 @@ enum AppAppearanceMode: String, CaseIterable, Identifiable {
         case .gray: return "灰蓝"
         case .light: return "浅色"
         case .wenhua: return "文华经典"
+        case .navy: return "深海蓝"
         }
     }
     var icon: String {
@@ -26,12 +27,13 @@ enum AppAppearanceMode: String, CaseIterable, Identifiable {
         case .gray: return "circle.lefthalf.filled"
         case .light: return "sun.max.fill"
         case .wenhua: return "chart.xyaxis.line"
+        case .navy: return "moon.stars.fill"
         }
     }
     var colorScheme: ColorScheme? {
         switch self {
         case .system: return nil
-        case .dark, .black, .gray, .wenhua: return .dark
+        case .dark, .black, .gray, .wenhua, .navy: return .dark
         case .light: return .light
         }
     }
@@ -200,13 +202,13 @@ struct UnifiedAppearanceFields: View {
         Section {
             VStack(alignment:.leading,spacing:10) {
                 Text("主题").font(.subheadline).foregroundStyle(MarketPalette.ink)
-                LazyVGrid(columns:Array(repeating: GridItem(.flexible(),spacing:8), count:3),spacing:8) {
+                LazyVGrid(columns:Array(repeating: GridItem(.flexible(),spacing:8), count:4),spacing:8) {
                     ForEach(AppAppearanceMode.allCases) { candidate in
                         themeButton(candidate)
                     }
                 }
             }.padding(.vertical,4)
-        } footer: { Text("三套固定主题；K线颜色与空心、实心样式仍按主题独立保存。") }
+        } footer: { Text("四套固定主题；K线颜色与空心、实心样式仍按主题独立保存。") }
         .listRowBackground(backgroundStyle.formRow)
         Section {
             Toggle("主副图高度调节", isOn: $paneResizeEnabled)
@@ -450,7 +452,7 @@ struct MarketBackgroundStyle: DynamicProperty {
     private var selected: AppAppearanceMode { ThemePalette.resolvedMode(mode,light:scheme == .light) }
     var isCustom: Bool {
         _ = revision
-        return selected == .light || selected == .wenhua
+        return selected == .light || selected == .wenhua || selected == .navy
     }
     private func role(_ role: ThemeColorRole) -> Color {
         _ = revision

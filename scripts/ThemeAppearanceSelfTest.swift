@@ -6,7 +6,7 @@ import Foundation
         defer {defaults.removePersistentDomain(forName:name)}
         typealias P=ThemeAppearancePreferences
         func value(_ role:P.Role,_ mode:String)->Int {P.value(role,mode,defaults:defaults)}
-        assert(P.modes == ["dark","light","wenhua"])
+        assert(P.modes == ["dark","light","wenhua","navy"])
         assert(P.resolve("gray",light:false)=="dark" && P.resolve("black",light:false)=="dark")
         assert(P.resolve("wenhua",light:false)=="wenhua")
         defaults.set("gray",forKey:"qihui.appearance.mode.v1")
@@ -46,6 +46,20 @@ import Foundation
         assert(ThemeColorRole.accent.rgb("light")==0xC65325)
         assert(ThemeColorRole.contractName.rgb("wenhua")==0xF0C010)
         assert(ThemeColorRole.surface.rgb("wenhua")==0x151515 && ThemeColorRole.accent.rgb("wenhua")==0xE96300)
+        assert(P.resolve("navy",light:false)=="navy" && P.resolve("navy",light:true)=="navy")
+        defaults.set("navy",forKey:"qihui.appearance.mode.v1")
+        P.migrate(defaults:defaults)
+        assert(defaults.string(forKey:"qihui.appearance.mode.v1")=="navy")
+        assert(ThemeColorRole.surface.rgb("navy")==0x131C2D)
+        assert(ThemeColorRole.chart.effectiveRGB("navy",override:{_ in -1})==0x131C2D)
+        assert(ThemeColorRole.dialog.rgb("navy")==0x192438)
+        assert(ThemeColorRole.divider.rgb("navy")==0x263247 && ThemeColorRole.accent.rgb("navy")==0x388CE7)
+        assert(value(.quoteUp,"navy")==value(.quoteUp,"dark") && value(.quoteDown,"navy")==value(.quoteDown,"dark"))
+        P.set(0x123456,role:.candleUp,mode:"navy",defaults:defaults)
+        assert(value(.candleUp,"navy")==0x123456 && value(.candleUp,"dark")==0xFF5B5B)
+        P.reset([.candleUp],mode:"navy",defaults:defaults)
+        assert(value(.candleUp,"navy")==0xFF5B5B)
+        assert(P.prefersLightText(on:0x131C2D))
         assert(P.prefersLightText(on:0x000000) && !P.prefersLightText(on:0xFFFFFF))
         print("THEME_APPEARANCE_TEST_OK")
     }
