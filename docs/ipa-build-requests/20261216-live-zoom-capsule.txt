@@ -1,0 +1,6 @@
+source=a69d4d0002d9e05eae901a1b4e95ff299ef8831a
+status=device-preview-not-final-acceptance
+server-deployment=unchanged
+runner=macos-15
+owner-request=构建
+scope=shared-live-zoom-and-option-menu-relocation-fixed-capsule-size
