@@ -62,7 +62,7 @@ struct InstrumentDetailView: View {
         .overlay(alignment: .leading) {
             if !showDetailDestination {
                 Color.clear
-                    .frame(width: 15)
+                    .frame(width: 20)
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 24, coordinateSpace: .local)

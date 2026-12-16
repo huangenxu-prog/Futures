@@ -1409,5 +1409,28 @@
         "after": "100644 blob 0676dfdeab17cb50108231dcc393828fa8fe16a4"
       }
     }
+  },
+  {
+    "owner_request": "对，20可以。那就这么调整。哈哈哈！记得右侧的价格标签列，禁用vela的缩放",
+    "scope": "左缘20pt右滑返回；主副图右侧实际价格轴单指上下切换合约，禁用该区域原生纵向拖动缩放；主副绘图区还原原生手势；分隔线12px触摸范围直接拖动，不再长按。仅现有Vela原生输入控制补丁及既有详情返回区域、设置说明；其他布局、主题、指标、行情和交易逻辑不变。",
+    "basis": "用户提供截图并明确确认三分区及20pt宽度；复用当前已批准Vela 0.11.3补丁、同一分页事件及原生分隔线几何，不另加识别层。更新精准补丁哈希及回归测试。",
+    "changes": {
+      "scripts/patch-vela-detail-touch-zones.py": {
+        "before": "100644 blob d37d283eddf26b353bbdbacf044934107b37a6b0",
+        "after": "100644 blob eebee13754781ca8bfa43a6572beed4f7fd6c5c4"
+      },
+      "Experiments/VelaDemo/detail-touch-zones.test.ts": {
+        "before": "100644 blob 2d11935c1695714968a8b23587bb84ab15dfae23",
+        "after": "100644 blob b01569d5b7beb1bb7c839842ab73fc40bb098e35"
+      },
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob 9acd8af9e66b4c2f7da259577e52e5251c668d66",
+        "after": "100644 blob bfa0828ef284c786f62f7bebbfff1e0389d4fa5c"
+      },
+      "App/Views/AppearanceSettingsView.swift": {
+        "before": "100644 blob 2a28ddebb48f2dcbdfec052486bdfa5b954b9f0a",
+        "after": "100644 blob d6cf89bc74ce139f435162ef8c2656eeba61c90b"
+      }
+    }
   }
 ]

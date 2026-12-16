@@ -98,11 +98,11 @@ final class DetailPagerUITests: XCTestCase {
         point(x, y).press(forDuration: 0.02, thenDragTo: point(endX, endY), withVelocity: .fast, thenHoldForDuration: 0)
     }
 
-    private func dragStudy(up: Bool, dx: CGFloat = 0, distance: CGFloat = 75) {
+    private func dragPriceAxis(up: Bool, dx: CGFloat = 0, distance: CGFloat = 75) {
         let chart = element("vela.chart.surface")
         XCTAssertTrue(chart.waitForExistence(timeout: 5) && chart.isHittable)
-        // Default fixture has a lower native study pane; both directions start inside it.
-        let start = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.82))
+        // Start inside the renderer's right price-axis gutter.
+        let start = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.45))
         let end = start.withOffset(CGVector(dx: dx, dy: up ? -distance : distance))
         start.press(forDuration: 0.02, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
     }
@@ -350,10 +350,10 @@ final class DetailPagerUITests: XCTestCase {
         _ = try visibleRange()
         drag(0.22, 0.45, to: 0.65, 0.46)
         requireDetailTitle("CZCE.SR")
-        dragStudy(up: true)
+        dragPriceAxis(up: true)
         requireDetailTitle("DCE.m")
         _ = try visibleRange()
-        dragStudy(up: false)
+        dragPriceAxis(up: false)
         requireDetailTitle("CZCE.SR")
         _ = try visibleRange()
     }
@@ -416,10 +416,10 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(title.exists, "Near-edge chart pan must not return")
         drag(0.65, 0.45, to: 0.08, 0.45)
         XCTAssertTrue(title.exists, "Leftward chart pan must not return")
-        // Main chart does not page; the study pane owns contract paging.
-        dragStudy(up: true)
+        // Main and study plots do not page; the right price axis owns paging.
+        dragPriceAxis(up: true)
         requireDetailTitle("DCE.m")
-        dragStudy(up: false)
+        dragPriceAxis(up: false)
         requireDetailTitle("CZCE.SR")
         app.swipeFromLeftEdge(y: 0.45)
         XCTAssertTrue(row.waitForExistence(timeout: 8) && row.isHittable, "Full edge swipe must return")
@@ -788,19 +788,21 @@ final class DetailPagerUITests: XCTestCase {
         onPage(0)
         drag(0.32,0.67,to:0.62,0.45)
         onPage(0)
-        // A short study swipe and a vertical main-chart swipe must stay put.
-        dragStudy(up: true, distance: 30)
+        // Short axis swipes and vertical drags in both plots must stay put.
+        dragPriceAxis(up: true, distance: 30)
         onPage(0)
         drag(0.50,0.55,to:0.50,0.30)
         onPage(0)
-        dragStudy(up: true)
+        drag(0.50,0.82,to:0.50,0.70)
+        onPage(0)
+        dragPriceAxis(up: true)
         onPage(1)
-        dragStudy(up: false)
+        dragPriceAxis(up: false)
         onPage(0)
         // Wider thumb diagonal: 50pt vertical / 55pt horizontal, neither horizontal nor short.
-        dragStudy(up: true, dx: 55, distance: 50)
+        dragPriceAxis(up: true, dx: -55, distance: 50)
         onPage(1)
-        dragStudy(up: false, dx: -55, distance: 50)
+        dragPriceAxis(up: false, dx: -55, distance: 50)
         onPage(0)
         // A rightward chart pan, even near the edge, must not dismiss.
         drag(0.08,0.45,to:0.65,0.45)
@@ -816,8 +818,8 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertEqual(element("detail.viewport").value as? String, "pages=3")
         // Classic and immersive use the same native contract paging.
         for step in 0..<8 {
-            if step % 2 == 0 { dragStudy(up: true); verify(1) }
-            else { dragStudy(up: false); verify(0) }
+            if step % 2 == 0 { dragPriceAxis(up: true); verify(1) }
+            else { dragPriceAxis(up: false); verify(0) }
         }
         let before = try visibleMinutes()
         element("detail.viewport").pinch(withScale: 3, velocity: 1)
@@ -847,8 +849,8 @@ final class DetailPagerUITests: XCTestCase {
         // The selected timeframe must follow the contract page.
         verify(0)
         for forwards in [true, false] {
-            if forwards { dragStudy(up: true); verify(1) }
-            else { dragStudy(up: false); verify(0) }
+            if forwards { dragPriceAxis(up: true); verify(1) }
+            else { dragPriceAxis(up: false); verify(0) }
             XCTAssertTrue(app.buttons["5m"].isSelected)
         }
         app.buttons["detail.back"].tap()

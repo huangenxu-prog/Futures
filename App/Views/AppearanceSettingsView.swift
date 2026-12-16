@@ -219,7 +219,7 @@ struct UnifiedAppearanceFields: View {
                     settings.paneResizeEnabled = enabled
                     settings.save()
                 }
-        } header: { Text("图表布局") } footer: { Text("开启后长按主图与副图之间的分隔线，再拖动调节高度；关闭后锁定比例。") }
+        } header: { Text("图表布局") } footer: { Text("开启后直接拖动主图与副图之间的分隔线调节高度；关闭后锁定比例。") }
         .listRowBackground(backgroundStyle.formRow)
         CandleAppearanceFields()
     }
