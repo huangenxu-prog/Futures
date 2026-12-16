@@ -28,6 +28,7 @@ enum ImmersivePalette {
     static var muted: Color {
         ThemePalette.storedMode == "dark" ? Color(white: 0.62) : MarketPalette.muted
     }
+    static var selectionAccent: Color { ThemePalette.storedMode == "navy" ? MarketPalette.accent : Color.blue }
     static var divider: Color {
         ThemePalette.storedMode == "dark" ? Color(white: 0.18) : MarketPalette.divider
     }
@@ -300,7 +301,7 @@ struct ImmersiveMenuSelectionRow: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 17, weight: selected ? .semibold : .regular))
-                .foregroundStyle(selected ? Color.blue : ImmersivePalette.ink)
+                .foregroundStyle(selected ? ImmersivePalette.selectionAccent : ImmersivePalette.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16)
                 .frame(minHeight: rowHeight)
@@ -338,7 +339,7 @@ struct ImmersiveHomeMoreMenu: View {
             HStack(spacing: 12) {
                 Image(systemName: icon)
                     .font(.system(size: 18))
-                    .foregroundStyle(Color.blue)
+                    .foregroundStyle(ImmersivePalette.selectionAccent)
                     .frame(width: 24)
                 Text(title).font(.system(size: 17)).foregroundStyle(ImmersivePalette.ink)
                 Spacer(minLength: 0)
@@ -381,7 +382,7 @@ struct ImmersivePeriodMenu: View {
                     } label: {
                         Text(titleFor(item))
                             .font(.system(size: 16, weight: period == item ? .semibold : .regular))
-                            .foregroundStyle(period == item ? Color.blue : ImmersivePalette.ink)
+                            .foregroundStyle(period == item ? ImmersivePalette.selectionAccent : ImmersivePalette.ink)
                             .frame(maxWidth: .infinity)
                             .frame(height: 44)
                             .contentShape(Rectangle())

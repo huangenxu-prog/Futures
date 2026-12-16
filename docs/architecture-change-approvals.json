@@ -1455,5 +1455,32 @@
         "after": "100644 blob 32f4dd84067dec7835f3b0d7ff5f5df3fb90a939"
       }
     }
+  },
+  {
+    "owner_request": "对啊，不要偷懒，不然设计新版的意义在哪？哈哈哈！再核查，有没有细节疏忽",
+    "scope": "仅深海蓝配色遗漏：设置色块及选中边框、沉浸菜单与周期选中色、交易开多/开空/平仓与确认弹窗文字及取消按钮、指标预览主题标识、沉浸自选/搜索行分隔线。其他主题、原生Liquid Glass材质、交易语义及风控、指标公式、布局与最新手势不变。",
+    "basis": "核查现有源码及用户实机截图。实机首页背景#131C2D已正确，分隔线实际像素#2E2E2E而非预设#263247；使用同位置非交互绘制替代深海蓝原生列表分隔线，保留1pt高度。现有色块位置数不变。交易按钮沿用现有对比度文字算法。",
+    "changes": {
+      "App/Views/AppearanceSettingsView.swift": {
+        "before": "100644 blob d6cf89bc74ce139f435162ef8c2656eeba61c90b",
+        "after": "100644 blob 51661ac46a0354a3fcfcf7aaa07b8d0f9519210e"
+      },
+      "App/Views/ImmersiveInterface.swift": {
+        "before": "100644 blob 566c24b92a0a6375d83f5e25891a5ab2bee09d78",
+        "after": "100644 blob 68d13e1f229b8c224ef05300ad2c9b81e8f8370d"
+      },
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob 90f02e4ded438fc5568cd680f4e0830c6be70a23",
+        "after": "100644 blob f78cd9a4562b81b90dab91594ea8bae1f519b23d"
+      },
+      "App/Views/VelaChartHost.swift": {
+        "before": "100644 blob f3f5f6af3953b223677baabcad80b013d1f4f508",
+        "after": "100644 blob 1f70c36f97cb2f6512847001bfcb1d61b5ca53b5"
+      },
+      "App/Views/LightMarketView.swift": {
+        "before": "100644 blob 2ea79b6122ad82340f9f74248de55ba11c6b69db",
+        "after": "100644 blob 02e511e2a676391e9a5ee2e01994fced2fa0f610"
+      }
+    }
   }
 ]

@@ -808,7 +808,7 @@ struct VelaIndicatorPreview: View {
             studies:studies,tick:market.tick,multiplier:market.multiplier,dark:dark,hollow:candleAppearance.hollow,
             up:VelaColor.css(candleAppearance.up,dark:dark),
             down:VelaColor.css(candleAppearance.down,dark:dark),
-            background:VelaColor.css(backgroundStyle.chart,dark:dark),drawingToolbar:false,hostAttribution:true,downHollow:candleAppearance.downHollow)
+            background:VelaColor.css(backgroundStyle.chart,dark:dark),drawingToolbar:false,hostAttribution:true,downHollow:candleAppearance.downHollow,appearanceMode:ThemeAppearancePreferences.resolve(ThemePalette.storedMode,light:!dark))
     }
     var body:some View {
         VStack(spacing:4) {

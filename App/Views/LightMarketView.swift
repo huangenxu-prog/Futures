@@ -645,6 +645,7 @@ struct LightMarketView: View {
                     immersiveMarketRow(row.instrument, exact: row.contract)
                         .listRowBackground(ImmersivePalette.surface)
                         .listRowSeparatorTint(ImmersivePalette.divider)
+                        .listRowSeparator(appearanceMode == "navy" ? .hidden : .automatic)
                         .listRowInsets(EdgeInsets(top: 0, leading: 17, bottom: 0, trailing: 17))
                 }
                 monthSearchStatus
@@ -701,6 +702,7 @@ struct LightMarketView: View {
             .onDisappear { visibleQuoteIDs.remove(item.id) }
             .listRowBackground(ImmersivePalette.surface)
             .listRowSeparatorTint(ImmersivePalette.divider)
+            .listRowSeparator(appearanceMode == "navy" ? .hidden : .automatic)
             .listRowInsets(EdgeInsets(top: 0, leading: 17, bottom: 0, trailing: 17))
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 if favorites.ids.contains(item.id) {
@@ -749,6 +751,14 @@ struct LightMarketView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // UIKit's native separator tint can be flattened to system gray.
+        // Navy draws the same one-point, text-aligned line without affecting row layout or hit testing.
+        .overlay(alignment: .bottom) {
+            if appearanceMode == "navy" {
+                Rectangle().fill(backgroundStyle.divider).frame(height: 1)
+                    .padding(.leading, 50).allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
         .accessibilityIdentifier("immersive.home." + (exact?.code ?? item.id))
     }
 

@@ -99,7 +99,11 @@ private struct ThemeColorRow: View {
     @State private var editingColor=false
     @State private var hexDraft=""
     private var current: Int { (0...0xFFFFFF).contains(rgb) ? rgb : fallback }
-    private var selectedIndex: Int? { ThemeAppearancePreferences.suggestedIndex(current:current,suggestions:suggestions,mode:ThemeAppearancePreferences.resolve(mode,light:scheme == .light)) }
+    private var selectedMode: String { ThemeAppearancePreferences.resolve(mode,light:scheme == .light) }
+    // Keep the existing three swatch slots. In navy, the dark slot becomes the current theme's default.
+    private var displayedSuggestions: [Int] { selectedMode == "navy" ? [suggestions[0],suggestions[1],fallback] : suggestions }
+    private var suggestionTitles: [String] { ["浅色","文华",selectedMode == "navy" ? "深海蓝" : "深色"] }
+    private var selectedIndex: Int? { ThemeAppearancePreferences.suggestedIndex(current:current,suggestions:displayedSuggestions,mode:selectedMode) }
     private var parsedHex: Int? {
         let value=hexDraft.trimmingCharacters(in:.whitespacesAndNewlines).uppercased()
         let digits=value.hasPrefix("#") ? String(value.dropFirst()) : value
@@ -120,16 +124,16 @@ private struct ThemeColorRow: View {
             }
             HStack(spacing:0) {
                 ForEach(0..<3,id:\.self) { index in
-                    Button { rgb=suggestions[index] } label: {
+                    Button { rgb=displayedSuggestions[index] } label: {
                         VStack(spacing:4) {
-                            Circle().fill(CandleAppearance.color(suggestions[index],fallback:.clear))
+                            Circle().fill(CandleAppearance.color(displayedSuggestions[index],fallback:.clear))
                                 .frame(width:30,height:30)
                                 .overlay(Circle().strokeBorder(selectedIndex==index ? MarketPalette.accent : Color.secondary.opacity(0.45),lineWidth:selectedIndex==index ? 2 : 1))
-                            Text(["浅色","文华","深色"][index]).font(.caption2).foregroundStyle(MarketPalette.ink)
+                            Text(suggestionTitles[index]).font(.caption2).foregroundStyle(MarketPalette.ink)
                         }.frame(maxWidth:.infinity,minHeight:52)
                             .contentShape(Rectangle())
                     }.buttonStyle(.plain)
-                    .accessibilityLabel(["浅色","文华","深色"][index] + title)
+                    .accessibilityLabel(suggestionTitles[index] + title)
                     .accessibilityAddTraits(selectedIndex==index ? .isSelected : [])
                 }
                 Button { editingColor=true } label: {
@@ -194,7 +198,7 @@ struct UnifiedAppearanceFields: View {
             }.frame(maxWidth: .infinity, minHeight: 68)
                 .padding(.vertical, 5)
                 .background(bg,in:RoundedRectangle(cornerRadius:10))
-                .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(active ? Color.blue : ink.opacity(0.25),lineWidth:active ? 1.5 : 0.5))
+                .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(active ? (candidate == .navy ? CandleAppearance.color(ThemePalette.effectiveRGB(.accent,candidate),fallback:.blue) : Color.blue) : ink.opacity(0.25),lineWidth:active ? 1.5 : 0.5))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
     }

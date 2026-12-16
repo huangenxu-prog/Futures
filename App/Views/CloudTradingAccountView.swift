@@ -1180,9 +1180,9 @@ struct TradingCenterView: View {
         }
     }
 
-    private var quickBuy: Color { tradeRGB(dialogMode == .wenhua ? 0xC92323 : 0xC53E46) }
-    private var quickSell: Color { tradeRGB(dialogMode == .wenhua ? 0x087D38 : 0x187C54) }
-    private var quickClose: Color { tradeRGB(dialogMode == .light ? 0x315AB5 : 0x4568B6) }
+    private var quickBuy: Color { dialogMode == .navy ? MarketPalette.up : tradeRGB(dialogMode == .wenhua ? 0xC92323 : 0xC53E46) }
+    private var quickSell: Color { dialogMode == .navy ? MarketPalette.down : tradeRGB(dialogMode == .wenhua ? 0x087D38 : 0x187C54) }
+    private var quickClose: Color { dialogMode == .navy ? MarketPalette.accent : tradeRGB(dialogMode == .light ? 0x315AB5 : 0x4568B6) }
     private func tradeButtonInk(_ color: Color) -> Color {
         let resolved = UIColor(color).resolvedColor(with: UITraitCollection(userInterfaceStyle: appearanceScheme == .light ? .light : .dark))
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
@@ -1197,9 +1197,10 @@ struct TradingCenterView: View {
     private var dialogRGB: Int {ThemePalette.effectiveRGB(.dialog,dialogMode)}
     private var dialogDark: Bool {ThemeAppearancePreferences.prefersLightText(on:dialogRGB)}
     private var quickDialogText: Color {
-        dialogDark ? Color(red:0.80,green:0.81,blue:0.84) : Color(red:0.12,green:0.15,blue:0.20)
+        dialogMode == .navy ? MarketPalette.ink : (dialogDark ? Color(red:0.80,green:0.81,blue:0.84) : Color(red:0.12,green:0.15,blue:0.20))
     }
     private var dialogCancelRGB: Int {
+        if dialogMode == .navy { return ThemePalette.effectiveRGB(.divider,dialogMode) }
         let custom=ThemePalette.overrideRGB(.control,dialogMode)
         if custom >= 0 {return custom}
         if dialogMode == .gray || dialogMode == .black {return ThemePalette.effectiveRGB(.control,dialogMode)}
