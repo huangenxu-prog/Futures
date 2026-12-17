@@ -1,0 +1,6 @@
+source=67dd84f07a3548356d870c41a342df4b8f0a3903
+status=device-preview-not-final-acceptance
+server-deployment=unchanged
+runner=macos-26
+owner-request=构建
+scope=1500-bar-main-vela-and-SSE-regression-fix
