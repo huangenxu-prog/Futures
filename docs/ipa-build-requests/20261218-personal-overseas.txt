@@ -1,0 +1,6 @@
+source=5140836141d62a948ff156340f076c8ddcd49451
+status=device-preview-not-final-acceptance
+owner-request=构建呀，入口是不是在自选，全部……那里
+scope=personal-ios-overseas-brt-macd
+server-deployment=unchanged
+ui-regression=pending
