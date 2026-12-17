@@ -1,17 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-# User's exact Pine source is required; do not silently ship an older fixture.
-: "${BRT_SOURCE:?Set BRT_SOURCE to the owner's exact BRT Pine file (absolute path)}"
-test -s "$BRT_SOURCE"
+# Owner-supplied exact BRT is the fixed Web indicator.
 src=Experiments/FuturesWeb
+test -s "$src/brt.pine"
 out="${WEB_OUT:-/tmp/qihui-web-dist}"
 test -f ChartAssets/Vela/vela.global.min.js
 test -f ChartAssets/Vela/vela-pinets.global.min.js
 test -d ChartAssets/Vela/licenses
 mkdir -p "$out/chart"
 cp "$src/index.html" "$src/style.css" "$src/app.js" "$out/"
-cp "$BRT_SOURCE" "$out/brt.pine"
+cp "$src/brt.pine" "$out/brt.pine"
 cp ChartAssets/Vela/{bridge.js,vela.global.min.js,vela-pinets.global.min.js} "$out/chart/"
 cp -R ChartAssets/Vela/licenses "$out/chart/"
 cp "$src/host-adapter.js" "$out/chart/"

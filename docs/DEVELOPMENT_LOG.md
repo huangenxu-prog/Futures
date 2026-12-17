@@ -1721,3 +1721,6 @@ App 版本号 / 内部构建号：
 
 
 ## 2026-12-17 期汇 Web 独立候选：用户授权“那你搞下 要多久”，范围为本轮定稿（仅搜索、详情、固定五周期、文华、BRT/MACD，无成交量、均线、自选、交易、期权、画线）。基准及回滚点 2a078d164d9a8594f100b8fde17fd7396c952f0b。新增 Experiments/FuturesWeb：静态宿主、现有桥接适配、原生 EventSource、只读 nginx 示例、资源构建说明。无运行资源生成、浏览器测试、生产联调、部署或IPA；实际 BRT 源码及 MACD 火焰外观待确认，当前仅候选。现有 App 和服务端不变。
+
+
+## 2026-12-17 Web BRT 源码补齐：用户提供 BRT independent regime dashboard colors 完整 Pine v6，固定保存于 Experiments/FuturesWeb/brt.pine，构建默认原样复制，无需外部 BRT_SOURCE。基准与回滚点 05165358cc71601795d0f0b8480b69dc4c690cc4；仅 Web 候选及说明更新，App、行情及交易服务不变。浏览器实测、MACD 火焰、部署仍未完成。

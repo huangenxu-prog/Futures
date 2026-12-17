@@ -1657,5 +1657,24 @@
         "after": "100644 blob e0bdc814ce255cb6c6e36c8213bc78355e757ee0"
       }
     }
+  },
+  {
+    "owner_request": "用户本轮提供完整 Pine v6 源码，标题 BRT，Modified: BRT — independent regime dashboard colors。",
+    "scope": "仅将用户提供的 BRT 原始源码固定加入独立期汇 Web 候选，构建使用该源码，更新说明；不改算法、默认参数、App、行情及交易服务，不部署。",
+    "basis": "上一轮明确 BRT 主图固定且候选缺实际源码；本轮用户直接提供完整源码作为补充。保持授权及全部显示逻辑，尚无浏览器实际运行验证。",
+    "changes": {
+      "Experiments/FuturesWeb/brt.pine": {
+        "before": null,
+        "after": "100644 blob 321a99df432d00a10dc354101a8f859b65a23661"
+      },
+      "Experiments/FuturesWeb/build.sh": {
+        "before": "100644 blob 6dca2225c7120c96f23da456ff7f7dd03552b38c",
+        "after": "100644 blob 40c389142a986a82e9281bb2c88a3b9fe170a507"
+      },
+      "Experiments/FuturesWeb/README.md": {
+        "before": "100644 blob e0bdc814ce255cb6c6e36c8213bc78355e757ee0",
+        "after": "100644 blob 5a12a9bb73e5c78519acd95011ceea405c1977e1"
+      }
+    }
   }
 ]
