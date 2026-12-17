@@ -1,5 +1,9 @@
 # 期汇当前唯一开发基准与全局审计
 
+## 2026-12-18 — 自用外盘主图 BRT
+- 接管 ChatGPT；用户授权“主图还是带指标吧”，基准/回滚 b6f6dbbd6bb82c5ff872401fe24b3704bb297a58；仅 rebuild/native-chart-dual。依据本轮已验收Web的主图配方，选择用户原始BRT（blob 321a99df432d00a10dc354101a8f859b65a23661）逐字节复用至 ChartAssets/ExternalQuote/brt.pine，主图 overlay；MACD流焰仍为唯一 pane。不改公式、参数、行情、500根请求/100根可视、14品种、UI导航、Vela/PineTS底层、国内指标、服务器、Web、交易。
+- 上一候选架构50114208782通过，模拟器回归50114208656及TradingChart pilot 50114209966查询时尚未运行完。本轮源码提交后仍需架构、iOS编译及实机外盘/双指标视觉验收；未构建IPA、未部署。
+
 ## 2026-12-18 — 自用 iOS 外盘延时行情候选
 - 接管 ChatGPT；用户明确授权“那就接吧，它不需要交易。”并纠正“不是web啊，我自己用”。仅 rebuild/native-chart-dual；基准及回滚点 39a55e6c4913faa5263afc4296ac9924a131419f。独立粉丝版 FuturesWeb 未修改；自用 Web、国内天勤行情/交易网关、生产服务器、Vela/PineTS及现有指标设置不变。
 - 新增独立 ExternalQuoteData / ExternalQuoteView：东方财富HTTPS直连，仅当前页面/品种/周期前台15秒请求一次，最多请求500根，100根可视；不要求填满、不分页、不缓存历史、不模拟实时或合成K线。固定五周期、14品种候选；马棕油为用户验证的2705固定合约，不冒充连续或自动换月。首页经典入口及沉浸范围菜单增加外盘导航，离页不执行外盘请求；不新增交易、期权、画线、自选、额外指标。MACD流焰使用原始 Git blob b42f02b29c574ae99ff414bc15bc55ab1e5e65fb，既有VelaSurface承载；主题随原App。

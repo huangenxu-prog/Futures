@@ -1742,3 +1742,7 @@ App 版本号 / 内部构建号：
 - 新增独立 ExternalQuoteData / ExternalQuoteView：东方财富HTTPS直连，仅当前页面/品种/周期前台15秒请求一次，最多请求500根，100根可视；不要求填满、不分页、不缓存历史、不模拟实时或合成K线。固定五周期、14品种候选；马棕油为用户验证的2705固定合约，不冒充连续或自动换月。首页经典入口及沉浸范围菜单增加外盘导航，离页不执行外盘请求；不新增交易、期权、画线、自选、额外指标。MACD流焰使用原始 Git blob b42f02b29c574ae99ff414bc15bc55ab1e5e65fb，既有VelaSurface承载；主题随原App。
 - 实测证据（用户服务器 2026-12-18 01:19 CST）：黄金、白银、WTI日线1500/15分533/5分1500；马棕油2705日239/15分458/5分1374。其余十个代码由东方财富公开合约页面（https://quote.eastmoney.com/globalfuture/）和 AKShare https://github.com/akfamily/akshare/blob/main/akshare/futures/futures_hf_em.py 市场映射核查，未实际请求；30/60分钟及iPhone直连、响应code身份字段、时区/分钟时间标签语义、真实延迟、限流与服务使用条款待核实。页头明确标注延时行情及供应商返回K线时间，不承诺实时。
 - 新增离线Swift wire测试（用户返回行+构造身份字段），待执行；源代码及架构CI以实际Git提交为准。未构建IPA、未发布、未部署；不把候选当作实机可用。
+
+## 2026-12-18 — 自用外盘主图 BRT
+- 接管 ChatGPT；用户授权“主图还是带指标吧”，基准/回滚 b6f6dbbd6bb82c5ff872401fe24b3704bb297a58；仅 rebuild/native-chart-dual。依据本轮已验收Web的主图配方，选择用户原始BRT（blob 321a99df432d00a10dc354101a8f859b65a23661）逐字节复用至 ChartAssets/ExternalQuote/brt.pine，主图 overlay；MACD流焰仍为唯一 pane。不改公式、参数、行情、500根请求/100根可视、14品种、UI导航、Vela/PineTS底层、国内指标、服务器、Web、交易。
+- 上一候选架构50114208782通过，模拟器回归50114208656及TradingChart pilot 50114209966查询时尚未运行完。本轮源码提交后仍需架构、iOS编译及实机外盘/双指标视觉验收；未构建IPA、未部署。

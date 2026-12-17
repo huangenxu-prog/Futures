@@ -1744,5 +1744,20 @@
         "after": "100644 blob b42f02b29c574ae99ff414bc15bc55ab1e5e65fb"
       }
     }
+  },
+  {
+    "owner_request": "主图还是带指标吧",
+    "scope": "仅自用iOS外盘页面主图加入现有BRT（按本轮上下文选用已验收Web原始BRT）；保留MACD流焰唯一副图及其他配置；不改国内指标、公式算法、图表引擎、Web、服务器、交易功能或门禁。",
+    "basis": "Experiments/FuturesWeb/brt.pine 已固定用户原始BRT源码，blob 321a99df432d00a10dc354101a8f859b65a23661；原VelaSurface支持overlay与pane的PineTS study，直接复用原样资源。不新增计算或渲染机制。",
+    "changes": {
+      "App/Views/ExternalQuoteView.swift": {
+        "before": "100644 blob 1562c7da40f8667ab7cf93bb5d031aa7771fea0f",
+        "after": "100644 blob 73bd9fe29664af0f3d70cae667944fc8e0bbb79c"
+      },
+      "ChartAssets/ExternalQuote/brt.pine": {
+        "before": null,
+        "after": "100644 blob 321a99df432d00a10dc354101a8f859b65a23661"
+      }
+    }
   }
 ]

@@ -13,6 +13,10 @@ struct ExternalQuoteView: View {
     @State private var chartIssue: String?
     private let backgroundStyle = MarketBackgroundStyle()
     private let candleAppearance = CandleAppearanceStyle()
+    private static let brtSource: String? = {
+        guard let url = Bundle.main.url(forResource:"brt",withExtension:"pine",subdirectory:"ChartAssets/ExternalQuote") else { return nil }
+        return try? String(contentsOf:url,encoding:.utf8)
+    }()
     private static let macdSource: String? = {
         guard let url = Bundle.main.url(forResource:"macd",withExtension:"pine",subdirectory:"ChartAssets/ExternalQuote") else { return nil }
         return try? String(contentsOf:url,encoding:.utf8)
@@ -62,13 +66,13 @@ struct ExternalQuoteView: View {
             }
             .padding(.horizontal,8)
             Divider()
-            if let current, let source = Self.macdSource {
-                chart(current,source).id(key)
+            if let current, let brt = Self.brtSource, let macd = Self.macdSource {
+                chart(current,brt,macd).id(key)
                     .frame(maxHeight:.infinity)
             } else {
                 VStack(spacing:10) {
                     if let issue { Text(issue).font(.caption).foregroundStyle(MarketPalette.muted) }
-                    else if Self.macdSource == nil { Text("MACD 流焰资源缺失").font(.caption).foregroundStyle(MarketPalette.muted) }
+                    else if Self.brtSource == nil || Self.macdSource == nil { Text("外盘指标资源缺失").font(.caption).foregroundStyle(MarketPalette.muted) }
                     else { ProgressView() }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
             }
@@ -103,11 +107,12 @@ struct ExternalQuoteView: View {
         }
     }
 
-    private func chart(_ snapshot:ExternalQuoteSnapshot,_ source:String) -> some View {
+    private func chart(_ snapshot:ExternalQuoteSnapshot,_ brt:String,_ macd:String) -> some View {
         let dark=scheme == .dark
         let mode=ThemeAppearancePreferences.resolve(ThemePalette.storedMode,light:!dark)
         let payload=VelaPayload(symbol:instrument.id,timeframe:period.timeframe,bars:snapshot.bars,
-            studies:[.init(id:"external.macd",title:"MACD 流焰",source:source,placement:"pane")],
+            studies:[.init(id:"external.brt",title:"BRT",source:brt,placement:"overlay"),
+                     .init(id:"external.macd",title:"MACD 流焰",source:macd,placement:"pane")],
             tick:snapshot.displayQuantum,multiplier:nil,dark:dark,hollow:candleAppearance.hollow,
             up:VelaColor.css(candleAppearance.up,dark:dark),
             down:VelaColor.css(candleAppearance.down,dark:dark),
