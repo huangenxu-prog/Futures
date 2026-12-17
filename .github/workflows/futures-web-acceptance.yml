@@ -11,7 +11,8 @@ permissions:
 jobs:
   browser:
     if: github.ref == 'refs/heads/rebuild/native-chart-dual'
-    runs-on: ubuntu-latest
+    # Playwright 1.51.1 nativeDeps.ts supports Ubuntu 24.04, not 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
