@@ -501,6 +501,23 @@ class WakeQueue(queue.SimpleQueue):
 
 
 
+async def wait_kline_ready(api, serial):
+    # [SDK原生/官方 TqSdk 3.10.6] is_serial_ready is authoritative.
+    # TqDataFrame.__await__ listens only to Kline data; chart.ready can
+    # change without a new candle (production DCE.jm2705/86400 proof).
+    # Use the public all-data notification only during initialization,
+    # as in SDK api.py _wait_update_until. Do not change SDK or row count.
+    if api.is_serial_ready(serial):
+        return
+    async with api.register_update_notify() as updates:
+        if api.is_serial_ready(serial):
+            return
+        async for _ in updates:
+            if api.is_serial_ready(serial):
+                return
+    raise RuntimeError("kline_ready_notification_closed")
+
+
 def collect(config, store, board, catalog, requests, quote_requests, options, option_requests, average_requests, archive_writer, loop, stop):
     """Official asynchronous subscription pattern; no synchronous batch loop."""
     from tqsdk import TqApi, TqAuth, TqSim
@@ -541,7 +558,8 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                 wire_tail_time = None
                 send(store.mark,key,"await_serial")
                 requested_depth = depths[key]
-                serial = await api.get_kline_serial(key[0], duration_seconds=key[1], data_length=requested_depth)
+                serial = api.get_kline_serial(key[0], duration_seconds=key[1], data_length=requested_depth)
+                await wait_kline_ready(api, serial)
                 def refresh(ready, tail=False):
                     nonlocal queued_closed, wire_tail_time
                     if not ready:

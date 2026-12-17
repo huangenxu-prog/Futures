@@ -1588,5 +1588,20 @@
         "after": "100644 blob 5daf682580120caee0179aa1657fa3c58650e7eb"
       }
     }
+  },
+  {
+    "owner_request": "那就修复",
+    "scope": "修复主行情K线SDK异步初始化等待：保留1500/3000请求、真实合约、现有首帧及增量、SDK版本及其他功能。只用SDK公开get_kline_serial、is_serial_ready、register_update_notify，无新增账户、轮询、私有调用、缓存、补造数据或生产部署。",
+    "basis": "用户实际诊断 DCE.jm2705/86400 1500请求 sdk_ready=true、sdk_rows=1500、valid=145、stage=await、gateway_depth=200；TqSdk 3.10.6 api.py 和 objs_not_entity.py 显示 TqDataFrame await 仅监听K线root而chart.ready可以单独变化，SDK _wait_update_until 使用全局通知。初始化期间采用官方全局通知和就绪判断，随后保持原K线监听；测试覆盖chart-only就绪、即时就绪、取消清理。",
+    "changes": {
+      "server/rebuild/market.py": {
+        "before": "100644 blob 88cfd62a05cd6a8d290879e68b17e3d48929546f",
+        "after": "100644 blob 871af860d74fc133453a55050538e443bf486666"
+      },
+      "server/rebuild/test_market.py": {
+        "before": "100644 blob 5daf682580120caee0179aa1657fa3c58650e7eb",
+        "after": "100644 blob e3770d5aebc0b5f5f6d7130cf8cab145586cd80f"
+      }
+    }
   }
 ]

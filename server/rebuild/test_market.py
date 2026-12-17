@@ -1993,3 +1993,93 @@ def test_fixed_window_stream_has_one_init_and_ordered_tail_and_rollover_events(t
                 actual=actual[-depth:]
         assert actual==list(rolled)
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("initially_ready", [True, False])
+def test_sdk_kline_ready_without_candle_notification(initially_ready):
+    """Reproduce day window 200 -> 1500, chart.ready without root change."""
+    from market import wait_kline_ready
+
+    async def run():
+        serial = object()
+        ready = initially_ready
+        entered = asyncio.Event()
+        closed = asyncio.Event()
+        consumed = asyncio.Event()
+        updates = asyncio.Queue()
+
+        class Changes:
+            async def __aenter__(self):
+                entered.set()
+                return self
+            async def __aexit__(self, *args):
+                closed.set()
+            def __aiter__(self):
+                return self
+            async def __anext__(self):
+                item = await updates.get()
+                consumed.set()
+                return item
+
+        class SDK:
+            def is_serial_ready(self, obj):
+                assert obj is serial
+                return ready
+            def register_update_notify(self, obj=None):
+                assert obj is None, "initialization must observe chart-only changes"
+                return Changes()
+
+        task = asyncio.create_task(wait_kline_ready(SDK(), serial))
+        try:
+            if initially_ready:
+                await asyncio.wait_for(task, 1)
+                assert not entered.is_set()
+                return
+            await asyncio.wait_for(entered.wait(), 1)
+            await updates.put("unrelated")
+            await asyncio.wait_for(consumed.wait(), 1)
+            assert not task.done()
+            ready = True
+            # No Kline-root update is sent, only the global SDK notification.
+            await updates.put("chart.ready")
+            await asyncio.wait_for(task, 1)
+            assert closed.is_set()
+        finally:
+            if not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+    asyncio.run(run())
+
+
+def test_sdk_kline_ready_wait_cancellation_closes_notification():
+    from market import wait_kline_ready
+
+    async def run():
+        entered = asyncio.Event()
+        closed = asyncio.Event()
+
+        class Changes:
+            async def __aenter__(self):
+                entered.set()
+                return self
+            async def __aexit__(self, *args):
+                closed.set()
+            def __aiter__(self):
+                return self
+            async def __anext__(self):
+                await asyncio.Future()
+
+        class SDK:
+            def is_serial_ready(self, obj):
+                return False
+            def register_update_notify(self, obj=None):
+                return Changes()
+
+        task = asyncio.create_task(wait_kline_ready(SDK(), object()))
+        await asyncio.wait_for(entered.wait(), 1)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert closed.is_set()
+
+    asyncio.run(run())

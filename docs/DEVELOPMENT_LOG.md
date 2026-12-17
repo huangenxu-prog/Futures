@@ -1708,3 +1708,8 @@ App 版本号 / 内部构建号：
 ## 2026-12-17 — 1500/3000根SSE回归观察器修复
 - 用户授权“那你修复呀”；接管ChatGPT；基准/回滚点 816294240f3c01014ee3bd7a173bdce0e6eaed63；仅 rebuild/native-chart-dual。网关49986781399实际193通过、10超时，架构49986781396成功。七处ASGI测试观察压缩前预期文本data:，HTTPX默认协商gzip导致模拟SDK无法推进；增加每响应独立的流式解压观察器，HTTPX收到的实际响应不变，固定窗口首帧和增量均参数化identity/gzip并核对响应头。不删除或放宽原断言。
 - 本轮仅 test_market.py及授权/研发记录，生产代码、Gzip、1500/3000协议、图表、交易及门禁不变。用户已自行更新生产服务端，实际运行状态未直接核实，本轮无需再次部署。候选完整回归及真机待验，未构建IPA；实际源码SHA以Git为准。
+
+## 2026-12-17 — SDK K线就绪等待修复
+- 接管 ChatGPT；授权“那就修复”；基准及源码回滚点 117483fe71821a31c99ee83c96fa77121ff31bfb；仅授权分支。生产诊断 DCE.jm2705/86400：200返回145根，1500超时；1500原生sdk_ready=true、valid=145、stage=await、gateway_depth=200，说明SDK原生数据完成而异步await未返回。
+- 官方 TqSdk 3.10.6 api.py（register_update_notify、is_serial_ready、_wait_update_until）、objs_not_entity.py（TqDataFrame.async_update）证据：https://github.com/shinnytech/tqsdk-python/tree/3.10.6/tqsdk 。以公开API直接取序列，只在初始化阶段通过全局通知检查原生就绪，再沿用原K线监听与SSE；1500/3000、Gzip、交易、客户端、数据真实性、SDK本身不变。
+- 新增三项模拟回归（即时就绪、chart-only就绪、取消释放），既有断言保留；上一轮网关49987782345通过。本提交实际SHA与CI见Git；尚未取得本次完整CI或生产复测，未发起IPA、未部署。生产诊断备份由用户持有，候选部署需移除临时探针并保留回滚。
