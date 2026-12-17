@@ -325,24 +325,24 @@ const wait=()=>new Promise(r=>setImmediate(r));
  await assert.rejects(ctx.window.qihuiUpdateTail(['wrong',q.timeframe],bar(oldest,9999)),/基准失效/);
  assert.equal(chart.rows.at(-1).close,5012);
  assert.equal(messages.filter(x=>x.type==='applied').length,0);
- // A single native 3000-row initialization and a 200-row right viewport.
- const tape=Array.from({length:3000},(_,i)=>bar(1700000000000+i*300000,3200+i%20));
+ // A single native 1500-row initialization and a 200-row right viewport.
+ const tape=Array.from({length:1500},(_,i)=>bar(1700000000000+i*300000,3200+i%20));
  const pagePayload={...q,symbol:'CZCE.MA701',timeframe:'5',bars:tape,initialVisibleBars:200,drawingPersistence:false,viewportProbe:true};
  const beforeWindow=countHistory();
  await ctx.window.qihuiUpdate(pagePayload);
  const pager=chart;
- assert.equal(pager.rows.length,3000);
- assert.equal(pager.options.bars,3000);
+ assert.equal(pager.rows.length,1500);
+ assert.equal(pager.options.bars,1500);
  assert.equal(vm.runInContext('visibleRange(current).from',ctx),tape.at(-200).time);
  assert.equal(vm.runInContext('visibleRange(current).to',ctx),tape.at(-1).time);
  for(let pan=0;pan<10;pan++){
    pager.events['viewport:changed']?.({from:pager.rows.at(-200).time,to:pager.rows.at(-1).time});
    pager.events['viewport:changed']?.({from:pager.rows[0].time,to:pager.rows[199].time});
    await wait();
-   assert.equal(chart,pager);assert.equal(pager.rows.length,3000);
+   assert.equal(chart,pager);assert.equal(pager.rows.length,1500);
    assert.equal(countHistory(),beforeWindow);
  }
- assert.equal((await pager.provider.getBars(pagePayload.symbol,pagePayload.timeframe,{to:tape[0].time-1,limit:3000})).length,0);
+ assert.equal((await pager.provider.getBars(pagePayload.symbol,pagePayload.timeframe,{to:tape[0].time-1,limit:1500})).length,0);
  assert.equal(countHistory(),beforeWindow);
  // Exercise the immersive bridge state; only explicit buttons own return.
  const immersive={...pagePayload,symbol:'SHFE.rb2705',drawingPersistence:true,

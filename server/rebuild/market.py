@@ -1301,9 +1301,9 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
         # Match the warm HTTP path: a ready snapshot needs no startup waiter.
         # Cold requests retain disconnect cancellation; native SSE owns the
         # connection lifecycle after startup, including for warm requests.
-        if count == 3000 and not intraday:
-            # [用户明确授权] The main Vela first frame waits for the
-            # completed 3000-row SDK request, never a 200-row warm snapshot.
+        if count in (1500, 3000) and not intraday:
+            # [用户明确授权 2026-12-17] Main Vela waits for the requested 1500-row
+            # SDK window; retain 3000 for installed older clients. Never emit a 200-row warm snapshot.
             async def wait_window():
                 if key in store.keys and store.source_depths.get(key,0)<count:
                     register(key,count)
@@ -1348,7 +1348,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
                 meta["averages"] = [averages.get(row["time"]) for row in current]
             revision, tail_only = store.frames[key]
             if revision != last_revision or meta != last_meta:
-                if count == 3000 and delta and not intraday:
+                if count in (1500, 3000) and delta and not intraday:
                     # Never use a 200-row prewarm or a full-frame rollover
                     # fallback in the owner's fixed main-chart stream.
                     if store.source_depths.get(key,0)<count:

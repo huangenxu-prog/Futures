@@ -1865,7 +1865,8 @@ def test_offline_gateway_benchmark_contract(capsys):
               "OFFLINE_GATEWAY_BENCHMARK_END", flush=True)
 
 
-def test_3000_first_frame_waits_for_sdk_depth_not_cached_row_count(tmp_path):
+@pytest.mark.parametrize("depth", [1500, 3000])
+def test_fixed_window_first_frame_waits_for_sdk_depth_not_cached_row_count(tmp_path, depth):
     import json
     import httpx
     async def run():
@@ -1873,7 +1874,7 @@ def test_3000_first_frame_waits_for_sdk_depth_not_cached_row_count(tmp_path):
                        start_feed=False,sdk_authoritative=True)
         store=app.state.snapshots
         cached=tuple(bar(n) for n in range(1,201))
-        # Complete 3000-row native request, short actual contract history.
+        # Complete native depth request, short actual contract history.
         complete=tuple(bar(n) for n in range(1,251))
         store.publish(KEY,cached,source_depth=200)
         emitted=[]
@@ -1887,17 +1888,17 @@ def test_3000_first_frame_waits_for_sdk_depth_not_cached_row_count(tmp_path):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=wrapped),
                                      base_url="http://fixture") as client:
             task=asyncio.create_task(client.get(
-                "/v1/stream/klines?symbol="+KEY[0]+"&period="+str(KEY[1])+"&count=3000&delta=true",
+                "/v1/stream/klines?symbol="+KEY[0]+"&period="+str(KEY[1])+"&count="+str(depth)+"&delta=true",
                 headers=HEADERS))
             async with asyncio.timeout(2):
                 while app.state.subscription_requests.empty():
                     await asyncio.sleep(.001)
-            assert app.state.subscription_requests.get_nowait()==(KEY,3000)
+            assert app.state.subscription_requests.get_nowait()==(KEY,depth)
             assert not emitted and not task.done()
             store.publish(KEY,cached,source_depth=200)
             await asyncio.sleep(.02)
             assert not emitted and not task.done()
-            store.publish(KEY,complete,source_depth=3000)
+            store.publish(KEY,complete,source_depth=depth)
             response=await asyncio.wait_for(task,3)
             assert response.status_code==200
             frames=[json.loads(line[5:]) for line in response.text.splitlines() if line.startswith("data:")]
@@ -1905,19 +1906,20 @@ def test_3000_first_frame_waits_for_sdk_depth_not_cached_row_count(tmp_path):
     asyncio.run(run())
 
 
-def test_3000_stream_has_one_init_and_ordered_tail_and_rollover_events(tmp_path):
+@pytest.mark.parametrize("depth", [1500, 3000])
+def test_fixed_window_stream_has_one_init_and_ordered_tail_and_rollover_events(tmp_path, depth):
     import json
     import httpx
     async def run():
         app=create_app(Config((KEY,),ACCESS,Path("unused"),tmp_path/"unused"),
                        start_feed=False,sdk_authoritative=True)
         store=app.state.snapshots
-        initial=tuple(bar(n) for n in range(1,3001))
+        initial=tuple(bar(n) for n in range(1,depth+1))
         tick=dict(initial[-1],close=1.5)
         confirmed=dict(tick,close=1.75)
-        opened=bar(3001)
+        opened=bar(depth+1)
         rolled=initial[1:-1]+(confirmed,opened)
-        store.publish(KEY,initial,source_depth=3000)
+        store.publish(KEY,initial,source_depth=depth)
         sent=0
         async def wrapped(scope,receive,send):
             async def observe(message):
@@ -1928,14 +1930,14 @@ def test_3000_stream_has_one_init_and_ordered_tail_and_rollover_events(tmp_path)
                     if sent==1:
                         store.publish_tail(KEY,tick,0.,0.)
                     elif sent==2:
-                        store.publish(KEY,rolled,source_depth=3000)
+                        store.publish(KEY,rolled,source_depth=depth)
                     elif sent==4:
                         store.invalidate(KEY)
             await app(scope,receive,observe)
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=wrapped),
                                      base_url="http://fixture") as client:
             response=await asyncio.wait_for(client.get(
-                "/v1/stream/klines?symbol="+KEY[0]+"&period="+str(KEY[1])+"&count=3000&delta=true",
+                "/v1/stream/klines?symbol="+KEY[0]+"&period="+str(KEY[1])+"&count="+str(depth)+"&delta=true",
                 headers=HEADERS),timeout=5)
         assert response.status_code==200
         frames=[json.loads(line[5:]) for line in response.text.splitlines() if line.startswith("data:")]
@@ -1953,6 +1955,6 @@ def test_3000_stream_has_one_init_and_ordered_tail_and_rollover_events(tmp_path)
                 actual[-1]=row
             else:
                 actual.append(row)
-                actual=actual[-3000:]
+                actual=actual[-depth:]
         assert actual==list(rolled)
     asyncio.run(run())

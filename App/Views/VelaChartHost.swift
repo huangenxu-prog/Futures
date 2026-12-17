@@ -853,10 +853,11 @@ private enum VelaZoomPreferences {
     private static let key="qihui.vela.live.visible-bars.v1"
     static func load()->Int {
         let value=UserDefaults.standard.integer(forKey:key)
-        return (2...3000).contains(value) ? value : 200
+        // [用户明确授权 2026-12-17] Match the 1500-bar live window; keep valid older zoom preferences.
+        return value >= 2 ? min(value, 1500) : 200
     }
     static func save(_ value:Int) {
-        guard (2...3000).contains(value),value != load() else{return}
+        guard (2...1500).contains(value),value != load() else{return}
         UserDefaults.standard.set(value,forKey:key)
     }
 }

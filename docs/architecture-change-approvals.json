@@ -1546,5 +1546,36 @@
         "after": "100644 blob f786cae46a918708e2e3b3ab577247432cadf0df"
       }
     }
+  },
+  {
+    "owner_request": "那就1500吧",
+    "scope": "主Vela固定历史窗口由3000根改为1500；同步客户端与网关及相关测试，旧3000客户端协议兼容；不恢复分页，不改默认200根可视、指标、交易、UI或部署。",
+    "basis": "现有 InstrumentDetailView 的请求及滚动窗口、Vela bridge 与缩放记忆上限，以及 market.py 对3000的首帧及增量专用分支必须保持一致；复用既有协议并参数化回归，不增算法。",
+    "changes": {
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob f786cae46a918708e2e3b3ab577247432cadf0df",
+        "after": "100644 blob 2510fc079ea6a1b9e58e57bfd50fc81f0d31aa71"
+      },
+      "App/Views/VelaChartHost.swift": {
+        "before": "100644 blob 1f70c36f97cb2f6512847001bfcb1d61b5ca53b5",
+        "after": "100644 blob ebd8a15910c19bb50f72000d10ae8371288add4d"
+      },
+      "ChartAssets/Vela/bridge.js": {
+        "before": "100644 blob 4e8fa5862d243870055b98525df2c556f19297e1",
+        "after": "100644 blob 0c536a776b259ca5e579d9a0e0e739fea251e5c8"
+      },
+      "server/rebuild/market.py": {
+        "before": "100644 blob 5f7fe6e0d0bc1ebe12fff1862355f7ad70c6a765",
+        "after": "100644 blob 88cfd62a05cd6a8d290879e68b17e3d48929546f"
+      },
+      "server/rebuild/test_market.py": {
+        "before": "100644 blob f78a0e81063d0e5f4a2f3ea0b6fd82ac06c29a24",
+        "after": "100644 blob 22c423b13445188ee7a1d13074b2ed33fe7bcdec"
+      },
+      "Experiments/VelaDemo/bridge-test.cjs": {
+        "before": "100644 blob 87491efd6ea2943feac539fdef40c90924889a5e",
+        "after": "100644 blob 3cd8488460c327b405e0acc4ff9c40c0165d0177"
+      }
+    }
   }
 ]

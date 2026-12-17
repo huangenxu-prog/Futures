@@ -306,7 +306,7 @@ function observeZoom(owner,p){
     if(restoringZoom||!current.zoomActive||!zoomSample)return;
     zoomSample=false;
     const count=visibleBarCount(current.bars,from,to);
-    if(count==null||count<2||count>3000||count===liveZoomCount)return;
+    if(count==null||count<2||count>1500||count===liveZoomCount)return;
     liveZoomCount=count;
     post('liveZoom',{sourceKey:p.sourceKey,symbol:p.symbol,timeframe:p.timeframe,count});
   });
@@ -539,9 +539,9 @@ window.qihuiUpdateTail=async(identity,bar)=>{
   if(bar.time===current.bars.at(-1).time)current.bars[current.bars.length-1]=bar;
   else{
     current.bars.push(bar);
-    // [用户明确授权] The existing provider snapshot mirrors SDK depth.
+    // [用户明确授权 2026-12-17] The existing provider snapshot mirrors the 1500-row SDK depth.
     // The official chart owns its independent canonical live series.
-    if(current.sourceKey!=null&&current.bars.length>3000)current.bars.shift();
+    if(current.sourceKey!=null&&current.bars.length>1500)current.bars.shift();
   }
   for(const callback of subscribers)callback(bar);
   return true;

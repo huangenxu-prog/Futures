@@ -524,9 +524,9 @@ private struct InstrumentDetailPage: View {
                 liveKlineReady = false
                 // The SDK gateway may send a full window or a same-candle correction.
                 do {
-                    // [用户明确授权 2026-12-15] Main Vela requests one native
-                    // 3000-row window; the independent DEBUG native chart is unchanged.
-                    try await MarketDataService.streamCandles(symbol: symbol, period: seconds, count: ChartEnginePreference.usesNative(chartEngine) ? KlineStartupMerge.initialCount : 3000) { event in
+                    // [用户明确授权 2026-12-17] Main Vela requests one native
+                    // 1500-row window; the independent DEBUG native chart is unchanged.
+                    try await MarketDataService.streamCandles(symbol: symbol, period: seconds, count: ChartEnginePreference.usesNative(chartEngine) ? KlineStartupMerge.initialCount : 1500) { event in
                         guard !Task.isCancelled, streamRun == run,
                               chartKey == key, chartSymbol == symbol, periodSeconds == seconds else { return }
                         if applyLiveCandle(event) { retryDelay = 1 }
@@ -639,7 +639,7 @@ private struct InstrumentDetailPage: View {
                 rows[rows.count - 1] = bar
             } else {
                 rows.append(bar)
-                let depth = ChartEnginePreference.usesNative(chartEngine) ? KlineStartupMerge.initialCount : 3000
+                let depth = ChartEnginePreference.usesNative(chartEngine) ? KlineStartupMerge.initialCount : 1500
                 if rows.count > depth { rows.removeFirst() }
             }
             chartFeed.publish(key: chartKey, snapshot: rows, tailOnly: true)
