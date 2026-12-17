@@ -1710,5 +1710,16 @@
         "after": "100644 blob 6711477a9de16b1b3156407ff030d0ef3fef9e6a"
       }
     }
+  },
+  {
+    "owner_request": "哈哈哈。对。 那你继续",
+    "scope": "仅修复独立 Web 验收脚本语法错误，增加该验收工作流的提前语法检查；保持所有断言、指标、App、行情与交易服务不变，不部署。",
+    "basis": "50037987462 的 Chromium 与 WebKit 均完成资源构建及浏览器安装，运行测试前 Node 在 browser-test.cjs:101 报 missing ) after argument list。补齐 frame.evaluate 闭合括号，不放宽测试。",
+    "changes": {
+      "Experiments/FuturesWeb/browser-test.cjs": {
+        "before": "100644 blob 6711477a9de16b1b3156407ff030d0ef3fef9e6a",
+        "after": "100644 blob 9fad86b6e34e90e60e144f1755cc8e84e59a54a7"
+      }
+    }
   }
 ]

@@ -23,6 +23,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Check browser test syntax before building
+        run: node --check Experiments/FuturesWeb/browser-test.cjs
       - name: Build unchanged pinned production Vela assets
         run: |
           bash scripts/prepare-vela.sh

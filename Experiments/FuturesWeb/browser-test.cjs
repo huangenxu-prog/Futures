@@ -98,7 +98,7 @@ async function until(fn,label,ms=30000){
    await page.locator('nav button[data-period="'+period+'"]').click();
    await ready(symbols[0],period);
   }
-  await until(()=>frame.evaluate(()=>webModels.some(m=>m.tables>0&&m.gradients>0&&m.titles.includes('趋势基线'))&&webModels.some(m=>m.gradients>0&&m.finite.some(([t,n])=>t==='MACD'&&n>0)&&m.finite.some(([t,n])=>t==='DIF'&&n>0)&&m.finite.some(([t,n])=>t==='DEA'&&n>0)),'Real Pine gradient/table/series output missing',45000);
+  await until(()=>frame.evaluate(()=>webModels.some(m=>m.tables>0&&m.gradients>0&&m.titles.includes('趋势基线'))&&webModels.some(m=>m.gradients>0&&m.finite.some(([t,n])=>t==='MACD'&&n>0)&&m.finite.some(([t,n])=>t==='DIF'&&n>0)&&m.finite.some(([t,n])=>t==='DEA'&&n>0))),'Real Pine gradient/table/series output missing',45000);
   console.log('WEB_PINE_MODELS',JSON.stringify(await frame.evaluate(()=>webModels.slice(-8))));
   await page.locator('nav button[data-period="900"]').click();await ready(symbols[0],900);
   const sub=subscriptions.at(-1),tail=sub.bars.at(-1),updated={...tail,close:tail.close+2,high:Math.max(tail.high,tail.close+2)};
