@@ -1721,5 +1721,28 @@
         "after": "100644 blob 9fad86b6e34e90e60e144f1755cc8e84e59a54a7"
       }
     }
+  },
+  {
+    "owner_request": "那就接吧，它不需要交易。；不是web啊，我自己用",
+    "scope": "仅原期汇 iOS App 新增个人外盘观察单页及首页外盘入口，14个指定品种候选，固定5/15/30/60分钟及日线，按实际返回最多请求500根、首屏100根；标注东方财富延时行情，复用原有Vela/PineTS及用户原始MACD流焰，主图仅K线。无交易、期权、画线、自选、回补、数据库；不改国内行情、交易、图表底层、Web或服务端；不发布IPA、不部署。",
+    "basis": "用户2026-12-18亲自执行的东方财富只读测试12/12请求成功，GC00Y、SI00Y、CL00Y、MPM27K的5/15分和日线均有真实返回；30/60分、其它10品种及iPhone直连尚未实测。其余品种代码由东方财富公开 globalfuture/<code>.html 与 AKShare futures_hf_em.py 市场映射核对，数据延时以实际观察为准。原生URLSession直接请求，原样字段转换；复用VelaSurface及现有本地资源，无第三方专用引擎。",
+    "changes": {
+      "App/Models/ExternalQuoteData.swift": {
+        "before": null,
+        "after": "100644 blob ca392aa6d88ffb534906177c4ba75dba9214b714"
+      },
+      "App/Views/ExternalQuoteView.swift": {
+        "before": null,
+        "after": "100644 blob 1562c7da40f8667ab7cf93bb5d031aa7771fea0f"
+      },
+      "App/Views/LightMarketView.swift": {
+        "before": "100644 blob 02e511e2a676391e9a5ee2e01994fced2fa0f610",
+        "after": "100644 blob ce4637f2bae6442c32965899f80c6b5789769ef1"
+      },
+      "ChartAssets/ExternalQuote/macd.pine": {
+        "before": null,
+        "after": "100644 blob b42f02b29c574ae99ff414bc15bc55ab1e5e65fb"
+      }
+    }
   }
 ]
