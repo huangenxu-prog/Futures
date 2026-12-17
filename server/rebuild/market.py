@@ -501,21 +501,36 @@ class WakeQueue(queue.SimpleQueue):
 
 
 
-async def wait_kline_ready(api, serial):
-    # [SDK原生/官方 TqSdk 3.10.6] is_serial_ready is authoritative.
-    # TqDataFrame.__await__ listens only to Kline data; chart.ready can
-    # change without a new candle (production DCE.jm2705/86400 proof).
-    # Use the public all-data notification only during initialization,
-    # as in SDK api.py _wait_update_until. Do not change SDK or row count.
+async def wait_kline_ready(api, serial, pending):
+    # [SDK原生/官方 TqSdk 3.10.6] get_kline_serial synchronous path
+    # checks is_serial_ready after wait_update. The async DataFrame await
+    # and all-data notification candidate both failed production acceptance.
+    # Reuse the existing SDK owner's wait_update loop, including false
+    # returns; no extra timer, data polling thread or row-count condition.
     if api.is_serial_ready(serial):
         return
-    async with api.register_update_notify() as updates:
-        if api.is_serial_ready(serial):
-            return
-        async for _ in updates:
-            if api.is_serial_ready(serial):
-                return
-    raise RuntimeError("kline_ready_notification_closed")
+    waiter = asyncio.get_running_loop().create_future()
+    pending[waiter] = serial
+    try:
+        await waiter
+    finally:
+        pending.pop(waiter, None)
+
+
+def resolve_kline_ready(api, pending):
+    for waiter, serial in tuple(pending.items()):
+        if waiter.done():
+            pending.pop(waiter, None)
+            continue
+        try:
+            ready = api.is_serial_ready(serial)
+        except Exception as exc:
+            pending.pop(waiter, None)
+            waiter.set_exception(exc)
+            continue
+        if ready:
+            pending.pop(waiter, None)
+            waiter.set_result(None)
 
 
 def collect(config, store, board, catalog, requests, quote_requests, options, option_requests, average_requests, archive_writer, loop, stop):
@@ -538,6 +553,7 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
             sdk_loop = asyncio.new_event_loop()
             api = TqApi(account=TqSim(), auth=TqAuth(auth["username"], auth["password"]), loop=sdk_loop)
             send(store.session)
+            pending_kline_ready = {}
             async def watch_averages(key):
                 try:
                     serial = await api.get_tick_serial(key[0], data_length=10000)
@@ -559,7 +575,7 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
                 send(store.mark,key,"await_serial")
                 requested_depth = depths[key]
                 serial = api.get_kline_serial(key[0], duration_seconds=key[1], data_length=requested_depth)
-                await wait_kline_ready(api, serial)
+                await wait_kline_ready(api, serial, pending_kline_ready)
                 def refresh(ready, tail=False):
                     nonlocal queued_closed, wire_tail_time
                     if not ready:
@@ -683,6 +699,7 @@ def collect(config, store, board, catalog, requests, quote_requests, options, op
             while not stop.is_set():
                 if api.wait_update(deadline=time.time() + 0.5):
                     reconnect.reset()
+                resolve_kline_ready(api, pending_kline_ready)
         except Exception as exc:
             for key in wanted:
                 send(store.fail, key, type(exc).__name__)

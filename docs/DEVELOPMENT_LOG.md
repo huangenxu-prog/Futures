@@ -1713,3 +1713,8 @@ App 版本号 / 内部构建号：
 - 接管 ChatGPT；授权“那就修复”；基准及源码回滚点 117483fe71821a31c99ee83c96fa77121ff31bfb；仅授权分支。生产诊断 DCE.jm2705/86400：200返回145根，1500超时；1500原生sdk_ready=true、valid=145、stage=await、gateway_depth=200，说明SDK原生数据完成而异步await未返回。
 - 官方 TqSdk 3.10.6 api.py（register_update_notify、is_serial_ready、_wait_update_until）、objs_not_entity.py（TqDataFrame.async_update）证据：https://github.com/shinnytech/tqsdk-python/tree/3.10.6/tqsdk 。以公开API直接取序列，只在初始化阶段通过全局通知检查原生就绪，再沿用原K线监听与SSE；1500/3000、Gzip、交易、客户端、数据真实性、SDK本身不变。
 - 新增三项模拟回归（即时就绪、chart-only就绪、取消释放），既有断言保留；上一轮网关49987782345通过。本提交实际SHA与CI见Git；尚未取得本次完整CI或生产复测，未发起IPA、未部署。生产诊断备份由用户持有，候选部署需移除临时探针并保留回滚。
+
+## 2026-12-17 — SDK owner loop 就绪衔接（第二候选，待验收）
+- 接管 ChatGPT；继续修复授权“那就修复”，当前用户要求“现在怎么处理”；基准 7a3e438b046253883426487aed945bff7e245488。上一候选真实生产200返回145、1500超时90s，用户脚本自动回滚（生产回滚源码为原始1500版、非全局通知候选）。CI 50018131044 209 passed/1 failed，测试替身的 getter 误为异步；架构通过。
+- 删除失败的全局通知等待实现，使用已存在的SDK owner wait_update返回后检查SDK公开is_serial_ready（包括无数据返回），只维护初始化Future并在完成/取消释放；无新增定时器、线程、私有调用、缓存或行情补偿。原生1500/3000请求、有效行清洗、初帧、增量、交易、客户端及SDK锁定版本不变。
+- 修正Feed同步getter；保留100次切换及旧断言，新增实际网关+SSE 200→1500、145根有效日线、无任何通知且wait_update返回False的模拟测试。即时就绪/延迟就绪/取消回归同步更新。尚未取得本候选CI及生产复测结果；不发起IPA、不部署生产。源码回滚至7a3e438b046253883426487aed945bff7e245488之前的已知运行基准117483fe71821a31c99ee83c96fa77121ff31bfb；实际提交号见Git及CI记录。

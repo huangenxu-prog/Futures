@@ -92,7 +92,7 @@ class Feed:
         return SimpleNamespace(underlying_symbol=SYMBOLS[0], datetime="2026-11-30 10:00:00",
                                delivery_year=2027, delivery_month=1, last_price=2000.)
 
-    async def get_kline_serial(self, symbol, duration_seconds, data_length):
+    def get_kline_serial(self, symbol, duration_seconds, data_length):
         self.registrations.append((symbol, duration_seconds))
         self.depths.append(((symbol,duration_seconds),data_length))
         price = 2000 + SYMBOLS.index(symbol) * 10 + PERIODS.index(duration_seconds)
@@ -178,6 +178,89 @@ def test_100_switches_over_http(tmp_path, monkeypatch):
                 assert all(fetch(*key) == tails[key] for key in keys)
         finally:
             sdk.allow_reconnect.set()
+            web.should_exit = True
+            thread.join(10)
+            assert not thread.is_alive()
+
+
+class QuietDayFeed(Feed):
+    """SDK-shaped synchronous getter; ready changes without any notification."""
+    def __init__(self):
+        super().__init__()
+        self.initializing = {}
+        self.ready_frames = set()
+
+    def get_kline_serial(self, symbol, duration_seconds, data_length):
+        assert duration_seconds == 86400
+        self.registrations.append((symbol, duration_seconds))
+        self.depths.append(((symbol, duration_seconds), data_length))
+        n = data_length
+        frame = pd.DataFrame(dict(id=range(-n, 0), datetime=[0]*n,
+            open=float("nan"), high=float("nan"), low=float("nan"),
+            close=float("nan"), volume=0))
+        self.initializing[id(frame)] = (frame, 2)
+        return frame
+
+    def wait_update(self, deadline):
+        super().wait_update(deadline)
+        for key, (frame, remaining) in list(self.initializing.items()):
+            if remaining:
+                self.initializing[key] = (frame, remaining-1)
+                continue
+            # Simulate SDK materializing 145 valid rows after wait_update.
+            for i in range(145):
+                row = len(frame)-145+i
+                frame.loc[row] = [i, (1600000000+i*86400)*10**9,
+                                  2000., 2000., 2000., 2000., 1]
+            self.ready_frames.add(key)
+            del self.initializing[key]
+        return False
+
+    def is_serial_ready(self, serial):
+        return id(serial) in self.ready_frames
+
+
+def test_quiet_day_200_to_1500_sse_returns_actual_145_bars(tmp_path, monkeypatch):
+    sdk = QuietDayFeed()
+    monkeypatch.setattr(tqsdk, "TqApi", sdk.open)
+    monkeypatch.setattr(tqsdk, "TqAuth", lambda *args: None)
+    auth = tmp_path/"auth.json"
+    auth.write_text(json.dumps(dict(username="offline", password="offline")))
+    symbol = SYMBOLS[1]
+    key = (symbol, 86400)
+    app = create_app(Config((key,), ACCESS, auth, tmp_path/"source.db",
+                            pilot_archive=tmp_path/"pilot.db"),
+                     sdk_authoritative=True)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        web = uvicorn.Server(uvicorn.Config(app, log_level="error"))
+        thread = threading.Thread(target=web.run, kwargs={"sockets":[sock]}, daemon=True)
+        thread.start()
+        try:
+            deadline = time.monotonic()+10
+            while not web.started:
+                assert thread.is_alive() and time.monotonic()<deadline
+                time.sleep(.01)
+            with httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False,
+                              timeout=10, headers={"X-Qihui-Market-Access":ACCESS,
+                                                   "Accept-Encoding":"identity"}) as client:
+                def first(count):
+                    with client.stream("GET", "/v1/stream/klines", params=dict(
+                            symbol=symbol,period=86400,count=count,delta="true")) as response:
+                        response.raise_for_status()
+                        for line in response.iter_lines():
+                            if line.startswith("data:"):
+                                return json.loads(line[5:])["bars"]
+                    raise AssertionError("no initial frame")
+                shallow = first(200)
+                deep = first(1500)
+                assert len(shallow) == len(deep) == 145
+                assert deep == shallow
+                assert [b["time"] for b in deep] == [1600000000+i*86400 for i in range(145)]
+                assert sdk.depths == [(key,200),(key,1500)]
+                assert sdk.connections == 1
+        finally:
             web.should_exit = True
             thread.join(10)
             assert not thread.is_alive()

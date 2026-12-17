@@ -1603,5 +1603,24 @@
         "after": "100644 blob e3770d5aebc0b5f5f6d7130cf8cab145586cd80f"
       }
     }
+  },
+  {
+    "owner_request": "现在怎么处理",
+    "scope": "延续用户“那就修复”及本轮询问，针对全局通知候选生产失败改用现有SDK wait_update返回后的原生is_serial_ready检查，仅初始等待句柄生命周期；修正SDK测试替身同步getter并新增真实网关SSE无通知短历史回归；不改SDK、深度、UI、实时增量、交易及部署。",
+    "basis": "用户生产复测200返回145、1500等待90秒超时并自动回滚；先前SDK诊断已观察ready=true。50018131044实际209通过、1失败（Feed.get_kline_serial误为async def）。官方TqSdk 3.10.6 get_kline_serial同步实现以wait_update驱动并检查init；现有collect原生循环已经存在，检查所有待完成初始化且包括wait_update false返回，无新增定时器或线程。保留原测试断言，新增1500/145 SSE集成；本次尚未通过生产复测。",
+    "changes": {
+      "server/rebuild/market.py": {
+        "before": "100644 blob 871af860d74fc133453a55050538e443bf486666",
+        "after": "100644 blob ba78f79937b1cfbf7487ca0c695019a0ede84c14"
+      },
+      "server/rebuild/test_market.py": {
+        "before": "100644 blob e3770d5aebc0b5f5f6d7130cf8cab145586cd80f",
+        "after": "100644 blob bcc15c61929d1e517dda51c5d18b69f0efdcd6da"
+      },
+      "server/rebuild/test_market_switches.py": {
+        "before": "100644 blob f0b095ea8a0f8bc66929a8a1d11b4addf9096e2a",
+        "after": "100644 blob 7290410a54fca31f56d6f54e0bf3604a14e61af3"
+      }
+    }
   }
 ]

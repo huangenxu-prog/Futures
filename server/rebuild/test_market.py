@@ -1997,53 +1997,34 @@ def test_fixed_window_stream_has_one_init_and_ordered_tail_and_rollover_events(t
 
 @pytest.mark.parametrize("initially_ready", [True, False])
 def test_sdk_kline_ready_without_candle_notification(initially_ready):
-    """Reproduce day window 200 -> 1500, chart.ready without root change."""
-    from market import wait_kline_ready
+    """The owner loop observes ready even on a wait_update timeout."""
+    from market import wait_kline_ready, resolve_kline_ready
 
     async def run():
         serial = object()
         ready = initially_ready
-        entered = asyncio.Event()
-        closed = asyncio.Event()
-        consumed = asyncio.Event()
-        updates = asyncio.Queue()
-
-        class Changes:
-            async def __aenter__(self):
-                entered.set()
-                return self
-            async def __aexit__(self, *args):
-                closed.set()
-            def __aiter__(self):
-                return self
-            async def __anext__(self):
-                item = await updates.get()
-                consumed.set()
-                return item
+        pending = {}
 
         class SDK:
             def is_serial_ready(self, obj):
                 assert obj is serial
                 return ready
-            def register_update_notify(self, obj=None):
-                assert obj is None, "initialization must observe chart-only changes"
-                return Changes()
 
-        task = asyncio.create_task(wait_kline_ready(SDK(), serial))
+        api = SDK()
+        task = asyncio.create_task(wait_kline_ready(api, serial, pending))
+        await asyncio.sleep(0)
         try:
             if initially_ready:
-                await asyncio.wait_for(task, 1)
-                assert not entered.is_set()
-                return
-            await asyncio.wait_for(entered.wait(), 1)
-            await updates.put("unrelated")
-            await asyncio.wait_for(consumed.wait(), 1)
-            assert not task.done()
-            ready = True
-            # No Kline-root update is sent, only the global SDK notification.
-            await updates.put("chart.ready")
+                assert task.done() and not pending
+            else:
+                assert len(pending) == 1 and not task.done()
+                resolve_kline_ready(api, pending)
+                assert len(pending) == 1 and not task.done()
+                # No notification at all; SDK state changes in its owner loop.
+                ready = True
+                resolve_kline_ready(api, pending)
             await asyncio.wait_for(task, 1)
-            assert closed.is_set()
+            assert not pending
         finally:
             if not task.done():
                 task.cancel()
@@ -2052,34 +2033,23 @@ def test_sdk_kline_ready_without_candle_notification(initially_ready):
 
 
 def test_sdk_kline_ready_wait_cancellation_closes_notification():
-    from market import wait_kline_ready
+    from market import wait_kline_ready, resolve_kline_ready
 
     async def run():
-        entered = asyncio.Event()
-        closed = asyncio.Event()
-
-        class Changes:
-            async def __aenter__(self):
-                entered.set()
-                return self
-            async def __aexit__(self, *args):
-                closed.set()
-            def __aiter__(self):
-                return self
-            async def __anext__(self):
-                await asyncio.Future()
+        pending = {}
 
         class SDK:
             def is_serial_ready(self, obj):
                 return False
-            def register_update_notify(self, obj=None):
-                return Changes()
 
-        task = asyncio.create_task(wait_kline_ready(SDK(), object()))
-        await asyncio.wait_for(entered.wait(), 1)
+        api = SDK()
+        task = asyncio.create_task(wait_kline_ready(api, object(), pending))
+        await asyncio.sleep(0)
+        assert len(pending) == 1
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
-        assert closed.is_set()
+        resolve_kline_ready(api, pending)
+        assert not pending
 
     asyncio.run(run())
