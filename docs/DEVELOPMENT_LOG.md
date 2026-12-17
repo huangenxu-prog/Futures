@@ -1727,3 +1727,6 @@ App 版本号 / 内部构建号：
 
 
 ## 2026-12-17 Web MACD 流焰源码补齐：用户直接提供完整 Pine v6，原样固定为 Experiments/FuturesWeb/macd.pine，替换候选内置 MACD 为 PineTS 副图。BRT 仍为主图；保留冰火配色、DIF/DEA、信号、RSI/CCI 数据窗口和 alertcondition 源码，不增加其他副图或通知功能。基准/回滚点 07cbd32cdb904a95ff3e767f21b8435620b5fcc9。未构建、未浏览器实测、未部署，Pine 绘制及收盘语义待验证；App、服务端与交易均不变。
+
+
+## 2026-12-17 Web 浏览器验收：基准/回滚点 1a0970ef7d21ccd7d51d3c7804cea46b4369c439，架构 50034003013 已成功。本轮“继续”仅进入第一阶段。当前容器具备 Node/Chromium，但 GitHub 上游与 npm DNS 不可达；新增独立 Linux Chromium/WebKit CI，复用未修改的 prepare-vela.sh 和现有 bridge-test.cjs，以合成 HTTP/SSE 夹具验证实际 Web 宿主、Pine 模型、固定五周期和1500/145根、增量及断线重连，归档截图和静态资源。不修改已存在工作流及门禁。未声称测试通过、真实行情联调、指标逐值对照或部署；未构建IPA。

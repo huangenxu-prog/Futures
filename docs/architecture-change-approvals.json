@@ -1699,5 +1699,16 @@
         "after": "100644 blob 49175ded8dac929e294e81eab41dabddaa9d99b9"
       }
     }
+  },
+  {
+    "owner_request": "继续（承接上一轮明确的第一阶段浏览器构建与验收）",
+    "scope": "新增独立 Web 候选离线浏览器测试及单独 Linux 验收工作流，仅复用既有正式资源构建与桥接测试。禁止修改原有门禁、工作流、App、Pine 源码、行情或交易代码；不部署、不构建 IPA。",
+    "basis": "现有 Web 源码提交 1a0970e 架构 50034003013 已成功；本地环境 github.com/npm DNS 不可达。以实际 Chromium/WebKit + 固定 Vela/PineTS + 合成 SSE 夹具测试搜索、五周期、1500/145、双指标实际 worker 输出及实时增量和重连；截图和静态资源归档。夹具不是生产行情，尚未获得实际结果。",
+    "changes": {
+      "Experiments/FuturesWeb/browser-test.cjs": {
+        "before": null,
+        "after": "100644 blob 6711477a9de16b1b3156407ff030d0ef3fef9e6a"
+      }
+    }
   }
 ]

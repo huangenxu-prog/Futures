@@ -1,0 +1,50 @@
+name: Futures Web browser acceptance
+on:
+  push:
+    branches: [rebuild/native-chart-dual]
+    paths:
+      - 'Experiments/FuturesWeb/**'
+      - '.github/workflows/futures-web-acceptance.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/rebuild/native-chart-dual'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build unchanged pinned production Vela assets
+        run: |
+          bash scripts/prepare-vela.sh
+          node Experiments/VelaDemo/bridge-test.cjs
+          WEB_OUT="$RUNNER_TEMP/qihui-web" bash Experiments/FuturesWeb/build.sh
+          cmp Experiments/FuturesWeb/brt.pine "$RUNNER_TEMP/qihui-web/brt.pine"
+          cmp Experiments/FuturesWeb/macd.pine "$RUNNER_TEMP/qihui-web/macd.pine"
+      - name: Install browser for isolated verification
+        run: |
+          npm install --prefix "$RUNNER_TEMP/web-browser" --no-audit --no-fund playwright-core@1.51.1
+          node "$RUNNER_TEMP/web-browser/node_modules/playwright-core/cli.js" install --with-deps ${{ matrix.browser }}
+      - name: Actual browser host and Pine worker smoke test
+        env:
+          VELA_BROWSER: ${{ matrix.browser }}
+        run: |
+          PLAYWRIGHT_CORE="$RUNNER_TEMP/web-browser/node_modules/playwright-core" WEB_TEST_ARTIFACTS="$RUNNER_TEMP/web-evidence" node Experiments/FuturesWeb/browser-test.cjs "$RUNNER_TEMP/qihui-web"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: FuturesWeb-evidence-${{ matrix.browser }}
+          path: ${{ runner.temp }}/web-evidence/
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FuturesWeb-static-${{ matrix.browser }}
+          path: ${{ runner.temp }}/qihui-web/
