@@ -1577,5 +1577,16 @@
         "after": "100644 blob 3cd8488460c327b405e0acc4ff9c40c0165d0177"
       }
     }
+  },
+  {
+    "owner_request": "那你修复呀",
+    "scope": "仅修复1500/3000根SSE自动化测试对Gzip响应的观察错误，保留全部行情协议、生产实现、既有断言及检查门禁。",
+    "basis": "网关49986781399实际193通过/10超时；七处测试在ASGI压缩字节中查找data:，HTTPX默认协商gzip，导致模拟SDK不推进。测试观察端使用每响应独立流式解压，固定窗口分别验证identity/gzip及响应头。",
+    "changes": {
+      "server/rebuild/test_market.py": {
+        "before": "100644 blob 22c423b13445188ee7a1d13074b2ed33fe7bcdec",
+        "after": "100644 blob 5daf682580120caee0179aa1657fa3c58650e7eb"
+      }
+    }
   }
 ]

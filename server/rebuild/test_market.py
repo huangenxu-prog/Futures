@@ -1,5 +1,6 @@
 import asyncio
 import sqlite3
+import zlib
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -12,6 +13,29 @@ KEY = ("CZCE.MA701", 900)
 OTHER = ("GFEX.lc2701", 900)
 ACCESS = "x" * 32
 HEADERS = {"X-Qihui-Market-Access": ACCESS}
+
+
+def candle_sse_body_reader():
+    """Decode observed ASGI bodies without changing the actual response to HTTPX.
+
+    HTTPX advertises gzip by default. The replay fixture must observe the
+    decompressed SSE data to advance the simulated SDK and close the stream.
+    One decoder per ASGI response preserves streaming compression state.
+    """
+    decoder = None
+
+    def read(message):
+        nonlocal decoder
+        if message["type"] == "http.response.start":
+            if dict(message.get("headers", ())).get(b"content-encoding") == b"gzip":
+                decoder = zlib.decompressobj(31)
+            return b""
+        if message["type"] != "http.response.body":
+            return b""
+        body = message.get("body", b"")
+        return decoder.decompress(body) if decoder is not None else body
+
+    return read
 
 def bar(ts):
     return dict(time=ts, open=1., high=2., low=1., close=2., volume=10)
@@ -435,10 +459,11 @@ def test_native_sse_wire_format(tmp_path):
         windows.append(tuple(bar(n) for n in range(1, 11)))
         sent = 0
         async def wrapped(scope, receive, send):
+            read_body = candle_sse_body_reader()
             async def observe(message):
                 nonlocal sent
                 await send(message)
-                if message["type"] == "http.response.body" and b"data:" in message.get("body", b""):
+                if b"data:" in read_body(message):
                     sent += 1
                     if sent < len(windows):
                         store.publish(KEY, windows[sent], tail_only=sent == 1)
@@ -481,10 +506,11 @@ def test_sse_minute_metadata_and_average_updates(tmp_path):
         store.publish_averages(key,{stamps[-1]:1.0})
         sent=0
         async def wrapped(scope,receive,send):
+            read_body = candle_sse_body_reader()
             async def observe(message):
                 nonlocal sent
                 await send(message)
-                if message["type"]=="http.response.body" and b"data:" in message.get("body",b""):
+                if b"data:" in read_body(message):
                     sent+=1
                     if sent==1:
                         store.publish(key,tail,tail_only=True)
@@ -905,10 +931,11 @@ def test_synthetic_live_replay_over_sse(tmp_path):
         store.publish(OTHER,window)
         sent=0
         async def wrapped(scope,receive,send):
+            read_body = candle_sse_body_reader()
             async def observe(message):
                 nonlocal sent
                 await send(message)
-                if message["type"]=="http.response.body" and b"data:" in message.get("body",b""):
+                if b"data:" in read_body(message):
                     sent+=1
                     store.publish(OTHER,tuple(bar(n+sent) for n in range(1,201)))
                     if sent<len(windows):
@@ -1389,9 +1416,10 @@ def test_tick_average_subscription_only_for_intraday_view(tmp_path):
         store = app.state.snapshots
         rows = tuple(bar(n * 60) for n in range(1, 8))
         async def wrapped(scope, receive, send):
+            read_body = candle_sse_body_reader()
             async def observe(message):
                 await send(message)
-                if message["type"] == "http.response.body" and b"data:" in message.get("body", b""):
+                if b"data:" in read_body(message):
                     store.invalidate(key)
             await app(scope, receive, observe)
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=wrapped), base_url="http://test") as client:
@@ -1793,9 +1821,10 @@ def test_sse_startup_waiter_only_for_cold_snapshot(tmp_path, monkeypatch, warm):
         monkeypatch.setattr(market, "until_disconnect", traced)
 
         async def wrapped(scope, receive, send):
+            read_body = candle_sse_body_reader()
             async def observe(message):
                 await send(message)
-                if message["type"] == "http.response.body" and b"data:" in message.get("body", b""):
+                if b"data:" in read_body(message):
                     store.invalidate(KEY)
             await app(scope, receive, observe)
 
@@ -1865,8 +1894,9 @@ def test_offline_gateway_benchmark_contract(capsys):
               "OFFLINE_GATEWAY_BENCHMARK_END", flush=True)
 
 
+@pytest.mark.parametrize("encoding", ["identity", "gzip"])
 @pytest.mark.parametrize("depth", [1500, 3000])
-def test_fixed_window_first_frame_waits_for_sdk_depth_not_cached_row_count(tmp_path, depth):
+def test_fixed_window_first_frame_waits_for_sdk_depth_not_cached_row_count(tmp_path, depth, encoding):
     import json
     import httpx
     async def run():
@@ -1879,8 +1909,9 @@ def test_fixed_window_first_frame_waits_for_sdk_depth_not_cached_row_count(tmp_p
         store.publish(KEY,cached,source_depth=200)
         emitted=[]
         async def wrapped(scope,receive,send):
+            read_body = candle_sse_body_reader()
             async def observe(message):
-                if message["type"]=="http.response.body" and b"data:" in message.get("body",b""):
+                if b"data:" in read_body(message):
                     emitted.append(message["body"])
                     store.invalidate(KEY)
                 await send(message)
@@ -1889,7 +1920,7 @@ def test_fixed_window_first_frame_waits_for_sdk_depth_not_cached_row_count(tmp_p
                                      base_url="http://fixture") as client:
             task=asyncio.create_task(client.get(
                 "/v1/stream/klines?symbol="+KEY[0]+"&period="+str(KEY[1])+"&count="+str(depth)+"&delta=true",
-                headers=HEADERS))
+                headers={**HEADERS, "Accept-Encoding": encoding}))
             async with asyncio.timeout(2):
                 while app.state.subscription_requests.empty():
                     await asyncio.sleep(.001)
@@ -1901,13 +1932,15 @@ def test_fixed_window_first_frame_waits_for_sdk_depth_not_cached_row_count(tmp_p
             store.publish(KEY,complete,source_depth=depth)
             response=await asyncio.wait_for(task,3)
             assert response.status_code==200
+            assert response.headers.get("content-encoding") == ("gzip" if encoding == "gzip" else None)
             frames=[json.loads(line[5:]) for line in response.text.splitlines() if line.startswith("data:")]
             assert len(frames)==1 and frames[0]["bars"]==list(complete)
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("encoding", ["identity", "gzip"])
 @pytest.mark.parametrize("depth", [1500, 3000])
-def test_fixed_window_stream_has_one_init_and_ordered_tail_and_rollover_events(tmp_path, depth):
+def test_fixed_window_stream_has_one_init_and_ordered_tail_and_rollover_events(tmp_path, depth, encoding):
     import json
     import httpx
     async def run():
@@ -1922,10 +1955,11 @@ def test_fixed_window_stream_has_one_init_and_ordered_tail_and_rollover_events(t
         store.publish(KEY,initial,source_depth=depth)
         sent=0
         async def wrapped(scope,receive,send):
+            read_body = candle_sse_body_reader()
             async def observe(message):
                 nonlocal sent
                 await send(message)
-                if message["type"]=="http.response.body" and b"data:" in message.get("body",b""):
+                if b"data:" in read_body(message):
                     sent+=1
                     if sent==1:
                         store.publish_tail(KEY,tick,0.,0.)
@@ -1938,8 +1972,9 @@ def test_fixed_window_stream_has_one_init_and_ordered_tail_and_rollover_events(t
                                      base_url="http://fixture") as client:
             response=await asyncio.wait_for(client.get(
                 "/v1/stream/klines?symbol="+KEY[0]+"&period="+str(KEY[1])+"&count="+str(depth)+"&delta=true",
-                headers=HEADERS),timeout=5)
+                headers={**HEADERS, "Accept-Encoding": encoding}),timeout=5)
         assert response.status_code==200
+        assert response.headers.get("content-encoding") == ("gzip" if encoding == "gzip" else None)
         frames=[json.loads(line[5:]) for line in response.text.splitlines() if line.startswith("data:")]
         assert len(frames)==4
         assert frames[0]["bars"]==list(initial)
