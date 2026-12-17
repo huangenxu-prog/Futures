@@ -1,5 +1,8 @@
 # 期汇当前唯一开发基准与全局审计
 
+## 2026-12-17 期汇 Web 独立候选：用户授权“那你搞下 要多久”，范围为本轮定稿（仅搜索、详情、固定五周期、文华、BRT/MACD，无成交量、均线、自选、交易、期权、画线）。基准及回滚点 2a078d164d9a8594f100b8fde17fd7396c952f0b。新增 Experiments/FuturesWeb：静态宿主、现有桥接适配、原生 EventSource、只读 nginx 示例、资源构建说明。无运行资源生成、浏览器测试、生产联调、部署或IPA；实际 BRT 源码及 MACD 火焰外观待确认，当前仅候选。现有 App 和服务端不变。
+
+
 ## 2026-12-15 — 原生Data块 SSE 接收 B 组
 - 用户授权“那就改吧”；基准/A组 9890c83cc789d070affea772e133b7e939549c1e（A构建49548412787），仅 `rebuild/native-chart-dual`。使用系统URLSessionTask.delegate接收Data块，复用报价/K线连接池、原SSEFrameDecoder及完整帧顺序。每个原生串行delegate回调同步交付MainActor，不恢复自研frame FIFO、router或每帧Task。取消handler仅结束该请求，continuation至多恢复一次，不持生命周期锁等待主线程。保留禁止重定向、身份/帧格式校验、错误恢复。该同步交付可能延长delegate占用，待真机验证。
 - 3000根、Vela/PineTS、页面、服务端、交易均不改；保留A组日志字段，B组新增transport=delegate-chunks、块数/累计块字节及首可读块至解码完成耗时；最后块可能包含后续帧，不能将其视为精确首帧字节数。A/B同网络同合约同数据深度，交替多次测量；不声称已经提速。按上一轮用户要求诊断IPA直接归档，回归不作为构建前提，正式验收待后续。A组构建不得取消。

@@ -1622,5 +1622,40 @@
         "after": "100644 blob 7290410a54fca31f56d6f54e0bf3604a14e61af3"
       }
     }
+  },
+  {
+    "owner_request": "那你搞下 要多久",
+    "scope": "按本轮明确范围新增独立期汇Web候选，仅详情页、搜索、固定五周期、文华主题、K线+BRT及MACD，无成交量、均线、自选、交易、期权、画线、设置或回补；复用现有 Vela/PineTS 与行情接口；不改 App、服务端、工作流、门禁或生产部署。",
+    "basis": "已核查 ChartAssets/Vela 原有桥接及 payload、Vela 0.11.3 锁定构建、文华配色、行情 catalog/contracts/stream/quote/stream/klines 真实协议；网页使用原生 EventSource 和只读反向代理示例。现有BRT fixture 非现行用户版本，必须指定用户原始源码；MACD火焰待实际验收。",
+    "changes": {
+      "Experiments/FuturesWeb/index.html": {
+        "before": null,
+        "after": "100644 blob 0e56629c052f950c3600fb8c65e98265fd5ed630"
+      },
+      "Experiments/FuturesWeb/style.css": {
+        "before": null,
+        "after": "100644 blob 7e8183ab21c6678de28b8983a1c98b85e320b841"
+      },
+      "Experiments/FuturesWeb/app.js": {
+        "before": null,
+        "after": "100644 blob 031f7fc6c5bbfc3ff0f2ae3d8615b0e65f136a0c"
+      },
+      "Experiments/FuturesWeb/build.sh": {
+        "before": null,
+        "after": "100644 blob 6dca2225c7120c96f23da456ff7f7dd03552b38c"
+      },
+      "Experiments/FuturesWeb/host-adapter.js": {
+        "before": null,
+        "after": "100644 blob 5cc4dcdd3ff9256035ced6e89efb7ca683624799"
+      },
+      "Experiments/FuturesWeb/nginx.example.conf": {
+        "before": null,
+        "after": "100644 blob aeac075a09373328d68bd2f7a7c41900a50168f1"
+      },
+      "Experiments/FuturesWeb/README.md": {
+        "before": null,
+        "after": "100644 blob e0bdc814ce255cb6c6e36c8213bc78355e757ee0"
+      }
+    }
   }
 ]
