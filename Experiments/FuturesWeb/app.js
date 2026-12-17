@@ -7,7 +7,8 @@ let period=900,catalog=[],active=null,quoteSource=null,candleSource=null,searchR
 const frame=el('chart');
 const frameReady=new Promise((resolve,reject)=>{const ready=()=>{if(typeof frame.contentWindow.qihuiUpdate==='function')resolve(frame.contentWindow);else reject(Error('图表资源未加载'))};if(typeof frame.contentWindow.qihuiUpdate==='function')ready();else frame.addEventListener('load',ready,{once:true})});
 const brtSource=fetch('brt.pine',{cache:'no-store',redirect:'error'}).then(r=>{if(!r.ok)throw Error('BRT源码缺失');return r.text()});
-brtSource.catch(()=>{});frameReady.catch(()=>{});
+const macdSource=fetch('macd.pine',{cache:'no-store',redirect:'error'}).then(r=>{if(!r.ok)throw Error('MACD 流焰源码缺失');return r.text()});
+brtSource.catch(()=>{});macdSource.catch(()=>{});frameReady.catch(()=>{});
 const status=s=>el('connection').textContent=s;
 function notice(s){el('notice').textContent=s;el('notice').hidden=!s}
 function showError(e){status('行情异常');notice(String(e?.message||e))}
@@ -21,7 +22,7 @@ async function listContracts(p,q='',revision=++searchRevision){const rows=await 
 async function search(){const revision=++searchRevision,q=el('query').value.trim().toLowerCase();if(!q){choices([]);return}try{const bare=q.split('.').at(-1),prefix=bare.match(/^[a-z]+(?=\d)/)?.[0];const exactProduct=prefix?catalog.find(p=>productCode(p)===prefix&&(!q.includes('.')||q.startsWith(p.exchange.toLowerCase()+'.'))):null;if(exactProduct)return await listContracts(exactProduct,q,revision);choices(catalog.filter(p=>matchesProduct(p,q)).map(p=>({label:p.name+'  '+p.id,action:()=>listContracts(p).catch(showError)})))}catch(e){if(revision===searchRevision)showError(e)}}
 el('query').addEventListener('input',search);el('search').addEventListener('submit',e=>{e.preventDefault();void search()});document.addEventListener('pointerdown',e=>{if(!el('search').contains(e.target))choices([])});
 function wireBar(b){return {...b,time:b.time*1000}}
-function studies(source){return [{id:'brt',title:'BRT',source,placement:'overlay'},{id:'macd',title:'MACD',source:'',placement:'pane',nativeType:'macd',inputJSON:JSON.stringify({fastLength:12,slowLength:26,signalLength:9,color:'#F0F0F0',signalColor:'#FFFF00',growAboveColor:'#FF0000',fallAboveColor:'#FF0000',growBelowColor:'#00FCFC',fallBelowColor:'#00FCFC'})}]}
+function studies(brt,macd){return [{id:'brt',title:'BRT',source:brt,placement:'overlay'},{id:'macd',title:'MACD 流焰',source:macd,placement:'pane'}]}
 function openQuote(symbol){quoteSource?.close();const s=new EventSource(api('stream/quote',{symbol}));quoteSource=s;s.onmessage=e=>{if(quoteSource!==s||active?.code!==symbol)return;try{const row=JSON.parse(e.data);if(row.code===symbol)applyQuote(row)}catch(err){showError(err)}};s.onerror=()=>{if(quoteSource===s)clearQuote()}}
 async function select(p,row){++searchRevision;choices([]);active={...row,name:p.name};el('query').value=row.code;el('contract').textContent=p.name+' '+row.code.split('.').at(-1);clearQuote();applyQuote(row);openQuote(row.code);await openCandles()}
 async function openCandles(){
@@ -29,7 +30,7 @@ async function openCandles(){
  const symbol=active.code,requested=period,timeframe=requested===86400?'1D':String(requested/60);
  status('正在获取行情');notice('正在获取行情');
  try{
- const [host,source]=await Promise.all([frameReady,brtSource]);if(revision!==viewRevision)return;
+ const [host,brt,macd]=await Promise.all([frameReady,brtSource,macdSource]);if(revision!==viewRevision)return;
  const s=new EventSource(api('stream/klines',{symbol,period:requested,count:1500,intraday:false,delta:true}));candleSource=s;
  let hasSnapshot=false;
  s.onopen=()=>{if(candleSource===s){hasSnapshot=false;status('正在获取行情');notice('正在获取行情')}};
@@ -40,7 +41,7 @@ async function openCandles(){
  if(Array.isArray(msg.bars)&&!msg.bar){
  if(!msg.bars.length)throw Error('当前合约暂无K线');
  hasSnapshot=true;
- const ok=await host.qihuiUpdate({symbol,timeframe,bars:msg.bars.map(wireBar),studies:studies(source),tick:active.priceTick??null,multiplier:active.volumeMultiple??null,dark:true,hollow:true,downHollow:false,up:'#FF0000',down:'#00FCFC',background:'#151515',appearanceMode:'wenhua',compactDetail:true,drawingToolbar:false,drawingPersistence:false,initialVisibleBars:200,rememberLiveZoom:false,hostAttribution:false,paneWeights:[4,1],paneResizeEnabled:false,sourceKey:symbol+':'+requested+':'+(++snapshotRevision)});
+ const ok=await host.qihuiUpdate({symbol,timeframe,bars:msg.bars.map(wireBar),studies:studies(brt,macd),tick:active.priceTick??null,multiplier:active.volumeMultiple??null,dark:true,hollow:true,downHollow:false,up:'#FF0000',down:'#00FCFC',background:'#151515',appearanceMode:'wenhua',compactDetail:true,drawingToolbar:false,drawingPersistence:false,initialVisibleBars:200,rememberLiveZoom:false,hostAttribution:false,paneWeights:[4,1],paneResizeEnabled:false,sourceKey:symbol+':'+requested+':'+(++snapshotRevision)});
  if(revision===viewRevision&&ok){status('行情已连接');notice('')}
  }else if(msg.bar&&!msg.bars&&hasSnapshot){await host.qihuiUpdateTail([symbol,timeframe],wireBar(msg.bar))}
  else throw Error('K线增量基准缺失');

@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-# Owner-supplied exact BRT is the fixed Web indicator.
+# Owner-supplied BRT and MACD 流焰 are the fixed Web indicators.
 src=Experiments/FuturesWeb
 test -s "$src/brt.pine"
+test -s "$src/macd.pine"
 out="${WEB_OUT:-/tmp/qihui-web-dist}"
 test -f ChartAssets/Vela/vela.global.min.js
 test -f ChartAssets/Vela/vela-pinets.global.min.js
 test -d ChartAssets/Vela/licenses
 mkdir -p "$out/chart"
 cp "$src/index.html" "$src/style.css" "$src/app.js" "$out/"
-cp "$src/brt.pine" "$out/brt.pine"
+cp "$src/brt.pine" "$src/macd.pine" "$out/"
 cp ChartAssets/Vela/{bridge.js,vela.global.min.js,vela-pinets.global.min.js} "$out/chart/"
 cp -R ChartAssets/Vela/licenses "$out/chart/"
 cp "$src/host-adapter.js" "$out/chart/"

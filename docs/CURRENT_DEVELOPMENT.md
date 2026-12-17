@@ -1,5 +1,8 @@
 # 期汇当前唯一开发基准与全局审计
 
+## 2026-12-17 Web MACD 流焰源码补齐：用户直接提供完整 Pine v6，原样固定为 Experiments/FuturesWeb/macd.pine，替换候选内置 MACD 为 PineTS 副图。BRT 仍为主图；保留冰火配色、DIF/DEA、信号、RSI/CCI 数据窗口和 alertcondition 源码，不增加其他副图或通知功能。基准/回滚点 07cbd32cdb904a95ff3e767f21b8435620b5fcc9。未构建、未浏览器实测、未部署，Pine 绘制及收盘语义待验证；App、服务端与交易均不变。
+
+
 ## 2026-12-17 Web BRT 源码补齐：用户提供 BRT independent regime dashboard colors 完整 Pine v6，固定保存于 Experiments/FuturesWeb/brt.pine，构建默认原样复制，无需外部 BRT_SOURCE。基准与回滚点 05165358cc71601795d0f0b8480b69dc4c690cc4；仅 Web 候选及说明更新，App、行情及交易服务不变。浏览器实测、MACD 火焰、部署仍未完成。
 
 

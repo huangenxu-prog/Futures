@@ -1676,5 +1676,28 @@
         "after": "100644 blob 5a12a9bb73e5c78519acd95011ceea405c1977e1"
       }
     }
+  },
+  {
+    "owner_request": "用户提供完整 Pine v6 源码 indicator(\"MACD 流焰\", overlay=false)，其中明确“冰火配色 (外观冻结)”。",
+    "scope": "仅替换独立 Web 候选的原生 MACD 为用户原始 MACD 流焰 Pine 源码，并将其作为唯一副图交由现有 PineTS 执行；保持 BRT、固定五周期、主题、行情及窗口原状，不改 App/服务端/交易/门禁，不部署。保留源码中的 RSI/CCI 数据窗口输出和 alertcondition，不增加独立副图或提醒功能。",
+    "basis": "用户提供完整副图公式以补齐前轮待确认的火焰样式；现有 Vela bridge.js 的非 nativeType study 支持 placement=pane，复用 PineWorkerEngine；实际绘制和实时语义仍待浏览器验证。",
+    "changes": {
+      "Experiments/FuturesWeb/macd.pine": {
+        "before": null,
+        "after": "100644 blob b42f02b29c574ae99ff414bc15bc55ab1e5e65fb"
+      },
+      "Experiments/FuturesWeb/app.js": {
+        "before": "100644 blob 031f7fc6c5bbfc3ff0f2ae3d8615b0e65f136a0c",
+        "after": "100644 blob 0b506c93b9bc18bc8b663fd84fde28338d0acb61"
+      },
+      "Experiments/FuturesWeb/build.sh": {
+        "before": "100644 blob 40c389142a986a82e9281bb2c88a3b9fe170a507",
+        "after": "100644 blob 36ee1fb2e6c21f927920cb923b062f8a694a1b68"
+      },
+      "Experiments/FuturesWeb/README.md": {
+        "before": "100644 blob 5a12a9bb73e5c78519acd95011ceea405c1977e1",
+        "after": "100644 blob 49175ded8dac929e294e81eab41dabddaa9d99b9"
+      }
+    }
   }
 ]
