@@ -13,14 +13,6 @@ struct ExternalQuoteView: View {
     @State private var chartIssue: String?
     private let backgroundStyle = MarketBackgroundStyle()
     private let candleAppearance = CandleAppearanceStyle()
-    private static let brtSource: String? = {
-        guard let url = Bundle.main.url(forResource:"brt",withExtension:"pine",subdirectory:"ChartAssets/ExternalQuote") else { return nil }
-        return try? String(contentsOf:url,encoding:.utf8)
-    }()
-    private static let macdSource: String? = {
-        guard let url = Bundle.main.url(forResource:"macd",withExtension:"pine",subdirectory:"ChartAssets/ExternalQuote") else { return nil }
-        return try? String(contentsOf:url,encoding:.utf8)
-    }()
     private var key: String { instrument.id + "/" + period.timeframe }
     private var taskKey: String { key + "/" + String(describing:scene) }
     private var current: ExternalQuoteSnapshot? { snapshotKey == key ? snapshot : nil }
@@ -66,13 +58,12 @@ struct ExternalQuoteView: View {
             }
             .padding(.horizontal,8)
             Divider()
-            if let current, let brt = Self.brtSource, let macd = Self.macdSource {
-                chart(current,brt,macd).id(key)
+            if let current {
+                chart(current,ExternalQuoteStudies.brt,ExternalQuoteStudies.macd).id(key)
                     .frame(maxHeight:.infinity)
             } else {
                 VStack(spacing:10) {
                     if let issue { Text(issue).font(.caption).foregroundStyle(MarketPalette.muted) }
-                    else if Self.brtSource == nil || Self.macdSource == nil { Text("外盘指标资源缺失").font(.caption).foregroundStyle(MarketPalette.muted) }
                     else { ProgressView() }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
             }

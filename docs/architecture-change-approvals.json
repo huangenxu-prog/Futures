@@ -1759,5 +1759,28 @@
         "after": "100644 blob 321a99df432d00a10dc354101a8f859b65a23661"
       }
     }
+  },
+  {
+    "owner_request": "构建呀，入口是不是在自选，全部……那里",
+    "scope": "仅为自用外盘IPA打包修正原始BRT/MACD公式的载入方式，按现有打包门禁改为Swift内置原文并删除独立.pine资源；更新实际已授权的客户端基线及逐字节公式回归；不更改指标算法、页面、行情或交易行为，不修改门禁。",
+    "basis": "当前ios-device-ipa.yml明确禁止打包独立.pine，check-chart-engines.py仅允许ChartAssets/Vela及PineRuntime；保留两项约束，逐字节对照已验收Web原文。",
+    "changes": {
+      "App/Views/ExternalQuoteView.swift": {
+        "before": "100644 blob 73bd9fe29664af0f3d70cae667944fc8e0bbb79c",
+        "after": "100644 blob 6d865636621665e6c7010989e7c6650be5ebef3c"
+      },
+      "App/Models/ExternalQuoteStudies.swift": {
+        "before": null,
+        "after": "100644 blob 0d7f6b18c0e7b2186ab06f44bf27274090eae29c"
+      },
+      "ChartAssets/ExternalQuote/brt.pine": {
+        "before": "100644 blob 321a99df432d00a10dc354101a8f859b65a23661",
+        "after": null
+      },
+      "ChartAssets/ExternalQuote/macd.pine": {
+        "before": "100644 blob b42f02b29c574ae99ff414bc15bc55ab1e5e65fb",
+        "after": null
+      }
+    }
   }
 ]

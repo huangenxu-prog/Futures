@@ -43,6 +43,10 @@ struct ExternalQuoteSelfTest {
             _=try ExternalQuoteData.decode(data(gold.code,"COMEX黄金",[]),gold,.day)
             fatalError("empty response accepted")
         } catch ExternalQuoteData.Failure.unavailable {}
-        print("EXTERNAL_QUOTE_WIRE_OK")
+        let brt = try String(contentsOfFile: "Experiments/FuturesWeb/brt.pine", encoding: .utf8)
+        let macd = try String(contentsOfFile: "Experiments/FuturesWeb/macd.pine", encoding: .utf8)
+        precondition(Array(ExternalQuoteStudies.brt.utf8) == Array(brt.utf8))
+        precondition(Array(ExternalQuoteStudies.macd.utf8) == Array(macd.utf8))
+        print("EXTERNAL_QUOTE_WIRE_AND_PINE_SOURCE_OK")
     }
 }
