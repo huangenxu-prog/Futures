@@ -77,8 +77,9 @@ import Foundation
         let simulated = try decode(["snapshot":snapshot])
         precondition(simulated.snapshot?.supportsV1 == false)
         snapshot["simulation_orders"] = false
-        snapshot.removeValue(forKey:"position_totals")
-        do { _ = try decode(["snapshot":snapshot]); fatalError("missing required snapshot field accepted") }
+        var incompleteSnapshot = snapshot
+        incompleteSnapshot.removeValue(forKey:"position_totals")
+        do { _ = try decode(["snapshot":incompleteSnapshot]); fatalError("missing required snapshot field accepted") }
         catch is DecodingError { }
         let action: [String:Any] = ["title":"服务端按钮","price":null,"enabled":false]
         let ticket: [String:Any] = [
