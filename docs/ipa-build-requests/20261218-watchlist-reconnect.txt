@@ -1,0 +1,6 @@
+source=f7001abbb1921f482c50e0dbecd611f0c699c699
+status=device-preview-not-final-acceptance
+owner-request=那就直接构建这个，前面那个取消
+workflow-authorization=允许添加一次性打包入口
+scope=Non-main delivery watchlist and trade reconnect notice; no server changes
+supersedes=Separate trade-only build
