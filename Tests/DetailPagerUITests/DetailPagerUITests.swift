@@ -895,6 +895,12 @@ final class DetailPagerUITests: XCTestCase {
         // HTTP keeps returning the older fixture. Neither it nor another
         // month's main board may replace the latest exact delivery price.
         expectPrice(3126)
+        let detailStar = app.buttons["detail.favorite"]
+        XCTAssertTrue(detailStar.waitForExistence(timeout: 8))
+        if detailStar.label == "移出自选" { detailStar.tap() }
+        XCTAssertEqual(detailStar.label, "加入自选")
+        detailStar.tap()
+        XCTAssertEqual(detailStar.label, "移出自选")
         choose("2701")
         expectPrice(3026)
 
@@ -913,7 +919,8 @@ final class DetailPagerUITests: XCTestCase {
             XCTAssertTrue(star.waitForExistence(timeout: 8))
         }
         searchMonth()
-        if star.label == "移出自选" { star.tap() }
+        XCTAssertEqual(star.label, "移出自选", "Detail star must save the selected delivery, not the product")
+        star.tap()
         XCTAssertEqual(star.label, "加入自选")
         star.tap()
         app.buttons["关闭搜索"].tap()

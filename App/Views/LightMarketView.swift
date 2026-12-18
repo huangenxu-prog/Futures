@@ -789,15 +789,19 @@ struct LightMarketView: View {
                     Text(item.name + (q.map { " " + $0.month } ?? ""))
                         .font(.system(size: 16 * layout.scale, weight: .regular)).foregroundStyle(ImmersivePalette.ink)
                         .lineLimit(1).minimumScaleFactor(0.75)
-                    if savedDelivery {
-                        Text("固定").font(.system(size: 11)).foregroundStyle(ImmersivePalette.muted)
-                    } else if isMain {
+                    if !savedDelivery && isMain {
                         Text("主力").font(.system(size: 11)).foregroundStyle(MarketPalette.countdown)
                     }
                 }
-                Text(label + " · " + ImmersivePalette.exchangeName(item.exchange))
-                    .font(.system(size: 13 * layout.scale, weight: .regular)).foregroundStyle(ImmersivePalette.muted)
-                    .lineLimit(1).minimumScaleFactor(0.75)
+                HStack(spacing: 3) {
+                    if scope == .favorites && searchKeyword.isEmpty && exact == nil && !savedDelivery {
+                        Circle().strokeBorder(ImmersivePalette.muted, lineWidth: 1)
+                            .frame(width: 6, height: 6).accessibilityHidden(true)
+                    }
+                    Text(label + " · " + ImmersivePalette.exchangeName(item.exchange))
+                        .font(.system(size: 13 * layout.scale, weight: .regular)).foregroundStyle(ImmersivePalette.muted)
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                }
             }
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 4) {
@@ -1022,15 +1026,19 @@ struct LightMarketView: View {
                         Text(item.name + (q.map { " " + $0.month } ?? ""))
                             .font(.system(size: 14, weight: .semibold)).foregroundStyle(MarketPalette.contractName)
                             .lineLimit(1).minimumScaleFactor(0.68)
-                        if savedDelivery {
-                            Text("固定").font(.system(size: 10)).foregroundStyle(HomeMarketPalette.muted)
-                        } else if isMain {
+                        if !savedDelivery && isMain {
                             Text("主力").font(.system(size: 10)).foregroundStyle(MarketPalette.countdown)
                         }
                     }
-                    Text(q?.code ?? item.id)
-                        .font(.system(size: 9, design: .monospaced)).foregroundStyle(HomeMarketPalette.muted)
-                        .lineLimit(1).minimumScaleFactor(0.7)
+                    HStack(spacing: 3) {
+                        if scope == .favorites && searchKeyword.isEmpty && exact == nil && !savedDelivery {
+                            Circle().strokeBorder(HomeMarketPalette.muted, lineWidth: 1)
+                                .frame(width: 6, height: 6).accessibilityHidden(true)
+                        }
+                        Text(q?.code ?? item.id)
+                            .font(.system(size: 9, design: .monospaced)).foregroundStyle(HomeMarketPalette.muted)
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                    }
                 }.frame(width: nameWidth, alignment: .leading)
                 ForEach(0..<3) { index in
                     Text(dataValue(index, q))

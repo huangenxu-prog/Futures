@@ -1823,5 +1823,20 @@
         "after": "100644 blob 468c9619e70839d660f07fd51ab762657daa5e1f"
       }
     }
+  },
+  {
+    "owner_request": "不用显示：固定。 / 主力合约，你加一个图标，很小的，在英文v2701前？ / 圆点吧，小点 / 空心的，会不会更好看？ / 那就这样，哈哈哈！ / 那你提交修改啊！构建啊",
+    "scope": "修复详情页已选具体交割月的自选星标，与首页搜索共用固定交割月ID；首页自选去掉固定文字，仅在自动跟随主力合约代码前显示小空心圆；不改交易、图表、服务端或其它布局。",
+    "basis": "用户确认搜索添加正常、详情添加失败；现有详情星标错误使用产品ID，而首页搜索使用Favorites.Delivery的具体合约ID；复用现有存储和SDK主力路径。",
+    "changes": {
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob 2510fc079ea6a1b9e58e57bfd50fc81f0d31aa71",
+        "after": "100644 blob fc8a5c80f5fa61aa6ce6079074146d1c681d6bcc"
+      },
+      "App/Views/LightMarketView.swift": {
+        "before": "100644 blob 468c9619e70839d660f07fd51ab762657daa5e1f",
+        "after": "100644 blob fcc095315b5bf607d834e3f4d3c2787fbe81057c"
+      }
+    }
   }
 ]

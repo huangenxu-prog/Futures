@@ -341,6 +341,10 @@ private struct InstrumentDetailPage: View {
     private var quote: MarketDataService.MainContract? { receivedMainQuote ? liveQuote : contracts[instrument.id] }
     private var chartSymbol: String { selectedContract?.code ?? quote?.code ?? instrument.id }
     private var chartDelivery: String? { selectedContract?.month ?? quote?.month }
+    private var favoriteID: String {
+        guard let contract = selectedContract else { return instrument.id }
+        return Favorites.Delivery(product: instrument.id, code: contract.code, month: contract.month).id
+    }
     private var chartKey: String { chartSymbol + "/" + (chartDelivery ?? "") + "/" + period }
     @State private var displayedKey = ""
     @State private var streamRun = UUID()
@@ -662,9 +666,9 @@ private struct InstrumentDetailPage: View {
     private var immersiveControls: ImmersiveDetailControls {
         ImmersiveDetailControls(
             contractLabel: ImmersivePalette.contractLabel(symbol: chartSymbol, month: selectedContract?.month ?? quote?.month),
-            isFavorite: favorites.ids.contains(instrument.id),
+            isFavorite: favorites.entries.contains(favoriteID),
             contractReady: selectedContract != nil || quote != nil,
-            onFavorite: { favorites.toggle(instrument.id) },
+            onFavorite: { favorites.toggle(favoriteID) },
             onOverview: { openOverview() },
             onTerm: { openAnalysis(.term) },
             onRanking: { openAnalysis(.ranking) },
@@ -714,14 +718,14 @@ private struct InstrumentDetailPage: View {
                     .accessibilityIdentifier("detail.contract." + instrument.id)
                     Rectangle().fill(ImmersivePalette.divider).frame(width: 0.5, height: 14)
                     ImmersivePeriodMenu(period: $period, items: QihuiPeriods.all, titleFor: immersivePeriodLabel)
-                    Button { favorites.toggle(instrument.id) } label: {
-                        Image(systemName: favorites.ids.contains(instrument.id) ? "star.fill" : "star")
+                    Button { favorites.toggle(favoriteID) } label: {
+                        Image(systemName: favorites.entries.contains(favoriteID) ? "star.fill" : "star")
                             .font(.system(size: 13, weight: .regular))
                             .frame(minWidth: 32).frame(height: 22)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(favorites.ids.contains(instrument.id) ? "移出自选" : "加入自选")
+                    .accessibilityLabel(favorites.entries.contains(favoriteID) ? "移出自选" : "加入自选")
                     .accessibilityIdentifier("detail.favorite")
                     Spacer(minLength: 0)
                 }
@@ -812,15 +816,15 @@ private struct InstrumentDetailPage: View {
             Spacer(minLength: 2)
             headerAction("期权") { openOptions() }
             headerAction("下单") { openTrade() }
-            Button { favorites.toggle(instrument.id) } label: {
-                Image(systemName: favorites.ids.contains(instrument.id) ? "star.fill" : "star")
+            Button { favorites.toggle(favoriteID) } label: {
+                Image(systemName: favorites.entries.contains(favoriteID) ? "star.fill" : "star")
                     .font(.system(size: 12))
-                    .foregroundStyle(favorites.ids.contains(instrument.id) ? MarketPalette.accent : MarketPalette.muted)
+                    .foregroundStyle(favorites.entries.contains(favoriteID) ? MarketPalette.accent : MarketPalette.muted)
                     .frame(width: 23, height: 34)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(favorites.ids.contains(instrument.id) ? "移出自选" : "加入自选")
+            .accessibilityLabel(favorites.entries.contains(favoriteID) ? "移出自选" : "加入自选")
         }
         .foregroundStyle(MarketPalette.ink)
         .padding(.horizontal, 7)
