@@ -1808,5 +1808,20 @@
         "after": "100644 blob ff7cf8431f530e104e4e8edd53489078313e7a7e"
       }
     }
+  },
+  {
+    "owner_request": "那你调整",
+    "scope": "首页自选可添加、排列、移除固定交割月；主力继续使用天勤产品报价；复用精确合约 SSE 与现有详情入口。",
+    "basis": "同一轮明确确认 PVC2705 与主力共存；原有 /v1/contracts、/v1/stream/quote、固定合约详情路由已支持市场真实合约；仅补保存入口与首页展示，不更新业务网关或下单。",
+    "changes": {
+      "App/Models/Favorites.swift": {
+        "before": "100644 blob 22d73ecf4fd40daf98994e5b3366810e1e838716",
+        "after": "100644 blob 7d8a55e837b7d2504dd9faf1e26c3e9ce2354620"
+      },
+      "App/Views/LightMarketView.swift": {
+        "before": "100644 blob ce4637f2bae6442c32965899f80c6b5789769ef1",
+        "after": "100644 blob 468c9619e70839d660f07fd51ab762657daa5e1f"
+      }
+    }
   }
 ]

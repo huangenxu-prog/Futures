@@ -897,6 +897,45 @@ final class DetailPagerUITests: XCTestCase {
         expectPrice(3126)
         choose("2701")
         expectPrice(3026)
+
+        app.buttons["detail.back"].tap()
+        app.buttons["切换行情列表"].tap()
+        app.buttons["自选"].tap()
+        let main = element("immersive.home.CZCE.SR")
+        let fixed = element("immersive.home.CZCE.SR2705")
+        let star = app.buttons["home.favorite.CZCE.SR|CZCE.SR2705|2705"]
+        func searchMonth() {
+            app.buttons["搜索"].tap()
+            let input = app.textFields["搜索期货品种"]
+            XCTAssertTrue(input.waitForExistence(timeout: 8))
+            input.tap()
+            input.typeText("sr2705")
+            XCTAssertTrue(star.waitForExistence(timeout: 8))
+        }
+        searchMonth()
+        if star.label == "移出自选" { star.tap() }
+        XCTAssertEqual(star.label, "加入自选")
+        star.tap()
+        app.buttons["关闭搜索"].tap()
+        XCTAssertTrue(main.waitForExistence(timeout: 8))
+        XCTAssertTrue(fixed.waitForExistence(timeout: 8))
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(main.waitForExistence(timeout: 8))
+        XCTAssertTrue(fixed.waitForExistence(timeout: 8))
+        fixed.tap()
+        requireDetailTitle("CZCE.SR")
+        XCTAssertTrue(app.buttons["detail.contract.CZCE.SR"].label.contains("2705"))
+        expectPrice(3126)
+        app.buttons["detail.back"].tap()
+
+        searchMonth()
+        XCTAssertEqual(star.label, "移出自选")
+        star.tap()
+        app.buttons["关闭搜索"].tap()
+        XCTAssertTrue(main.waitForExistence(timeout: 8))
+        XCTAssertFalse(fixed.exists)
     }
 
 }

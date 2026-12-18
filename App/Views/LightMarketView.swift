@@ -119,6 +119,7 @@ struct LightMarketView: View {
         _quoteProducts = quoteProducts
     }
     @State private var visibleQuoteIDs: Set<String> = []
+    @State private var deliveryQuotes: [String: MarketDataService.ContractQuote] = [:]
     var backgroundStyle = MarketBackgroundStyle()
     private enum Scope: String, CaseIterable {
         case favorites = "自选"
@@ -185,7 +186,36 @@ struct LightMarketView: View {
     }
 
     private func quote(for id: String) -> MarketDataService.MainContract? {
-        contracts[id]
+        if let delivery = Favorites.Delivery(id: id),
+           let product = catalog.first(where: { $0.id == delivery.product }) {
+            return searchQuote(product, deliveryQuotes[id] ?? delivery.identity)
+        }
+        return contracts[id]
+    }
+
+    private func favoriteInstrument(_ id: String) -> FuturesInstrument? {
+        guard let delivery = Favorites.Delivery(id: id) else {
+            return catalog.first { $0.id == id }
+        }
+        guard let product = catalog.first(where: { $0.id == delivery.product }) else { return nil }
+        return FuturesInstrument(id: id, name: product.name, exchange: product.exchange)
+    }
+
+    private func deliveryID(_ product: FuturesInstrument, _ quote: MarketDataService.ContractQuote) -> String {
+        Favorites.Delivery(product: product.id, code: quote.code, month: quote.month).id
+    }
+
+    @MainActor private func followFavoriteDelivery(_ delivery: Favorites.Delivery) async {
+        let id = delivery.id
+        guard homeVisible, marketScenePhase == .active, favorites.entries.contains(id) else { return }
+        deliveryQuotes.removeValue(forKey: id)
+        // [项目设计] 只在这条自选行挂载且首页在前台时接入既有精确 SSE。
+        // 无新轮询、重试策略或额度；断开后回到首页或滚动回该行重新订阅。
+        try? await MarketDataService.streamContractQuote(symbol: delivery.code) { quote in
+            guard !Task.isCancelled, favorites.entries.contains(id), quote.month == delivery.month else { return }
+            deliveryQuotes[id] = quote
+        }
+        if !Task.isCancelled { deliveryQuotes.removeValue(forKey: id) }
     }
 
     private var homeVisible: Bool {
@@ -199,7 +229,7 @@ struct LightMarketView: View {
     private var requestedQuoteProducts: [String] {
         guard homeVisible, marketScenePhase == .active else { return [] }
         if !searchKeyword.isEmpty { return searchProducts.map(\.id).sorted() }
-        let ordered = (immersive ? immersiveSequence : instruments).map(\.id)
+        let ordered = (immersive ? immersiveSequence : instruments).map(\.id).filter { Favorites.Delivery(id: $0) == nil }
         // Ranking/sorting requires every candidate, not only visible rows.
         if scope == .rankings || sortBy != "默认" { return Array(Set(ordered)).sorted() }
         // [已证实·小Q 1.19.9] MAX_SUBSCRIBE_QUOTES=24，从首可见行起订阅24项。
@@ -219,7 +249,7 @@ struct LightMarketView: View {
     private var instruments: [FuturesInstrument] {
         let keyword = search.trimmingCharacters(in: .whitespacesAndNewlines)
         var base = scope == .favorites && keyword.isEmpty
-            ? favorites.ids.compactMap { id in catalog.first(where: { $0.id == id }) }
+            ? favorites.entries.compactMap(favoriteInstrument)
             : catalog
         if !keyword.isEmpty {
             base = base.filter { item in
@@ -266,6 +296,7 @@ struct LightMarketView: View {
         guard !prefix.isEmpty else { return [] }
         return catalog.filter { item in
             if scope != .favorites, let exchange = exchangeCode(for: selectedCategory), item.exchange != exchange { return false }
+            if prefix == "PVC" { return item.id == "DCE.v" }
             return item.name.localizedCaseInsensitiveContains(prefix) ||
                 item.id.localizedCaseInsensitiveContains(prefix) ||
                 ImmersivePalette.productLetters(item.id).localizedCaseInsensitiveContains(prefix)
@@ -286,8 +317,11 @@ struct LightMarketView: View {
     }
     private func matchesSearch(_ item: FuturesInstrument, _ contract: MarketDataService.ContractQuote, keyword: String) -> Bool {
         let alias = ImmersivePalette.contractLabel(symbol: contract.code, month: contract.month)
-        return [item.name, item.id, item.name + contract.month, contract.code, alias,
-                item.exchange + "." + alias].contains { $0.localizedCaseInsensitiveContains(keyword) }
+        var terms = [item.name, item.id, item.name + contract.month, contract.code, alias, item.exchange + "." + alias]
+        // Match the product name the owner types even when the SDK catalog
+        // names DCE.v 聚氯乙烯 and the exchange symbol is just V.
+        if item.id == "DCE.v" { terms.append("PVC" + contract.month) }
+        return terms.contains { $0.localizedCaseInsensitiveContains(keyword) }
     }
     @MainActor private func loadMonthSearch() async {
         let key = monthSearchKey, keyword = searchKeyword, products = searchProducts
@@ -319,6 +353,7 @@ struct LightMarketView: View {
                 let prefix = keyword.filter { !$0.isNumber }
                 let focused = [item.name.uppercased(), item.id.uppercased(),
                                ImmersivePalette.productLetters(item.id)].contains(prefix)
+                    || (item.id == "DCE.v" && prefix == "PVC")
                 if focused {
                     let missing = matching.filter { row in
                         row.last == nil && !(quote(for: item.id)?.code == row.code && quote(for: item.id)?.last != nil)
@@ -346,7 +381,7 @@ struct LightMarketView: View {
         }
     }
     private func searchQuote(_ item: FuturesInstrument, _ contract: MarketDataService.ContractQuote) -> MarketDataService.MainContract {
-        if let main = quote(for: item.id), main.code == contract.code,
+        if let main = quote(for: item.id), main.code == contract.code, main.month == contract.month,
            main.last != nil, contract.last == nil || (main.time ?? "") >= (contract.time ?? "") {
             return main
         }
@@ -386,13 +421,7 @@ struct LightMarketView: View {
                     .listRowSeparatorTint(backgroundStyle.divider)
                     .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        if favorites.ids.contains(item.id) {
-                            Button("移出自选", role: .destructive) {
-                                favorites.toggle(item.id)
-                            }
-                        } else {
-                            Button("加入自选") { favorites.toggle(item.id) }.tint(HomeMarketPalette.accent)
-                        }
+                        watchlistSwipe(item.id)
                     }
 
             }
@@ -651,7 +680,10 @@ struct LightMarketView: View {
         List {
             if !searchKeyword.isEmpty {
                 ForEach(monthSearchRows) { row in
-                    immersiveMarketRow(row.instrument, exact: row.contract)
+                    HStack(spacing: 5) {
+                        immersiveMarketRow(row.instrument, exact: row.contract)
+                        watchlistStar(deliveryID(row.instrument, row.contract), width: 44)
+                    }
                         .listRowBackground(ImmersivePalette.surface)
                         .listRowSeparatorTint(ImmersivePalette.divider)
                         .listRowSeparator(appearanceMode == "navy" ? .hidden : .automatic)
@@ -699,14 +731,14 @@ struct LightMarketView: View {
         guard visible.indices.contains(from), (0...visible.count).contains(destination) else { return }
         let target = destination > from ? destination - 1 : destination
         guard visible.indices.contains(target), target != from,
-              let savedTarget = favorites.ids.firstIndex(of: visible[target]) else { return }
+              let savedTarget = favorites.entries.firstIndex(of: visible[target]) else { return }
         favorites.move(visible[from], to: savedTarget)
     }
 
     private func immersiveListRow(_ item: FuturesInstrument) -> some View {
         // Native List reorder owns the entire drag. Do not nest a competing
         // NSItemProvider drop target inside a swipe-enabled List row.
-        immersiveMarketRow(item)
+        marketRow(item)
             .onAppear { visibleQuoteIDs.insert(item.id) }
             .onDisappear { visibleQuoteIDs.remove(item.id) }
             .listRowBackground(ImmersivePalette.surface)
@@ -714,15 +746,33 @@ struct LightMarketView: View {
             .listRowSeparator(appearanceMode == "navy" ? .hidden : .automatic)
             .listRowInsets(EdgeInsets(top: 0, leading: 17, bottom: 0, trailing: 17))
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                if favorites.ids.contains(item.id) {
-                    Button("移出自选", role: .destructive) { favorites.toggle(item.id) }
-                } else {
-                    Button("加入自选") { favorites.toggle(item.id) }.tint(HomeMarketPalette.accent)
-                }
+                watchlistSwipe(item.id)
             }
     }
 
-    private func immersiveMarketRow(_ item: FuturesInstrument, exact: MarketDataService.ContractQuote? = nil) -> some View {
+    @ViewBuilder private func watchlistSwipe(_ id: String) -> some View {
+        if favorites.entries.contains(id) {
+            Button("移出自选", role: .destructive) { favorites.toggle(id) }
+        } else {
+            Button("加入自选") { favorites.toggle(id) }.tint(HomeMarketPalette.accent)
+        }
+    }
+
+    private func watchlistStar(_ id: String, width: CGFloat = 23) -> some View {
+        let saved = favorites.entries.contains(id)
+        return Button { favorites.toggle(id) } label: {
+            Image(systemName: saved ? "star.fill" : "star").font(.system(size: 12))
+                .foregroundStyle(saved ? HomeMarketPalette.accent : HomeMarketPalette.muted)
+                .frame(width: width, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(saved ? "移出自选" : "加入自选")
+        .accessibilityIdentifier("home.favorite." + id)
+    }
+
+    private func immersiveMarketRow(_ item: FuturesInstrument, exact: MarketDataService.ContractQuote? = nil,
+                                    savedDelivery: Bool = false) -> some View {
         let q = exact.map { searchQuote(item, $0) } ?? quote(for: item.id)
         let isMain = exact != nil && exact?.code == quote(for: item.id)?.code
         let change = q?.change(basis: changeBasis)
@@ -730,7 +780,7 @@ struct LightMarketView: View {
         let label = ImmersivePalette.contractLabel(symbol: q?.code ?? item.id, month: q?.month)
         let changeLabel = change.map { ($0 > 0 ? "+" : "") + $0.formatted() } ?? "--"
         return Button {
-            detailSelection = DetailSelection(instrument: item, sequence: exact == nil ? immersiveSequence : [item], contract: exact)
+            detailSelection = DetailSelection(instrument: item, sequence: exact == nil ? immersiveSequence.filter { Favorites.Delivery(id: $0.id) == nil } : [item], contract: exact)
         } label: {
             HStack(spacing: 14) {
             ExchangeLetterBadge(instrument: item)
@@ -739,7 +789,11 @@ struct LightMarketView: View {
                     Text(item.name + (q.map { " " + $0.month } ?? ""))
                         .font(.system(size: 16 * layout.scale, weight: .regular)).foregroundStyle(ImmersivePalette.ink)
                         .lineLimit(1).minimumScaleFactor(0.75)
-                    if isMain { Text("主力").font(.system(size: 11)).foregroundStyle(MarketPalette.countdown) }
+                    if savedDelivery {
+                        Text("固定").font(.system(size: 11)).foregroundStyle(ImmersivePalette.muted)
+                    } else if isMain {
+                        Text("主力").font(.system(size: 11)).foregroundStyle(MarketPalette.countdown)
+                    }
                 }
                 Text(label + " · " + ImmersivePalette.exchangeName(item.exchange))
                     .font(.system(size: 13 * layout.scale, weight: .regular)).foregroundStyle(ImmersivePalette.muted)
@@ -927,11 +981,11 @@ struct LightMarketView: View {
             marketRow(item)
                             .onDrag { NSItemProvider(object: item.id as NSString) }
                             .onDrop(of: [.text], isTargeted: nil) { providers in
-                                guard scope == .favorites, search.isEmpty, sortBy == "默认", let provider = providers.first, favorites.ids.contains(item.id) else { return false }
+                                guard scope == .favorites, search.isEmpty, sortBy == "默认", let provider = providers.first, favorites.entries.contains(item.id) else { return false }
                                 _ = provider.loadObject(ofClass: NSString.self) { object, _ in
                                     guard let id = object as? String else { return }
                                     DispatchQueue.main.async {
-                                        guard scope == .favorites, search.isEmpty, sortBy == "默认", favorites.ids.contains(id), let currentTarget = favorites.ids.firstIndex(of: item.id) else { return }
+                                        guard scope == .favorites, search.isEmpty, sortBy == "默认", favorites.entries.contains(id), let currentTarget = favorites.entries.firstIndex(of: item.id) else { return }
                                         favorites.move(id, to: currentTarget)
                                     }
                                 }
@@ -942,14 +996,25 @@ struct LightMarketView: View {
         }
     }
     @ViewBuilder private func marketRow(_ item: FuturesInstrument) -> some View {
-        if immersive { immersiveMarketRow(item) }
+        if let delivery = Favorites.Delivery(id: item.id),
+           let product = catalog.first(where: { $0.id == delivery.product }) {
+            let quote = deliveryQuotes[item.id] ?? delivery.identity
+            Group {
+                if immersive { immersiveMarketRow(product, exact: quote, savedDelivery: true) }
+                else { classicMarketRow(product, exact: quote, savedDelivery: true) }
+            }
+            .task(id: "\(delivery.id)/\(homeVisible)/\(marketScenePhase)") {
+                await followFavoriteDelivery(delivery)
+            }
+        } else if immersive { immersiveMarketRow(item) }
         else { classicMarketRow(item) }
     }
 
-    private func classicMarketRow(_ item: FuturesInstrument, exact: MarketDataService.ContractQuote? = nil) -> some View {
+    private func classicMarketRow(_ item: FuturesInstrument, exact: MarketDataService.ContractQuote? = nil,
+                                  savedDelivery: Bool = false) -> some View {
         let q = exact.map { searchQuote(item, $0) } ?? quote(for: item.id)
         let isMain = exact != nil && exact?.code == quote(for: item.id)?.code
-        let isFavorite = favorites.ids.contains(item.id)
+        let favoriteID = exact.map { deliveryID(item, $0) } ?? item.id
         return HStack(spacing: 5) {
             HStack(spacing: 5) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -957,7 +1022,11 @@ struct LightMarketView: View {
                         Text(item.name + (q.map { " " + $0.month } ?? ""))
                             .font(.system(size: 14, weight: .semibold)).foregroundStyle(MarketPalette.contractName)
                             .lineLimit(1).minimumScaleFactor(0.68)
-                        if isMain { Text("主力").font(.system(size: 10)).foregroundStyle(MarketPalette.countdown) }
+                        if savedDelivery {
+                            Text("固定").font(.system(size: 10)).foregroundStyle(HomeMarketPalette.muted)
+                        } else if isMain {
+                            Text("主力").font(.system(size: 10)).foregroundStyle(MarketPalette.countdown)
+                        }
                     }
                     Text(q?.code ?? item.id)
                         .font(.system(size: 9, design: .monospaced)).foregroundStyle(HomeMarketPalette.muted)
@@ -975,19 +1044,15 @@ struct LightMarketView: View {
             .contentShape(Rectangle())
             .onTapGesture {
                 guard !editing else { return }
-                detailSelection = DetailSelection(instrument: item, sequence: exact == nil ? instruments : [item], contract: exact)
+                detailSelection = DetailSelection(instrument: item, sequence: exact == nil ? instruments.filter { Favorites.Delivery(id: $0.id) == nil } : [item], contract: exact)
             }
             .accessibilityAddTraits(.isButton)
             .accessibilityAction {
                 guard !editing else { return }
-                detailSelection = DetailSelection(instrument: item, sequence: exact == nil ? instruments : [item], contract: exact)
+                detailSelection = DetailSelection(instrument: item, sequence: exact == nil ? instruments.filter { Favorites.Delivery(id: $0.id) == nil } : [item], contract: exact)
             }
             if showsFavoriteControl {
-                Button { favorites.toggle(item.id) } label: {
-                    Image(systemName: isFavorite ? "star.fill" : "star").font(.system(size: 12))
-                        .foregroundStyle(isFavorite ? HomeMarketPalette.accent : HomeMarketPalette.muted)
-                        .frame(width: 23, height: 40)
-                }.buttonStyle(.borderless)
+                watchlistStar(favoriteID)
             }
         }.frame(height: 57)
     }
@@ -1008,10 +1073,6 @@ struct LightMarketView: View {
     }
 
     private func move(from source: IndexSet, to destination: Int) {
-        guard scope == .favorites, search.isEmpty,
-              let from = source.first, instruments.indices.contains(from) else { return }
-        let id = instruments[from].id
-        let target = destination > from ? destination - 1 : destination
-        favorites.move(id, to: min(max(0, target), favorites.ids.count - 1))
+        moveImmersiveFavorites(from: source, to: destination)
     }
 }
