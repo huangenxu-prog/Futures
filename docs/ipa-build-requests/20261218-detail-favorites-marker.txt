@@ -1,0 +1,5 @@
+source=ea454ad20cbead47a9ce972b14b27a902e8a8ed8
+status=device-preview-not-final-acceptance
+owner-request=那你提交修改啊！构建啊
+workflow-authorization=允许添加一次性打包入口
+scope=Exact-delivery detail favorites and hollow main-contract marker, no server changes
