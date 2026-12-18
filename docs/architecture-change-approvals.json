@@ -1782,5 +1782,16 @@
         "after": null
       }
     }
+  },
+  {
+    "owner_request": "那你继续",
+    "scope": "基于已确认 td_0 断线事故，增加锁定 TqSdk 3.10.6 的离线异步委托及重连行为证据测试；不改变运行代码、界面、SDK、部署或真实交易。",
+    "basis": "SDK 原生 insert_order/_insert_order_async 与 TdReconnectHandler（3.10.6，4ca1760a9d5908d4ff4e55606ed98ad27be829a1）；生产旧进程原生日志证明两笔甲醇已完成 websocket send，无对应接收，td_0 异常断线并重连；测试仅使用离线 SDK 内部夹具，不作生产接口或状态改写。",
+    "changes": {
+      "server/rebuild/test_trade_sdk_reconnect_evidence.py": {
+        "before": null,
+        "after": "100644 blob a24d3dc5a7ebe05f85f07b470c07bf2abde0227f"
+      }
+    }
   }
 ]
