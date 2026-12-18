@@ -72,6 +72,12 @@ assert "feedbackTracker.trackCancel(id)" in cancel
 assert cancel.count("if feedbackTracker.waitingForCancel(id)") == 2
 assert "reconcileOrders(data.orders ?? [])" in view and "feedbackTracker.reconcile(rows)" in view
 assert 'events(path: "orders", fields: nil)' in view and "if !separateOrderFeedback { reconcile(data) }" in view
+# Owner 2026-12-18: only a native trade reconnect with unresolved orders
+# may reuse the existing feedback banner. No raw SDK notices or trade actions.
+assert "if let notice = reply.tradeReconnectNotice { showFeedback(notice) }" in view
+assert "reply.sdk_notifications" not in view and "userFacingContent" not in view
+assert 'code == 2019112902' in wire and 'conn_id?.hasPrefix("td_")' in wire
+assert '$0.state_text == "待确认"' in wire
 # Snapshot stream ownership and stale-state invalidation, not a network simulation.
 stream = view.split("func followSnapshots()",1)[1].split("func followTicket(",1)[0]
 assert stream.index("snapshotStreamRun = run") < stream.index("snapshot = nil; latencyMS = nil") < stream.index("while !Task.isCancelled")

@@ -233,6 +233,39 @@ import Foundation
             precondition(SDKNotification(content: "网络连接断开", level: level).userFacingContent == "网络连接断开")
         }
         precondition(SDKNotification(content: "未知级别的风险提示", level: nil).userFacingContent == "未知级别的风险提示")
+        // An SDK reconnect notice alone is not a broker order report.
+        // Only trade reconnect + the same snapshot's unresolved order merits a reminder.
+        var pendingOrder = order
+        pendingOrder["state_text"] = "待确认"
+        pendingOrder["feedback_notice"] = false
+        var pendingSnapshot = snapshot
+        pendingSnapshot["orders"] = [pendingOrder]
+        pendingSnapshot["working_orders"] = [pendingOrder]
+        let reconnect: [String:Any] = ["code":2019112902,"conn_id":"td_0","level":"WARNING","content":"原始SDK内容"]
+        let pending = try decode(["snapshot":pendingSnapshot,"sdk_notifications":[reconnect]])
+        precondition(pending.sdk_notifications?.first?.code == 2019112902)
+        precondition(pending.tradeReconnectNotice == "交易连接已恢复，仍有待确认委托，请核对快期")
+        precondition(pending.snapshot?.working_orders.first?.state_text == "待确认")
+        precondition(pending.snapshot?.working_orders.first?.potentiallyOpen == true)
+        let unrelatedNotices: [[String:Any]] = [
+            ["code":2019112902,"conn_id":"md"],
+            ["code":2019112901,"conn_id":"td_0"],
+            ["code":2019112911,"conn_id":"td_0"],
+            ["code":2019112902], ["content":"连接已恢复"]
+        ]
+        for unrelated in unrelatedNotices {
+            let reply = try decode(["snapshot":pendingSnapshot,"sdk_notifications":[unrelated]])
+            precondition(reply.tradeReconnectNotice == nil)
+        }
+        var normalSnapshot = pendingSnapshot
+        normalSnapshot["working_orders"] = [order]
+        let normal = try decode(["snapshot":normalSnapshot,"sdk_notifications":[reconnect]])
+        precondition(normal.tradeReconnectNotice == nil)
+        normalSnapshot["working_orders"] = [] as [[String:Any]]
+        let empty = try decode(["snapshot":normalSnapshot,"sdk_notifications":[reconnect]])
+        precondition(empty.tradeReconnectNotice == nil)
+        let noEvent = try decode(["snapshot":pendingSnapshot])
+        precondition(noEvent.tradeReconnectNotice == nil)
         print("TRADE_CLIENT_V1_CONTRACT_OK")
     }
 }

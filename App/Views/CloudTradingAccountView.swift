@@ -468,8 +468,9 @@ private final class CloudTradeSession: ObservableObject {
                     }
                     retry.delivered()
                     if !separateOrderFeedback { reconcile(data) }
-                    // Raw SDK notifications are intentionally not presented in the trading UI.
-                    // Connection state and actionable trade feedback have independent paths.
+                    // Keep all raw SDK banners disabled. Owner 2026-12-18
+                    // approved this single actionable reconnect reminder.
+                    if let notice = reply.tradeReconnectNotice { showFeedback(notice) }
                 }
             } catch {
                 guard !Task.isCancelled, generation == current, snapshotStreamRun == run else { return }

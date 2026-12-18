@@ -1793,5 +1793,20 @@
         "after": "100644 blob a24d3dc5a7ebe05f85f07b470c07bf2abde0227f"
       }
     }
+  },
+  {
+    "owner_request": "仅在交易断线恢复且有未确认委托时，用已有提示位置提醒核对快期；不自动补单、不删除、不重启（推荐）",
+    "scope": "仅使用现有交易快照 SSE 里的官方 SDK 连接恢复通知及同帧待确认订单，复用既有 4 秒反馈提示；不恢复原始 SDK 通知，不增加状态机、自动委托、撤单、删除、重启、UI布局变更或服务端变更；补充回归。",
+    "basis": "TqSdk 3.10.6 connect.py L199–225 官方通知 code=2019112902/conn_id=td_*，事故和离线重连证据见上一提交。使用现有 working_orders 的待确认投影，不推断终态。",
+    "changes": {
+      "App/Models/TradeWireV1.swift": {
+        "before": "100644 blob 62aad3b0a875b198e193ab459910190d88e840be",
+        "after": "100644 blob ab39f16cfa4233e9ddc974186e230637ca3e14db"
+      },
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob f78cd9a4562b81b90dab91594ea8bae1f519b23d",
+        "after": "100644 blob ff7cf8431f530e104e4e8edd53489078313e7a7e"
+      }
+    }
   }
 ]

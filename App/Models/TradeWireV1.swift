@@ -168,6 +168,17 @@ struct CloudReply: Decodable {
     let draft: CloudDraft?
     let limit_price: String?
     let message: String?
+    // [SDK原生/官方] 3.10.6 connect.py emits 2019112902 on reconnect;
+    // td_* identifies the trade connection. The existing SDK snapshot is
+    // the only order authority. Owner 2026-12-18: a display-only reminder
+    // when unresolved orders remain, never an automatic trading action.
+    // https://github.com/shinnytech/tqsdk-python/blob/4ca1760a9d5908d4ff4e55606ed98ad27be829a1/tqsdk/connect.py#L199-L225
+    var tradeReconnectNotice: String? {
+        guard sdk_notifications?.contains(where: { $0.code == 2019112902 && $0.conn_id?.hasPrefix("td_") == true }) == true,
+              let snapshot,
+              snapshot.working_orders.contains(where: { !$0.terminal && $0.potentiallyOpen && $0.state_text == "待确认" }) else { return nil }
+        return "交易连接已恢复，仍有待确认委托，请核对快期"
+    }
 }
 // Store all credentials as one Keychain record. Session tokens are memory-only.
 struct TradeSavedLogin: Codable, Equatable {
@@ -354,6 +365,13 @@ struct TradeReconnectBackoff {
 struct SDKNotification: Decodable {
     let content: String?
     let level: String?
+    let code: Int?
+    let conn_id: String?
+
+    init(content: String?, level: String?, code: Int? = nil, conn_id: String? = nil) {
+        self.content = content; self.level = level
+        self.code = code; self.conn_id = conn_id
+    }
 
     var userFacingContent: String? {
         guard let text = content?.trimmingCharacters(in: .whitespacesAndNewlines),
