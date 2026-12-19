@@ -185,16 +185,35 @@ private struct RecommendationPanel: View {
 
     var body: some View {
         let showing = current != nil && current == model.optimizationConfig?.context
+        let result = showing ? model.optimization : nil
         VStack(alignment: .leading, spacing: 7) {
-            Button(action: run) {
+            Button {
+                if result != nil {
+                    rankingExpanded.toggle()
+                    if !rankingExpanded { detailRank = nil }
+                } else {
+                    run()
+                }
+            } label: {
                 HStack {
-                    Label(model.workingOptimization ? "正在测 53 组…" : "测止盈止损 · 53 组", systemImage: "slider.horizontal.3")
+                    Label(model.workingOptimization ? "正在测 53 组…" :
+                          (result == nil ? "测止盈止损 · 53 组" : (rankingExpanded ? "收起前 10" : "展开前 10")),
+                          systemImage: "slider.horizontal.3")
                     Spacer()
-                    if model.workingOptimization { ProgressView().controlSize(.small) }
+                    if model.workingOptimization {
+                        ProgressView().controlSize(.small)
+                    } else if result != nil {
+                        Image(systemName: rankingExpanded ? "chevron.up" : "chevron.down").font(.caption)
+                    }
                 }.frame(minHeight: 38)
             }
             .buttonStyle(.bordered)
-            .disabled(model.active == nil || model.workingHistory || model.workingOptimization)
+            .disabled(model.workingOptimization || (result == nil && (model.active == nil || model.workingHistory)))
+            .contextMenu {
+                if result != nil && model.active != nil && !model.workingHistory && !model.workingOptimization {
+                    Button(action: run) { Label("重新测 53 组", systemImage: "arrow.clockwise") }
+                }
+            }
             if showing, model.workingOptimization {
                 ProgressView("已完成 \(model.gridCompleted)／53", value: Double(model.gridCompleted), total: 53)
                     .font(.caption).tint(mint)
@@ -202,23 +221,9 @@ private struct RecommendationPanel: View {
             if showing, let error = model.optimizationError {
                 Text(error).font(.footnote).foregroundStyle(amber)
             }
-            if showing, let result = model.optimization {
-                Button {
-                    rankingExpanded.toggle()
-                    if !rankingExpanded { detailRank = nil }
-                } label: {
-                    HStack {
-                        Text("53 组全区间排行 · 前 10").font(.subheadline.bold())
-                        Spacer()
-                        Text(rankingExpanded ? "收起" : "展开").font(.caption)
-                        Image(systemName: rankingExpanded ? "chevron.up" : "chevron.down").font(.caption)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint(rankingExpanded ? "收起整个榜单" : "展开整个榜单")
+            if let result {
                 if rankingExpanded {
+                    Text("53 组全区间排行 · 前 10").font(.subheadline.bold())
                     ranking(result)
                 } else if let best = result.rows.first(where: { $0.rank == 1 }) {
                     Notice(text: "第 1 名 \(best.stop)／\(best.target) · 净 " + yuan(best.net) + " · 回撤 " + yuan(best.drawdown))
