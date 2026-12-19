@@ -100,6 +100,8 @@ struct PaperFill: Decodable, Identifiable {
 struct PaperSnapshot: Decodable {
     var status: String
     var market_status: String
+    var paused_contracts: [String]?
+    func isPaused(_ symbol: String) -> Bool { paused_contracts?.contains(symbol) ?? (status == "paused") }
     var active_strategy_id: String?
     var plans: [PaperPlan]
     var positions: [PaperPosition]
@@ -342,7 +344,8 @@ private struct API {
             }
         }
     }
-    func terminateContract(_ symbol: String) async {
+    func contractCommand(_ op: String, symbol: String) async {
+        guard ["terminate-contract", "pause-contract", "resume-contract"].contains(op) else { return }
         guard credentials.available, !requiresReauth, !workingPaper, let snapshot = paper,
               ["running", "paused"].contains(snapshot.status),
               snapshot.plans.contains(where: { $0.enabled && $0.symbol == symbol }) else { return }
@@ -350,7 +353,7 @@ private struct API {
         workingPaper = true; paperError = nil
         defer { workingPaper = false }
         do {
-            let result: PaperSnapshot = try await API(credentials: credentials).perform("/qihui-paper/api/terminate-contract", "POST", body: JSONEncoder().encode(["symbol":symbol]))
+            let result: PaperSnapshot = try await API(credentials: credentials).perform("/qihui-paper/api/" + op, "POST", body: JSONEncoder().encode(["symbol":symbol]))
             guard epoch == generation else { return }
             paper = result
         } catch {

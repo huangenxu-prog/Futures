@@ -15,12 +15,13 @@ class Desk:
     def __init__(self,path,specs=None,clock=None,resolve=None):
         self.path=Path(path); self.lock=threading.RLock(); self.clock=clock or time.time
         self.specs=dict(DEFAULT_SPECS if specs is None else specs); self.resolve=resolve; self.last={}; self.quotes={}; self.seen={}
-        self.data=dict(status="stopped",active_strategy_id=None,plans=[],pending={},positions=[],fills=[])
+        self.data=dict(status="stopped",active_strategy_id=None,plans=[],pending={},paused_contracts=[],positions=[],fills=[])
         if self.path.exists():
             self.data=json.loads(self.path.read_text())
             self.specs.update(self.data.get("contract_specs",{}))
+            self.data.setdefault("paused_contracts",[])
             if self.data["status"]!="stopped" or self.data["pending"]:
-                self.data["status"]="paused"; self.data["pending"]={}; self.save()
+                self.data["status"]="paused"; self.data["paused_contracts"]=sorted(self.enabled_symbols()); self.data["pending"]={}; self.save()
 
     def save(self):
         self.path.parent.mkdir(parents=True,exist_ok=True)
@@ -37,6 +38,9 @@ class Desk:
             d.update(market_status=market,awaiting_market=d["status"]=="running" and market!="ready",net_pnl=amount(sum(f["pnl"] for f in closes)),fees=amount(sum(f["fee"] for f in d["fills"])),wins=sum(f["pnl"]>0 for f in closes),closed=len(closes))
             d["fills"]=d["fills"][-200:][::-1]
             return d
+
+    def enabled_symbols(self):
+        return {p["symbol"] for p in self.data["plans"] if p["enabled"]}
 
     def watch_plans(self):
         with self.lock:
@@ -113,14 +117,42 @@ class Desk:
                 if any(p["manual"] and p["symbol"] in {x["symbol"] for x in plans} for p in self.data["positions"]):raise Error("请先手动处理相同合约的旧仓")
                 if self.data["status"]=="stopped":self.seen.clear()
                 self.data["status"]="running"
+                self.data["paused_contracts"]=[]
             elif verb=="pause":
-                if self.data["status"]=="running":self.data["status"]="paused"
+                if self.data["status"]=="running":
+                    self.data["paused_contracts"]=sorted(self.enabled_symbols())
+                    self.data["status"]="paused"
             elif verb=="terminate":
                 self.data["pending"].clear()
+                self.data["paused_contracts"]=[]
                 for p in self.data["positions"]:p["manual"]=True
                 self.data["status"]="stopped"
             else:raise Error("未知操作")
             self.save();return self.state()
+
+    def pause_contract(self,symbol,pause):
+        if not isinstance(symbol,str):raise Error("合约无效")
+        def check():
+            enabled=self.enabled_symbols()
+            if self.data["status"] not in ("running","paused") or symbol not in enabled:
+                raise Error("此合约已不在运行列表")
+            return enabled
+        if not pause:
+            with self.lock:
+                check()
+                original=dict(self.specs.get(symbol,{}))
+            if self.official_spec(symbol)!=original:raise Error("合约规格已变化，不能继续")
+        with self.lock:
+            enabled=check()
+            paused=set(self.data["paused_contracts"])
+            if pause:paused.add(symbol)
+            else:
+                if self.specs.get(symbol)!=original:raise Error("运行列表已变更，请重试")
+                paused.discard(symbol)
+            self.data["paused_contracts"]=sorted(paused)
+            self.data["status"]="paused" if enabled<=paused else "running"
+            self.save()
+            return self.state()
 
     def terminate_contract(self,symbol):
         if not isinstance(symbol,str):raise Error("合约无效")
@@ -132,8 +164,12 @@ class Desk:
             for position in self.data["positions"]:
                 if position["symbol"]==symbol:position["manual"]=True
             self.data["plans"]=[p for p in self.data["plans"] if p["symbol"]!=symbol]
-            if not any(p["enabled"] for p in self.data["plans"]):
+            paused=set(self.data["paused_contracts"])-{symbol}
+            self.data["paused_contracts"]=sorted(paused)
+            enabled=self.enabled_symbols()
+            if not enabled:
                 self.data["active_strategy_id"]=None;self.data["status"]="stopped"
+            else:self.data["status"]="paused" if enabled<=paused else "running"
             self.save()
             return self.state()
 
@@ -175,17 +211,18 @@ class Desk:
                 return
             if live:return
             pending=self.data["pending"].get(symbol)
-            if pending and self.data["status"]=="paused":
+            paused=self.data["status"]=="paused" or symbol in self.data["paused_contracts"]
+            if pending and paused:
                 if now-pending["pending_at"]>30:
                     self.data["pending"].pop(symbol,None);self.save()
                 return
-            if pending and self.data["status"]=="running":
+            if pending and self.data["status"]=="running" and not paused:
                 self.data["pending"].pop(symbol,None)
                 if was_fresh and now-pending["pending_at"]<=30:
                     position=dict(pending,entry_price=price,manual=False);position.pop("pending_at")
                     self.data["positions"].append(position);self._fill(position,"open",price)
                 self.save();return
-            if self.data["status"]=="running" and plan and old and was_fresh and confirmed_time>old[1] and signal in (1,-1):
+            if self.data["status"]=="running" and not paused and plan and old and was_fresh and confirmed_time>old[1] and signal in (1,-1):
                 self.data["pending"][symbol]=dict(plan,side="long" if signal==1 else "short",pending_at=now);self.save()
 
     def invalidate_market(self,symbol):

@@ -81,3 +81,31 @@ class PaperTest(unittest.TestCase):
         state=self.d.terminate_contract("DCE.v2705")
         self.assertEqual(state["status"],"paused")
         self.assertEqual([x["symbol"] for x in state["plans"]],["DCE.p2705"])
+    def test_pause_one_blocks_new_openings_and_keeps_other_running(self):
+        v,p="DCE.v2705","DCE.p2705"
+        self.d.plan_batch([self.cfg(v),self.cfg(p)])
+        self.d.action("start")
+        self.assertEqual(self.d.pause_contract(v,True)["status"],"running")
+        t=self.t
+        for code in (v,p):self.event(t,100,symbol=code)
+        self.t+=30
+        for code in (v,p):self.event(t,101,symbol=code)
+        self.t+=30
+        for code in (v,p):self.event(t+60,102,symbol=code)
+        self.assertEqual(set(self.d.data["pending"]),{p})
+        self.t+=1;self.event(t+60,103,symbol=p,volume=2)
+        self.d.pause_contract(p,True)
+        self.assertEqual(self.d.state()["status"],"paused")
+        self.t+=1;self.event(t+60,80,symbol=p,volume=3)
+        self.assertEqual(self.d.state()["closed"],1)
+        state=self.d.pause_contract(v,False)
+        self.assertEqual(state["status"],"running")
+        self.assertEqual(state["paused_contracts"],[p])
+
+    def test_restart_pauses_all_symbols_and_resume_is_selective(self):
+        v,p="DCE.v2705","DCE.p2705"
+        self.d.plan_batch([self.cfg(v),self.cfg(p)])
+        self.d.action("start")
+        second=Desk(self.path,self.specs,lambda:self.t)
+        self.assertEqual(set(second.state()["paused_contracts"]),{v,p})
+        self.assertEqual(second.pause_contract(p,False)["paused_contracts"],[v])
