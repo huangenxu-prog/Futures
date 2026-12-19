@@ -122,6 +122,21 @@ class Desk:
             else:raise Error("未知操作")
             self.save();return self.state()
 
+    def terminate_contract(self,symbol):
+        if not isinstance(symbol,str):raise Error("合约无效")
+        with self.lock:
+            if self.data["status"] not in ("running","paused"):raise Error("策略未在运行")
+            if not any(p["symbol"]==symbol and p["enabled"] for p in self.data["plans"]):
+                raise Error("此合约已不在运行列表")
+            self.data["pending"].pop(symbol,None)
+            for position in self.data["positions"]:
+                if position["symbol"]==symbol:position["manual"]=True
+            self.data["plans"]=[p for p in self.data["plans"] if p["symbol"]!=symbol]
+            if not any(p["enabled"] for p in self.data["plans"]):
+                self.data["active_strategy_id"]=None;self.data["status"]="stopped"
+            self.save()
+            return self.state()
+
     def _fill(self,p,kind,price,pnl=None):
         self.data["fills"].append(dict(id=uuid.uuid4().hex,symbol=p["symbol"],kind=kind,price=price,lots=p["lots"],fee=amount(p["fee_per_side"]*p["lots"]),pnl=pnl,time=int(self.clock())))
 

@@ -128,7 +128,7 @@ def handle(desk,port=8097):
             if self.path!="/api/state":return self.out(404,{"error":"接口不存在"})
             return self.out(200,desk.state())
         def do_POST(self):
-            if self.path not in {"/api/plans","/api/plan-batch","/api/start","/api/pause","/api/terminate","/api/manual-close"}:return self.out(404,{"error":"接口不存在"})
+            if self.path not in {"/api/plans","/api/plan-batch","/api/start","/api/pause","/api/terminate","/api/terminate-contract","/api/manual-close"}:return self.out(404,{"error":"接口不存在"})
             try:
                 n=int(self.headers.get("Content-Length","0"))
                 if not 2<=n<=12000 or self.headers.get_content_type()!="application/json":raise Error("请求格式不正确")
@@ -137,6 +137,7 @@ def handle(desk,port=8097):
                 verb=self.path.rsplit("/",1)[-1]
                 if verb=="plans":result=desk.plan(payload)
                 elif verb=="plan-batch":result=desk.plan_batch(payload.get("plans"))
+                elif verb=="terminate-contract":result=desk.terminate_contract(payload.get("symbol"))
                 elif verb=="manual-close":result=desk.close_manually(payload.get("symbol"))
                 elif payload:raise Error("操作不接受附加参数")
                 else:result=desk.action(verb)

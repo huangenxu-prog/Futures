@@ -449,6 +449,7 @@ private struct ContractChooser: View {
 private struct PaperPage: View {
     @ObservedObject var m: PaperModel
     @State private var stopping = false
+    @State private var stoppingSymbol: String?
     @State private var selectedManual: PaperPosition?
     @State private var closingManual = false
     private func status(_ raw: String) -> String {
@@ -472,7 +473,7 @@ private struct PaperPage: View {
                         Button(s.status == "paused" ? "继续" : "启动") { Task { await m.command("start") } }.buttonStyle(.borderedProminent).tint(mint).foregroundStyle(.black)
                             .disabled(m.workingPaper || m.active == nil || !(s.status == "stopped" || s.status == "paused") || (!m.drafts.isEmpty && s.status != "stopped") || (m.drafts.isEmpty && !s.plans.contains { $0.enabled && $0.strategy_id == m.activeID }))
                         Button("暂停") { Task { await m.command("pause") } }.buttonStyle(.bordered).disabled(m.workingPaper || s.status != "running")
-                        Button("终止", role: .destructive) { stopping = true }.buttonStyle(.bordered).disabled(m.workingPaper || (s.status != "running" && s.status != "paused"))
+                        Button("终止全部", role: .destructive) { stoppingSymbol = nil; stopping = true }.buttonStyle(.bordered).disabled(m.workingPaper || (s.status != "running" && s.status != "paused"))
                     }
                 }
                 Card {
@@ -489,6 +490,10 @@ private struct PaperPage: View {
                         Notice(text: "\(p.period / 60) 分钟 · 止损 \(p.stop_ticks) 跳 / 止盈 \(p.target_ticks) 跳")
                         if s.status == "stopped" && holding == nil {
                             Button("移除合约") { Task { await m.removePlan(p) } }
+                                .buttonStyle(.bordered).disabled(m.workingPaper)
+                        }
+                        if p.enabled && (s.status == "running" || s.status == "paused") {
+                            Button("终止此合约", role: .destructive) { stoppingSymbol = p.symbol; stopping = true }
                                 .buttonStyle(.bordered).disabled(m.workingPaper)
                         }
                         if let h = holding {
@@ -528,10 +533,18 @@ private struct PaperPage: View {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
             }
         }
-        .alert("终止当前策略？", isPresented: $stopping) {
-            Button("终止并撤开仓挂单", role: .destructive) { Task { await m.command("terminate") } }
+        .alert(stoppingSymbol.map { "终止" + shortSymbol($0) + "？" } ?? "终止全部合约？", isPresented: $stopping) {
+            Button("终止并撤开仓挂单", role: .destructive) {
+                let symbol = stoppingSymbol
+                Task {
+                    if let symbol { await m.terminateContract(symbol) }
+                    else { await m.command("terminate") }
+                }
+            }
             Button("取消", role: .cancel) {}
-        } message: { Text("不自动平仓，旧仓交手动处理。") }
+        } message: {
+            Text(stoppingSymbol == nil ? "不自动平仓，旧仓交手动处理。" : "只撤销此合约的开仓挂单，不自动平仓。其他合约继续运行。")
+        }
         .alert("手动平仓", isPresented: $closingManual, presenting: selectedManual) { h in
             Button("确认平仓", role: .destructive) { Task { await m.manualClose(h.symbol) } }
             Button("取消", role: .cancel) {}

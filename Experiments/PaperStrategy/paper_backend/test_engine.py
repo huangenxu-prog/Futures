@@ -51,3 +51,33 @@ class PaperTest(unittest.TestCase):
         self.d.plan(self.cfg());self.d.plan(self.cfg("DCE.p2705",10));s=self.d.state()
         self.assertEqual(s["active_strategy_id"],BRT);self.assertEqual([p["stop_ticks"] for p in s["plans"]],[4,10]);self.assertEqual(len(s["plans"]),2)
         with self.assertRaises(Error):self.d.plan(dict(self.cfg(),strategy_id="untrusted-pine"))
+    def test_terminate_one_keeps_other_pending_and_its_strategy_running(self):
+        v,p="DCE.v2705","DCE.p2705"
+        self.d.plan_batch([self.cfg(v),self.cfg(p)])
+        self.d.action("start")
+        t=self.t
+        for code in (v,p):self.event(t,100,symbol=code)
+        self.t+=30
+        for code in (v,p):self.event(t,101,symbol=code)
+        self.t+=30
+        for code in (v,p):self.event(t+60,102,symbol=code)
+        self.assertEqual(set(self.d.data["pending"]),{v,p})
+        state=self.d.terminate_contract(v)
+        self.assertEqual((state["status"],state["active_strategy_id"]),("running",BRT))
+        self.assertEqual(set(self.d.data["pending"]),{p})
+        self.t+=1
+        for code in (v,p):self.event(t+60,103,symbol=code,volume=2)
+        self.assertEqual([x["symbol"] for x in self.d.state()["positions"]],[p])
+        state=self.d.terminate_contract(p)
+        self.assertEqual(state["status"],"stopped");self.assertIsNone(state["active_strategy_id"])
+        self.assertTrue(state["positions"][0]["manual"])
+        self.t+=1;self.event(t+60,80,symbol=p,volume=3)
+        self.assertEqual(len(self.d.state()["positions"]),1)
+        self.assertEqual(len(self.d.state()["fills"]),1)
+
+    def test_terminate_one_while_paused_does_not_resume_other(self):
+        self.d.plan_batch([self.cfg(),self.cfg("DCE.p2705")])
+        self.d.action("start");self.d.action("pause")
+        state=self.d.terminate_contract("DCE.v2705")
+        self.assertEqual(state["status"],"paused")
+        self.assertEqual([x["symbol"] for x in state["plans"]],["DCE.p2705"])

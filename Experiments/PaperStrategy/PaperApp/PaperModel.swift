@@ -342,6 +342,21 @@ private struct API {
             }
         }
     }
+    func terminateContract(_ symbol: String) async {
+        guard credentials.available, !requiresReauth, !workingPaper, let snapshot = paper,
+              ["running", "paused"].contains(snapshot.status),
+              snapshot.plans.contains(where: { $0.enabled && $0.symbol == symbol }) else { return }
+        let epoch = generation
+        workingPaper = true; paperError = nil
+        defer { workingPaper = false }
+        do {
+            let result: PaperSnapshot = try await API(credentials: credentials).perform("/qihui-paper/api/terminate-contract", "POST", body: JSONEncoder().encode(["symbol":symbol]))
+            guard epoch == generation else { return }
+            paper = result
+        } catch {
+            if epoch == generation { recordAuthentication(error); paperError = error.localizedDescription }
+        }
+    }
     func removePlan(_ plan: PaperPlan) async {
         guard credentials.available, !requiresReauth, !workingPaper, paper?.status == "stopped" else { return }
         let epoch = generation
