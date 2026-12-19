@@ -251,75 +251,115 @@ private struct BacktestNumberField: UIViewRepresentable {
             }
             .buttonStyle(.bordered)
             .accessibilityLabel(title + " " + text)
-            .popover(isPresented: $isOpen, arrowEdge: .bottom) {
-                if #available(iOS 16.4, *) {
-                    calendarPanel.presentationCompactAdaptation(.popover)
-                } else {
-                    calendarPanel.presentationDetents([.height(430)])
-                }
-            }
         }
-    }
-
-    private var calendarPanel: some View {
-        BacktestCalendar(selected: selection) { day in
-            selection = day
-            isOpen = false
+        .sheet(isPresented: $isOpen) {
+            BacktestMonthSheet(title: title, selected: selection) { day in
+                selection = day
+                isOpen = false
+            } cancel: { isOpen = false }
+            .presentationDetents([.height(460), .large])
+            .presentationDragIndicator(.visible)
         }
-        .frame(width: 310, height: 352)
-        .padding(10)
     }
 }
 
-@MainActor private struct BacktestCalendar: UIViewRepresentable {
+@MainActor private struct BacktestMonthSheet: View {
+    let title: String
     let selected: Date
-    var choose: (Date) -> Void
+    let choose: (Date) -> Void
+    let cancel: () -> Void
+    @State private var visibleMonth: Date
 
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-    func makeUIView(context: Context) -> UICalendarView {
-        let calendar = context.coordinator.calendar
-        let view = UICalendarView()
-        view.calendar = calendar
-        view.locale = Locale(identifier: "zh_CN")
-        view.timeZone = calendar.timeZone
-        view.tintColor = UIColor(red: 0.22, green: 0.73, blue: 0.57, alpha: 1)
-        let current = calendar.dateComponents([.year, .month, .day], from: selected)
-        let behavior = UICalendarSelectionSingleDate(delegate: context.coordinator)
-        view.selectionBehavior = behavior
-        view.setVisibleDateComponents(calendar.dateComponents([.year, .month], from: selected), animated: false)
-        behavior.setSelected(current, animated: false)
-        context.coordinator.listening = true
-        return view
+    private static var cal: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: "zh_CN")
+        calendar.timeZone = TimeZone(identifier: "Asia/Shanghai") ?? .current
+        calendar.firstWeekday = 1
+        return calendar
     }
 
-    func updateUIView(_ uiView: UICalendarView, context: Context) {
-        context.coordinator.parent = self
+    init(title: String, selected: Date, choose: @escaping (Date) -> Void, cancel: @escaping () -> Void) {
+        self.title = title
+        self.selected = selected
+        self.choose = choose
+        self.cancel = cancel
+        _visibleMonth = State(initialValue: Self.cal.dateInterval(of: .month, for: selected)?.start ?? selected)
     }
 
-    @MainActor final class Coordinator: NSObject, UICalendarSelectionSingleDateDelegate {
-        var parent: BacktestCalendar
-        var listening = false
-        let calendar: Calendar = {
-            var value = Calendar(identifier: .gregorian)
-            value.locale = Locale(identifier: "zh_CN")
-            value.timeZone = TimeZone(identifier: "Asia/Shanghai") ?? .current
-            return value
-        }()
+    private var monthTitle: String {
+        let parts = Self.cal.dateComponents([.year, .month], from: visibleMonth)
+        return "\(parts.year ?? 0) 年 \(parts.month ?? 0) 月"
+    }
+    private var cells: [Date?] {
+        let calendar = Self.cal
+        let count = calendar.range(of: .day, in: .month, for: visibleMonth)?.count ?? 0
+        let leading = (calendar.component(.weekday, from: visibleMonth) - calendar.firstWeekday + 7) % 7
+        let trailing = (7 - (leading + count) % 7) % 7
+        return Array<Date?>(repeating: nil, count: leading)
+            + (0..<count).map { calendar.date(byAdding: .day, value: $0, to: visibleMonth) }
+            + Array<Date?>(repeating: nil, count: trailing)
+    }
+    private func move(_ offset: Int) {
+        if let next = Self.cal.date(byAdding: .month, value: offset, to: visibleMonth) {
+            visibleMonth = next
+        }
+    }
+    private func dateLabel(_ date: Date) -> String {
+        let parts = Self.cal.dateComponents([.year, .month, .day], from: date)
+        return "\(parts.year ?? 0) 年 \(parts.month ?? 0) 月 \(parts.day ?? 0) 日"
+    }
 
-        init(_ parent: BacktestCalendar) { self.parent = parent }
-
-        func dateSelection(_ selection: UICalendarSelectionSingleDate, canSelectDate dateComponents: DateComponents?) -> Bool { true }
-
-        func dateSelection(_ selection: UICalendarSelectionSingleDate, didSelectDate dateComponents: DateComponents?) {
-            guard listening else { return }
-            listening = false
-            if let dateComponents, let date = calendar.date(from: dateComponents) {
-                parent.choose(calendar.startOfDay(for: date))
-            } else {
-                // A second tap on the already-selected day confirms that same day.
-                parent.choose(calendar.startOfDay(for: parent.selected))
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 6) {
+                HStack {
+                    Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Button("取消", action: cancel).frame(minHeight: 44)
+                }
+                HStack {
+                    Button { move(-1) } label: {
+                        Image(systemName: "chevron.left").frame(width: 44, height: 44)
+                    }.accessibilityLabel("上个月")
+                    Spacer()
+                    Text(monthTitle).font(.headline).lineLimit(1).minimumScaleFactor(0.65)
+                    Spacer()
+                    Button { move(1) } label: {
+                        Image(systemName: "chevron.right").frame(width: 44, height: 44)
+                    }.accessibilityLabel("下个月")
+                }.buttonStyle(.plain)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 0), count: 7), spacing: 0) {
+                    ForEach(["日", "一", "二", "三", "四", "五", "六"], id: \.self) { weekday in
+                        Text(weekday).font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 28)
+                    }
+                    let days = cells
+                    ForEach(days.indices, id: \.self) { i in
+                        if let day = days[i] {
+                            let isSelected = Self.cal.isDate(day, inSameDayAs: selected)
+                            let isToday = Self.cal.isDateInToday(day)
+                            Button { choose(day) } label: {
+                                Text(String(Self.cal.component(.day, from: day)))
+                                    .font(.body.monospacedDigit())
+                                    .lineLimit(1).minimumScaleFactor(0.65)
+                                    .foregroundStyle(isSelected ? Color.black : isToday ? mint : Color.primary)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .background {
+                                        if isSelected { Circle().fill(mint).frame(width: 34, height: 34) }
+                                    }
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(dateLabel(day))
+                            .accessibilityAddTraits(isSelected ? .isSelected : [])
+                        } else {
+                            Color.clear.frame(height: 44).accessibilityHidden(true)
+                        }
+                    }
+                }
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 18)
+            .padding(.bottom, 12)
         }
     }
 }
