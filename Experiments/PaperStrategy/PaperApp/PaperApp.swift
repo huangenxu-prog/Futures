@@ -463,6 +463,9 @@ private struct PaperPage: View {
                     Label("待启动 · " + m.contractTitle(d.symbol), systemImage: "clock").font(.headline)
                     Notice(text: "\(d.strategy_name) · \(d.period / 60) 分钟 · 止损 \(d.stop_ticks) 跳 / 止盈 \(d.target_ticks) 跳")
                     Notice(text: "仅带入回测参数，未启动。")
+                    if m.paper?.cannotAddContract(d.symbol) == true {
+                        Text("已达上限：5 个合约").font(.footnote).foregroundStyle(amber)
+                    }
                     HStack {
                         Button("启动") { Task { await m.startContract(d) } }
                             .buttonStyle(.borderedProminent).tint(mint).foregroundStyle(.black)
@@ -547,6 +550,9 @@ private struct PaperPage: View {
         } message: {
             Text("只撤销此合约的开仓挂单，不自动平仓。不影响其他合约。")
         }
+        .alert("无法启动合约", isPresented: $m.startIssueShowing) {
+            Button("知道了", role: .cancel) {}
+        } message: { Text(m.startIssue) }
         .alert("手动平仓", isPresented: $closingManual, presenting: selectedManual) { h in
             Button("确认平仓", role: .destructive) { Task { await m.manualClose(h.symbol) } }
             Button("取消", role: .cancel) {}

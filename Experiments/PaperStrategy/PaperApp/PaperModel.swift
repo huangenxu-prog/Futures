@@ -119,6 +119,9 @@ struct PaperSnapshot: Decodable {
     var wins: Int
     var closed: Int
     var canChangeRule: Bool { status == "stopped" }
+    func cannotAddContract(_ symbol: String) -> Bool {
+        plans.count >= 5 && !plans.contains { $0.symbol == symbol }
+    }
 }
 
 private final class StayOnHost: NSObject, URLSessionTaskDelegate {
@@ -211,6 +214,12 @@ private struct API {
     @Published var paperError: String?
     @Published var workingHistory = false
     @Published var workingPaper = false
+    @Published var startIssueShowing = false
+    @Published private(set) var startIssue = ""
+    private func reportStartIssue(_ text: String) {
+        startIssue = text
+        startIssueShowing = true
+    }
     @Published private var productNames = UserDefaults.standard.dictionary(forKey: "qihui.paper.product-names.v1") as? [String: String] ?? [:]
     private let key = "qihui.paper.library.v1"
     private var generation = 0
@@ -413,6 +422,10 @@ private struct API {
     func startContract(_ plan: PaperPlan) async {
         guard credentials.available, !requiresReauth, !workingPaper, let snapshot = paper,
               !snapshot.isStarted(plan.symbol), active?.runnable == true, plan.strategy_id == activeID else { return }
+        if snapshot.cannotAddContract(plan.symbol) {
+            reportStartIssue("最多同时配置 5 个合约。先终止一个在运行或暂停的合约，或移除一个未启动的合约。")
+            return
+        }
         let epoch = generation
         workingPaper = true; paperError = nil
         defer { workingPaper = false }
@@ -422,7 +435,7 @@ private struct API {
             paper = result
             drafts.removeAll { $0.symbol == plan.symbol }
         } catch {
-            if epoch == generation { recordAuthentication(error); paperError = error.localizedDescription }
+            if epoch == generation { recordAuthentication(error); reportStartIssue(error.localizedDescription) }
         }
     }
     func manualClose(_ symbol: String) async {
