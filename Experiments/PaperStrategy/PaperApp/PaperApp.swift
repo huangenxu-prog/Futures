@@ -88,7 +88,7 @@ private struct Login: View {
                 Section("期汇网页版") {
                     TextField("账号", text: $value.user).textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled()
                     SecureField("密码", text: $value.password).textContentType(.password)
-                    Notice(text: "仅用于连接 qh.artfish.top，本次打开期间有效。")
+                    Notice(text: "仅保存在这台 iPhone 的钥匙串，下次自动连接。")
                 }
                 Button("连接") { m.login(value) }.disabled(!value.available)
             }
@@ -327,7 +327,7 @@ private struct HistoryPage: View {
                     }
                 }
             }
-        } action: { Button("连接") { m.loginShowing = true } }
+        } action: { EmptyView() }
     }
     private func numeric(_ title: String, value: Binding<String>, decimals: Bool = false) -> some View {
         HStack {
@@ -403,13 +403,13 @@ private struct PaperPage: View {
                 Card {
                     Text(m.workingPaper ? "正在查询状态…" : "未连接运行服务").font(.headline)
                     Notice(text: m.paperError ?? "连接期汇网页版账号后，可读取运行服务状态。")
-                    Button(m.credentials.available ? "重新读取" : "连接服务器") {
-                        if m.credentials.available { Task { await m.refresh() } } else { m.loginShowing = true }
+                    Button(m.requiresReauth || !m.credentials.available ? "登录" : "重新读取") {
+                        if m.requiresReauth || !m.credentials.available { m.loginShowing = true } else { Task { await m.refresh() } }
                     }.buttonStyle(.bordered).disabled(m.workingPaper)
                 }
             }
             if m.paper != nil, let e = m.paperError { Text(e).font(.footnote).foregroundStyle(amber) }
-        } action: { Button("刷新") { if m.credentials.available { Task { await m.refresh() } } else { m.loginShowing = true } }.disabled(m.workingPaper) }
+        } action: { Button("刷新") { if m.credentials.available && !m.requiresReauth { Task { await m.refresh() } } else { m.loginShowing = true } }.disabled(m.workingPaper) }
         .task {
             while !Task.isCancelled {
                 await m.refresh()

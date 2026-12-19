@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import Security
 
 struct Rule: Codable, Identifiable, Equatable {
     var id: String
@@ -101,13 +102,45 @@ private final class StayOnHost: NSObject, URLSessionTaskDelegate {
 }
 private struct APIFailure: LocalizedError {
     var line: String
+    var code: Int? = nil
     var errorDescription: String? { line }
 }
-struct Credentials {
+
+struct Credentials: Codable {
     var user = ""
     var password = ""
     var available: Bool { !user.isEmpty && !password.isEmpty && !user.contains(":") }
 }
+private enum DeviceCredentials {
+    private static let key: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: "com.huangenxu.futures.paper.qihui-web",
+        kSecAttrAccount as String: "owner"
+    ]
+    static func load() -> Credentials {
+        var request = key
+        request[kSecReturnData as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(request as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data,
+              let value = try? JSONDecoder().decode(Credentials.self, from: data),
+              value.available else { return Credentials() }
+        return value
+    }
+    static func save(_ value: Credentials) {
+        guard value.available, let data = try? JSONEncoder().encode(value) else { return }
+        let attrs: [String: Any] = [kSecValueData as String: data]
+        let status = SecItemUpdate(key as CFDictionary, attrs as CFDictionary)
+        if status == errSecItemNotFound {
+            var item = key
+            item[kSecValueData as String] = data
+            item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            _ = SecItemAdd(item as CFDictionary, nil)
+        }
+    }
+}
+
 private struct Empty: Encodable {}
 private struct FailureBody: Decodable { let error: String?; let message: String? }
 private struct API {
@@ -127,7 +160,7 @@ private struct API {
         case 200 ..< 300:
             do { return try JSONDecoder().decode(T.self, from: data) }
             catch { throw APIFailure(line: "服务器响应格式不匹配。") }
-        case 401: throw APIFailure(line: "登录未通过，请核对期汇网页版账号。")
+        case 401: throw APIFailure(line: "登录未通过，请核对期汇网页版账号。", code: 401)
         case 404: throw APIFailure(line: "此服务还未部署，未开始运行。")
         default:
             let f = try? JSONDecoder().decode(FailureBody.self, from: data)
@@ -140,8 +173,11 @@ private struct API {
     @Published var tab = 0
     @Published var rules: [Rule] = []
     @Published var activeID: String? = "brt-turn-v1"
-    @Published var credentials = Credentials()
-    @Published var loginShowing = false
+    @Published var credentials = DeviceCredentials.load()
+    @Published var requiresReauth = false
+    @Published var loginShowing = false {
+        didSet { if !loginShowing { pendingBacktest = nil } }
+    }
     @Published var history: HistoryResponse?
     @Published var historyConfig: Settings?
     @Published var draft: PaperPlan?
@@ -152,6 +188,10 @@ private struct API {
     @Published var workingPaper = false
     private let key = "qihui.paper.library.v1"
     private var generation = 0
+    private var pendingBacktest: Settings?
+    private func recordAuthentication(_ error: Error) {
+        if (error as? APIFailure)?.code == 401 { requiresReauth = true }
+    }
     var active: Rule? { rules.first { $0.id == activeID } }
 
     init() {
@@ -184,13 +224,21 @@ private struct API {
     }
     func login(_ value: Credentials) {
         generation += 1
+        let resume = pendingBacktest
         credentials = value
+        DeviceCredentials.save(value)
+        requiresReauth = false
         history = nil; historyConfig = nil; draft = nil
         paper = nil; paperError = nil; historyError = nil
         loginShowing = false
+        if let resume {
+            Task { await backtest(resume) }
+        } else {
+            Task { await refresh() }
+        }
     }
     func backtest(_ c: Settings) async {
-        guard credentials.available else { loginShowing = true; return }
+        guard credentials.available, !requiresReauth else { pendingBacktest = c; loginShowing = true; return }
         guard active?.runnable == true, !workingHistory else { return }
         guard (1...1000).contains(c.stop), (1...1000).contains(c.target), c.fee.isFinite, (0...1000).contains(c.fee) else { historyError = "请检查止盈止损和手续费。"; return }
         let epoch = generation
@@ -201,7 +249,12 @@ private struct API {
             guard epoch == generation, active?.runnable == true else { return }
             history = output; historyConfig = c
         } catch {
-            if epoch == generation { historyError = error.localizedDescription; historyConfig = nil }
+            if epoch == generation {
+                recordAuthentication(error)
+                historyError = error.localizedDescription
+                historyConfig = nil
+                if requiresReauth { pendingBacktest = c; loginShowing = true }
+            }
         }
     }
     func transfer(_ c: Settings) {
@@ -210,7 +263,7 @@ private struct API {
         tab = 2
     }
     func refresh() async {
-        guard credentials.available, !workingPaper else { return }
+        guard credentials.available, !requiresReauth, !workingPaper else { return }
         let epoch = generation
         workingPaper = true
         defer { workingPaper = false }
@@ -222,11 +275,11 @@ private struct API {
             guard epoch == generation else { return }
             paper = output; paperError = nil
         } catch {
-            if epoch == generation { paper = nil; paperError = error.localizedDescription }
+            if epoch == generation { recordAuthentication(error); paper = nil; paperError = error.localizedDescription }
         }
     }
     func command(_ op: String) async {
-        guard credentials.available else { loginShowing = true; return }
+        guard credentials.available, !requiresReauth else { loginShowing = true; return }
         guard ["start", "pause", "terminate"].contains(op), !workingPaper else { return }
         guard let snapshot = paper else { return }
         if op == "start" {
