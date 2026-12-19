@@ -97,6 +97,12 @@ struct PaperFill: Decodable, Identifiable {
         else { time = ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: try c.decode(Double.self, forKey: .time))) }
     }
 }
+struct ClosedTradePage: Decodable {
+    var symbols: [String]
+    var symbol: String?
+    var trades: [PaperFill]
+    var next_before: Int?
+}
 struct PaperSnapshot: Decodable {
     var status: String
     var market_status: String
@@ -180,7 +186,7 @@ private struct API {
             do { return try JSONDecoder().decode(T.self, from: data) }
             catch { throw APIFailure(line: "服务器响应格式不匹配。") }
         case 401: throw APIFailure(line: "登录未通过，请核对期汇网页版账号。", code: 401)
-        case 404: throw APIFailure(line: "此服务还未部署，未开始运行。")
+        case 404: throw APIFailure(line: "此服务还未部署，未开始运行。", code: 404)
         default:
             let f = try? JSONDecoder().decode(FailureBody.self, from: data)
             throw APIFailure(line: f?.error ?? f?.message ?? "请求未成功（HTTP \(reply.statusCode)）。")
@@ -280,6 +286,17 @@ private struct API {
                 if requiresReauth { pendingBacktest = c; loginShowing = true }
             }
         }
+    }
+    func closedTrades(symbol: String?, before: Int? = nil) async throws -> ClosedTradePage? {
+        var route = URLComponents()
+        route.path = "/qihui-paper/api/closed-trades"
+        var params: [URLQueryItem] = []
+        if let symbol { params.append(URLQueryItem(name: "symbol", value: symbol)) }
+        if let before { params.append(URLQueryItem(name: "before", value: String(before))) }
+        if !params.isEmpty { route.queryItems = params }
+        guard let path = route.string else { throw APIFailure(line: "合约不可用。") }
+        do { return try await API(credentials: credentials).perform(path) }
+        catch let failure as APIFailure where failure.code == 404 { return nil }
     }
     func products() async throws -> [ProductChoice] {
         try await API(credentials: credentials).perform("/qihui-backtest/api/products")

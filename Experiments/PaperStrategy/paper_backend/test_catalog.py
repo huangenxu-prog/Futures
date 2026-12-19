@@ -72,3 +72,38 @@ class CatalogTests(unittest.TestCase):
             desk.observe(code,900,t-10,t-910,710.13,3,0)
             desk.observe(code,900,t-10,t-910,710.07,4,0)
             state=desk.state();self.assertEqual(state["closed"],1);self.assertEqual(state["net_pnl"],-64)
+
+class ClosedTradeTests(unittest.TestCase):
+    def test_history_pages_by_contract_and_ignores_opening_fills(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d=Desk(Path(tmp)/"state.json",resolve=resolve,clock=lambda:1797604200)
+            v,p="DCE.v2705","CZCE.SH2703"
+            for i in range(245):
+                code=v if i<115 else p
+                d._fill(plan(code),"open",100)
+                d._fill(plan(code),"stop" if i%2 else "target",100,i-100)
+            with handle(d,0) as web:
+                thread=threading.Thread(target=web.serve_forever,daemon=True);thread.start()
+                base=f"http://127.0.0.1:{web.server_port}/api/closed-trades"
+                def get(q=""):
+                    with urlopen(base+q,timeout=3) as res:return json.load(res)
+                try:
+                    first=get();self.assertEqual(first["symbol"],p)
+                    self.assertEqual(first["symbols"],[p,v])
+                    self.assertEqual(len(first["trades"]),50)
+                    d._fill(plan(p),"manual",100,1999)
+                    next_row=get(f"?symbol={p}&before={first['next_before']}")
+                    self.assertEqual(len(next_row["trades"]),50)
+                    self.assertNotIn(1999,[f["pnl"] for f in next_row["trades"]])
+                    self.assertTrue(all(f["symbol"]==p and f["pnl"] is not None for f in next_row["trades"]))
+                    pulled=first["trades"]+next_row["trades"]
+                    final=get(f"?symbol={p}&before={next_row['next_before']}")
+                    pulled+=final["trades"]
+                    self.assertEqual(len({f["id"] for f in pulled}),130)
+                    self.assertIsNone(final["next_before"])
+                    older=get(f"?symbol={v}")
+                    self.assertEqual(len(older["trades"]),50)
+                    self.assertTrue(all(f["symbol"]==v for f in older["trades"]))
+                    with self.assertRaises(HTTPError) as exc:get("?before=40")
+                    self.assertEqual(exc.exception.code,400)
+                finally:web.shutdown();thread.join()

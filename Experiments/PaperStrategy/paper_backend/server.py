@@ -2,7 +2,7 @@
 import hashlib,json,logging,math,os,re,subprocess,threading,time
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import urlencode,urlsplit,parse_qs
 from urllib.request import Request,build_opener,ProxyHandler,HTTPRedirectHandler
 from engine import Desk,Error
 
@@ -125,8 +125,19 @@ def handle(desk,port=8097):
             wire=json.dumps(value,ensure_ascii=False,allow_nan=False,separators=(",",":")).encode()
             self.send_response(code);self.send_header("Content-Type","application/json; charset=utf-8");self.send_header("Cache-Control","no-store");self.send_header("Content-Length",str(len(wire)));self.end_headers();self.wfile.write(wire)
         def do_GET(self):
-            if self.path!="/api/state":return self.out(404,{"error":"接口不存在"})
-            return self.out(200,desk.state())
+            if self.path=="/api/state":return self.out(200,desk.state())
+            try:
+                url=urlsplit(self.path)
+                if url.path!="/api/closed-trades":return self.out(404,{"error":"接口不存在"})
+                query=parse_qs(url.query,keep_blank_values=True,max_num_fields=2)
+                if any(k not in {"symbol","before"} or len(v)!=1 for k,v in query.items()):raise ValueError()
+                symbol=query.get("symbol",[None])[0]
+                raw=query.get("before",[None])[0]
+                if symbol is not None and not CONTRACT.fullmatch(symbol):raise ValueError()
+                if raw is not None and (not symbol or not re.fullmatch(r"[0-9]{1,12}",raw)):raise ValueError()
+                return self.out(200,desk.closed_trades(symbol,int(raw) if raw is not None else None))
+            except ValueError:
+                return self.out(400,{"error":"合约或翻页参数无效"})
         def do_POST(self):
             if self.path not in {"/api/plans","/api/plan-batch","/api/start","/api/pause","/api/terminate","/api/terminate-contract","/api/start-contract","/api/remove-contract","/api/pause-contract","/api/resume-contract","/api/manual-close"}:return self.out(404,{"error":"接口不存在"})
             try:

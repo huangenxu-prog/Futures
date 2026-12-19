@@ -517,15 +517,7 @@ private struct PaperPage: View {
                 ForEach(s.positions.filter { h in !s.plans.contains { $0.symbol == h.symbol } }) { h in
                     Card { Text(shortSymbol(h.symbol)).font(.headline); Notice(text: "\(h.side == "long" ? "多" : "空") \(h.lots) 手" + (h.manual ? " · 待手动处理" : " · 持仓中")) }
                 }
-                Card {
-                    Text("交易明细").font(.headline)
-                    if s.fills.isEmpty { Notice(text: "目前没有确认成交。") }
-                    ForEach(Array(s.fills.prefix(50))) { f in
-                        Divider()
-                        HStack { Text(shortSymbol(f.symbol) + " · " + actionName(f.kind)); Spacer(); Text(f.pnl.map { yuan($0) } ?? f.price.formatted()).foregroundStyle(f.pnl.map { positiveColor($0) } ?? .white) }.font(.subheadline)
-                        Notice(text: "\(displayTime(f.time)) · \(f.lots) 手 · 费用 \(yuan(f.fee))")
-                    }
-                }
+                ClosedTradesCard(m: m, snapshot: s)
             } else {
                 Card {
                     Text(m.workingPaper ? "正在查询状态…" : "未连接运行服务").font(.headline)
@@ -558,5 +550,99 @@ private struct PaperPage: View {
             Button("确认平仓", role: .destructive) { Task { await m.manualClose(h.symbol) } }
             Button("取消", role: .cancel) {}
         } message: { h in Text(shortSymbol(h.symbol) + " · " + String(h.lots) + " 手。只处理这笔独立成交记录。") }
+    }
+}
+
+private struct ClosedTradesCard: View {
+    @ObservedObject var m: PaperModel
+    let snapshot: PaperSnapshot
+    @State private var requested: String?
+    @State private var page: ClosedTradePage?
+    @State private var updated = UUID()
+    @State private var loadingMore = false
+    @State private var fallback = false
+    @State private var error: String?
+
+    private var recent: [PaperFill] { snapshot.fills.filter { $0.pnl != nil } }
+    private var symbols: [String] {
+        if fallback { return Set(recent.map(\.symbol)).sorted() }
+        return page?.symbols ?? []
+    }
+    private var selected: String? { requested ?? (fallback ? recent.first?.symbol : page?.symbol) }
+    private var rows: [PaperFill] {
+        if fallback { return recent.filter { $0.symbol == selected } }
+        guard page?.symbol == selected else { return [] }
+        return page?.trades ?? []
+    }
+    private func closeTime(_ value: String) -> String {
+        guard let date = ISO8601DateFormatter().date(from: value) else { return displayTime(value) }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        return formatter.string(from: date)
+    }
+    var body: some View {
+        Card {
+            HStack {
+                Text("平仓明细").font(.headline)
+                Spacer()
+                if let selected, !symbols.isEmpty {
+                    Menu {
+                        ForEach(symbols, id: \.self) { symbol in
+                            Button(shortSymbol(symbol)) { requested = symbol; updated = UUID() }
+                        }
+                    } label: {
+                        Label(shortSymbol(selected), systemImage: "chevron.down").font(.subheadline)
+                    }
+                }
+            }
+            if let error { Notice(text: error) }
+            if fallback { Notice(text: "服务未升级，目前只显示最近的记录。") }
+            if rows.isEmpty { Notice(text: page != nil || fallback ? "这个合约还没有平仓。" : "正在读取平仓明细…") }
+            ForEach(rows) { fill in
+                if let pnl = fill.pnl {
+                    Divider()
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(fill.kind == "manual" ? "手动平仓" : actionName(fill.kind))
+                            Notice(text: closeTime(fill.time))
+                        }
+                        Spacer()
+                        Text((pnl > 0 ? "+" : "") + yuan(pnl)).font(.subheadline.bold()).monospacedDigit().foregroundStyle(positiveColor(pnl))
+                    }
+                }
+            }
+            if !fallback, let before = page?.next_before, let selected, page?.symbol == selected {
+                Button(loadingMore ? "正在读取…" : "查看更多") {
+                    Task { await more(selected, before) }
+                }.disabled(loadingMore)
+            }
+        }
+        .task(id: "\(snapshot.closed):\(updated.uuidString)") {
+            error = nil
+            do {
+                let output = try await m.closedTrades(symbol: requested)
+                if !Task.isCancelled { page = output; fallback = output == nil }
+            } catch {
+                if !Task.isCancelled { self.error = error.localizedDescription }
+            }
+        }
+    }
+    private func more(_ symbol: String, _ before: Int) async {
+        let key = updated
+        loadingMore = true
+        defer { loadingMore = false }
+        do {
+            guard let output = try await m.closedTrades(symbol: symbol, before: before),
+                  key == updated, page?.symbol == symbol, page?.next_before == before else { return }
+            var merged = page ?? output
+            let ids = Set(merged.trades.map(\.id))
+            merged.trades.append(contentsOf: output.trades.filter { !ids.contains($0.id) })
+            merged.next_before = output.next_before
+            page = merged
+        } catch {
+            if key == updated { self.error = error.localizedDescription }
+        }
     }
 }

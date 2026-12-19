@@ -40,6 +40,20 @@ class Desk:
             d["fills"]=d["fills"][-200:][::-1]
             return d
 
+    def closed_trades(self,symbol=None,before=None):
+        with self.lock:
+            fills=self.data["fills"]
+            symbols=sorted({f["symbol"] for f in fills if f["pnl"] is not None})
+            selected=symbol or next((f["symbol"] for f in reversed(fills) if f["pnl"] is not None),None)
+            end=min(before,len(fills)) if before is not None else len(fills)
+            rows=[];indices=[]
+            for i in range(end-1,-1,-1):
+                fill=fills[i]
+                if fill["pnl"] is None or fill["symbol"]!=selected:continue
+                rows.append(dict(fill));indices.append(i)
+                if len(rows)>50:break
+            return {"symbols":symbols,"symbol":selected,"trades":rows[:50],"next_before":indices[49] if len(rows)>50 else None}
+
     def enabled_symbols(self):
         return {p["symbol"] for p in self.data["plans"] if p["enabled"]}
 
