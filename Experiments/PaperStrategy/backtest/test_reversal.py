@@ -4,12 +4,12 @@ from engine import run
 def rows(prices):return [[1797000000+i*900,o,h,l,c,15] for i,(o,h,l,c) in enumerate(prices)]
 
 class ReversalTest(unittest.TestCase):
-    def test_reverse_closes_before_new_entry_without_fixed_target(self):
+    def test_reverse_closes_before_new_entry_when_target_not_touched(self):
         data=rows([(100,102,99,101),(100,122,99,120),(120,123,118,121),(121,122,117,119),(119,120,114,115),(115,117,111,112)])
         options=[]
         for path in (False,True):
-            got=run(data,{0:1,2:-1},10,1,2,0,path)
-            self.assertEqual(got["exit_rule"],"stop-or-reverse-v1")
+            got=run(data,{0:1,2:-1},10,50,2,0,path)
+            self.assertEqual(got["exit_rule"],"stop-target-or-reverse-v1")
             self.assertEqual(got["exits"],{"反向出字":1,"end":1})
             a,b=got["trades"]
             self.assertEqual((a["entry_bar"],a["exit_bar"],a["exit"],b["entry_bar"],b["sign"],b["entry"]),(1,3,121,3,-1,121))
@@ -32,3 +32,10 @@ class ReversalTest(unittest.TestCase):
         self.assertEqual(len(got["trades"]),1)
         self.assertEqual(got["trades"][0]["exit_bar"],3)
         self.assertLessEqual(got["trades"][0]["exit"],86)
+
+    def test_target_wick_and_simultaneous_stop_path(self):
+        data=rows([(100,100,100,100),(100,110,95,108),(108,108,108,108)])
+        hi=run(data,{0:1},5,10,5,0,True)
+        lo=run(data,{0:1},5,10,5,0,False)
+        self.assertEqual((hi["exits"],hi["trades"][0]["exit"]),({"target":1},110))
+        self.assertEqual((lo["exits"],lo["trades"][0]["exit"]),({"stop":1},95))

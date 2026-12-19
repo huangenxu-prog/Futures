@@ -165,7 +165,7 @@ def run(payload):
             # Bound the chart to 16 bars around entry and exit, even for long holding periods.
             for center in (t["entry_bar"],t["exit_bar"]):
                 relevant.update(range(max(0,center-3),min(len(rows),center+4)))
-    return dict(exit_rule="stop-or-reverse-v1",symbol=symbol,period=PERIOD,tick=tick,multiplier=mult,source=source,bars=len(rows)-start_i,stop=stop,target=target,fee=fee,
+    return dict(exit_rule="stop-target-or-reverse-v1",symbol=symbol,period=PERIOD,tick=tick,multiplier=mult,source=source,bars=len(rows)-start_i,stop=stop,target=target,fee=fee,
                 eligible_from=engine.stamp(rows[eligible][0]), start=engine.stamp(rows[start_i][0]),end=engine.stamp(rows[-1][0]),
                 results=results,candles={str(i): rows[i][:5] for i in sorted(relevant)})
 
@@ -189,7 +189,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.response(200,data)
             except ValueError as e:return self.response(422,{"error":str(e)})
         if self.path=="/api/config":
-            self.response(200,{"exit_rule":"stop-or-reverse-v1","local":bool(os.environ.get("QIHUI_BACKTEST_DATA")),"gateway":bool(market_key())})
+            self.response(200,{"exit_rule":"stop-target-or-reverse-v1","local":bool(os.environ.get("QIHUI_BACKTEST_DATA")),"gateway":bool(market_key())})
         else:
             super().do_GET()
     def do_POST(self):

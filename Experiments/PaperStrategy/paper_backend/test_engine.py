@@ -12,15 +12,15 @@ class PaperTest(unittest.TestCase):
         return dict(symbol=symbol,period=60,strategy_id=BRT,strategy_name="BRT 转向",stop_ticks=stop,target_ticks=7,fee_per_side=2,lots=1,enabled=True)
     def event(self,opened,price,signal=1,symbol="DCE.v2705",volume=1):
         return self.d.observe(symbol,60,opened,opened-60,price,volume,signal)
-    def arm(self):
-        self.d.plan(self.cfg());self.d.action("start")
-    def flat_then_open(self):
-        self.arm();t=self.t;self.event(t,100);self.t+=20;self.event(t,101)
+    def arm(self, target=7):
+        self.d.plan(dict(self.cfg(),target_ticks=target));self.d.action("start")
+    def flat_then_open(self,target=7):
+        self.arm(target);t=self.t;self.event(t,100);self.t+=20;self.event(t,101)
         self.t+=40;self.event(t+60,102);self.event(t+60,102)
         self.assertFalse(self.d.state()["positions"]);self.t+=1;self.event(t+60,103,volume=2)
         return t+60
     def test_wait_then_fill_once(self):
-        t=self.flat_then_open()
+        t=self.flat_then_open(target=100)
         s=self.d.state();self.assertEqual(s["positions"][0]["entry_price"],103)
         self.event(t,103,volume=2);self.assertEqual(len(self.d.state()["fills"]),1)
         self.t+=1;self.event(t,112,volume=3)
@@ -155,7 +155,7 @@ class PaperTest(unittest.TestCase):
     def test_simulated_lot_ceiling_1000(self):
         with self.assertRaises(Error):
             self.d.start_contract(dict(self.cfg(),lots=1001))
-        self.d.start_contract(dict(self.cfg(),lots=1000))
+        self.d.start_contract(dict(self.cfg(),lots=1000,target_ticks=100))
         t=self.t
         self.event(t,100)
         self.t+=30;self.event(t,101)
@@ -193,3 +193,19 @@ class PaperTest(unittest.TestCase):
         self.t=t+60;self.event(t+60,107,signal=-1,volume=4)
         self.t+=31;self.event(t+60,106,signal=0,volume=5)
         self.assertEqual(self.d.state()["positions"],[])
+
+    def test_target_wick_before_opposite_signal(self):
+        t=self.flat_then_open()
+        self.t=t+60
+        self.d.observe("DCE.v2705",60,t+60,t,104,5,-1,new_high=111,bar_price_range=(102,111))
+        state=self.d.state()
+        self.assertEqual((state["fills"][0]["kind"],state["fills"][0]["price"]),("target",110))
+        self.assertEqual(state["positions"],[])
+        self.assertFalse(self.d.data["pending"])
+
+    def test_stop_wins_when_both_thresholds_seen_in_one_update(self):
+        t=self.flat_then_open()
+        self.t=t+60
+        self.d.observe("DCE.v2705",60,t+60,t,104,5,-1,new_low=98,new_high=111,bar_price_range=(98,111))
+        self.assertEqual(self.d.state()["fills"][0]["kind"],"stop")
+        self.assertFalse(self.d.data["pending"])

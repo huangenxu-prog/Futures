@@ -4,7 +4,7 @@ from pathlib import Path
 from decimal import Decimal
 
 BRT="brt-turn-v1"
-EXIT_RULE="stop-or-reverse-v1"
+EXIT_RULE="stop-target-or-reverse-v1"
 MAX_CONTRACTS=10
 PERIODS={60,300,900,1800,3600}
 DEFAULT_SPECS={"DCE.v2705":{"tick":1,"multiplier":5}}
@@ -234,6 +234,14 @@ class Desk:
         pnl=amount((Decimal(str(price))-Decimal(str(p["entry_price"])))*direction*spec["multiplier"]*p["lots"]-2*Decimal(str(amount(p["fee_per_side"]*p["lots"]))))
         self._fill(p,kind,price,pnl);self.data["positions"].remove(p)
 
+    def _target_touched(self, live, direction, spec, observed, new_extreme):
+        target=Decimal(str(live["entry_price"]))+direction*live["target_ticks"]*Decimal(str(spec["tick"]))
+        extreme=Decimal(str(new_extreme)) if new_extreme is not None and math.isfinite(new_extreme) and 0<new_extreme<10000000 else observed
+        if (observed-target)*direction<0 and (extreme-target)*direction<0:return False
+        # A limit touch exits at the configured target, not the best point of the wick.
+        self._close(live,"target",float(target))
+        return True
+
     def close_manually(self,symbol):
         with self.lock:
             if not isinstance(symbol,str):raise Error("合约无效")
@@ -268,6 +276,8 @@ class Desk:
                     # A currently observed gap beyond the stop gets a worse fill.
                     stop_fill=observed if (observed-stop)*direction<=0 else stop
                     self._close(live,"stop",float(stop_fill));self.save()
+                elif self._target_touched(live,direction,spec,observed,new_high if direction==1 else new_low):
+                    self.save()
                 elif new_signal and signal==-direction:
                     self._close(live,"反向出字",price)
                     if not paused and self.data["status"]=="running" and plan:

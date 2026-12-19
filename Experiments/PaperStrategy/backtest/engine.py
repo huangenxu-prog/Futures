@@ -67,7 +67,7 @@ def run(rows, signals, stop_ticks, target_ticks, fee_per_side, eligible_from, hi
             self.handle[k]=kind
             if decision is not None:
                 self.decisions[k]=decision
-            if kind=="stop":
+            if kind in ("stop", "target"):
                 self.protect[k]=order
             self.submit_order(order)
 
@@ -129,6 +129,8 @@ def run(rows, signals, stop_ticks, target_ticks, fee_per_side, eligible_from, hi
                                stop=round(px-sign*stop_ticks*tick,precision))
                 close_side=OrderSide.SELL if sign==1 else OrderSide.BUY
                 self.send("stop",self.order_factory.stop_market(iid,close_side,one,to_price(self.live["stop"]),trigger_type=TriggerType.BID_ASK,reduce_only=True))
+                target=round(px+sign*target_ticks*tick,precision)
+                self.send("target", self.order_factory.limit(iid,close_side,one,to_price(target),reduce_only=True))
             else:
                 assert self.live is not None and i>=self.live["entry_bar"]
                 self.last_exit_stamp=event.ts_event
@@ -157,7 +159,7 @@ def run(rows, signals, stop_ticks, target_ticks, fee_per_side, eligible_from, hi
         account=engine.cache.accounts()[0]
         final=float(account.balance_total(CNY).as_decimal())
         assert round(final,2)==round(100000+sum(t["net"] for t in s.trades),2),(final,s.trades)
-        return {"exit_rule":"stop-or-reverse-v1","path":"O-H-L-C" if high_first else "O-L-H-C","stop_ticks":stop_ticks,"target_ticks":target_ticks,"closed":len(closed),
+        return {"exit_rule":"stop-target-or-reverse-v1","path":"O-H-L-C" if high_first else "O-L-H-C","stop_ticks":stop_ticks,"target_ticks":target_ticks,"closed":len(closed),
                 "net_CNY":round(final-100000,2),"fees_CNY":sum(t["entryFee"]+t["exitFee"] for t in s.trades),
                 "wins":sum(t["net"]>0 for t in s.trades),"losses":sum(t["net"]<0 for t in s.trades),
                 "flat_pnl":sum(t["net"]==0 for t in s.trades),"skipped_signals_while_holding":s.skipped,
