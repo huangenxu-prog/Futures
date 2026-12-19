@@ -4,7 +4,8 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlencode,urlsplit,parse_qs
 from urllib.request import Request,build_opener,ProxyHandler,HTTPRedirectHandler
-from engine import Desk,Error
+from engine import Desk,Error,MAX_FEEDS
+from fast_brt import turns
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
@@ -54,6 +55,10 @@ class Feed:
             if hashlib.sha256((self.assets/name).read_bytes()).hexdigest()!=h:raise Error("固定 BRT 资源校验未通过")
 
     def brt(self,rows,symbol,period):
+        if not rows:raise Error("历史快照无效")
+        return turns(rows)[-1]
+
+    def brt_reference(self,rows,symbol,period):
         spec=self.desk.specs[symbol]
         payload=dict(symbol=symbol,period=period,tick=spec["tick"],pointvalue=spec["multiplier"],bars=rows)
         raw=subprocess.check_output(["node",str(HERE/"signals.cjs"),str(self.assets)],input=json.dumps(payload).encode(),stderr=subprocess.DEVNULL,cwd=HERE,timeout=16)
@@ -104,18 +109,22 @@ class Feed:
             finally:self.desk.invalidate_market(symbol)
             stop.wait(4)
 
-    def run(self):
+    def run(self, shutdown=None, interval=1):
         workers={}
-        while True:
+        shutdown=shutdown or threading.Event()
+        while not shutdown.is_set():
             desired={(p["symbol"],p["period"]) for p in self.desk.watch_plans()}
             for key,(stop,thread) in list(workers.items()):
                 if key not in desired:stop.set()
                 if not thread.is_alive():workers.pop(key)
-            for key in desired-workers.keys():
+            # Limit SDK cold-subscription bursts while protecting existing streams.
+            for key in sorted(desired-workers.keys())[:min(5,max(0,MAX_FEEDS-len(workers)))]:
                 if any(k[0]==key[0] for k in workers):continue
                 stop=threading.Event();thread=threading.Thread(target=self.watch,args=(*key,stop),daemon=True)
                 workers[key]=(stop,thread);thread.start()
-            time.sleep(1)
+            shutdown.wait(interval)
+        for stop,_ in workers.values():stop.set()
+        for _,thread in workers.values():thread.join(timeout=2)
 
 def handle(desk,port=8097):
     class Handler(BaseHTTPRequestHandler):
@@ -142,7 +151,7 @@ def handle(desk,port=8097):
             if self.path not in {"/api/plans","/api/plan-batch","/api/start","/api/pause","/api/terminate","/api/terminate-contract","/api/start-contract","/api/remove-contract","/api/pause-contract","/api/resume-contract","/api/manual-close"}:return self.out(404,{"error":"接口不存在"})
             try:
                 n=int(self.headers.get("Content-Length","0"))
-                if not 2<=n<=12000 or self.headers.get_content_type()!="application/json":raise Error("请求格式不正确")
+                if not 2<=n<=100000 or self.headers.get_content_type()!="application/json":raise Error("请求格式不正确")
                 payload=json.loads(self.rfile.read(n))
                 if not isinstance(payload,dict):raise Error("请求格式不正确")
                 verb=self.path.rsplit("/",1)[-1]

@@ -4,7 +4,8 @@ from pathlib import Path
 from decimal import Decimal
 
 BRT="brt-turn-v1"
-MAX_CONTRACTS=5
+MAX_CONTRACTS=100
+MAX_FEEDS=125
 PERIODS={60,300,900,1800,3600}
 DEFAULT_SPECS={"DCE.v2705":{"tick":1,"multiplier":5}}
 class Error(ValueError): pass
@@ -166,6 +167,8 @@ class Desk:
             if any(x["symbol"]==symbol for x in self.data["positions"]):raise Error("请先手动处理相同合约的旧仓")
             plans=[x for x in self.data["plans"] if x["symbol"]!=symbol]+[plan]
             if len(plans)>MAX_CONTRACTS:raise Error(f"最多配置 {MAX_CONTRACTS} 个合约，请先移除不用的合约")
+            if len(active|{symbol}|{x["symbol"] for x in self.data["positions"]})>MAX_FEEDS:
+                raise Error("行情负载已达上限，请先处理已终止合约的旧仓")
             self.specs[symbol]=spec
             saved=self.data.setdefault("contract_specs",{})
             saved[symbol]=spec

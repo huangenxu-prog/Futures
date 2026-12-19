@@ -464,7 +464,7 @@ private struct PaperPage: View {
                     Notice(text: "\(d.strategy_name) · \(d.period / 60) 分钟 · 止损 \(d.stop_ticks) 跳 / 止盈 \(d.target_ticks) 跳")
                     Notice(text: "仅带入回测参数，未启动。")
                     if m.paper?.cannotAddContract(d.symbol) == true {
-                        Text("已达上限：5 个合约").font(.footnote).foregroundStyle(amber)
+                        Text("已达上限：100 个合约").font(.footnote).foregroundStyle(amber)
                     }
                     HStack {
                         Button("启动") { Task { await m.startContract(d) } }

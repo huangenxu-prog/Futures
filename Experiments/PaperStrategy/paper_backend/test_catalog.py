@@ -49,17 +49,18 @@ class CatalogTests(unittest.TestCase):
                     self.assertEqual(len(post("/api/plans",plan("CZCE.SH2703",enabled=False))["plans"]),1)
                 finally:web.shutdown();serving.join()
 
-    def test_five_simultaneous_plans_and_reject_sixth_atomically(self):
+    def test_one_hundred_plans_can_start_and_reject_101_atomically(self):
         with tempfile.TemporaryDirectory() as tmp:
-            symbols=["DCE.v2705","DCE.p2705","CZCE.SH2703","SHFE.au2704","DCE.m2705","DCE.i2705"]
+            symbols=[f"DCE.v{n//12+27:02d}{n%12+1:02d}" for n in range(101)]
             def stub(symbol):
                 return {"tick":0.1,"multiplier":10} if symbol in symbols else None
             desk=Desk(Path(tmp)/"state.json",resolve=stub)
-            self.assertEqual(len(desk.plan_batch([plan(x) for x in symbols[:5]])["plans"]),5)
-            with self.assertRaisesRegex(Error,"5 个"):desk.plan(plan(symbols[-1]))
-            self.assertEqual(len(desk.state()["plans"]),5)
-            desk.action("start")
-            self.assertEqual({p["symbol"] for p in desk.watch_plans()},set(symbols[:5]))
+            for symbol in symbols[:100]:desk.start_contract(plan(symbol))
+            self.assertEqual(len(desk.state()["plans"]),100)
+            with self.assertRaisesRegex(Error,"100 个"):desk.start_contract(plan(symbols[-1]))
+            self.assertEqual(len(desk.state()["plans"]),100)
+            self.assertEqual({p["symbol"] for p in desk.watch_plans()},set(symbols[:100]))
+            self.assertNotIn(symbols[-1],desk.state()["started_contracts"])
             self.assertEqual(desk.state()["fills"],[])
 
     def test_fractional_tick_stop_uses_exchange_multiplier(self):
