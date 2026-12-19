@@ -101,6 +101,8 @@ struct PaperSnapshot: Decodable {
     var status: String
     var market_status: String
     var paused_contracts: [String]?
+    var started_contracts: [String]?
+    func isStarted(_ symbol: String) -> Bool { started_contracts?.contains(symbol) ?? (status != "stopped" && plans.contains { $0.enabled && $0.symbol == symbol }) }
     func isPaused(_ symbol: String) -> Bool { paused_contracts?.contains(symbol) ?? (status == "paused") }
     var active_strategy_id: String?
     var plans: [PaperPlan]
@@ -345,10 +347,10 @@ private struct API {
         }
     }
     func contractCommand(_ op: String, symbol: String) async {
-        guard ["terminate-contract", "pause-contract", "resume-contract"].contains(op) else { return }
+        guard ["terminate-contract", "pause-contract", "resume-contract", "remove-contract"].contains(op) else { return }
         guard credentials.available, !requiresReauth, !workingPaper, let snapshot = paper,
-              ["running", "paused"].contains(snapshot.status),
-              snapshot.plans.contains(where: { $0.enabled && $0.symbol == symbol }) else { return }
+              snapshot.plans.contains(where: { $0.enabled && $0.symbol == symbol }),
+              snapshot.isStarted(symbol) == (op != "remove-contract") else { return }
         let epoch = generation
         workingPaper = true; paperError = nil
         defer { workingPaper = false }
@@ -360,17 +362,17 @@ private struct API {
             if epoch == generation { recordAuthentication(error); paperError = error.localizedDescription }
         }
     }
-    func removePlan(_ plan: PaperPlan) async {
-        guard credentials.available, !requiresReauth, !workingPaper, paper?.status == "stopped" else { return }
+    func startContract(_ plan: PaperPlan) async {
+        guard credentials.available, !requiresReauth, !workingPaper, let snapshot = paper,
+              !snapshot.isStarted(plan.symbol), active?.runnable == true, plan.strategy_id == activeID else { return }
         let epoch = generation
-        var removed = plan
-        removed.enabled = false
         workingPaper = true; paperError = nil
         defer { workingPaper = false }
         do {
-            let result: PaperSnapshot = try await API(credentials: credentials).perform("/qihui-paper/api/plans", "POST", body: JSONEncoder().encode(removed))
+            let result: PaperSnapshot = try await API(credentials: credentials).perform("/qihui-paper/api/start-contract", "POST", body: JSONEncoder().encode(plan))
             guard epoch == generation else { return }
             paper = result
+            drafts.removeAll { $0.symbol == plan.symbol }
         } catch {
             if epoch == generation { recordAuthentication(error); paperError = error.localizedDescription }
         }

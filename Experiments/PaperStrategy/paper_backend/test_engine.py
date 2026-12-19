@@ -109,3 +109,21 @@ class PaperTest(unittest.TestCase):
         second=Desk(self.path,self.specs,lambda:self.t)
         self.assertEqual(set(second.state()["paused_contracts"]),{v,p})
         self.assertEqual(second.pause_contract(p,False)["paused_contracts"],[v])
+    def test_start_selected_contract_does_not_activate_others(self):
+        v,p="DCE.v2705","DCE.p2705"
+        self.d.plan_batch([self.cfg(v),self.cfg(p)])
+        self.d.start_contract(self.cfg(p))
+        self.assertEqual([plan["symbol"] for plan in self.d.watch_plans()],[p])
+        t=self.t
+        for code in (v,p):self.event(t,100,symbol=code)
+        self.t+=30
+        for code in (v,p):self.event(t,101,symbol=code)
+        self.t+=30
+        for code in (v,p):self.event(t+60,102,symbol=code)
+        self.assertEqual(set(self.d.data["pending"]),{p})
+        self.d.start_contract(self.cfg(v))
+        self.assertEqual(set(self.d.state()["started_contracts"]),{v,p})
+        self.d.terminate_contract(p)
+        self.assertEqual(self.d.state()["started_contracts"],[v])
+        self.d.terminate_contract(v)
+        self.assertEqual(self.d.state()["status"],"stopped")

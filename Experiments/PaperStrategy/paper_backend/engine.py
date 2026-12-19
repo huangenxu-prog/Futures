@@ -15,13 +15,14 @@ class Desk:
     def __init__(self,path,specs=None,clock=None,resolve=None):
         self.path=Path(path); self.lock=threading.RLock(); self.clock=clock or time.time
         self.specs=dict(DEFAULT_SPECS if specs is None else specs); self.resolve=resolve; self.last={}; self.quotes={}; self.seen={}
-        self.data=dict(status="stopped",active_strategy_id=None,plans=[],pending={},paused_contracts=[],positions=[],fills=[])
+        self.data=dict(status="stopped",active_strategy_id=None,plans=[],pending={},started_contracts=[],paused_contracts=[],positions=[],fills=[])
         if self.path.exists():
             self.data=json.loads(self.path.read_text())
             self.specs.update(self.data.get("contract_specs",{}))
+            self.data.setdefault("started_contracts", sorted(self.enabled_symbols()) if self.data["status"] in ("running","paused") else [])
             self.data.setdefault("paused_contracts",[])
             if self.data["status"]!="stopped" or self.data["pending"]:
-                self.data["status"]="paused"; self.data["paused_contracts"]=sorted(self.enabled_symbols()); self.data["pending"]={}; self.save()
+                self.data["status"]="paused"; self.data["paused_contracts"]=list(self.data["started_contracts"]); self.data["pending"]={}; self.save()
 
     def save(self):
         self.path.parent.mkdir(parents=True,exist_ok=True)
@@ -44,10 +45,10 @@ class Desk:
 
     def watch_plans(self):
         with self.lock:
-            active=self.data["status"] in ("running","paused")
+            active=set(self.data["started_contracts"])
             old={p["symbol"]:p for p in self.data["positions"]}
             for p in self.data["plans"]:
-                if active and p["enabled"]:old.setdefault(p["symbol"],p)
+                if p["symbol"] in active and p["enabled"]:old.setdefault(p["symbol"],p)
             return [dict(p) for p in old.values()]
 
     def parse_plan(self,p):
@@ -117,24 +118,55 @@ class Desk:
                 if any(p["manual"] and p["symbol"] in {x["symbol"] for x in plans} for p in self.data["positions"]):raise Error("请先手动处理相同合约的旧仓")
                 if self.data["status"]=="stopped":self.seen.clear()
                 self.data["status"]="running"
+                self.data["started_contracts"]=sorted(p["symbol"] for p in plans)
                 self.data["paused_contracts"]=[]
             elif verb=="pause":
                 if self.data["status"]=="running":
-                    self.data["paused_contracts"]=sorted(self.enabled_symbols())
+                    self.data["paused_contracts"]=list(self.data["started_contracts"])
                     self.data["status"]="paused"
             elif verb=="terminate":
                 self.data["pending"].clear()
+                self.data["started_contracts"]=[]
                 self.data["paused_contracts"]=[]
                 for p in self.data["positions"]:p["manual"]=True
                 self.data["status"]="stopped"
             else:raise Error("未知操作")
             self.save();return self.state()
 
+    def remove_contract(self,symbol):
+        if not isinstance(symbol,str):raise Error("合约无效")
+        with self.lock:
+            if symbol in self.data["started_contracts"]:raise Error("此合约正在运行，请先终止")
+            self.data["plans"]=[p for p in self.data["plans"] if p["symbol"]!=symbol]
+            self.save()
+            return self.state()
+
+    def start_contract(self,p):
+        plan=self.parse_plan(p)
+        symbol=plan["symbol"]
+        if not plan["enabled"]:raise Error("未启用的方案不能启动")
+        spec=self.official_spec(symbol)
+        with self.lock:
+            active=set(self.data["started_contracts"])
+            if symbol in active:raise Error("合约已启动，请用此合约的继续按钮")
+            if any(x["symbol"]==symbol for x in self.data["positions"]):raise Error("请先手动处理相同合约的旧仓")
+            plans=[x for x in self.data["plans"] if x["symbol"]!=symbol]+[plan]
+            if len(plans)>MAX_CONTRACTS:raise Error(f"最多配置 {MAX_CONTRACTS} 个合约，请先移除不用的合约")
+            self.specs[symbol]=spec
+            saved=self.data.setdefault("contract_specs",{})
+            saved[symbol]=spec
+            self.data["plans"]=plans
+            self.data["started_contracts"]=sorted(active|{symbol})
+            self.last.pop(symbol,None);self.quotes.pop(symbol,None);self.seen.pop(symbol,None)
+            self.data["active_strategy_id"]=BRT;self.data["status"]="running"
+            self.save()
+            return self.state()
+
     def pause_contract(self,symbol,pause):
         if not isinstance(symbol,str):raise Error("合约无效")
         def check():
-            enabled=self.enabled_symbols()
-            if self.data["status"] not in ("running","paused") or symbol not in enabled:
+            enabled=set(self.data["started_contracts"])
+            if symbol not in enabled:
                 raise Error("此合约已不在运行列表")
             return enabled
         if not pause:
@@ -158,7 +190,7 @@ class Desk:
         if not isinstance(symbol,str):raise Error("合约无效")
         with self.lock:
             if self.data["status"] not in ("running","paused"):raise Error("策略未在运行")
-            if not any(p["symbol"]==symbol and p["enabled"] for p in self.data["plans"]):
+            if symbol not in self.data["started_contracts"]:
                 raise Error("此合约已不在运行列表")
             self.data["pending"].pop(symbol,None)
             for position in self.data["positions"]:
@@ -166,7 +198,8 @@ class Desk:
             self.data["plans"]=[p for p in self.data["plans"] if p["symbol"]!=symbol]
             paused=set(self.data["paused_contracts"])-{symbol}
             self.data["paused_contracts"]=sorted(paused)
-            enabled=self.enabled_symbols()
+            enabled=set(self.data["started_contracts"])-{symbol}
+            self.data["started_contracts"]=sorted(enabled)
             if not enabled:
                 self.data["active_strategy_id"]=None;self.data["status"]="stopped"
             else:self.data["status"]="paused" if enabled<=paused else "running"
@@ -194,7 +227,7 @@ class Desk:
             spec=self.specs.get(symbol); now=self.clock()
             if not spec or period not in PERIODS or not 0<=now-open_time<period+90 or not 0<price<10000000 or not math.isfinite(price):return
             live=next((p for p in self.data["positions"] if p["symbol"]==symbol),None)
-            plan=next((p for p in self.data["plans"] if p["symbol"]==symbol and p["period"]==period and p["enabled"]),None)
+            plan=next((p for p in self.data["plans"] if p["symbol"]==symbol and p["period"]==period and p["enabled"]),None) if symbol in self.data["started_contracts"] else None
             if (live and live["period"]!=period) or (not plan and not live):return
             token=(open_time,price,volume)
             old=self.seen.get(symbol)
