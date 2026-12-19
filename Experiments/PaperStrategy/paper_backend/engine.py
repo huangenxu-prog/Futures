@@ -4,6 +4,7 @@ from pathlib import Path
 from decimal import Decimal
 
 BRT="brt-turn-v1"
+MAX_CONTRACTS=5
 PERIODS={60,300,900,1800,3600}
 DEFAULT_SPECS={"DCE.v2705":{"tick":1,"multiplier":5}}
 class Error(ValueError): pass
@@ -67,7 +68,7 @@ class Desk:
         return dict(spec)
 
     def plan_batch(self,plans):
-        if not isinstance(plans,list) or not 1<=len(plans)<=4:raise Error("请选择 1 至 4 个合约")
+        if not isinstance(plans,list) or not 1<=len(plans)<=MAX_CONTRACTS:raise Error(f"请选择 1 至 {MAX_CONTRACTS} 个合约")
         entries=[self.parse_plan(p) for p in plans]
         syms={x["symbol"] for x in entries}
         if len(syms)!=len(entries):raise Error("合约重复")
@@ -81,7 +82,7 @@ class Desk:
                 if not p["enabled"] and not any(x["symbol"]==p["symbol"] for x in self.data["plans"]):
                     raise Error("不存在这个运行合约")
             updated=[x for x in self.data["plans"] if x["symbol"] not in syms]+[x for x in entries if x["enabled"]]
-            if len(updated)>4:raise Error("最多同时运行 4 个合约，请先移除不用的合约")
+            if len(updated)>MAX_CONTRACTS:raise Error(f"最多同时运行 {MAX_CONTRACTS} 个合约，请先移除不用的合约")
             for pos in self.data["positions"]:
                 sym=pos["symbol"]
                 if sym in fresh and fresh[sym]!=self.specs.get(sym):raise Error("先处理旧仓，再更新合约规格")

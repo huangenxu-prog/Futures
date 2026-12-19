@@ -293,7 +293,7 @@ private struct API {
         if let i = drafts.firstIndex(where: { $0.symbol == plan.symbol }) {
             drafts[i] = plan
         } else {
-            guard drafts.count < 4 else { historyError = "已有 4 个待启动合约，请先移除不用的参数。"; return }
+            guard drafts.count < 5 else { historyError = "已有 5 个待启动合约，请先移除不用的参数。"; return }
             drafts.append(plan)
         }
         tab = 2
