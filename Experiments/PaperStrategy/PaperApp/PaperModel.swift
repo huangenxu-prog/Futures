@@ -120,7 +120,7 @@ struct PaperSnapshot: Decodable {
     var closed: Int
     var canChangeRule: Bool { status == "stopped" }
     func cannotAddContract(_ symbol: String) -> Bool {
-        plans.count >= 100 && !plans.contains { $0.symbol == symbol }
+        plans.count >= 10 && !plans.contains { $0.symbol == symbol }
     }
 }
 
@@ -208,11 +208,7 @@ private struct API {
     }
     @Published var history: HistoryResponse?
     @Published var historyConfig: Settings?
-    @Published var drafts: [PaperPlan] = (UserDefaults.standard.data(forKey: "qihui.paper.drafts.v1").flatMap {
-        try? JSONDecoder().decode([PaperPlan].self, from: $0)
-    } ?? []) {
-        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(drafts), forKey: "qihui.paper.drafts.v1") }
-    }
+    @Published var drafts: [PaperPlan] = []
     @Published var paper: PaperSnapshot?
     @Published var historyError: String?
     @Published var paperError: String?
@@ -358,7 +354,7 @@ private struct API {
         if let i = drafts.firstIndex(where: { $0.symbol == plan.symbol }) {
             drafts[i] = plan
         } else {
-            guard drafts.count < 100 else { historyError = "已有 100 个待启动合约，请先移除不用的参数。"; return }
+            guard drafts.count < 10 else { historyError = "已有 10 个待启动合约，请先移除不用的参数。"; return }
             drafts.append(plan)
         }
         tab = 2
@@ -427,7 +423,7 @@ private struct API {
         guard credentials.available, !requiresReauth, !workingPaper, let snapshot = paper,
               !snapshot.isStarted(plan.symbol), active?.runnable == true, plan.strategy_id == activeID else { return }
         if snapshot.cannotAddContract(plan.symbol) {
-            reportStartIssue("最多同时配置 100 个合约。先终止一个在运行或暂停的合约，或移除一个未启动的合约。")
+            reportStartIssue("最多同时配置 10 个合约。先终止一个在运行或暂停的合约，或移除一个未启动的合约。")
             return
         }
         let epoch = generation

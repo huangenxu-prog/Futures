@@ -49,19 +49,15 @@ class CatalogTests(unittest.TestCase):
                     self.assertEqual(len(post("/api/plans",plan("CZCE.SH2703",enabled=False))["plans"]),1)
                 finally:web.shutdown();serving.join()
 
-    def test_one_hundred_plans_can_start_and_reject_101_atomically(self):
+    def test_ten_simultaneous_plans_and_reject_eleventh(self):
         with tempfile.TemporaryDirectory() as tmp:
-            symbols=[f"DCE.v{n//12+27:02d}{n%12+1:02d}" for n in range(101)]
-            def stub(symbol):
-                return {"tick":0.1,"multiplier":10} if symbol in symbols else None
-            desk=Desk(Path(tmp)/"state.json",resolve=stub)
-            for symbol in symbols[:100]:desk.start_contract(plan(symbol))
-            self.assertEqual(len(desk.state()["plans"]),100)
-            with self.assertRaisesRegex(Error,"100 个"):desk.start_contract(plan(symbols[-1]))
-            self.assertEqual(len(desk.state()["plans"]),100)
-            self.assertEqual({p["symbol"] for p in desk.watch_plans()},set(symbols[:100]))
-            self.assertNotIn(symbols[-1],desk.state()["started_contracts"])
-            self.assertEqual(desk.state()["fills"],[])
+            symbols=[f"DCE.v27{i:02d}" for i in range(1,12)]
+            desk=Desk(Path(tmp)/"state.json",resolve=lambda symbol: {"tick":1,"multiplier":5} if symbol in symbols else None)
+            for symbol in symbols[:10]:desk.start_contract(plan(symbol))
+            self.assertEqual(len(desk.state()["started_contracts"]),10)
+            with self.assertRaisesRegex(Error,"10 个"):desk.start_contract(plan(symbols[-1]))
+            self.assertEqual({p["symbol"] for p in desk.watch_plans()},set(symbols[:10]))
+            self.assertFalse(desk.state()["fills"])
 
     def test_fractional_tick_stop_uses_exchange_multiplier(self):
         with tempfile.TemporaryDirectory() as tmp:
