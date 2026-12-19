@@ -11,6 +11,7 @@ struct Rule: Codable, Identifiable, Equatable {
 }
 struct Settings: Encodable, Equatable {
     let source = "gateway"
+    var symbol = "DCE.v2705"
     var start: String? = nil
     var end: String? = nil
     var stop = 30
@@ -29,7 +30,20 @@ struct PaperPlan: Codable, Identifiable, Equatable {
     var lots = 1
     var enabled = true
 }
+struct ProductChoice: Decodable, Identifiable {
+    var id: String
+    var name: String
+}
+struct ContractChoice: Decodable, Identifiable, Equatable {
+    var id: String { code }
+    var code: String
+    var month: String
+    var priceTick: Double
+    var volumeMultiple: Double
+    static let pvc=ContractChoice(code:"DCE.v2705",month:"2705",priceTick:1,volumeMultiple:5)
+}
 struct HistoryResponse: Decodable {
+    var symbol: String
     var bars: Int
     var results: [HistorySlice]
 }
@@ -247,6 +261,11 @@ private struct API {
         do {
             let output: HistoryResponse = try await API(credentials: credentials).perform("/qihui-backtest/api/backtest", "POST", body: JSONEncoder().encode(c))
             guard epoch == generation, active?.runnable == true else { return }
+            guard output.symbol == c.symbol else {
+                historyError = "服务器返回了另一个合约，未接受该结果。"
+                historyConfig = nil
+                return
+            }
             history = output; historyConfig = c
         } catch {
             if epoch == generation {
@@ -257,8 +276,18 @@ private struct API {
             }
         }
     }
+    func products() async throws -> [ProductChoice] {
+        try await API(credentials: credentials).perform("/qihui-backtest/api/products")
+    }
+    func contracts(_ product: ProductChoice) async throws -> [ContractChoice] {
+        let slug = product.id
+        guard slug.range(of: #"^(CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]{1,5}$"#, options: .regularExpression) != nil else {
+            throw APIFailure(line: "无效品种。")
+        }
+        return try await API(credentials: credentials).perform("/qihui-backtest/api/contracts?product=" + slug)
+    }
     func transfer(_ c: Settings) {
-        guard c == historyConfig, let rule = active, rule.runnable else { return }
+        guard c.symbol == "DCE.v2705", c == historyConfig, let rule = active, rule.runnable else { return }
         draft = PaperPlan(strategy_id: rule.id, strategy_name: rule.name, stop_ticks: c.stop, target_ticks: c.target, fee_per_side: c.fee)
         tab = 2
     }

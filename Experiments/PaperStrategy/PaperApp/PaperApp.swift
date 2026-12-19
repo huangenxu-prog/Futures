@@ -243,6 +243,28 @@ private struct HistoryPage: View {
     @State private var fee = "5"
     @State private var inputError: String?
     @State private var path = 0
+    @State private var chooser = false
+    @State private var contract = ContractChoice.pvc
+    @State private var productName = "PVC"
+    @AppStorage("paper.backtest.sizing.v2") private var sizesData = Data()
+    private struct Sizing: Codable { var stop: String; var target: String; var fee: String }
+
+    private func select(_ choice: ContractChoice, _ name: String) {
+        if choice.code != contract.code {
+            var all = (try? JSONDecoder().decode([String:Sizing].self, from: sizesData)) ?? [:]
+            all[contract.code] = Sizing(stop: stop,target: target,fee: fee)
+            if let packed = try? JSONEncoder().encode(all) { sizesData = packed }
+            let previous = all[choice.code]
+            stop = previous?.stop ?? (choice.code == "DCE.v2705" ? "30" : "")
+            target = previous?.target ?? (choice.code == "DCE.v2705" ? "100" : "")
+            fee = previous?.fee ?? (choice.code == "DCE.v2705" ? "5" : "")
+        }
+        contract = choice
+        productName = choice.code == "DCE.v2705" ? "PVC" : name
+        inputError = nil
+        chooser = false
+    }
+
     private func day(_ d: Date) -> String {
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = TimeZone(identifier: "Asia/Shanghai"); f.dateFormat = "yyyy-MM-dd"
         return f.string(from: d)
@@ -252,7 +274,7 @@ private struct HistoryPage: View {
               (1...1000).contains(stopTicks), (1...1000).contains(targetTicks),
               let feeAmount = Double(fee.replacingOccurrences(of: ",", with: ".")),
               (0...1000).contains(feeAmount) else { return nil }
-        return Settings(start: startOn ? day(start) : nil, end: endOn ? day(end) : nil, stop: stopTicks, target: targetTicks, fee: feeAmount)
+        return Settings(symbol: contract.code, start: startOn ? day(start) : nil, end: endOn ? day(end) : nil, stop: stopTicks, target: targetTicks, fee: feeAmount)
     }
     private var resultMatches: Bool {
         guard let settings, let historical = m.historyConfig else { return false }
@@ -279,8 +301,22 @@ private struct HistoryPage: View {
             }
             Card {
                 Text("回测参数").font(.headline)
-                Text("PVC2705 · 15 分钟 · 1 手").font(.subheadline).foregroundStyle(mint)
-                Notice(text: "此构建接现有 PVC2705 15 分钟回测入口。日期不填则使用可用历史区间。")
+                Button {
+                    dismissKeyboard()
+                    if m.credentials.available && !m.requiresReauth { chooser = true }
+                    else { m.loginShowing = true }
+                } label: {
+                    HStack {
+                        Text("合约")
+                        Spacer()
+                        Text(productName + contract.month).foregroundStyle(mint)
+                        Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                Notice(text: "15 分钟 · 1 手 · 1 跳 = " + yuan(contract.priceTick * contract.volumeMultiple) + "／手（未计费用）")
+                Notice(text: "日期不填则使用可用历史区间。")
                 Toggle("指定开始日期", isOn: $startOn)
                 if startOn { DatePicker("开始日期", selection: $start, displayedComponents: .date) }
                 Toggle("指定结束日期", isOn: $endOn)
@@ -295,7 +331,7 @@ private struct HistoryPage: View {
             if let output = m.history, !output.results.isEmpty {
                 let result = output.results[min(path, output.results.count - 1)]
                 Card {
-                    HStack { Text(resultMatches ? "回测结果" : "上次回测").font(.headline); Spacer(); Notice(text: "\(output.bars) 根 K 线") }
+                    HStack { Text(resultMatches ? "回测结果" : "上次回测").font(.headline); Spacer(); Notice(text: "\(output.symbol) · \(output.bars) 根") }
                     Text(yuan(result.net_CNY)).font(.title.bold()).monospacedDigit().foregroundStyle(positiveColor(result.net_CNY))
                     if !result.trades.isEmpty {
                         let curve = result.trades.reduce(into: [0.0]) { $0.append(($0.last ?? 0) + $1.net) }
@@ -315,7 +351,8 @@ private struct HistoryPage: View {
                         dismissKeyboard()
                         if let settings { m.transfer(settings) }
                     }.buttonStyle(.bordered)
-                        .disabled(!resultMatches || m.workingHistory)
+                        .disabled(!resultMatches || m.workingHistory || contract.code != "DCE.v2705")
+                    if contract.code != "DCE.v2705" { Notice(text: "这个合约目前只开放历史回测。") }
                 }
                 Card {
                     Text("逐笔明细").font(.headline)
@@ -328,6 +365,7 @@ private struct HistoryPage: View {
                 }
             }
         } action: { EmptyView() }
+        .sheet(isPresented: $chooser) { ContractChooser(model: m, select: select) }
     }
     private func numeric(_ title: String, value: Binding<String>, decimals: Bool = false) -> some View {
         HStack {
@@ -335,6 +373,77 @@ private struct HistoryPage: View {
             Spacer()
             BacktestNumberField(text: value, title: title, decimals: decimals).frame(width: 106, height: 44)
         }
+    }
+}
+
+private struct ContractChooser: View {
+    @ObservedObject var model: PaperModel
+    let select: (ContractChoice, String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var rows: [ProductChoice] = []
+    @State private var matches: [ContractChoice] = []
+    @State private var product: ProductChoice?
+    @State private var query = ""
+    @State private var busy = false
+    @State private var error: String?
+    @State private var revision = 0
+    var body: some View {
+        NavigationStack {
+            List {
+                if busy { ProgressView() }
+                if let error { Text(error).font(.footnote).foregroundStyle(amber) }
+                if let product {
+                    Button("返回品种列表") { revision += 1; busy = false; error = nil; self.product = nil; matches = [] }
+                    ForEach(matches) { row in
+                        Button {
+                            select(row, product.name)
+                        } label: {
+                            VStack(alignment: .leading) {
+                                Text(product.name + row.month).font(.headline)
+                                Notice(text: row.code + " · 每跳 " + yuan(row.priceTick * row.volumeMultiple))
+                            }
+                        }
+                    }
+                    if matches.isEmpty && !busy && error == nil { Notice(text: "该品种没有可回测的交割合约。") }
+                } else {
+                    ForEach(rows.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.id.localizedCaseInsensitiveContains(query) }) { row in
+                        Button {
+                            product = row
+                            matches = []
+                            revision += 1
+                            let token = revision
+                            Task { await loadContracts(row, token: token) }
+                        } label: {
+                            VStack(alignment: .leading) {
+                                Text(row.name)
+                                Notice(text: row.id)
+                            }
+                        }
+                    }
+                }
+            }
+            .searchable(text: $query, prompt: "搜索品种或代码")
+            .navigationTitle(product?.name ?? "选择合约")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
+            .task {
+                busy = true; error = nil
+                do { rows = try await model.products() }
+                catch { self.error = "合约目录暂不可用，旧版服务仍可回测 PVC2705。" }
+                busy = false
+            }
+        }
+    }
+    private func loadContracts(_ value: ProductChoice, token: Int) async {
+        busy = true; error = nil
+        do {
+            let result = try await model.contracts(value)
+            guard token == revision else { return }
+            matches = result
+        } catch {
+            guard token == revision else { return }
+            self.error = "未取到这个品种的合约规格。"
+        }
+        busy = false
     }
 }
 
