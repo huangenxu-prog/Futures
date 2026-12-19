@@ -1,0 +1,271 @@
+import Foundation
+import SwiftUI
+
+struct Rule: Codable, Identifiable, Equatable {
+    var id: String
+    var name: String
+    var pine: String
+    var runnable: Bool { id == "brt-turn-v1" }
+    static let builtIn = Rule(id: "brt-turn-v1", name: "BRT 转向", pine: "")
+}
+struct Settings: Encodable, Equatable {
+    let source = "gateway"
+    var start: String? = nil
+    var end: String? = nil
+    var stop = 30
+    var target = 100
+    var fee = 5.0
+}
+struct PaperPlan: Codable, Identifiable, Equatable {
+    var id: String { symbol }
+    var symbol: String = "DCE.v2705"
+    var period = 900
+    var strategy_id: String
+    var strategy_name: String
+    var stop_ticks: Int
+    var target_ticks: Int
+    var fee_per_side: Double
+    var lots = 1
+    var enabled = true
+}
+struct HistoryResponse: Decodable {
+    var bars: Int
+    var results: [HistorySlice]
+}
+struct HistorySlice: Decodable, Identifiable {
+    var id: String { path }
+    var path: String
+    var net_CNY: Double
+    var fees_CNY: Double
+    var closed: Int
+    var wins: Int
+    var trades: [HistoryTrade]
+}
+struct HistoryTrade: Decodable, Identifiable {
+    var id: String { entry_time + exit_time }
+    var sign: Int
+    var entry: Double
+    var exit: Double
+    var net: Double
+    var reason: String
+    var entry_time: String
+    var exit_time: String
+}
+struct PaperPosition: Decodable, Identifiable {
+    var id: String { symbol }
+    var symbol: String
+    var side: String
+    var lots: Int
+    var entry_price: Double
+    var manual: Bool
+}
+struct PaperFill: Decodable, Identifiable {
+    var id: String
+    var symbol: String
+    var kind: String
+    var price: Double
+    var lots: Int
+    var fee: Double
+    var pnl: Double?
+    var time: String
+    enum CodingKeys: String, CodingKey { case id, symbol, kind, price, lots, fee, pnl, time }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let value = try? c.decode(String.self, forKey: .id) { id = value } else { id = String(try c.decode(Int.self, forKey: .id)) }
+        symbol = try c.decode(String.self, forKey: .symbol)
+        kind = try c.decode(String.self, forKey: .kind)
+        price = try c.decode(Double.self, forKey: .price)
+        lots = try c.decode(Int.self, forKey: .lots)
+        fee = try c.decode(Double.self, forKey: .fee)
+        pnl = try c.decodeIfPresent(Double.self, forKey: .pnl)
+        if let s = try? c.decode(String.self, forKey: .time) { time = s }
+        else { time = ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: try c.decode(Double.self, forKey: .time))) }
+    }
+}
+struct PaperSnapshot: Decodable {
+    var status: String
+    var market_status: String
+    var active_strategy_id: String?
+    var plans: [PaperPlan]
+    var positions: [PaperPosition]
+    var fills: [PaperFill]
+    var net_pnl: Double
+    var fees: Double
+    var wins: Int
+    var closed: Int
+    var canChangeRule: Bool { status == "stopped" }
+}
+
+private final class StayOnHost: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
+}
+private struct APIFailure: LocalizedError {
+    var line: String
+    var errorDescription: String? { line }
+}
+struct Credentials {
+    var user = ""
+    var password = ""
+    var available: Bool { !user.isEmpty && !password.isEmpty && !user.contains(":") }
+}
+private struct Empty: Encodable {}
+private struct FailureBody: Decodable { let error: String?; let message: String? }
+private struct API {
+    static let session = URLSession(configuration: .ephemeral, delegate: StayOnHost(), delegateQueue: nil)
+    let credentials: Credentials
+    func perform<T: Decodable>(_ path: String, _ http: String = "GET", body: Data? = nil) async throws -> T {
+        guard credentials.available else { throw APIFailure(line: "先输入期汇网页版账号密码。") }
+        var r = URLRequest(url: URL(string: "https://qh.artfish.top" + path)!, timeoutInterval: 90)
+        r.httpMethod = http
+        r.cachePolicy = .reloadIgnoringLocalCacheData
+        r.httpBody = body
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.setValue("Basic " + Data((credentials.user + ":" + credentials.password).utf8).base64EncodedString(), forHTTPHeaderField: "Authorization")
+        let (data, response) = try await Self.session.data(for: r)
+        guard let reply = response as? HTTPURLResponse else { throw APIFailure(line: "服务器没有返回有效响应。") }
+        switch reply.statusCode {
+        case 200 ..< 300:
+            do { return try JSONDecoder().decode(T.self, from: data) }
+            catch { throw APIFailure(line: "服务器响应格式不匹配。") }
+        case 401: throw APIFailure(line: "登录未通过，请核对期汇网页版账号。")
+        case 404: throw APIFailure(line: "此服务还未部署，未开始运行。")
+        default:
+            let f = try? JSONDecoder().decode(FailureBody.self, from: data)
+            throw APIFailure(line: f?.error ?? f?.message ?? "请求未成功（HTTP \(reply.statusCode)）。")
+        }
+    }
+}
+
+@MainActor final class PaperModel: ObservableObject {
+    @Published var tab = 0
+    @Published var rules: [Rule] = []
+    @Published var activeID: String? = "brt-turn-v1"
+    @Published var credentials = Credentials()
+    @Published var loginShowing = false
+    @Published var history: HistoryResponse?
+    @Published var historyConfig: Settings?
+    @Published var draft: PaperPlan?
+    @Published var paper: PaperSnapshot?
+    @Published var historyError: String?
+    @Published var paperError: String?
+    @Published var workingHistory = false
+    @Published var workingPaper = false
+    private let key = "qihui.paper.library.v1"
+    private var generation = 0
+    var active: Rule? { rules.first { $0.id == activeID } }
+
+    init() {
+        let d = UserDefaults.standard
+        rules = [Rule.builtIn] + ((d.data(forKey: key).flatMap { try? JSONDecoder().decode([Rule].self, from: $0) }) ?? []).filter { !$0.runnable }
+        if d.bool(forKey: key + ".explicit") { activeID = d.string(forKey: key + ".active") }
+    }
+    private func persist() {
+        let d = UserDefaults.standard
+        d.set(try? JSONEncoder().encode(rules.filter { !$0.runnable }), forKey: key)
+        d.set(true, forKey: key + ".explicit")
+        d.set(activeID, forKey: key + ".active")
+    }
+    func save(_ rule: Rule) {
+        guard !rule.runnable, !rule.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !rule.pine.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, rule.pine.utf8.count <= 65536 else { return }
+        if let i = rules.firstIndex(where: { $0.id == rule.id }) { rules[i] = rule }
+        else { rules.append(rule) }
+        persist()
+    }
+    func remove(_ rule: Rule) {
+        guard !rule.runnable else { return }
+        rules.removeAll { $0.id == rule.id }; persist()
+    }
+    func changeActive(_ id: String?) {
+        guard paper?.canChangeRule != false, !(paper == nil && paperError != nil && activeID != nil), id == nil || id == "brt-turn-v1" else { return }
+        generation += 1
+        activeID = id
+        history = nil; historyConfig = nil; draft = nil
+        persist()
+    }
+    func login(_ value: Credentials) {
+        generation += 1
+        credentials = value
+        history = nil; historyConfig = nil; draft = nil
+        paper = nil; paperError = nil; historyError = nil
+        loginShowing = false
+    }
+    func backtest(_ c: Settings) async {
+        guard credentials.available else { loginShowing = true; return }
+        guard active?.runnable == true, !workingHistory else { return }
+        guard (1...1000).contains(c.stop), (1...1000).contains(c.target), c.fee.isFinite, (0...1000).contains(c.fee) else { historyError = "请检查止盈止损和手续费。"; return }
+        let epoch = generation
+        workingHistory = true; historyError = nil
+        defer { workingHistory = false }
+        do {
+            let output: HistoryResponse = try await API(credentials: credentials).perform("/qihui-backtest/api/backtest", "POST", body: JSONEncoder().encode(c))
+            guard epoch == generation, active?.runnable == true else { return }
+            history = output; historyConfig = c
+        } catch {
+            if epoch == generation { historyError = error.localizedDescription; historyConfig = nil }
+        }
+    }
+    func transfer(_ c: Settings) {
+        guard c == historyConfig, let rule = active, rule.runnable else { return }
+        draft = PaperPlan(strategy_id: rule.id, strategy_name: rule.name, stop_ticks: c.stop, target_ticks: c.target, fee_per_side: c.fee)
+        tab = 2
+    }
+    func refresh() async {
+        guard credentials.available, !workingPaper else { return }
+        let epoch = generation
+        workingPaper = true
+        defer { workingPaper = false }
+        await loadPaper(epoch: epoch)
+    }
+    private func loadPaper(epoch: Int) async {
+        do {
+            let output: PaperSnapshot = try await API(credentials: credentials).perform("/qihui-paper/api/state")
+            guard epoch == generation else { return }
+            paper = output; paperError = nil
+        } catch {
+            if epoch == generation { paper = nil; paperError = error.localizedDescription }
+        }
+    }
+    func command(_ op: String) async {
+        guard credentials.available else { loginShowing = true; return }
+        guard ["start", "pause", "terminate"].contains(op), !workingPaper else { return }
+        guard let snapshot = paper else { return }
+        if op == "start" {
+            guard active?.runnable == true, snapshot.status == "stopped" || snapshot.status == "paused" else { return }
+            guard draft != nil || snapshot.plans.contains(where: { $0.enabled && $0.strategy_id == activeID }) else { return }
+        }
+        let epoch = generation
+        let api = API(credentials: credentials)
+        workingPaper = true; paperError = nil
+        defer { workingPaper = false }
+        do {
+            if op == "start", let draft {
+                let _: PaperSnapshot = try await api.perform("/qihui-paper/api/plans", "POST", body: JSONEncoder().encode(draft))
+            }
+            let _: PaperSnapshot = try await api.perform("/qihui-paper/api/" + op, "POST", body: JSONEncoder().encode(Empty()))
+            guard epoch == generation else { return }
+            if op == "start" { draft = nil }
+            await loadPaper(epoch: epoch)
+        } catch {
+            if epoch == generation {
+                let detail = error.localizedDescription
+                await loadPaper(epoch: epoch)
+                paperError = detail
+            }
+        }
+    }
+    func manualClose(_ symbol: String) async {
+        guard credentials.available, !workingPaper,
+              paper?.positions.contains(where: { $0.symbol == symbol && $0.manual }) == true else { return }
+        let epoch = generation
+        workingPaper = true
+        defer { workingPaper = false }
+        do {
+            let response: PaperSnapshot = try await API(credentials: credentials).perform("/qihui-paper/api/manual-close", "POST", body: JSONEncoder().encode(["symbol":symbol]))
+            guard epoch == generation else { return }
+            paper=response; paperError=nil
+        } catch {
+            if epoch == generation { paperError=error.localizedDescription }
+        }
+    }
+
+}

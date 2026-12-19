@@ -1,0 +1,58 @@
+name: Paper Strategy IPA
+on:
+  push:
+    branches: [feature/paper-strategy-ios]
+    paths:
+      - '.github/workflows/paper-strategy-ipa.yml'
+      - 'Experiments/PaperStrategy/**'
+permissions:
+  contents: read
+jobs:
+  paper-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run paper execution isolation tests
+        working-directory: Experiments/PaperStrategy/paper_backend
+        run: |
+          python3 -m compileall -q .
+          python3 -m unittest discover -v
+          if grep -REn --include='*.py' 'from (tqsdk|ctp)|import (tqsdk|ctp)|/v1/trade|TqAccount' .; then
+            echo "Broker/real trade API may not be imported or called by this branch."
+            exit 1
+          fi
+  iphone-ipa:
+    needs: paper-tests
+    runs-on: macos-26
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build isolated iPhone product
+        working-directory: Experiments/PaperStrategy
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          brew install xcodegen
+          xcodegen generate --spec project.yml
+          xcodebuild -project QihuiPaper.xcodeproj -scheme QihuiPaper -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedData derived CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build
+      - name: Verify bundle and assemble unsigned IPA
+        working-directory: Experiments/PaperStrategy
+        run: |
+          set -euo pipefail
+          app=derived/Build/Products/Release-iphoneos/QihuiPaper.app
+          [ -d "$app" ]
+          [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")" = com.huangenxu.futures.paper ]
+          [ ! -d "$app/_CodeSignature" ]
+          lipo -verify_arch arm64 "$app/QihuiPaper"
+          mkdir -p out/Payload
+          ditto "$app" out/Payload/QihuiPaper.app
+          (cd out && zip -q -r QihuiPaper-0.1.0-unsigned.ipa Payload)
+          rm -rf out/Payload
+          unzip -tq out/QihuiPaper-0.1.0-unsigned.ipa
+          git rev-parse HEAD > out/source-commit.txt
+          shasum -a 256 out/QihuiPaper-0.1.0-unsigned.ipa > out/sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: QihuiPaper-0.1.0-unsigned
+          path: Experiments/PaperStrategy/out/
+          if-no-files-found: error

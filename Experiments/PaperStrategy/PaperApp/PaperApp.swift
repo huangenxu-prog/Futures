@@ -1,0 +1,332 @@
+import SwiftUI
+import Charts
+
+private let base = Color(red: 0.06, green: 0.065, blue: 0.075)
+private let panel = Color(red: 0.105, green: 0.115, blue: 0.130)
+private let mint = Color(red: 0.22, green: 0.73, blue: 0.57)
+private let vermilion = Color(red: 0.98, green: 0.29, blue: 0.34)
+private let amber = Color(red: 0.91, green: 0.68, blue: 0.32)
+
+@main struct QihuiPaperApp: App {
+    var body: some Scene { WindowGroup { Shell().preferredColorScheme(.dark).tint(mint) } }
+}
+
+@MainActor private struct Shell: View {
+    @StateObject private var m = PaperModel()
+    var body: some View {
+        TabView(selection: $m.tab) {
+            StrategyPage(m: m).tabItem { Label("策略", systemImage: "checkmark.square") }.tag(0)
+            HistoryPage(m: m).tabItem { Label("回测", systemImage: "clock.arrow.circlepath") }.tag(1)
+            PaperPage(m: m).tabItem { Label("实盘", systemImage: "chart.bar.xaxis") }.tag(2)
+        }
+        .sheet(isPresented: $m.loginShowing) { Login(m: m) }
+        .task(id: m.credentials.available) { if m.credentials.available { await m.refresh() } }
+    }
+}
+
+private struct Screen<Content: View, Action: View>: View {
+    var title: String
+    @ViewBuilder var content: () -> Content
+    @ViewBuilder var action: () -> Action
+    var body: some View {
+        NavigationStack {
+            ScrollView { VStack(alignment: .leading, spacing: 14, content: content).padding(16) }
+                .background(base.ignoresSafeArea())
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .navigationBarTrailing, content: action) }
+                .toolbarBackground(base, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
+        }
+    }
+}
+private struct Card<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10, content: content)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(14)
+            .background(panel, in: RoundedRectangle(cornerRadius: 12))
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.white.opacity(0.08)) }
+    }
+}
+private struct Notice: View {
+    let text: String
+    var body: some View { Text(text).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+}
+private struct MainButton: View {
+    let title: String
+    let run: () -> Void
+    var body: some View {
+        Button(action: run) { Text(title).font(.headline).frame(maxWidth: .infinity).padding(9) }
+            .buttonStyle(.borderedProminent).tint(mint).foregroundStyle(.black)
+    }
+}
+private func yuan(_ v: Double) -> String { v.formatted(.number.precision(.fractionLength(0...2))) + " 元" }
+private func positiveColor(_ v: Double) -> Color { v > 0 ? vermilion : v < 0 ? mint : .white }
+private func shortSymbol(_ v: String) -> String { v == "DCE.v2705" ? "PVC2705" : v }
+private func displayTime(_ v: String) -> String { String(v.prefix(16)).replacingOccurrences(of: "T", with: " ") }
+private func actionName(_ v: String) -> String {
+    switch v {
+    case "target", "take_profit": return "止盈"
+    case "stop", "stop_loss": return "止损"
+    case "end": return "样本结束"
+    case "entry", "open": return "开仓成交"
+    case "exit", "close", "manual": return "平仓成交"
+    default: return v
+    }
+}
+private struct Login: View {
+    @ObservedObject var m: PaperModel
+    @State private var value = Credentials()
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("期汇网页版") {
+                    TextField("账号", text: $value.user).textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    SecureField("密码", text: $value.password).textContentType(.password)
+                    Notice(text: "仅用于连接 qh.artfish.top，本次打开期间有效。")
+                }
+                Button("连接") { m.login(value) }.disabled(!value.available)
+            }
+            .onAppear { value = m.credentials }
+            .navigationTitle("服务器连接").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
+        }
+    }
+}
+
+private struct StrategyPage: View {
+    @ObservedObject var m: PaperModel
+    @State private var editor: Rule?
+    @State private var deleting: Rule?
+    var body: some View {
+        Screen(title: "策略") {
+            Notice(text: "一次只启用一套策略。启用不会开始成交。")
+            if let a = m.active {
+                Card {
+                    HStack { Text(a.name).font(.title2.bold()); Spacer(); Label("已启用", systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(mint) }
+                    Notice(text: "收盘确认方向 · 用于历史回测和盘中运行")
+                    HStack {
+                        Button("去回测") { m.tab = 1 }.buttonStyle(.borderedProminent).tint(mint).foregroundStyle(.black)
+                        Spacer()
+                        Button("停用") { m.changeActive(nil) }.buttonStyle(.bordered).disabled(m.paper?.canChangeRule == false || (m.paper == nil && m.paperError != nil))
+                    }
+                }
+            }
+            Text("策略库").font(.headline)
+            ForEach(m.rules) { r in
+                Card {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(r.name).font(.headline).lineLimit(1)
+                            Notice(text: r.runnable ? "已验证 · 内置" : "Pine 草稿 · 尚未支持执行")
+                        }
+                        Spacer()
+                        if r.runnable && r.id != m.activeID {
+                            Button("启用") { m.changeActive(r.id) }.buttonStyle(.bordered)
+                                .disabled(m.paper?.canChangeRule == false)
+                        }
+                        if !r.runnable {
+                            Menu {
+                                Button("编辑") { editor = r }
+                                Button("删除", role: .destructive) { deleting = r }
+                            } label: { Image(systemName: "ellipsis").padding(8).accessibilityLabel("策略操作") }
+                        }
+                    }
+                }
+            }
+        } action: {
+            Button { editor = Rule(id: UUID().uuidString, name: "", pine: "") } label: { Label("新增", systemImage: "plus") }
+        }
+        .sheet(item: $editor) { rule in RuleEditor(rule: rule, m: m) }
+        .confirmationDialog("删除策略草稿？", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+            Button("删除草稿", role: .destructive) { if let removing = deleting { m.remove(removing) }; deleting = nil }
+        }
+    }
+}
+private struct RuleEditor: View {
+    @State var rule: Rule
+    @ObservedObject var m: PaperModel
+    @Environment(\.dismiss) private var dismiss
+    private var valid: Bool { !rule.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !rule.pine.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && rule.pine.utf8.count <= 65536 }
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("策略名称", text: $rule.name)
+                Section("粘贴 Pine 代码") {
+                    TextEditor(text: $rule.pine).font(.system(.body, design: .monospaced)).frame(minHeight: 230)
+                    Notice(text: "此版先验证内置 BRT。外部代码只保存为草稿，不会执行或启用。")
+                }
+            }
+            .navigationTitle("策略草稿").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("保存") { m.save(rule); dismiss() }.disabled(!valid) }
+            }
+        }
+    }
+}
+private struct HistoryPage: View {
+    @ObservedObject var m: PaperModel
+    @State private var startOn = false
+    @State private var endOn = false
+    @State private var start = Date()
+    @State private var end = Date()
+    @State private var stop = 30
+    @State private var target = 100
+    @State private var fee = 5.0
+    @State private var path = 0
+    private func day(_ d: Date) -> String {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = TimeZone(identifier: "Asia/Shanghai"); f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: d)
+    }
+    private var settings: Settings { Settings(start: startOn ? day(start) : nil, end: endOn ? day(end) : nil, stop: stop, target: target, fee: fee) }
+    var body: some View {
+        Screen(title: "历史回测") {
+            Card {
+                Label(m.active?.name ?? "先在策略页启用一套策略", systemImage: "checkmark.circle").font(.headline)
+                Notice(text: "回测只使用当前启用策略，不在这里切换。")
+            }
+            Card {
+                Text("回测参数").font(.headline)
+                Text("PVC2705 · 15 分钟 · 1 手").font(.subheadline).foregroundStyle(mint)
+                Notice(text: "此构建接现有 PVC2705 15 分钟回测入口。日期不填则使用可用历史区间。")
+                Toggle("指定开始日期", isOn: $startOn)
+                if startOn { DatePicker("开始日期", selection: $start, displayedComponents: .date) }
+                Toggle("指定结束日期", isOn: $endOn)
+                if endOn { DatePicker("结束日期", selection: $end, displayedComponents: .date) }
+                numeric("止损（跳）", value: $stop)
+                numeric("止盈（跳）", value: $target)
+                HStack { Text("手续费（元／边）"); Spacer(); TextField("5", value: $fee, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 106) }
+                if let e = m.historyError { Text(e).font(.footnote).foregroundStyle(amber) }
+                MainButton(title: m.workingHistory ? "回测中…" : "开始回测") { path = 0; Task { await m.backtest(settings) } }
+                    .disabled(m.active == nil || m.workingHistory)
+            }
+            if let output = m.history, !output.results.isEmpty {
+                let result = output.results[min(path, output.results.count - 1)]
+                Card {
+                    HStack { Text(m.historyConfig == settings ? "回测结果" : "上次回测").font(.headline); Spacer(); Notice(text: "\(output.bars) 根 K 线") }
+                    Text(yuan(result.net_CNY)).font(.title.bold()).monospacedDigit().foregroundStyle(positiveColor(result.net_CNY))
+                    if !result.trades.isEmpty {
+                        let curve = result.trades.reduce(into: [0.0]) { $0.append(($0.last ?? 0) + $1.net) }
+                        Chart(curve.indices, id: \.self) { i in
+                            LineMark(x: .value("成交", i), y: .value("净盈亏", curve[i]))
+                                .foregroundStyle(mint)
+                        }.chartXAxis(.hidden).frame(height: 105)
+                        .accessibilityLabel("平仓累计净盈亏")
+                    }
+                    HStack { Text("平仓 \(result.closed) 笔"); Spacer(); Text("胜率 \(result.closed == 0 ? 0 : result.wins * 100 / result.closed)%"); Spacer(); Text("费用 " + yuan(result.fees_CNY)) }.font(.caption)
+                    if output.results.count > 1 {
+                        Picker("盘中路径", selection: $path) {
+                            ForEach(output.results.indices, id: \.self) { i in Text(output.results[i].path == "O-L-H-C" ? "先低后高" : "先高后低").tag(i) }
+                        }.pickerStyle(.segmented)
+                    }
+                    Button("带到实盘") { m.transfer(settings) }.buttonStyle(.bordered)
+                        .disabled(m.historyConfig != settings || m.workingHistory)
+                }
+                Card {
+                    Text("逐笔明细").font(.headline)
+                    if result.trades.isEmpty { Notice(text: "这段行情没有完成平仓的交易。") }
+                    ForEach(result.trades) { t in
+                        Divider()
+                        HStack { Text((t.sign == 1 ? "多 · " : "空 · ") + actionName(t.reason)); Spacer(); Text(yuan(t.net)).foregroundStyle(positiveColor(t.net)) }.font(.subheadline)
+                        Notice(text: "\(displayTime(t.entry_time)) → \(displayTime(t.exit_time)) · \(t.entry.formatted()) → \(t.exit.formatted())")
+                    }
+                }
+            }
+        } action: { Button("连接") { m.loginShowing = true } }
+    }
+    private func numeric(_ title: String, value: Binding<Int>) -> some View {
+        HStack { Text(title); Spacer(); TextField("跳数", value: value, format: .number).keyboardType(.numberPad).multilineTextAlignment(.trailing).frame(width: 106) }
+    }
+}
+
+private struct PaperPage: View {
+    @ObservedObject var m: PaperModel
+    @State private var stopping = false
+    @State private var selectedManual: PaperPosition?
+    @State private var closingManual = false
+    private func status(_ raw: String) -> String {
+        switch raw { case "running": return "运行中"; case "paused": return "已暂停"; case "terminating": return "撤单确认中"; default: return "已停止" }
+    }
+    var body: some View {
+        Screen(title: "实盘") {
+            if let d = m.draft {
+                Card {
+                    Label("待启动 · " + shortSymbol(d.symbol), systemImage: "clock").font(.headline)
+                    Notice(text: "\(d.strategy_name) · \(d.period / 60) 分钟 · 止损 \(d.stop_ticks) 跳 / 止盈 \(d.target_ticks) 跳")
+                    Notice(text: "仅带入回测参数，未启动。")
+                    Button("清除待启动参数") { m.draft = nil }.font(.caption)
+                }
+            }
+            if let s = m.paper {
+                Card {
+                    HStack { Text(m.active?.name ?? "未启用策略").font(.headline); Spacer(); Text(status(s.status)).font(.caption.bold()).foregroundStyle(s.status == "running" ? mint : amber) }
+                    Notice(text: s.market_status == "ready" ? "行情已就绪" : s.market_status == "stale" ? "行情已过期，禁止新开仓" : "等待有效行情，不会补单")
+                    HStack {
+                        Button(s.status == "paused" ? "继续" : "启动") { Task { await m.command("start") } }.buttonStyle(.borderedProminent).tint(mint).foregroundStyle(.black)
+                            .disabled(m.workingPaper || m.active == nil || !(s.status == "stopped" || s.status == "paused") || (m.draft != nil && s.status != "stopped") || (m.draft == nil && !s.plans.contains { $0.enabled && $0.strategy_id == m.activeID }))
+                        Button("暂停") { Task { await m.command("pause") } }.buttonStyle(.bordered).disabled(m.workingPaper || s.status != "running")
+                        Button("终止", role: .destructive) { stopping = true }.buttonStyle(.bordered).disabled(m.workingPaper || (s.status != "running" && s.status != "paused"))
+                    }
+                }
+                Card {
+                    Text("累计净盈亏").font(.headline)
+                    Text(yuan(s.net_pnl)).font(.largeTitle.bold()).monospacedDigit().foregroundStyle(positiveColor(s.net_pnl))
+                    HStack { Text("平仓 \(s.closed) 笔"); Spacer(); Text("胜率 \(s.closed == 0 ? 0 : s.wins * 100 / s.closed)%"); Spacer(); Text("费用 " + yuan(s.fees)) }.font(.caption)
+                }
+                Text("运行合约").font(.headline)
+                if s.plans.isEmpty && s.positions.isEmpty { Notice(text: "还没有运行合约。回测后可带入参数。") }
+                ForEach(s.plans) { p in
+                    let holding = s.positions.first { $0.symbol == p.symbol }
+                    Card {
+                        HStack { Text(shortSymbol(p.symbol)).font(.headline); Spacer(); Text(holding?.manual == true ? "待手动处理" : holding != nil ? "持仓中" : "空仓").font(.caption).foregroundStyle(holding?.manual == true ? amber : mint) }
+                        Notice(text: "\(p.period / 60) 分钟 · 止损 \(p.stop_ticks) 跳 / 止盈 \(p.target_ticks) 跳")
+                        if let h = holding {
+                            Notice(text: "\(h.side == "long" ? "多" : "空") \(h.lots) 手 · 均价 \(h.entry_price.formatted())")
+                            if h.manual {
+                                Button("手动平仓") { selectedManual = h; closingManual = true }.buttonStyle(.bordered).disabled(m.workingPaper)
+                            }
+                        }
+                    }
+                }
+                ForEach(s.positions.filter { h in !s.plans.contains { $0.symbol == h.symbol } }) { h in
+                    Card { Text(shortSymbol(h.symbol)).font(.headline); Notice(text: "\(h.side == "long" ? "多" : "空") \(h.lots) 手" + (h.manual ? " · 待手动处理" : " · 持仓中")) }
+                }
+                Card {
+                    Text("交易明细").font(.headline)
+                    if s.fills.isEmpty { Notice(text: "目前没有确认成交。") }
+                    ForEach(Array(s.fills.prefix(50))) { f in
+                        Divider()
+                        HStack { Text(shortSymbol(f.symbol) + " · " + actionName(f.kind)); Spacer(); Text(f.pnl.map { yuan($0) } ?? f.price.formatted()).foregroundStyle(f.pnl.map { positiveColor($0) } ?? .white) }.font(.subheadline)
+                        Notice(text: "\(displayTime(f.time)) · \(f.lots) 手 · 费用 \(yuan(f.fee))")
+                    }
+                }
+            } else {
+                Card {
+                    Text(m.workingPaper ? "正在查询状态…" : "未连接运行服务").font(.headline)
+                    Notice(text: m.paperError ?? "连接期汇网页版账号后，可读取运行服务状态。")
+                    Button(m.credentials.available ? "重新读取" : "连接服务器") {
+                        if m.credentials.available { Task { await m.refresh() } } else { m.loginShowing = true }
+                    }.buttonStyle(.bordered).disabled(m.workingPaper)
+                }
+            }
+            if m.paper != nil, let e = m.paperError { Text(e).font(.footnote).foregroundStyle(amber) }
+        } action: { Button("刷新") { if m.credentials.available { Task { await m.refresh() } } else { m.loginShowing = true } }.disabled(m.workingPaper) }
+        .task {
+            while !Task.isCancelled {
+                await m.refresh()
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+        }
+        .confirmationDialog("终止当前策略？", isPresented: $stopping, titleVisibility: .visible) {
+            Button("终止并撤开仓挂单", role: .destructive) { Task { await m.command("terminate") } }
+            Button("取消", role: .cancel) {}
+        } message: { Text("不自动平仓，旧仓交手动处理。") }
+        .alert("手动平仓", isPresented: $closingManual, presenting: selectedManual) { h in
+            Button("确认平仓", role: .destructive) { Task { await m.manualClose(h.symbol) } }
+            Button("取消", role: .cancel) {}
+        } message: { h in Text(shortSymbol(h.symbol) + " · " + String(h.lots) + " 手。只处理这笔独立成交记录。") }
+    }
+}
