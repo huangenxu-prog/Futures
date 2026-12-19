@@ -127,3 +127,18 @@ class PaperTest(unittest.TestCase):
         self.assertEqual(self.d.state()["started_contracts"],[v])
         self.d.terminate_contract(v)
         self.assertEqual(self.d.state()["status"],"stopped")
+    def test_termination_archives_once_and_does_not_use_a_slot(self):
+        v,p="DCE.v2705","DCE.p2705"
+        self.d.start_contract(self.cfg(v));self.d.start_contract(self.cfg(p))
+        state=self.d.terminate_contract(v)
+        self.assertEqual([x["symbol"] for x in state["terminated_plans"]],[v])
+        self.assertEqual(state["started_contracts"],[p])
+        self.assertEqual(len(state["plans"]),1)
+        self.assertNotIn(v,{x["symbol"] for x in self.d.watch_plans()})
+        restarted=Desk(self.path,self.specs,lambda:self.t)
+        self.assertEqual(restarted.state()["terminated_plans"][0]["stop_ticks"],4)
+        state=restarted.start_contract(self.cfg(v,stop=8))
+        self.assertEqual(state["terminated_plans"],[])
+        self.assertIn(v,state["started_contracts"])
+        archived=restarted.terminate_contract(v)["terminated_plans"]
+        self.assertEqual([x["stop_ticks"] for x in archived],[8])

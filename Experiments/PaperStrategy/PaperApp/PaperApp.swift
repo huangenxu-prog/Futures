@@ -456,6 +456,13 @@ private struct PaperPage: View {
     private func status(_ raw: String) -> String {
         switch raw { case "running": return "运行中"; case "paused": return "已暂停"; case "terminating": return "撤单确认中"; default: return "已停止" }
     }
+    @ViewBuilder private func oldPosition(_ holding: PaperPosition) -> some View {
+        Notice(text: "\(holding.side == "long" ? "多" : "空") \(holding.lots) 手 · 均价 \(holding.entry_price.formatted())")
+        if holding.manual {
+            Button("手动平仓") { selectedManual = holding; closingManual = true }
+                .buttonStyle(.bordered).disabled(m.workingPaper)
+        }
+    }
     var body: some View {
         Screen(title: "实盘") {
             ForEach(m.drafts) { d in
@@ -518,8 +525,34 @@ private struct PaperPage: View {
                         }
                     }
                 }
-                ForEach(s.positions.filter { h in !s.plans.contains { $0.symbol == h.symbol } }) { h in
-                    Card { Text(m.contractTitle(h.symbol)).font(.headline); Notice(text: "\(h.side == "long" ? "多" : "空") \(h.lots) 手" + (h.manual ? " · 待手动处理" : " · 持仓中")) }
+                let terminated = s.terminated_plans ?? []
+                let orphans = s.positions.filter { h in
+                    !s.plans.contains { $0.symbol == h.symbol } && !terminated.contains { $0.symbol == h.symbol }
+                }
+                if !terminated.isEmpty {
+                    Text("已终止合约").font(.headline)
+                    ForEach(terminated) { plan in
+                        Card {
+                            HStack {
+                                Text(m.contractTitle(plan.symbol)).font(.headline)
+                                Spacer()
+                                Text("已终止").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Notice(text: "\(plan.period / 60) 分钟 · 止损 \(plan.stop_ticks) 跳 / 止盈 \(plan.target_ticks) 跳")
+                            if let holding = s.positions.first(where: { $0.symbol == plan.symbol }) {
+                                oldPosition(holding)
+                            }
+                        }
+                    }
+                }
+                if !orphans.isEmpty {
+                    Text("待手动处理的旧仓").font(.headline)
+                    ForEach(orphans) { h in
+                        Card {
+                            Text(m.contractTitle(h.symbol)).font(.headline)
+                            oldPosition(h)
+                        }
+                    }
                 }
                 ClosedTradesCard(m: m, snapshot: s)
             } else {

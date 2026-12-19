@@ -103,6 +103,14 @@ struct ClosedTradePage: Decodable {
     var trades: [PaperFill]
     var next_before: Int?
 }
+struct TerminatedPlan: Decodable, Identifiable {
+    var id: String { symbol }
+    var symbol: String
+    var period: Int
+    var stop_ticks: Int
+    var target_ticks: Int
+    var terminated_at: Int
+}
 struct PaperSnapshot: Decodable {
     var status: String
     var market_status: String
@@ -112,6 +120,7 @@ struct PaperSnapshot: Decodable {
     func isPaused(_ symbol: String) -> Bool { paused_contracts?.contains(symbol) ?? (status == "paused") }
     var active_strategy_id: String?
     var plans: [PaperPlan]
+    var terminated_plans: [TerminatedPlan]?
     var positions: [PaperPosition]
     var fills: [PaperFill]
     var net_pnl: Double

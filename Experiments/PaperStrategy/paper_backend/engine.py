@@ -15,12 +15,13 @@ class Desk:
     def __init__(self,path,specs=None,clock=None,resolve=None):
         self.path=Path(path); self.lock=threading.RLock(); self.clock=clock or time.time
         self.specs=dict(DEFAULT_SPECS if specs is None else specs); self.resolve=resolve; self.last={}; self.quotes={}; self.seen={}
-        self.data=dict(status="stopped",active_strategy_id=None,plans=[],pending={},started_contracts=[],paused_contracts=[],positions=[],fills=[])
+        self.data=dict(status="stopped",active_strategy_id=None,plans=[],pending={},started_contracts=[],paused_contracts=[],terminated_plans={},positions=[],fills=[])
         if self.path.exists():
             self.data=json.loads(self.path.read_text())
             self.specs.update(self.data.get("contract_specs",{}))
             self.data.setdefault("started_contracts", sorted(self.enabled_symbols()) if self.data["status"] in ("running","paused") else [])
             self.data.setdefault("paused_contracts",[])
+            self.data.setdefault("terminated_plans",{})
             if self.data["status"]!="stopped" or self.data["pending"]:
                 self.data["status"]="paused"; self.data["paused_contracts"]=list(self.data["started_contracts"]); self.data["pending"]={}; self.save()
 
@@ -34,6 +35,7 @@ class Desk:
     def state(self):
         with self.lock:
             d=copy.deepcopy(self.data); d.pop("pending",None); d.pop("contract_specs",None)
+            d["terminated_plans"]=sorted(d["terminated_plans"].values(),key=lambda p:(-p["terminated_at"],p["symbol"]))
             closes=[f for f in d["fills"] if f["pnl"] is not None]
             market="ready" if any(self.clock()-ts<45 for ts in self.last.values()) else ("stale" if self.last else "offline")
             d.update(market_status=market,awaiting_market=d["status"]=="running" and market!="ready",net_pnl=amount(sum(f["pnl"] for f in closes)),fees=amount(sum(f["fee"] for f in d["fills"])),wins=sum(f["pnl"]>0 for f in closes),closed=len(closes))
@@ -170,6 +172,7 @@ class Desk:
             saved=self.data.setdefault("contract_specs",{})
             saved[symbol]=spec
             self.data["plans"]=plans
+            self.data["terminated_plans"].pop(symbol,None)
             self.data["started_contracts"]=sorted(active|{symbol})
             self.last.pop(symbol,None);self.quotes.pop(symbol,None);self.seen.pop(symbol,None)
             self.data["active_strategy_id"]=BRT;self.data["status"]="running"
@@ -204,8 +207,10 @@ class Desk:
         if not isinstance(symbol,str):raise Error("合约无效")
         with self.lock:
             if self.data["status"] not in ("running","paused"):raise Error("策略未在运行")
-            if symbol not in self.data["started_contracts"]:
+            active=next((p for p in self.data["plans"] if p["symbol"]==symbol),None)
+            if active is None or symbol not in self.data["started_contracts"]:
                 raise Error("此合约已不在运行列表")
+            self.data["terminated_plans"][symbol]=dict(active,terminated_at=int(self.clock()))
             self.data["pending"].pop(symbol,None)
             for position in self.data["positions"]:
                 if position["symbol"]==symbol:position["manual"]=True
