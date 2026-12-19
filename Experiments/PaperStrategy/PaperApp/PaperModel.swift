@@ -300,7 +300,7 @@ private struct API {
     func backtest(_ c: Settings) async {
         guard credentials.available, !requiresReauth else { pendingBacktest = c; loginShowing = true; return }
         guard active?.runnable == true, !workingHistory else { return }
-        guard (1...1000).contains(c.stop), (1...1000).contains(c.target), c.fee.isFinite, (0...1000).contains(c.fee), (1...10).contains(c.lots) else { historyError = "请检查手数、止盈止损和手续费。"; return }
+        guard (1...1000).contains(c.stop), (1...1000).contains(c.target), c.fee.isFinite, (0...1000).contains(c.fee), (1...1000).contains(c.lots) else { historyError = "请检查手数、止盈止损和手续费。"; return }
         let epoch = generation
         workingHistory = true; historyError = nil
         defer { workingHistory = false }

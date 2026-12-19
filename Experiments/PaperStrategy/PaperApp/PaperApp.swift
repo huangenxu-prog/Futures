@@ -280,7 +280,7 @@ private struct HistoryPage: View {
     private var settings: Settings? {
         guard let stopTicks = Int(stop), let targetTicks = Int(target),
               (1...1000).contains(stopTicks), (1...1000).contains(targetTicks),
-              let quantity = Int(lots), (1...10).contains(quantity),
+              let quantity = Int(lots), (1...1000).contains(quantity),
               let feeAmount = Double(fee.replacingOccurrences(of: ",", with: ".")),
               (0...1000).contains(feeAmount) else { return nil }
         return Settings(symbol: contract.code, start: startOn ? day(start) : nil, end: endOn ? day(end) : nil, stop: stopTicks, target: targetTicks, fee: feeAmount, lots: quantity)
@@ -295,7 +295,7 @@ private struct HistoryPage: View {
     private func startBacktest() {
         dismissKeyboard()
         guard let settings else {
-            inputError = "请填入 1–10 整数手，以及有效的止损、止盈和手续费。"
+            inputError = "请填入 1–1000 整数手，以及有效的止损、止盈和手续费。"
             return
         }
         inputError = nil
@@ -331,7 +331,7 @@ private struct HistoryPage: View {
                 if startOn { DatePicker("开始日期", selection: $start, displayedComponents: .date) }
                 Toggle("指定结束日期", isOn: $endOn)
                 if endOn { DatePicker("结束日期", selection: $end, displayedComponents: .date) }
-                numeric("手数（1–10）", value: $lots)
+                numeric("手数（1–1000）", value: $lots)
                 numeric("止损（跳）", value: $stop)
                 numeric("止盈（跳）", value: $target)
                 numeric("手续费（元／手／边）", value: $fee, decimals: true)

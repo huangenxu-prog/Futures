@@ -73,7 +73,7 @@ class Desk:
         if not isinstance(sym,str):raise Error("合约无效")
         if type(period) is not int or period not in PERIODS or sid!=BRT:raise Error("不支持的周期或策略版本")
         if type(fee) not in (int,float) or not 0<=fee<=1000 or amount(fee)!=fee:raise Error("手续费无效")
-        for k,lo,hi in [("stop_ticks",1,1000),("target_ticks",1,1000),("lots",1,10)]:
+        for k,lo,hi in [("stop_ticks",1,1000),("target_ticks",1,1000),("lots",1,1000)]:
             if type(p.get(k)) is not int or not lo<=p[k]<=hi:raise Error("止损、止盈或手数无效")
         if type(p.get("enabled")) is not bool:raise Error("启用状态无效")
         entry={k:p[k] for k in ("symbol","period","strategy_id","stop_ticks","target_ticks","fee_per_side","lots","enabled")}

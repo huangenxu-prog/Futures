@@ -142,3 +142,17 @@ class PaperTest(unittest.TestCase):
         self.assertIn(v,state["started_contracts"])
         archived=restarted.terminate_contract(v)["terminated_plans"]
         self.assertEqual([x["stop_ticks"] for x in archived],[8])
+
+    def test_simulated_lot_ceiling_1000(self):
+        with self.assertRaises(Error):
+            self.d.start_contract(dict(self.cfg(),lots=1001))
+        self.d.start_contract(dict(self.cfg(),lots=1000))
+        t=self.t
+        self.event(t,100)
+        self.t+=30;self.event(t,101)
+        self.t+=30;self.event(t+60,102)
+        self.t+=1;self.event(t+60,103,volume=2)
+        self.t+=1;self.event(t+60,112,volume=3)
+        state=self.d.state()
+        self.assertEqual((state["net_pnl"],state["fees"],state["closed"]),(41000,4000,1))
+        self.assertTrue(all(f["lots"]==1000 for f in state["fills"]))
