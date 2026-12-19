@@ -288,7 +288,7 @@ private struct BacktestNumberField: UIViewRepresentable {
         let behavior = UICalendarSelectionSingleDate(delegate: context.coordinator)
         view.selectionBehavior = behavior
         view.setVisibleDateComponents(calendar.dateComponents([.year, .month], from: selected), animated: false)
-        behavior.setSelectedDate(current, animated: false)
+        behavior.setSelected(current, animated: false)
         context.coordinator.listening = true
         return view
     }
