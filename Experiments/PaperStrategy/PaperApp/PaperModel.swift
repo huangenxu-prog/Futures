@@ -211,6 +211,7 @@ private struct API {
     @Published var paperError: String?
     @Published var workingHistory = false
     @Published var workingPaper = false
+    @Published private var productNames = UserDefaults.standard.dictionary(forKey: "qihui.paper.product-names.v1") as? [String: String] ?? [:]
     private let key = "qihui.paper.library.v1"
     private var generation = 0
     private var pendingBacktest: Settings?
@@ -298,8 +299,37 @@ private struct API {
         do { return try await API(credentials: credentials).perform(path) }
         catch let failure as APIFailure where failure.code == 404 { return nil }
     }
+    func productDisplayName(_ product: ProductChoice) -> String {
+        Self.cleanProductName(product.name) ?? Self.familiarNames[product.id.lowercased()] ?? product.name
+    }
+
+    private static let familiarNames = ["dce.v": "聚氯乙烯", "dce.p": "棕榈油", "czce.sh": "烧碱"]
+    private static func cleanProductName(_ text: String) -> String? {
+        let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name.count <= 36, name.range(of: #"\p{Han}"#, options: .regularExpression) != nil else { return nil }
+        return name
+    }
+    func contractTitle(_ symbol: String) -> String {
+        guard symbol.range(of: #"^(CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]{1,5}[0-9]{2}(0[1-9]|1[0-2])$"#, options: .regularExpression) != nil else { return symbol }
+        let product = String(symbol.dropLast(4)).lowercased()
+        guard let name = Self.cleanProductName(productNames[product] ?? "") ?? Self.familiarNames[product] else { return symbol }
+        return name + String(symbol.suffix(4))
+    }
+    func loadContractNames() async {
+        guard credentials.available, !requiresReauth else { return }
+        _ = try? await products()
+    }
     func products() async throws -> [ProductChoice] {
-        try await API(credentials: credentials).perform("/qihui-backtest/api/products")
+        let products: [ProductChoice] = try await API(credentials: credentials).perform("/qihui-backtest/api/products")
+        var names = productNames
+        for product in products {
+            if let name = Self.cleanProductName(product.name) { names[product.id.lowercased()] = name }
+        }
+        if names != productNames {
+            productNames = names
+            UserDefaults.standard.set(names, forKey: "qihui.paper.product-names.v1")
+        }
+        return products
     }
     func contracts(_ product: ProductChoice) async throws -> [ContractChoice] {
         let slug = product.id

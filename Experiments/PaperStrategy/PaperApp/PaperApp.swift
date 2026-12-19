@@ -22,6 +22,10 @@ private let amber = Color(red: 0.91, green: 0.68, blue: 0.32)
         }
         .sheet(isPresented: $m.loginShowing) { Login(m: m) }
         .task(id: m.credentials.available) { if m.credentials.available { await m.refresh() } }
+        .task(id: m.credentials.available && !m.requiresReauth) { await m.loadContractNames() }
+        .onChange(of: m.loginShowing) { showing in
+            if !showing { Task { await m.loadContractNames() } }
+        }
     }
 }
 
@@ -66,7 +70,6 @@ private struct MainButton: View {
 }
 private func yuan(_ v: Double) -> String { v.formatted(.number.precision(.fractionLength(0...2))) + " 元" }
 private func positiveColor(_ v: Double) -> Color { v > 0 ? vermilion : v < 0 ? mint : .white }
-private func shortSymbol(_ v: String) -> String { v == "DCE.v2705" ? "PVC2705" : v }
 private func displayTime(_ v: String) -> String { String(v.prefix(16)).replacingOccurrences(of: "T", with: " ") }
 private func actionName(_ v: String) -> String {
     switch v {
@@ -245,11 +248,10 @@ private struct HistoryPage: View {
     @State private var path = 0
     @State private var chooser = false
     @State private var contract = ContractChoice.pvc
-    @State private var productName = "PVC"
     @AppStorage("paper.backtest.sizing.v2") private var sizesData = Data()
     private struct Sizing: Codable { var stop: String; var target: String; var fee: String }
 
-    private func select(_ choice: ContractChoice, _ name: String) {
+    private func select(_ choice: ContractChoice, _: String) {
         if choice.code != contract.code {
             var all = (try? JSONDecoder().decode([String:Sizing].self, from: sizesData)) ?? [:]
             all[contract.code] = Sizing(stop: stop,target: target,fee: fee)
@@ -260,7 +262,6 @@ private struct HistoryPage: View {
             fee = previous?.fee ?? (choice.code == "DCE.v2705" ? "5" : "")
         }
         contract = choice
-        productName = choice.code == "DCE.v2705" ? "PVC" : name
         inputError = nil
         chooser = false
     }
@@ -309,7 +310,7 @@ private struct HistoryPage: View {
                     HStack {
                         Text("合约")
                         Spacer()
-                        Text(productName + contract.month).foregroundStyle(mint)
+                        Text(m.contractTitle(contract.code)).foregroundStyle(mint)
                         Image(systemName: "chevron.right").foregroundStyle(.secondary)
                     }
                     .frame(minHeight: 44)
@@ -331,7 +332,7 @@ private struct HistoryPage: View {
             if let output = m.history, !output.results.isEmpty {
                 let result = output.results[min(path, output.results.count - 1)]
                 Card {
-                    HStack { Text(resultMatches ? "回测结果" : "上次回测").font(.headline); Spacer(); Notice(text: "\(output.symbol) · \(output.bars) 根") }
+                    HStack { Text(resultMatches ? "回测结果" : "上次回测").font(.headline); Spacer(); Notice(text: "\(m.contractTitle(output.symbol)) · \(output.bars) 根") }
                     Text(yuan(result.net_CNY)).font(.title.bold()).monospacedDigit().foregroundStyle(positiveColor(result.net_CNY))
                     if !result.trades.isEmpty {
                         let curve = result.trades.reduce(into: [0.0]) { $0.append(($0.last ?? 0) + $1.net) }
@@ -459,7 +460,7 @@ private struct PaperPage: View {
         Screen(title: "实盘") {
             ForEach(m.drafts) { d in
                 Card {
-                    Label("待启动 · " + shortSymbol(d.symbol), systemImage: "clock").font(.headline)
+                    Label("待启动 · " + m.contractTitle(d.symbol), systemImage: "clock").font(.headline)
                     Notice(text: "\(d.strategy_name) · \(d.period / 60) 分钟 · 止损 \(d.stop_ticks) 跳 / 止盈 \(d.target_ticks) 跳")
                     Notice(text: "仅带入回测参数，未启动。")
                     HStack {
@@ -487,7 +488,7 @@ private struct PaperPage: View {
                 ForEach(s.plans) { p in
                     let holding = s.positions.first { $0.symbol == p.symbol }
                     Card {
-                        HStack { Text(shortSymbol(p.symbol)).font(.headline); Spacer(); Text(holding?.manual == true ? "待手动处理" : holding != nil ? "持仓中" : "空仓").font(.caption).foregroundStyle(holding?.manual == true ? amber : mint) }
+                        HStack { Text(m.contractTitle(p.symbol)).font(.headline); Spacer(); Text(holding?.manual == true ? "待手动处理" : holding != nil ? "持仓中" : "空仓").font(.caption).foregroundStyle(holding?.manual == true ? amber : mint) }
                         Notice(text: "\(p.period / 60) 分钟 · 止损 \(p.stop_ticks) 跳 / 止盈 \(p.target_ticks) 跳")
                         if s.isPaused(p.symbol) { Notice(text: "已暂停开仓") }
                         if p.enabled && s.isStarted(p.symbol) {
@@ -515,7 +516,7 @@ private struct PaperPage: View {
                     }
                 }
                 ForEach(s.positions.filter { h in !s.plans.contains { $0.symbol == h.symbol } }) { h in
-                    Card { Text(shortSymbol(h.symbol)).font(.headline); Notice(text: "\(h.side == "long" ? "多" : "空") \(h.lots) 手" + (h.manual ? " · 待手动处理" : " · 持仓中")) }
+                    Card { Text(m.contractTitle(h.symbol)).font(.headline); Notice(text: "\(h.side == "long" ? "多" : "空") \(h.lots) 手" + (h.manual ? " · 待手动处理" : " · 持仓中")) }
                 }
                 ClosedTradesCard(m: m, snapshot: s)
             } else {
@@ -535,7 +536,7 @@ private struct PaperPage: View {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
             }
         }
-        .alert(stoppingSymbol.map { "终止" + shortSymbol($0) + "？" } ?? "终止合约？", isPresented: $stopping) {
+        .alert(stoppingSymbol.map { "终止" + m.contractTitle($0) + "？" } ?? "终止合约？", isPresented: $stopping) {
             Button("终止并撤开仓挂单", role: .destructive) {
                 let symbol = stoppingSymbol
                 Task {
@@ -549,7 +550,7 @@ private struct PaperPage: View {
         .alert("手动平仓", isPresented: $closingManual, presenting: selectedManual) { h in
             Button("确认平仓", role: .destructive) { Task { await m.manualClose(h.symbol) } }
             Button("取消", role: .cancel) {}
-        } message: { h in Text(shortSymbol(h.symbol) + " · " + String(h.lots) + " 手。只处理这笔独立成交记录。") }
+        } message: { h in Text(m.contractTitle(h.symbol) + " · " + String(h.lots) + " 手。只处理这笔独立成交记录。") }
     }
 }
 
@@ -590,10 +591,10 @@ private struct ClosedTradesCard: View {
                 if let selected, !symbols.isEmpty {
                     Menu {
                         ForEach(symbols, id: \.self) { symbol in
-                            Button(shortSymbol(symbol)) { requested = symbol; updated = UUID() }
+                            Button(m.contractTitle(symbol)) { requested = symbol; updated = UUID() }
                         }
                     } label: {
-                        Label(shortSymbol(selected), systemImage: "chevron.down").font(.subheadline)
+                        Label(m.contractTitle(selected), systemImage: "chevron.down").font(.subheadline)
                     }
                 }
             }
