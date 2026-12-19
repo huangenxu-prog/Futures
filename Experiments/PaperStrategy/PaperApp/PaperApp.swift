@@ -1,5 +1,6 @@
 import SwiftUI
 import Charts
+import UIKit
 
 private let base = Color(red: 0.06, green: 0.065, blue: 0.075)
 private let panel = Color(red: 0.105, green: 0.115, blue: 0.130)
@@ -26,11 +27,13 @@ private let amber = Color(red: 0.91, green: 0.68, blue: 0.32)
 
 private struct Screen<Content: View, Action: View>: View {
     var title: String
+    var dismissKeyboardOnScroll = false
     @ViewBuilder var content: () -> Content
     @ViewBuilder var action: () -> Action
     var body: some View {
         NavigationStack {
             ScrollView { VStack(alignment: .leading, spacing: 14, content: content).padding(16) }
+                .scrollDismissesKeyboard(dismissKeyboardOnScroll ? .interactively : .automatic)
                 .background(base.ignoresSafeArea())
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
@@ -167,23 +170,109 @@ private struct RuleEditor: View {
         }
     }
 }
+private struct BacktestNumberField: UIViewRepresentable {
+    @Binding var text: String
+    let title: String
+    let decimals: Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UITextField {
+        let field = UITextField()
+        field.keyboardType = decimals ? .decimalPad : .numberPad
+        field.textAlignment = .right
+        field.borderStyle = .roundedRect
+        field.backgroundColor = .tertiarySystemBackground
+        field.font = .monospacedDigitSystemFont(ofSize: 17, weight: .medium)
+        field.adjustsFontForContentSizeCategory = true
+        field.accessibilityLabel = title
+        field.delegate = context.coordinator
+        field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
+        let bar = UIToolbar(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
+        bar.items = [
+            UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil),
+            UIBarButtonItem(title: "完成", style: .done, target: context.coordinator, action: #selector(Coordinator.done))
+        ]
+        field.inputAccessoryView = bar
+        context.coordinator.field = field
+        return field
+    }
+
+    func updateUIView(_ field: UITextField, context: Context) {
+        context.coordinator.parent = self
+        if field.text != text { field.text = text }
+        field.accessibilityLabel = title
+    }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var parent: BacktestNumberField
+        weak var field: UITextField?
+        init(_ parent: BacktestNumberField) { self.parent = parent }
+
+        @objc func changed(_ field: UITextField) { parent.text = field.text ?? "" }
+        @objc func done() { field?.resignFirstResponder() }
+        func textFieldDidBeginEditing(_ field: UITextField) {
+            let existing = field.text
+            DispatchQueue.main.async { [weak field] in
+                guard let field, field.isFirstResponder, field.text == existing else { return }
+                field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
+            }
+        }
+        func textField(_ field: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String) -> Bool {
+            let next = ((field.text ?? "") as NSString).replacingCharacters(in: range, with: string)
+            guard !parent.decimals else {
+                let clean = next.replacingOccurrences(of: ",", with: ".")
+                let parts = clean.split(separator: ".", omittingEmptySubsequences: false)
+                return parts.count <= 2 && clean.count <= 7
+                    && parts.allSatisfy { $0.allSatisfy { $0.isASCII && $0.isNumber } }
+                    && (parts.count < 2 || parts[1].count <= 2)
+            }
+            return next.count <= 4 && next.allSatisfy { $0.isASCII && $0.isNumber }
+        }
+    }
+}
+
 private struct HistoryPage: View {
     @ObservedObject var m: PaperModel
     @State private var startOn = false
     @State private var endOn = false
     @State private var start = Date()
     @State private var end = Date()
-    @State private var stop = 30
-    @State private var target = 100
-    @State private var fee = 5.0
+    @State private var stop = "30"
+    @State private var target = "100"
+    @State private var fee = "5"
+    @State private var inputError: String?
     @State private var path = 0
     private func day(_ d: Date) -> String {
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = TimeZone(identifier: "Asia/Shanghai"); f.dateFormat = "yyyy-MM-dd"
         return f.string(from: d)
     }
-    private var settings: Settings { Settings(start: startOn ? day(start) : nil, end: endOn ? day(end) : nil, stop: stop, target: target, fee: fee) }
+    private var settings: Settings? {
+        guard let stopTicks = Int(stop), let targetTicks = Int(target),
+              (1...1000).contains(stopTicks), (1...1000).contains(targetTicks),
+              let feeAmount = Double(fee.replacingOccurrences(of: ",", with: ".")),
+              (0...1000).contains(feeAmount) else { return nil }
+        return Settings(start: startOn ? day(start) : nil, end: endOn ? day(end) : nil, stop: stopTicks, target: targetTicks, fee: feeAmount)
+    }
+    private var resultMatches: Bool {
+        guard let settings, let historical = m.historyConfig else { return false }
+        return settings == historical
+    }
+    private func dismissKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+    private func startBacktest() {
+        dismissKeyboard()
+        guard let settings else {
+            inputError = "请填入有效的止损、止盈和手续费。"
+            return
+        }
+        inputError = nil
+        path = 0
+        Task { await m.backtest(settings) }
+    }
     var body: some View {
-        Screen(title: "历史回测") {
+        Screen(title: "历史回测", dismissKeyboardOnScroll: true) {
             Card {
                 Label(m.active?.name ?? "先在策略页启用一套策略", systemImage: "checkmark.circle").font(.headline)
                 Notice(text: "回测只使用当前启用策略，不在这里切换。")
@@ -198,15 +287,15 @@ private struct HistoryPage: View {
                 if endOn { DatePicker("结束日期", selection: $end, displayedComponents: .date) }
                 numeric("止损（跳）", value: $stop)
                 numeric("止盈（跳）", value: $target)
-                HStack { Text("手续费（元／边）"); Spacer(); TextField("5", value: $fee, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 106) }
-                if let e = m.historyError { Text(e).font(.footnote).foregroundStyle(amber) }
-                MainButton(title: m.workingHistory ? "回测中…" : "开始回测") { path = 0; Task { await m.backtest(settings) } }
+                numeric("手续费（元／边）", value: $fee, decimals: true)
+                if let e = inputError ?? m.historyError { Text(e).font(.footnote).foregroundStyle(amber) }
+                MainButton(title: m.workingHistory ? "回测中…" : "开始回测") { startBacktest() }
                     .disabled(m.active == nil || m.workingHistory)
             }
             if let output = m.history, !output.results.isEmpty {
                 let result = output.results[min(path, output.results.count - 1)]
                 Card {
-                    HStack { Text(m.historyConfig == settings ? "回测结果" : "上次回测").font(.headline); Spacer(); Notice(text: "\(output.bars) 根 K 线") }
+                    HStack { Text(resultMatches ? "回测结果" : "上次回测").font(.headline); Spacer(); Notice(text: "\(output.bars) 根 K 线") }
                     Text(yuan(result.net_CNY)).font(.title.bold()).monospacedDigit().foregroundStyle(positiveColor(result.net_CNY))
                     if !result.trades.isEmpty {
                         let curve = result.trades.reduce(into: [0.0]) { $0.append(($0.last ?? 0) + $1.net) }
@@ -222,8 +311,11 @@ private struct HistoryPage: View {
                             ForEach(output.results.indices, id: \.self) { i in Text(output.results[i].path == "O-L-H-C" ? "先低后高" : "先高后低").tag(i) }
                         }.pickerStyle(.segmented)
                     }
-                    Button("带到实盘") { m.transfer(settings) }.buttonStyle(.bordered)
-                        .disabled(m.historyConfig != settings || m.workingHistory)
+                    Button("带到实盘") {
+                        dismissKeyboard()
+                        if let settings { m.transfer(settings) }
+                    }.buttonStyle(.bordered)
+                        .disabled(!resultMatches || m.workingHistory)
                 }
                 Card {
                     Text("逐笔明细").font(.headline)
@@ -237,8 +329,12 @@ private struct HistoryPage: View {
             }
         } action: { Button("连接") { m.loginShowing = true } }
     }
-    private func numeric(_ title: String, value: Binding<Int>) -> some View {
-        HStack { Text(title); Spacer(); TextField("跳数", value: value, format: .number).keyboardType(.numberPad).multilineTextAlignment(.trailing).frame(width: 106) }
+    private func numeric(_ title: String, value: Binding<String>, decimals: Bool = false) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            BacktestNumberField(text: value, title: title, decimals: decimals).frame(width: 106, height: 44)
+        }
     }
 }
 

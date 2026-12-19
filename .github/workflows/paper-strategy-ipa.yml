@@ -46,13 +46,13 @@ jobs:
           lipo "$app/QihuiPaper" -verify_arch arm64
           mkdir -p out/Payload
           ditto "$app" out/Payload/QihuiPaper.app
-          (cd out && zip -q -r QihuiPaper-0.1.0-unsigned.ipa Payload)
+          (cd out && zip -q -r QihuiPaper-0.1.1-unsigned.ipa Payload)
           rm -rf out/Payload
-          unzip -tq out/QihuiPaper-0.1.0-unsigned.ipa
+          unzip -tq out/QihuiPaper-0.1.1-unsigned.ipa
           git rev-parse HEAD > out/source-commit.txt
-          shasum -a 256 out/QihuiPaper-0.1.0-unsigned.ipa > out/sha256.txt
+          shasum -a 256 out/QihuiPaper-0.1.1-unsigned.ipa > out/sha256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: QihuiPaper-0.1.0-unsigned
+          name: QihuiPaper-0.1.1-unsigned
           path: Experiments/PaperStrategy/out/
           if-no-files-found: error
