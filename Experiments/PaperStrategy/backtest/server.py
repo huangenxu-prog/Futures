@@ -132,20 +132,20 @@ def ranged_int(params,key):
         raise ValueError("止盈、止损须为 1 至 1000 跳的整数。")
     return v
 
-def run(payload):
+def prepare(payload):
     import engine
     if not isinstance(payload,dict):
         raise ValueError("请求格式错误。")
+    direction=payload.get("direction","both")
+    if direction not in engine.DIRECTIONS:raise ValueError("交易方向必须是双向、只做多或只做空")
     start,end=[date.fromisoformat(payload[k]).isoformat() if isinstance(payload.get(k),str) and payload[k] else None for k in ("start","end")]
     if start and end and start>end:
         raise ValueError("开始日期不能晚于结束日期。")
-    stop,target=[ranged_int(payload,key) for key in ("stop","target")]
     fee=payload.get("fee")
     if type(fee) not in (int,float) or not 0<=fee<=1000 or round(fee,2)!=fee:
         raise ValueError("手续费须为 0 至 1000 元，最多两位小数。")
     source,rows,spec=bars_for(payload)
     symbol=spec["code"]; tick=spec["priceTick"]; mult=spec["volumeMultiple"]
-    if min(r[3] for r in rows)<=stop*tick:raise ValueError("止损距离超出历史价格范围。")
     dates=[engine.stamp(r[0])[:10] for r in rows]
     if start and (start<dates[0] or start>dates[-1]) or end and (end<dates[0] or end>dates[-1]):
         raise ValueError(f"所选日期超出本次历史数据范围（{dates[0]} 至 {dates[-1]}）。")
@@ -158,16 +158,84 @@ def run(payload):
     raw=json.dumps({"bars":rows,"symbol":symbol,"tick":tick,"multiplier":mult},separators=(",",":"))
     result=subprocess.run(["node","signals.cjs"],input=raw,text=True,capture_output=True,cwd=HERE/"pine",timeout=22,check=True)
     signals={int(i):s for i,s in json.loads(result.stdout).items()}
-    results=[engine.run(rows,signals,stop,target,fee,eligible,p,symbol=symbol,tick=tick,multiplier=mult) for p in (False,True)]
+    return source,rows,symbol,tick,mult,fee,direction,start_i,eligible,signals
+
+def run(payload):
+    import engine
+    if not isinstance(payload,dict):raise ValueError("请求格式错误。")
+    stop,target=[ranged_int(payload,key) for key in ("stop","target")]
+    source,rows,symbol,tick,mult,fee,direction,start_i,eligible,signals=prepare(payload)
+    if min(r[3] for r in rows)<=stop*tick:raise ValueError("止损距离超出历史价格范围。")
+    results=[engine.run(rows,signals,stop,target,fee,eligible,p,symbol=symbol,tick=tick,multiplier=mult,direction=direction) for p in (False,True)]
     relevant=set()
     for result in results:
         for t in result["trades"]:
             # Bound the chart to 16 bars around entry and exit, even for long holding periods.
             for center in (t["entry_bar"],t["exit_bar"]):
                 relevant.update(range(max(0,center-3),min(len(rows),center+4)))
-    return dict(exit_rule="stop-target-or-reverse-v1",symbol=symbol,period=PERIOD,tick=tick,multiplier=mult,source=source,bars=len(rows)-start_i,stop=stop,target=target,fee=fee,
+    return dict(exit_rule="stop-target-or-reverse-v1",direction=direction,symbol=symbol,period=PERIOD,tick=tick,multiplier=mult,source=source,bars=len(rows)-start_i,stop=stop,target=target,fee=fee,
                 eligible_from=engine.stamp(rows[eligible][0]), start=engine.stamp(rows[start_i][0]),end=engine.stamp(rows[-1][0]),
                 results=results,candles={str(i): rows[i][:5] for i in sorted(relevant)})
+
+PARAM_GRID=((20,80),(20,120),(30,100),(30,150),(40,100),(40,150),
+            (50,100),(50,150),(50,200),(70,150),(70,200))
+
+def optimize(payload):
+    import engine
+    if not isinstance(payload,dict) or payload.get("source")!="gateway":raise ValueError("参数测算只支持天勤历史行情。")
+    baseline=(50,100) if "stop" not in payload and "target" not in payload else tuple(ranged_int(payload,k) for k in ("stop","target"))
+    _,rows,symbol,tick,mult,fee,direction,_,eligible,signals=prepare(payload)
+    count=len(rows)-eligible
+    pivot=eligible+int(count*.67)
+    # Split at a date change nearest the target, and start the validation run flat.
+    dates=[engine.stamp(r[0])[:10] for r in rows]
+    boundaries=[i for i in range(eligible+300,len(rows)-150) if dates[i]!=dates[i-1]]
+    cut=min(boundaries,key=lambda i:abs(i-pivot)) if boundaries else pivot
+    out=dict(symbol=symbol,direction=direction,accepted=False,reason="",candidate=None,
+             train_bars=cut-eligible,validation_bars=len(rows)-cut,
+             validation_start=engine.stamp(rows[cut][0]),baseline_stop=baseline[0],baseline_target=baseline[1])
+    def decline(reason):
+        out["reason"]=reason
+        return out
+    if cut-eligible<300 or len(rows)-cut<150 or len(set(dates[eligible:cut]))<12 or len(set(dates[cut:]))<6:
+        return decline("可用历史太短，暂不推荐。")
+    if min(r[3] for r in rows)<=baseline[0]*tick:raise ValueError("基准止损超出历史价格范围。")
+    elapsed=perf_counter()
+    def both_paths(params, end, eligible_from):
+        metrics=[]
+        if min(r[3] for r in rows[:end])<=params[0]*tick:return []
+        for high in (False,True):
+            if perf_counter()-elapsed>20:raise RuntimeError("optimization time limit")
+            sim=engine.run(rows[:end],signals,*params,fee,eligible_from,high,
+                           symbol=symbol,tick=tick,multiplier=mult,direction=direction)
+            value=peak=dd=0
+            trades=sim["trades"]
+            daily={}
+            for trade in trades:
+                stress_pnl=trade["net"]-2*tick*mult
+                value+=stress_pnl;peak=max(peak,value);dd=max(dd,peak-value)
+                d=dates[trade["exit_bar"]]
+                daily[d]=daily.get(d,0)+stress_pnl
+            metrics.append((value,dd,len(trades),len(daily),value-max(daily.values(),default=0),sim["net_CNY"]))
+        return metrics
+    # Include the current/natural reference; only training data rank candidates.
+    candidates=[]
+    for params in dict.fromkeys((baseline,*PARAM_GRID)):
+        m=both_paths(params,cut,eligible)
+        if m and all(x[0]>0 and x[2]>=12 and x[3]>=6 for x in m):
+            candidates.append(((min(x[0] for x in m),-max(x[1] for x in m),params==baseline),params))
+    if not candidates:return decline("筛选段没有交易笔数和扣费收益都达标的组合。")
+    pick=max(candidates)[1]
+    if pick==baseline:return decline("筛选段没有找到比当前基准更好的组合。")
+    # Test just the preselected candidate and baseline; do not shop the validation data.
+    trial=both_paths(pick,len(rows),cut);ref=both_paths(baseline,len(rows),cut)
+    if not trial or not all(a[2]>=6 and a[3]>=4 and b[2]>=6 and a[4]>0 and a[0]>b[0] and a[1]<=b[1] for a,b in zip(trial,ref)):
+        return decline("候选在后段验证未通过，暂不推荐。")
+    out.update(accepted=True,reason="后段两种 K 线路径均通过。金额已扣手续费，并额外按开平各 1 跳扣减；未改变模拟成交价。",
+               candidate=dict(stop=pick[0],target=pick[1],validation_net=round(min(a[0] for a in trial),2),
+                              validation_drawdown=round(max(a[1] for a in trial),2),validation_trades=min(a[2] for a in trial),
+                              baseline_net=round(min(a[0] for a in ref),2)))
+    return out
 
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self,*args,**kwargs):
@@ -189,11 +257,12 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.response(200,data)
             except ValueError as e:return self.response(422,{"error":str(e)})
         if self.path=="/api/config":
-            self.response(200,{"exit_rule":"stop-target-or-reverse-v1","local":bool(os.environ.get("QIHUI_BACKTEST_DATA")),"gateway":bool(market_key())})
+            from engine import DIRECTIONS
+            self.response(200,{"exit_rule":"stop-target-or-reverse-v1","supported_directions":list(DIRECTIONS),"optimizer_v1":True,"local":bool(os.environ.get("QIHUI_BACKTEST_DATA")),"gateway":bool(market_key())})
         else:
             super().do_GET()
     def do_POST(self):
-        if self.path!="/api/backtest":
+        if self.path not in {"/api/backtest","/api/optimize"}:
             return self.response(404,{"error":"接口不存在。"})
         if self.headers.get_content_type()!="application/json":
             return self.response(415,{"error":"请求须为 JSON。"})
@@ -209,7 +278,7 @@ class Handler(SimpleHTTPRequestHandler):
             t=perf_counter()
             self.connection.settimeout(12)
             params=json.loads(self.rfile.read(size))
-            output=run(params)
+            output=(optimize if self.path=="/api/optimize" else run)(params)
             output["runtime_ms"]=round((perf_counter()-t)*1000)
             self.response(200,output)
         except (ValueError,TimeoutError) as e:

@@ -209,3 +209,36 @@ class PaperTest(unittest.TestCase):
         self.d.observe("DCE.v2705",60,t+60,t,104,5,-1,new_low=98,new_high=111,bar_price_range=(98,111))
         self.assertEqual(self.d.state()["fills"][0]["kind"],"stop")
         self.assertFalse(self.d.data["pending"])
+
+    def test_one_way_reversal_closes_without_forbidden_entry(self):
+        for mode,sign in (("long",1),("short",-1)):
+            with self.subTest(mode=mode):
+                t=self.t
+                self.d=Desk(self.path.with_name(mode+".json"),self.specs,lambda:self.t)
+                self.d.plan(dict(self.cfg(),target_ticks=100,direction=mode))
+                self.assertEqual(self.d.state()["supported_directions"],["both","long","short"])
+                self.assertEqual(self.d.state()["plans"][0]["direction"],mode)
+                self.d.action("start")
+                self.event(t,100)
+                self.t=t+30;self.event(t,101)
+                self.t=t+60;self.event(t+60,102,signal=-sign)
+                self.assertFalse(self.d.data["pending"])
+                self.d.data["pending"]["DCE.v2705"]=dict(self.d.state()["plans"][0],side="short" if sign==1 else "long",pending_at=self.t)
+                self.t+=1;self.event(t+60,103,signal=0,volume=2)
+                self.assertFalse(self.d.state()["positions"]);self.assertFalse(self.d.data["pending"])
+                self.t=t+90;self.event(t+60,104,signal=0,volume=3)
+                self.t=t+120;self.event(t+120,104,signal=sign)
+                self.t+=1;self.event(t+120,104,signal=0,volume=2)
+                self.assertEqual(self.d.state()["positions"][0]["side"],mode)
+                self.t=t+150;self.event(t+120,105,signal=0,volume=3)
+                self.t=t+180;self.event(t+180,105,signal=-sign)
+                self.assertEqual(self.d.state()["fills"][0]["kind"],"反向出字")
+                self.assertFalse(self.d.state()["positions"]);self.assertFalse(self.d.data["pending"])
+                self.t+=1;self.event(t+180,105,signal=0,volume=2)
+                self.assertFalse(self.d.state()["positions"])
+
+    def test_direction_defaults_and_legacy_migration(self):
+        self.assertEqual(self.d.plan(self.cfg())["plans"][0]["direction"],"both")
+        del self.d.data["plans"][0]["direction"];self.d.save()
+        self.assertEqual(Desk(self.path,self.specs,lambda:self.t).state()["plans"][0]["direction"],"both")
+        with self.assertRaises(Error):self.d.plan(dict(self.cfg(),direction="invalid"))

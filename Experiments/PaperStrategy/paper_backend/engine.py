@@ -5,6 +5,11 @@ from decimal import Decimal
 
 BRT="brt-turn-v1"
 EXIT_RULE="stop-target-or-reverse-v1"
+DIRECTIONS=("both","long","short")
+
+def permits_opening(plan,side):
+    direction=plan.get("direction","both")
+    return side in ("long","short") and (direction=="both" or direction==side)
 MAX_CONTRACTS=10
 PERIODS={60,300,900,1800,3600}
 DEFAULT_SPECS={"DCE.v2705":{"tick":1,"multiplier":5}}
@@ -23,6 +28,8 @@ class Desk:
             self.data.setdefault("started_contracts", sorted(self.enabled_symbols()) if self.data["status"] in ("running","paused") else [])
             self.data.setdefault("paused_contracts",[])
             self.data.setdefault("terminated_plans",{})
+            for plan in self.data["plans"]+self.data["positions"]+list(self.data["terminated_plans"].values()):
+                plan.setdefault("direction","both")
             if self.data["status"]!="stopped" or self.data["pending"]:
                 self.data["status"]="paused"; self.data["paused_contracts"]=list(self.data["started_contracts"]); self.data["pending"]={}; self.save()
 
@@ -39,7 +46,7 @@ class Desk:
             d["terminated_plans"]=sorted(d["terminated_plans"].values(),key=lambda p:(-p["terminated_at"],p["symbol"]))
             closes=[f for f in d["fills"] if f["pnl"] is not None]
             market="ready" if any(self.clock()-ts<45 for ts in self.last.values()) else ("stale" if self.last else "offline")
-            d.update(exit_rule=EXIT_RULE,market_status=market,awaiting_market=d["status"]=="running" and market!="ready",net_pnl=amount(sum(f["pnl"] for f in closes)),fees=amount(sum(f["fee"] for f in d["fills"])),wins=sum(f["pnl"]>0 for f in closes),closed=len(closes))
+            d.update(exit_rule=EXIT_RULE,supported_directions=list(DIRECTIONS),market_status=market,awaiting_market=d["status"]=="running" and market!="ready",net_pnl=amount(sum(f["pnl"] for f in closes)),fees=amount(sum(f["fee"] for f in d["fills"])),wins=sum(f["pnl"]>0 for f in closes),closed=len(closes))
             d["fills"]=d["fills"][-200:][::-1]
             return d
 
@@ -78,6 +85,9 @@ class Desk:
             if type(p.get(k)) is not int or not lo<=p[k]<=hi:raise Error("止损、止盈或手数无效")
         if type(p.get("enabled")) is not bool:raise Error("启用状态无效")
         entry={k:p[k] for k in ("symbol","period","strategy_id","stop_ticks","target_ticks","fee_per_side","lots","enabled")}
+        direction=p.get("direction","both")
+        if direction not in DIRECTIONS:raise Error("交易方向必须是双向、只做多或只做空")
+        entry["direction"]=direction
         entry["strategy_name"]="BRT 转向"
         return entry
 
@@ -265,6 +275,7 @@ class Desk:
             self.seen[symbol]=(token,confirmed_time)
             paused=self.data["status"]=="paused" or symbol in self.data["paused_contracts"]
             new_signal=(old is not None and was_fresh and confirmed_time>old[1] and signal in (1,-1))
+            signal_side="long" if signal==1 else "short"
             if live and not live["manual"]:
                 direction=1 if live["side"]=="long" else -1
                 stop=Decimal(str(live["entry_price"]))-direction*live["stop_ticks"]*Decimal(str(spec["tick"]))
@@ -280,8 +291,8 @@ class Desk:
                     self.save()
                 elif new_signal and signal==-direction:
                     self._close(live,"反向出字",price)
-                    if not paused and self.data["status"]=="running" and plan:
-                        self.data["pending"][symbol]=dict(plan,side="long" if signal==1 else "short",pending_at=now)
+                    if not paused and self.data["status"]=="running" and plan and permits_opening(plan,signal_side):
+                        self.data["pending"][symbol]=dict(plan,side=signal_side,pending_at=now)
                     self.save()
                 return
             if live:return
@@ -292,12 +303,12 @@ class Desk:
                 return
             if pending and self.data["status"]=="running" and not paused:
                 self.data["pending"].pop(symbol,None)
-                if was_fresh and now-pending["pending_at"]<=30:
+                if was_fresh and now-pending["pending_at"]<=30 and plan and permits_opening(plan,pending.get("side")) and permits_opening(pending,pending.get("side")):
                     position=dict(pending,entry_price=price,manual=False);position.pop("pending_at")
                     self.data["positions"].append(position);self._fill(position,"open",price)
                 self.save();return
-            if self.data["status"]=="running" and not paused and plan and new_signal:
-                self.data["pending"][symbol]=dict(plan,side="long" if signal==1 else "short",pending_at=now);self.save()
+            if self.data["status"]=="running" and not paused and plan and new_signal and permits_opening(plan,signal_side):
+                self.data["pending"][symbol]=dict(plan,side=signal_side,pending_at=now);self.save()
 
     def invalidate_market(self,symbol):
         with self.lock:

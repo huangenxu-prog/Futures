@@ -173,6 +173,45 @@ private struct RuleEditor: View {
         }
     }
 }
+private struct RecommendationPanel: View {
+    @ObservedObject var model: PaperModel
+    var current: OptimizationRequest?
+    var run: () -> Void
+    var apply: (OptimizationCandidate) -> Void
+
+    var body: some View {
+        let showing = current != nil && current == model.optimizationConfig
+        VStack(alignment: .leading, spacing: 7) {
+            Button(action: run) {
+                HStack {
+                    Label(model.workingOptimization ? "正在测止盈止损…" : "测止盈止损", systemImage: "slider.horizontal.3")
+                    Spacer()
+                    if model.workingOptimization { ProgressView().controlSize(.small) }
+                }
+                .frame(minHeight: 38)
+            }
+            .buttonStyle(.bordered)
+            .disabled(model.active == nil || model.workingHistory || model.workingOptimization)
+            if showing, let error = model.optimizationError {
+                Text(error).font(.footnote).foregroundStyle(amber)
+            }
+            if showing, let result = model.optimization {
+                Text(result.reason).font(.footnote).fixedSize(horizontal: false, vertical: true)
+                Notice(text: "筛选 \(result.train_bars) 根 · 验证 \(result.validation_bars) 根 K 线")
+                if result.accepted, let c = result.candidate, c.valid {
+                    HStack {
+                        Text("止损 \(c.stop) 跳 · 止盈 \(c.target) 跳").font(.subheadline.bold())
+                        Spacer()
+                        Button("填入") { apply(c) }.buttonStyle(.borderedProminent).tint(mint).foregroundStyle(.black)
+                    }
+                    Notice(text: "验证净盈亏 " + yuan(c.validation_net) + " · 基准 " + yuan(c.baseline_net))
+                    Notice(text: "验证回撤 " + yuan(c.validation_drawdown) + " · 平仓 \(c.validation_trades) 笔 · 按 1 手")
+                }
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 private struct BacktestNumberField: UIViewRepresentable {
     @Binding var text: String
     let title: String
@@ -374,17 +413,18 @@ private struct HistoryPage: View {
     @State private var target = "100"
     @State private var fee = "5"
     @State private var lots = "1"
+    @State private var direction: TradeDirection = .both
     @State private var initialLotsLoaded = false
     @State private var inputError: String?
     @State private var path = 0
     @State private var chooser = false
     @State private var contract = ContractChoice.pvc
     @AppStorage("paper.backtest.sizing.v2") private var sizesData = Data()
-    private struct Sizing: Codable { var stop: String; var target: String; var fee: String; var lots: String? }
+    private struct Sizing: Codable { var stop: String; var target: String; var fee: String; var lots: String?; var direction: TradeDirection? }
 
     private func saveSizing() {
         var all = (try? JSONDecoder().decode([String:Sizing].self, from: sizesData)) ?? [:]
-        all[contract.code] = Sizing(stop: stop, target: target, fee: fee, lots: lots)
+        all[contract.code] = Sizing(stop: stop, target: target, fee: fee, lots: lots, direction: direction)
         if let packed = try? JSONEncoder().encode(all) { sizesData = packed }
     }
 
@@ -396,6 +436,7 @@ private struct HistoryPage: View {
             target = previous?.target ?? (choice.code == "DCE.v2705" ? "100" : "")
             fee = previous?.fee ?? (choice.code == "DCE.v2705" ? "5" : "")
             lots = previous?.lots ?? "1"
+            direction = previous?.direction ?? .both
         }
         contract = choice
         inputError = nil
@@ -412,7 +453,30 @@ private struct HistoryPage: View {
               let quantity = Int(lots), (1...1000).contains(quantity),
               let feeAmount = Double(fee.replacingOccurrences(of: ",", with: ".")),
               (0...1000).contains(feeAmount) else { return nil }
-        return Settings(symbol: contract.code, start: startOn ? day(start) : nil, end: endOn ? day(end) : nil, stop: stopTicks, target: targetTicks, fee: feeAmount, lots: quantity)
+        return Settings(symbol: contract.code, start: startOn ? day(start) : nil, end: endOn ? day(end) : nil, stop: stopTicks, target: targetTicks, fee: feeAmount, lots: quantity, direction: direction)
+    }
+    private var optimizationRequest: OptimizationRequest? {
+        let s = stop.trimmingCharacters(in: .whitespacesAndNewlines)
+        let t = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        let baselineStop = Int(s)
+        let baselineTarget = Int(t)
+        let validBaseline = baselineStop.map { (1...1000).contains($0) } == true
+            && baselineTarget.map { (1...1000).contains($0) } == true
+        guard (s.isEmpty && t.isEmpty) || validBaseline,
+              let feeAmount = Double(fee.replacingOccurrences(of: ",", with: ".")),
+              feeAmount.isFinite, (0...1000).contains(feeAmount) else { return nil }
+        return OptimizationRequest(symbol: contract.code, direction: direction, fee: feeAmount,
+            start: startOn ? day(start) : nil, end: endOn ? day(end) : nil,
+            stop: baselineStop, target: baselineTarget)
+    }
+    private func tapOptimize() {
+        dismissKeyboard()
+        guard let request = optimizationRequest else {
+            inputError = "手续费须有效；止损和止盈要么都填跳数，要么都留空。"
+            return
+        }
+        inputError = nil
+        Task { await m.optimize(request) }
     }
     private var resultMatches: Bool {
         guard let settings, let historical = m.historyConfig else { return false }
@@ -460,18 +524,28 @@ private struct HistoryPage: View {
                 if startOn { BacktestDateRow(title: "开始日期", text: day(start), selection: $start) }
                 Toggle("指定结束日期", isOn: $endOn)
                 if endOn { BacktestDateRow(title: "结束日期", text: day(end), selection: $end) }
+                Picker("交易方向", selection: $direction) {
+                    ForEach(TradeDirection.allCases) { value in Text(value.title).tag(value) }
+                }.pickerStyle(.segmented).accessibilityLabel("交易方向")
                 numeric("手数（1–1000）", value: $lots)
                 numeric("止损（跳）", value: $stop)
                 numeric("止盈（跳）", value: $target)
                 numeric("手续费（元／手／边）", value: $fee, decimals: true)
                 if let e = inputError ?? m.historyError { Text(e).font(.footnote).foregroundStyle(amber) }
                 MainButton(title: m.workingHistory ? "回测中…" : "开始回测") { startBacktest() }
-                    .disabled(m.active == nil || m.workingHistory)
+                    .disabled(m.active == nil || m.workingHistory || m.workingOptimization)
+                RecommendationPanel(model: m, current: optimizationRequest, run: tapOptimize) { proposed in
+                    guard optimizationRequest == m.optimizationConfig,
+                          m.optimization?.accepted == true else { return }
+                    stop = String(proposed.stop)
+                    target = String(proposed.target)
+                    saveSizing()
+                }
             }
             if let output = m.history, !output.results.isEmpty {
                 let result = output.results[min(path, output.results.count - 1)]
                 Card {
-                    HStack { Text(resultMatches ? "回测结果" : "上次回测").font(.headline); Spacer(); Notice(text: "\(m.contractTitle(output.symbol)) · \(m.historyConfig?.lots ?? 1) 手 · \(output.bars) 根") }
+                    HStack { Text(resultMatches ? "回测结果" : "上次回测").font(.headline); Spacer(); Notice(text: "\(m.contractTitle(output.symbol)) · \(output.effectiveDirection.title) · \(m.historyConfig?.lots ?? 1) 手 · \(output.bars) 根") }
                     Text(yuan(result.net_CNY)).font(.title.bold()).monospacedDigit().foregroundStyle(positiveColor(result.net_CNY))
                     if !result.trades.isEmpty {
                         let curve = result.trades.reduce(into: [0.0]) { $0.append(($0.last ?? 0) + $1.net) }
@@ -508,7 +582,9 @@ private struct HistoryPage: View {
         .onAppear {
             guard !initialLotsLoaded else { return }
             initialLotsLoaded = true
-            lots = (try? JSONDecoder().decode([String:Sizing].self, from: sizesData))?[contract.code]?.lots ?? "1"
+            let prior = (try? JSONDecoder().decode([String:Sizing].self, from: sizesData))?[contract.code]
+            lots = prior?.lots ?? "1"
+            direction = prior?.direction ?? .both
         }
     }
     private func numeric(_ title: String, value: Binding<String>, decimals: Bool = false) -> some View {
@@ -613,14 +689,18 @@ private struct PaperPage: View {
                 Card {
                     Label("待启动 · " + m.contractTitle(d.symbol), systemImage: "clock").font(.headline)
                     Notice(text: "\(d.strategy_name) · \(d.lots) 手 · \(d.period / 60) 分钟 · 止损 \(d.stop_ticks) 跳 / 止盈 \(d.target_ticks) 跳")
+                    Notice(text: "交易方向：\(d.effectiveDirection.title)")
                     Notice(text: "仅带入回测参数，未启动。")
+                    if m.paper?.supportsDirection(d.effectiveDirection) == false {
+                        Text("运行服务暂不支持这个交易方向").font(.footnote).foregroundStyle(amber)
+                    }
                     if m.paper?.cannotAddContract(d.symbol) == true {
                         Text("已达上限：10 个合约").font(.footnote).foregroundStyle(amber)
                     }
                     HStack {
                         Button("启动") { Task { await m.startContract(d) } }
                             .buttonStyle(.borderedProminent).tint(mint).foregroundStyle(.black)
-                            .disabled(m.workingPaper || m.paper == nil || m.paper?.isStarted(d.symbol) == true)
+                            .disabled(m.workingPaper || m.paper == nil || m.paper?.isStarted(d.symbol) == true || m.paper?.supportsDirection(d.effectiveDirection) == false)
                         Button("移除待启动合约") { m.drafts.removeAll { $0.symbol == d.symbol } }
                             .font(.caption).disabled(m.workingPaper)
                     }
@@ -644,12 +724,14 @@ private struct PaperPage: View {
                     Card {
                         HStack { Text(m.contractTitle(p.symbol)).font(.headline); Spacer(); Text(holding?.manual == true ? "待手动处理" : holding != nil ? "持仓中" : "空仓").font(.caption).foregroundStyle(holding?.manual == true ? amber : mint) }
                         Notice(text: "\(p.period / 60) 分钟 · \(p.lots) 手 · 止损 \(p.stop_ticks) 跳 / 止盈 \(p.target_ticks) 跳")
+                        Notice(text: "交易方向：\(p.effectiveDirection.title)")
+                        if !s.supportsDirection(p.effectiveDirection) { Text("运行服务暂不支持这个交易方向").font(.footnote).foregroundStyle(amber) }
                         if s.isPaused(p.symbol) { Notice(text: "已暂停开仓") }
                         if p.enabled && s.isStarted(p.symbol) {
                             HStack {
                                 Button(s.isPaused(p.symbol) ? "继续" : "暂停") {
                                     Task { await m.contractCommand(s.isPaused(p.symbol) ? "resume-contract" : "pause-contract", symbol: p.symbol) }
-                                }.buttonStyle(.bordered)
+                                }.buttonStyle(.bordered).disabled(s.isPaused(p.symbol) && !s.supportsDirection(p.effectiveDirection))
                                 Button("终止", role: .destructive) { stoppingSymbol = p.symbol; stopping = true }
                                     .buttonStyle(.bordered)
                             }.disabled(m.workingPaper)
@@ -657,7 +739,7 @@ private struct PaperPage: View {
                             HStack {
                                 Button("启动") { Task { await m.startContract(p) } }
                                     .buttonStyle(.borderedProminent).tint(mint).foregroundStyle(.black)
-                                    .disabled(!p.enabled || m.active == nil || m.drafts.contains { $0.symbol == p.symbol })
+                                    .disabled(!p.enabled || m.active == nil || !s.supportsDirection(p.effectiveDirection) || m.drafts.contains { $0.symbol == p.symbol })
                                 Button("移除合约") { Task { await m.contractCommand("remove-contract", symbol: p.symbol) } }.buttonStyle(.bordered)
                             }.disabled(m.workingPaper)
                         }
@@ -683,6 +765,7 @@ private struct PaperPage: View {
                                 Text("已终止").font(.caption).foregroundStyle(.secondary)
                             }
                             Notice(text: "\(plan.period / 60) 分钟 · \(plan.lots ?? 1) 手 · 止损 \(plan.stop_ticks) 跳 / 止盈 \(plan.target_ticks) 跳")
+                            Notice(text: "交易方向：\(plan.effectiveDirection.title)")
                             if let holding = s.positions.first(where: { $0.symbol == plan.symbol }) {
                                 oldPosition(holding)
                             }

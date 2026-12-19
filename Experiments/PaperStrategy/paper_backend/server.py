@@ -142,13 +142,15 @@ def handle(desk,port=8097):
             except ValueError:
                 return self.out(400,{"error":"合约或翻页参数无效"})
         def do_POST(self):
-            if self.path not in {"/api/plans","/api/plan-batch","/api/start","/api/pause","/api/terminate","/api/terminate-contract","/api/start-contract","/api/remove-contract","/api/pause-contract","/api/resume-contract","/api/manual-close"}:return self.out(404,{"error":"接口不存在"})
+            path,_,required=self.path.partition("?")
+            if required and (required!="require_direction=1" or path not in {"/api/plan-batch","/api/start","/api/start-contract","/api/resume-contract"}):return self.out(404,{"error":"接口不存在"})
+            if path not in {"/api/plans","/api/plan-batch","/api/start","/api/pause","/api/terminate","/api/terminate-contract","/api/start-contract","/api/remove-contract","/api/pause-contract","/api/resume-contract","/api/manual-close"}:return self.out(404,{"error":"接口不存在"})
             try:
                 n=int(self.headers.get("Content-Length","0"))
                 if not 2<=n<=12000 or self.headers.get_content_type()!="application/json":raise Error("请求格式不正确")
                 payload=json.loads(self.rfile.read(n))
                 if not isinstance(payload,dict):raise Error("请求格式不正确")
-                verb=self.path.rsplit("/",1)[-1]
+                verb=path.rsplit("/",1)[-1]
                 if verb=="plans":result=desk.plan(payload)
                 elif verb=="plan-batch":result=desk.plan_batch(payload.get("plans"))
                 elif verb=="start-contract":result=desk.start_contract(payload)

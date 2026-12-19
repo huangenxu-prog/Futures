@@ -9,6 +9,24 @@ struct Rule: Codable, Identifiable, Equatable {
     var runnable: Bool { id == "brt-turn-v1" }
     static let builtIn = Rule(id: "brt-turn-v1", name: "BRT 转向", pine: "")
 }
+enum TradeDirection: String, Codable, CaseIterable, Identifiable {
+    case both, long, short
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .both: return "双向"
+        case .long: return "只做多"
+        case .short: return "只做空"
+        }
+    }
+    func allows(_ sign: Int) -> Bool {
+        switch self {
+        case .both: return sign == 1 || sign == -1
+        case .long: return sign == 1
+        case .short: return sign == -1
+        }
+    }
+}
 struct Settings: Encodable, Equatable {
     let source = "gateway"
     var symbol = "DCE.v2705"
@@ -18,8 +36,42 @@ struct Settings: Encodable, Equatable {
     var target = 100
     var fee = 5.0
     var lots = 1
+    var direction: TradeDirection = .both
     // The current history endpoint replays one lot; the client scales monetary outputs.
-    enum CodingKeys: String, CodingKey { case source, symbol, start, end, stop, target, fee }
+    enum CodingKeys: String, CodingKey { case source, symbol, start, end, stop, target, fee, direction }
+}
+struct OptimizationRequest: Encodable, Equatable {
+    let source = "gateway"
+    var symbol: String
+    var direction: TradeDirection
+    var fee: Double
+    var start: String?
+    var end: String?
+    var stop: Int?
+    var target: Int?
+}
+struct OptimizationResponse: Decodable {
+    var symbol: String
+    var direction: TradeDirection
+    var accepted: Bool
+    var reason: String
+    var candidate: OptimizationCandidate?
+    var train_bars: Int
+    var validation_bars: Int
+    var validation_start: String?
+}
+struct OptimizationCandidate: Decodable {
+    var stop: Int
+    var target: Int
+    var validation_net: Double
+    var validation_drawdown: Double
+    var validation_trades: Int
+    var baseline_net: Double
+    var valid: Bool {
+        (1...1000).contains(stop) && (1...1000).contains(target)
+        && validation_net.isFinite && validation_drawdown.isFinite && baseline_net.isFinite
+        && validation_trades >= 0
+    }
 }
 struct PaperPlan: Codable, Identifiable, Equatable {
     var id: String { symbol }
@@ -32,6 +84,8 @@ struct PaperPlan: Codable, Identifiable, Equatable {
     var fee_per_side: Double
     var lots = 1
     var enabled = true
+    var direction: TradeDirection? = nil
+    var effectiveDirection: TradeDirection { direction ?? .both }
 }
 struct ProductChoice: Decodable, Identifiable {
     var id: String
@@ -49,6 +103,8 @@ struct HistoryResponse: Decodable {
     var symbol: String
     var bars: Int
     var results: [HistorySlice]
+    var direction: TradeDirection?
+    var effectiveDirection: TradeDirection { direction ?? .both }
 
     func sized(for lots: Int) -> HistoryResponse {
         guard lots != 1 else { return self }
@@ -126,10 +182,16 @@ struct TerminatedPlan: Decodable, Identifiable {
     var target_ticks: Int
     var terminated_at: Int
     var lots: Int?
+    var direction: TradeDirection?
+    var effectiveDirection: TradeDirection { direction ?? .both }
 }
 struct PaperSnapshot: Decodable {
     var status: String
     var market_status: String
+    var supported_directions: [String]?
+    func supportsDirection(_ direction: TradeDirection) -> Bool {
+        direction == .both || supported_directions?.contains(direction.rawValue) == true
+    }
     var paused_contracts: [String]?
     var started_contracts: [String]?
     func isStarted(_ symbol: String) -> Bool { started_contracts?.contains(symbol) ?? (status != "stopped" && plans.contains { $0.enabled && $0.symbol == symbol }) }
@@ -233,6 +295,10 @@ private struct API {
     }
     @Published var history: HistoryResponse?
     @Published var historyConfig: Settings?
+    @Published var optimization: OptimizationResponse?
+    @Published var optimizationConfig: OptimizationRequest?
+    @Published var optimizationError: String?
+    @Published var workingOptimization = false
     @Published var drafts: [PaperPlan] = []
     @Published var paper: PaperSnapshot?
     @Published var historyError: String?
@@ -280,6 +346,7 @@ private struct API {
         generation += 1
         activeID = id
         history = nil; historyConfig = nil; drafts = []
+        optimization = nil; optimizationConfig = nil; optimizationError = nil
         persist()
     }
     func login(_ value: Credentials) {
@@ -289,6 +356,7 @@ private struct API {
         DeviceCredentials.save(value)
         requiresReauth = false
         history = nil; historyConfig = nil; drafts = []
+        optimization = nil; optimizationConfig = nil; optimizationError = nil
         paper = nil; paperError = nil; historyError = nil
         loginShowing = false
         if let resume {
@@ -299,7 +367,7 @@ private struct API {
     }
     func backtest(_ c: Settings) async {
         guard credentials.available, !requiresReauth else { pendingBacktest = c; loginShowing = true; return }
-        guard active?.runnable == true, !workingHistory else { return }
+        guard active?.runnable == true, !workingHistory, !workingOptimization else { return }
         guard (1...1000).contains(c.stop), (1...1000).contains(c.target), c.fee.isFinite, (0...1000).contains(c.fee), (1...1000).contains(c.lots) else { historyError = "请检查手数、止盈止损和手续费。"; return }
         let epoch = generation
         workingHistory = true; historyError = nil
@@ -312,6 +380,12 @@ private struct API {
                 historyConfig = nil
                 return
             }
+            guard output.effectiveDirection == c.direction,
+                  c.direction == .both || output.results.allSatisfy({ slice in slice.trades.allSatisfy { c.direction.allows($0.sign) } }) else {
+                historyError = "回测服务未确认所选交易方向，该结果未接受。"
+                historyConfig = nil
+                return
+            }
             history = output.sized(for: c.lots); historyConfig = c
         } catch {
             if epoch == generation {
@@ -320,6 +394,30 @@ private struct API {
                 historyConfig = nil
                 if requiresReauth { pendingBacktest = c; loginShowing = true }
             }
+        }
+    }
+    func optimize(_ c: OptimizationRequest) async {
+        guard credentials.available, !requiresReauth else { loginShowing = true; return }
+        guard active?.runnable == true, !workingOptimization, !workingHistory else { return }
+        let epoch = generation
+        workingOptimization = true
+        optimization = nil; optimizationConfig = c; optimizationError = nil
+        defer { workingOptimization = false }
+        do {
+            let result: OptimizationResponse = try await API(credentials: credentials)
+                .perform("/qihui-backtest/api/optimize", "POST", body: JSONEncoder().encode(c))
+            guard epoch == generation, active?.runnable == true else { return }
+            guard result.symbol == c.symbol, result.direction == c.direction,
+                  !result.accepted || result.candidate?.valid == true else {
+                optimizationError = "服务未确认本次合约、方向或参数，不采用结果。"
+                return
+            }
+            optimization = result
+        } catch {
+            guard epoch == generation else { return }
+            recordAuthentication(error)
+            optimizationError = error.localizedDescription
+            if requiresReauth { loginShowing = true }
         }
     }
     func closedTrades(symbol: String?, before: Int? = nil) async throws -> ClosedTradePage? {
@@ -375,7 +473,7 @@ private struct API {
     }
     func transfer(_ c: Settings) {
         guard c == historyConfig, let rule = active, rule.runnable else { return }
-        let plan = PaperPlan(symbol: c.symbol, strategy_id: rule.id, strategy_name: rule.name, stop_ticks: c.stop, target_ticks: c.target, fee_per_side: c.fee, lots: c.lots)
+        let plan = PaperPlan(symbol: c.symbol, strategy_id: rule.id, strategy_name: rule.name, stop_ticks: c.stop, target_ticks: c.target, fee_per_side: c.fee, lots: c.lots, direction: c.direction)
         if let i = drafts.firstIndex(where: { $0.symbol == plan.symbol }) {
             drafts[i] = plan
         } else {
@@ -404,9 +502,16 @@ private struct API {
         guard credentials.available, !requiresReauth else { loginShowing = true; return }
         guard ["start", "pause", "terminate"].contains(op), !workingPaper else { return }
         guard let snapshot = paper else { return }
+        var directionSuffix = ""
         if op == "start" {
             guard active?.runnable == true, snapshot.status == "stopped" || snapshot.status == "paused" else { return }
             guard !drafts.isEmpty || snapshot.plans.contains(where: { $0.enabled && $0.strategy_id == activeID }) else { return }
+            let all = drafts + snapshot.plans.filter { plan in plan.enabled && !drafts.contains { $0.symbol == plan.symbol } }
+            guard all.allSatisfy({ snapshot.supportsDirection($0.effectiveDirection) }) else {
+                reportStartIssue("运行服务暂不支持所选交易方向，没有启动。")
+                return
+            }
+            if all.contains(where: { $0.effectiveDirection != .both }) { directionSuffix = "?require_direction=1" }
         }
         let epoch = generation
         let api = API(credentials: credentials)
@@ -414,9 +519,16 @@ private struct API {
         defer { workingPaper = false }
         do {
             if op == "start", !drafts.isEmpty {
-                let _: PaperSnapshot = try await api.perform("/qihui-paper/api/plan-batch", "POST", body: JSONEncoder().encode(PlanBatch(plans: drafts)))
+                let updated: PaperSnapshot = try await api.perform("/qihui-paper/api/plan-batch" + directionSuffix, "POST", body: JSONEncoder().encode(PlanBatch(plans: drafts)))
+                guard epoch == generation else { return }
+                paper = updated
+                guard drafts.allSatisfy({ plan in updated.supportsDirection(plan.effectiveDirection) &&
+                    updated.plans.first(where: { $0.symbol == plan.symbol })?.effectiveDirection == plan.effectiveDirection }) else {
+                    reportStartIssue("运行服务未确认合约的交易方向，没有启动。")
+                    return
+                }
             }
-            let _: PaperSnapshot = try await api.perform("/qihui-paper/api/" + op, "POST", body: JSONEncoder().encode(Empty()))
+            let _: PaperSnapshot = try await api.perform("/qihui-paper/api/" + op + directionSuffix, "POST", body: JSONEncoder().encode(Empty()))
             guard epoch == generation else { return }
             if op == "start" { drafts = [] }
             await loadPaper(epoch: epoch)
@@ -433,11 +545,16 @@ private struct API {
         guard credentials.available, !requiresReauth, !workingPaper, let snapshot = paper,
               snapshot.plans.contains(where: { $0.enabled && $0.symbol == symbol }),
               snapshot.isStarted(symbol) == (op != "remove-contract") else { return }
+        let directionSuffix = op == "resume-contract" && snapshot.plans.contains(where: { $0.symbol == symbol && $0.effectiveDirection != .both }) ? "?require_direction=1" : ""
+        if !directionSuffix.isEmpty, let plan = snapshot.plans.first(where: { $0.symbol == symbol }), !snapshot.supportsDirection(plan.effectiveDirection) {
+            reportStartIssue("运行服务暂不支持此合约的交易方向，没有继续。")
+            return
+        }
         let epoch = generation
         workingPaper = true; paperError = nil
         defer { workingPaper = false }
         do {
-            let result: PaperSnapshot = try await API(credentials: credentials).perform("/qihui-paper/api/" + op, "POST", body: JSONEncoder().encode(["symbol":symbol]))
+            let result: PaperSnapshot = try await API(credentials: credentials).perform("/qihui-paper/api/" + op + directionSuffix, "POST", body: JSONEncoder().encode(["symbol":symbol]))
             guard epoch == generation else { return }
             paper = result
         } catch {
@@ -447,6 +564,10 @@ private struct API {
     func startContract(_ plan: PaperPlan) async {
         guard credentials.available, !requiresReauth, !workingPaper, let snapshot = paper,
               !snapshot.isStarted(plan.symbol), active?.runnable == true, plan.strategy_id == activeID else { return }
+        guard snapshot.supportsDirection(plan.effectiveDirection) else {
+            reportStartIssue("运行服务暂不支持此合约的交易方向，没有启动。")
+            return
+        }
         if snapshot.cannotAddContract(plan.symbol) {
             reportStartIssue("最多同时配置 10 个合约。先终止一个在运行或暂停的合约，或移除一个未启动的合约。")
             return
@@ -455,9 +576,13 @@ private struct API {
         workingPaper = true; paperError = nil
         defer { workingPaper = false }
         do {
-            let result: PaperSnapshot = try await API(credentials: credentials).perform("/qihui-paper/api/start-contract", "POST", body: JSONEncoder().encode(plan))
+            let result: PaperSnapshot = try await API(credentials: credentials).perform("/qihui-paper/api/start-contract" + (plan.effectiveDirection == .both ? "" : "?require_direction=1"), "POST", body: JSONEncoder().encode(plan))
             guard epoch == generation else { return }
             paper = result
+            guard result.plans.first(where: { $0.symbol == plan.symbol })?.effectiveDirection == plan.effectiveDirection else {
+                reportStartIssue("运行服务没有确认策略方向，请检查该合约状态。")
+                return
+            }
             drafts.removeAll { $0.symbol == plan.symbol }
         } catch {
             if epoch == generation { recordAuthentication(error); reportStartIssue(error.localizedDescription) }

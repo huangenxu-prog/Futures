@@ -39,3 +39,19 @@ class ReversalTest(unittest.TestCase):
         lo=run(data,{0:1},5,10,5,0,False)
         self.assertEqual((hi["exits"],hi["trades"][0]["exit"]),({"target":1},110))
         self.assertEqual((lo["exits"],lo["trades"][0]["exit"]),({"stop":1},95))
+
+    def test_one_way_reversal_closes_without_forbidden_entry(self):
+        data=rows([(100,101,99,100)]*8)
+        for high_first in (False,True):
+            for direction,signal in (("long",1),("short",-1)):
+                with self.subTest(direction=direction,high_first=high_first):
+                    got=run(data,{0:-signal,1:signal,3:-signal},10,50,2,0,high_first,direction=direction)
+                    self.assertEqual(got["direction"],direction)
+                    self.assertEqual(got["exits"],{"反向出字":1})
+                    self.assertEqual([(x["sign"],x["entry_bar"],x["exit_bar"]) for x in got["trades"]],[(signal,2,4)])
+                    self.assertEqual(got["fees_CNY"],4)
+
+    def test_preserves_default_and_rejects_unknown_direction(self):
+        data=rows([(100,101,99,100)]*5)
+        self.assertEqual(run(data,{0:-1},10,50,0,0)["direction"],"both")
+        with self.assertRaises(ValueError):run(data,{},10,50,0,0,direction="sideways")
