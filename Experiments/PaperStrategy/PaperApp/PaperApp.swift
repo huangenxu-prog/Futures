@@ -181,6 +181,7 @@ private struct RecommendationPanel: View {
     var run: () -> Void
     var apply: (Int, Int) -> Void
     @State private var detailRank: Int?
+    @State private var rankingExpanded = true
 
     var body: some View {
         let showing = current != nil && current == model.optimizationConfig?.context
@@ -202,14 +203,35 @@ private struct RecommendationPanel: View {
                 Text(error).font(.footnote).foregroundStyle(amber)
             }
             if showing, let result = model.optimization {
-                ranking(result)
+                Button {
+                    rankingExpanded.toggle()
+                    if !rankingExpanded { detailRank = nil }
+                } label: {
+                    HStack {
+                        Text("53 组全区间排行 · 前 10").font(.subheadline.bold())
+                        Spacer()
+                        Text(rankingExpanded ? "收起" : "展开").font(.caption)
+                        Image(systemName: rankingExpanded ? "chevron.up" : "chevron.down").font(.caption)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(rankingExpanded ? "收起整个榜单" : "展开整个榜单")
+                if rankingExpanded {
+                    ranking(result)
+                } else if let best = result.rows.first(where: { $0.rank == 1 }) {
+                    Notice(text: "第 1 名 \(best.stop)／\(best.target) · 净 " + yuan(best.net) + " · 回撤 " + yuan(best.drawdown))
+                }
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
+            .onChange(of: model.workingOptimization) { loading in
+                if loading { rankingExpanded = true; detailRank = nil }
+            }
     }
 
     private func ranking(_ result: OptimizationResponse) -> some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text("53 组全区间排行 · 前 10").font(.subheadline.bold())
             Notice(text: "按全区间净盈亏排序 · 单手 · 回撤按平仓权益")
             ForEach(result.rows.sorted { $0.rank < $1.rank }.prefix(10)) { row in
                 rankRow(row, candidate: result.candidate)
@@ -238,6 +260,8 @@ private struct RecommendationPanel: View {
             HStack(spacing: 8) {
                 Button {
                     apply(row.stop, row.target)
+                    rankingExpanded = false
+                    detailRank = nil
                 } label: {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
