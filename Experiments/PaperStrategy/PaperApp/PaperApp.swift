@@ -528,7 +528,7 @@ private struct PaperPage: View {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
             }
         }
-        .confirmationDialog("终止当前策略？", isPresented: $stopping, titleVisibility: .visible) {
+        .alert("终止当前策略？", isPresented: $stopping) {
             Button("终止并撤开仓挂单", role: .destructive) { Task { await m.command("terminate") } }
             Button("取消", role: .cancel) {}
         } message: { Text("不自动平仓，旧仓交手动处理。") }
