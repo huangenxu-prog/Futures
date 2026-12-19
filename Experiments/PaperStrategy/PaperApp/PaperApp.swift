@@ -347,11 +347,11 @@ private struct HistoryPage: View {
                             ForEach(output.results.indices, id: \.self) { i in Text(output.results[i].path == "O-L-H-C" ? "先低后高" : "先高后低").tag(i) }
                         }.pickerStyle(.segmented)
                     }
-                    Button("带到实盘") {
+                    MainButton(title: "带到实盘") {
                         dismissKeyboard()
                         if let settings { m.transfer(settings) }
-                    }.buttonStyle(.bordered)
-                        .disabled(!resultMatches || m.workingHistory || contract.code != "DCE.v2705")
+                    }
+                    .disabled(!resultMatches || m.workingHistory || contract.code != "DCE.v2705")
                     if contract.code != "DCE.v2705" { Notice(text: "这个合约目前只开放历史回测。") }
                 }
                 Card {
