@@ -235,6 +235,95 @@ private struct BacktestNumberField: UIViewRepresentable {
     }
 }
 
+@MainActor private struct BacktestDateRow: View {
+    let title: String
+    let text: String
+    @Binding var selection: Date
+    @State private var isOpen = false
+
+    var body: some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Button(text) {
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                isOpen = true
+            }
+            .buttonStyle(.bordered)
+            .accessibilityLabel(title + " " + text)
+            .popover(isPresented: $isOpen, arrowEdge: .bottom) {
+                if #available(iOS 16.4, *) {
+                    calendarPanel.presentationCompactAdaptation(.popover)
+                } else {
+                    calendarPanel.presentationDetents([.height(430)])
+                }
+            }
+        }
+    }
+
+    private var calendarPanel: some View {
+        BacktestCalendar(selected: selection) { day in
+            selection = day
+            isOpen = false
+        }
+        .frame(width: 310, height: 352)
+        .padding(10)
+    }
+}
+
+@MainActor private struct BacktestCalendar: UIViewRepresentable {
+    let selected: Date
+    var choose: (Date) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UICalendarView {
+        let calendar = context.coordinator.calendar
+        let view = UICalendarView()
+        view.calendar = calendar
+        view.locale = Locale(identifier: "zh_CN")
+        view.timeZone = calendar.timeZone
+        view.tintColor = UIColor(red: 0.22, green: 0.73, blue: 0.57, alpha: 1)
+        let current = calendar.dateComponents([.year, .month, .day], from: selected)
+        let behavior = UICalendarSelectionSingleDate(delegate: context.coordinator)
+        view.selectionBehavior = behavior
+        view.setVisibleDateComponents(calendar.dateComponents([.year, .month], from: selected), animated: false)
+        behavior.setSelectedDate(current, animated: false)
+        context.coordinator.listening = true
+        return view
+    }
+
+    func updateUIView(_ uiView: UICalendarView, context: Context) {
+        context.coordinator.parent = self
+    }
+
+    @MainActor final class Coordinator: NSObject, UICalendarSelectionSingleDateDelegate {
+        var parent: BacktestCalendar
+        var listening = false
+        let calendar: Calendar = {
+            var value = Calendar(identifier: .gregorian)
+            value.locale = Locale(identifier: "zh_CN")
+            value.timeZone = TimeZone(identifier: "Asia/Shanghai") ?? .current
+            return value
+        }()
+
+        init(_ parent: BacktestCalendar) { self.parent = parent }
+
+        func dateSelection(_ selection: UICalendarSelectionSingleDate, canSelectDate dateComponents: DateComponents?) -> Bool { true }
+
+        func dateSelection(_ selection: UICalendarSelectionSingleDate, didSelectDate dateComponents: DateComponents?) {
+            guard listening else { return }
+            listening = false
+            if let dateComponents, let date = calendar.date(from: dateComponents) {
+                parent.choose(calendar.startOfDay(for: date))
+            } else {
+                // A second tap on the already-selected day confirms that same day.
+                parent.choose(calendar.startOfDay(for: parent.selected))
+            }
+        }
+    }
+}
+
 private struct HistoryPage: View {
     @ObservedObject var m: PaperModel
     @State private var startOn = false
@@ -328,9 +417,9 @@ private struct HistoryPage: View {
                 Notice(text: "15 分钟 · 1 跳 = " + yuan(contract.priceTick * contract.volumeMultiple) + "／手（未计费用）")
                 Notice(text: "日期不填则使用可用历史区间。")
                 Toggle("指定开始日期", isOn: $startOn)
-                if startOn { DatePicker("开始日期", selection: $start, displayedComponents: .date) }
+                if startOn { BacktestDateRow(title: "开始日期", text: day(start), selection: $start) }
                 Toggle("指定结束日期", isOn: $endOn)
-                if endOn { DatePicker("结束日期", selection: $end, displayedComponents: .date) }
+                if endOn { BacktestDateRow(title: "结束日期", text: day(end), selection: $end) }
                 numeric("手数（1–1000）", value: $lots)
                 numeric("止损（跳）", value: $stop)
                 numeric("止盈（跳）", value: $target)
