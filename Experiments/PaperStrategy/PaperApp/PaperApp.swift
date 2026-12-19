@@ -351,8 +351,7 @@ private struct HistoryPage: View {
                         dismissKeyboard()
                         if let settings { m.transfer(settings) }
                     }
-                    .disabled(!resultMatches || m.workingHistory || contract.code != "DCE.v2705")
-                    if contract.code != "DCE.v2705" { Notice(text: "这个合约目前只开放历史回测。") }
+                    .disabled(!resultMatches || m.workingHistory)
                 }
                 Card {
                     Text("逐笔明细").font(.headline)
@@ -457,12 +456,12 @@ private struct PaperPage: View {
     }
     var body: some View {
         Screen(title: "实盘") {
-            if let d = m.draft {
+            ForEach(m.drafts) { d in
                 Card {
                     Label("待启动 · " + shortSymbol(d.symbol), systemImage: "clock").font(.headline)
                     Notice(text: "\(d.strategy_name) · \(d.period / 60) 分钟 · 止损 \(d.stop_ticks) 跳 / 止盈 \(d.target_ticks) 跳")
                     Notice(text: "仅带入回测参数，未启动。")
-                    Button("清除待启动参数") { m.draft = nil }.font(.caption)
+                    Button("移除待启动合约") { m.drafts.removeAll { $0.symbol == d.symbol } }.font(.caption).disabled(m.workingPaper)
                 }
             }
             if let s = m.paper {
@@ -471,7 +470,7 @@ private struct PaperPage: View {
                     Notice(text: s.market_status == "ready" ? "行情已就绪" : s.market_status == "stale" ? "行情已过期，禁止新开仓" : "等待有效行情，不会补单")
                     HStack {
                         Button(s.status == "paused" ? "继续" : "启动") { Task { await m.command("start") } }.buttonStyle(.borderedProminent).tint(mint).foregroundStyle(.black)
-                            .disabled(m.workingPaper || m.active == nil || !(s.status == "stopped" || s.status == "paused") || (m.draft != nil && s.status != "stopped") || (m.draft == nil && !s.plans.contains { $0.enabled && $0.strategy_id == m.activeID }))
+                            .disabled(m.workingPaper || m.active == nil || !(s.status == "stopped" || s.status == "paused") || (!m.drafts.isEmpty && s.status != "stopped") || (m.drafts.isEmpty && !s.plans.contains { $0.enabled && $0.strategy_id == m.activeID }))
                         Button("暂停") { Task { await m.command("pause") } }.buttonStyle(.bordered).disabled(m.workingPaper || s.status != "running")
                         Button("终止", role: .destructive) { stopping = true }.buttonStyle(.bordered).disabled(m.workingPaper || (s.status != "running" && s.status != "paused"))
                     }
@@ -488,6 +487,10 @@ private struct PaperPage: View {
                     Card {
                         HStack { Text(shortSymbol(p.symbol)).font(.headline); Spacer(); Text(holding?.manual == true ? "待手动处理" : holding != nil ? "持仓中" : "空仓").font(.caption).foregroundStyle(holding?.manual == true ? amber : mint) }
                         Notice(text: "\(p.period / 60) 分钟 · 止损 \(p.stop_ticks) 跳 / 止盈 \(p.target_ticks) 跳")
+                        if s.status == "stopped" && holding == nil {
+                            Button("移除合约") { Task { await m.removePlan(p) } }
+                                .buttonStyle(.bordered).disabled(m.workingPaper)
+                        }
                         if let h = holding {
                             Notice(text: "\(h.side == "long" ? "多" : "空") \(h.lots) 手 · 均价 \(h.entry_price.formatted())")
                             if h.manual {

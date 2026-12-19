@@ -11,12 +11,13 @@ class Error(ValueError): pass
 def amount(x): return float(Decimal(str(x)).quantize(Decimal("0.01")))
 
 class Desk:
-    def __init__(self,path,specs=None,clock=None):
+    def __init__(self,path,specs=None,clock=None,resolve=None):
         self.path=Path(path); self.lock=threading.RLock(); self.clock=clock or time.time
-        self.specs=specs or DEFAULT_SPECS; self.last={}; self.quotes={}; self.seen={}
+        self.specs=dict(DEFAULT_SPECS if specs is None else specs); self.resolve=resolve; self.last={}; self.quotes={}; self.seen={}
         self.data=dict(status="stopped",active_strategy_id=None,plans=[],pending={},positions=[],fills=[])
         if self.path.exists():
             self.data=json.loads(self.path.read_text())
+            self.specs.update(self.data.get("contract_specs",{}))
             if self.data["status"]!="stopped" or self.data["pending"]:
                 self.data["status"]="paused"; self.data["pending"]={}; self.save()
 
@@ -29,7 +30,7 @@ class Desk:
 
     def state(self):
         with self.lock:
-            d=copy.deepcopy(self.data); d.pop("pending",None)
+            d=copy.deepcopy(self.data); d.pop("pending",None); d.pop("contract_specs",None)
             closes=[f for f in d["fills"] if f["pnl"] is not None]
             market="ready" if any(self.clock()-ts<45 for ts in self.last.values()) else ("stale" if self.last else "offline")
             d.update(market_status=market,awaiting_market=d["status"]=="running" and market!="ready",net_pnl=amount(sum(f["pnl"] for f in closes)),fees=amount(sum(f["fee"] for f in d["fills"])),wins=sum(f["pnl"]>0 for f in closes),closed=len(closes))
@@ -44,27 +45,69 @@ class Desk:
                 if active and p["enabled"]:old.setdefault(p["symbol"],p)
             return [dict(p) for p in old.values()]
 
-    def plan(self,p):
+    def parse_plan(self,p):
         if not isinstance(p,dict):raise Error("参数格式不正确")
         sym=p.get("symbol");period=p.get("period");fee=p.get("fee_per_side");sid=p.get("strategy_id")
-        if not isinstance(sym,str) or sym not in self.specs:raise Error("未安装这个合约的行情规格")
+        if not isinstance(sym,str):raise Error("合约无效")
         if type(period) is not int or period not in PERIODS or sid!=BRT:raise Error("不支持的周期或策略版本")
         if type(fee) not in (int,float) or not 0<=fee<=1000 or amount(fee)!=fee:raise Error("手续费无效")
         for k,lo,hi in [("stop_ticks",1,1000),("target_ticks",1,1000),("lots",1,10)]:
             if type(p.get(k)) is not int or not lo<=p[k]<=hi:raise Error("止损、止盈或手数无效")
         if type(p.get("enabled")) is not bool:raise Error("启用状态无效")
+        entry={k:p[k] for k in ("symbol","period","strategy_id","stop_ticks","target_ticks","fee_per_side","lots","enabled")}
+        entry["strategy_name"]="BRT 转向"
+        return entry
+
+    def plan(self,p):
+        return self.plan_batch([p])
+
+    def official_spec(self,symbol):
+        spec=self.resolve(symbol) if self.resolve else self.specs.get(symbol)
+        if not spec:raise Error("未取得该合约的真实行情规格")
+        return dict(spec)
+
+    def plan_batch(self,plans):
+        if not isinstance(plans,list) or not 1<=len(plans)<=4:raise Error("请选择 1 至 4 个合约")
+        entries=[self.parse_plan(p) for p in plans]
+        syms={x["symbol"] for x in entries}
+        if len(syms)!=len(entries):raise Error("合约重复")
         with self.lock:
             if self.data["status"]!="stopped":raise Error("请先终止正在运行的方案，再修改列表")
-            entry={k:p[k] for k in ("symbol","period","strategy_id","stop_ticks","target_ticks","fee_per_side","lots","enabled")};entry["strategy_name"]="BRT 转向"
-            updated=[x for x in self.data["plans"] if x["symbol"]!=sym]+[entry]
-            if sum(x["enabled"] for x in updated)>4:raise Error("首版最多同时运行 4 个合约")
-            self.data["plans"]=updated;self.data["active_strategy_id"]=BRT if any(x["enabled"] for x in updated) else None;self.save()
+        # Read-only catalogue I/O never holds the trading-state lock.
+        fresh={p["symbol"]:self.official_spec(p["symbol"]) for p in entries if p["enabled"]}
+        with self.lock:
+            if self.data["status"]!="stopped":raise Error("请先终止正在运行的方案，再修改列表")
+            for p in entries:
+                if not p["enabled"] and not any(x["symbol"]==p["symbol"] for x in self.data["plans"]):
+                    raise Error("不存在这个运行合约")
+            updated=[x for x in self.data["plans"] if x["symbol"] not in syms]+[x for x in entries if x["enabled"]]
+            if len(updated)>4:raise Error("最多同时运行 4 个合约，请先移除不用的合约")
+            for pos in self.data["positions"]:
+                sym=pos["symbol"]
+                if sym in fresh and fresh[sym]!=self.specs.get(sym):raise Error("先处理旧仓，再更新合约规格")
+            self.specs.update(fresh)
+            referenced={x["symbol"] for x in updated+self.data["positions"]}
+            self.data["contract_specs"]={k:self.specs[k] for k in referenced if k in self.specs}
+            self.data["plans"]=updated
+            self.data["active_strategy_id"]=BRT if updated else None
+            self.save()
             return self.state()
 
+    def verify_start(self):
+        if self.resolve is None:return
+        with self.lock:
+            symbols={p["symbol"] for p in self.data["plans"] if p["enabled"]}
+            snapshot={symbol:dict(self.specs.get(symbol,{})) for symbol in symbols}
+        for symbol,spec in snapshot.items():
+            if self.official_spec(symbol)!=spec:raise Error("合约规格已变化，请重新带入该合约")
+        return snapshot
+
     def action(self,verb):
+        checked=self.verify_start() if verb=="start" else None
         with self.lock:
             if verb=="start":
                 plans=[p for p in self.data["plans"] if p["enabled"]]
+                if checked is not None and checked!={p["symbol"]:self.specs.get(p["symbol"],{}) for p in plans}:raise Error("运行列表已变更，请重试")
                 if not plans:raise Error("请先加入已启用策略的回测参数")
                 if any(p["manual"] and p["symbol"] in {x["symbol"] for x in plans} for p in self.data["positions"]):raise Error("请先手动处理相同合约的旧仓")
                 if self.data["status"]=="stopped":self.seen.clear()
@@ -83,7 +126,7 @@ class Desk:
 
     def _close(self,p,kind,price):
         spec=self.specs[p["symbol"]];direction=1 if p["side"]=="long" else -1
-        pnl=amount((price-p["entry_price"])*direction*spec["multiplier"]*p["lots"]-2*amount(p["fee_per_side"]*p["lots"]))
+        pnl=amount((Decimal(str(price))-Decimal(str(p["entry_price"])))*direction*spec["multiplier"]*p["lots"]-2*Decimal(str(amount(p["fee_per_side"]*p["lots"]))))
         self._fill(p,kind,price,pnl);self.data["positions"].remove(p)
 
     def close_manually(self,symbol):
@@ -109,9 +152,10 @@ class Desk:
             self.seen[symbol]=(token,confirmed_time)
             if live and not live["manual"]:
                 direction=1 if live["side"]=="long" else -1
-                dist=(price-live["entry_price"])*direction
-                if dist<=-live["stop_ticks"]*spec["tick"]:self._close(live,"stop",price);self.save()
-                elif dist>=live["target_ticks"]*spec["tick"]:self._close(live,"target",price);self.save()
+                dist=(Decimal(str(price))-Decimal(str(live["entry_price"])))*direction
+                tick=Decimal(str(spec["tick"]))
+                if dist<=-live["stop_ticks"]*tick:self._close(live,"stop",price);self.save()
+                elif dist>=live["target_ticks"]*tick:self._close(live,"target",price);self.save()
                 return
             if live:return
             pending=self.data["pending"].get(symbol)

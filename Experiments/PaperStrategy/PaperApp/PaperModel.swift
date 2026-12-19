@@ -156,6 +156,7 @@ private enum DeviceCredentials {
 }
 
 private struct Empty: Encodable {}
+private struct PlanBatch: Encodable { let plans: [PaperPlan] }
 private struct FailureBody: Decodable { let error: String?; let message: String? }
 private struct API {
     static let session = URLSession(configuration: .ephemeral, delegate: StayOnHost(), delegateQueue: nil)
@@ -194,7 +195,7 @@ private struct API {
     }
     @Published var history: HistoryResponse?
     @Published var historyConfig: Settings?
-    @Published var draft: PaperPlan?
+    @Published var drafts: [PaperPlan] = []
     @Published var paper: PaperSnapshot?
     @Published var historyError: String?
     @Published var paperError: String?
@@ -233,7 +234,7 @@ private struct API {
         guard paper?.canChangeRule != false, !(paper == nil && paperError != nil && activeID != nil), id == nil || id == "brt-turn-v1" else { return }
         generation += 1
         activeID = id
-        history = nil; historyConfig = nil; draft = nil
+        history = nil; historyConfig = nil; drafts = []
         persist()
     }
     func login(_ value: Credentials) {
@@ -242,7 +243,7 @@ private struct API {
         credentials = value
         DeviceCredentials.save(value)
         requiresReauth = false
-        history = nil; historyConfig = nil; draft = nil
+        history = nil; historyConfig = nil; drafts = []
         paper = nil; paperError = nil; historyError = nil
         loginShowing = false
         if let resume {
@@ -287,8 +288,14 @@ private struct API {
         return try await API(credentials: credentials).perform("/qihui-backtest/api/contracts?product=" + slug)
     }
     func transfer(_ c: Settings) {
-        guard c.symbol == "DCE.v2705", c == historyConfig, let rule = active, rule.runnable else { return }
-        draft = PaperPlan(strategy_id: rule.id, strategy_name: rule.name, stop_ticks: c.stop, target_ticks: c.target, fee_per_side: c.fee)
+        guard c == historyConfig, let rule = active, rule.runnable else { return }
+        let plan = PaperPlan(symbol: c.symbol, strategy_id: rule.id, strategy_name: rule.name, stop_ticks: c.stop, target_ticks: c.target, fee_per_side: c.fee)
+        if let i = drafts.firstIndex(where: { $0.symbol == plan.symbol }) {
+            drafts[i] = plan
+        } else {
+            guard drafts.count < 4 else { historyError = "已有 4 个待启动合约，请先移除不用的参数。"; return }
+            drafts.append(plan)
+        }
         tab = 2
     }
     func refresh() async {
@@ -313,19 +320,19 @@ private struct API {
         guard let snapshot = paper else { return }
         if op == "start" {
             guard active?.runnable == true, snapshot.status == "stopped" || snapshot.status == "paused" else { return }
-            guard draft != nil || snapshot.plans.contains(where: { $0.enabled && $0.strategy_id == activeID }) else { return }
+            guard !drafts.isEmpty || snapshot.plans.contains(where: { $0.enabled && $0.strategy_id == activeID }) else { return }
         }
         let epoch = generation
         let api = API(credentials: credentials)
         workingPaper = true; paperError = nil
         defer { workingPaper = false }
         do {
-            if op == "start", let draft {
-                let _: PaperSnapshot = try await api.perform("/qihui-paper/api/plans", "POST", body: JSONEncoder().encode(draft))
+            if op == "start", !drafts.isEmpty {
+                let _: PaperSnapshot = try await api.perform("/qihui-paper/api/plan-batch", "POST", body: JSONEncoder().encode(PlanBatch(plans: drafts)))
             }
             let _: PaperSnapshot = try await api.perform("/qihui-paper/api/" + op, "POST", body: JSONEncoder().encode(Empty()))
             guard epoch == generation else { return }
-            if op == "start" { draft = nil }
+            if op == "start" { drafts = [] }
             await loadPaper(epoch: epoch)
         } catch {
             if epoch == generation {
@@ -333,6 +340,21 @@ private struct API {
                 await loadPaper(epoch: epoch)
                 paperError = detail
             }
+        }
+    }
+    func removePlan(_ plan: PaperPlan) async {
+        guard credentials.available, !requiresReauth, !workingPaper, paper?.status == "stopped" else { return }
+        let epoch = generation
+        var removed = plan
+        removed.enabled = false
+        workingPaper = true; paperError = nil
+        defer { workingPaper = false }
+        do {
+            let result: PaperSnapshot = try await API(credentials: credentials).perform("/qihui-paper/api/plans", "POST", body: JSONEncoder().encode(removed))
+            guard epoch == generation else { return }
+            paper = result
+        } catch {
+            if epoch == generation { recordAuthentication(error); paperError = error.localizedDescription }
         }
     }
     func manualClose(_ symbol: String) async {

@@ -1,10 +1,10 @@
 """Localhost-only controller. The only upstream connection is the existing read-only market stream."""
-import hashlib,json,logging,math,os,subprocess,threading,time
+import hashlib,json,logging,math,os,re,subprocess,threading,time
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request,build_opener,ProxyHandler,HTTPRedirectHandler
-from engine import Desk,Error,DEFAULT_SPECS
+from engine import Desk,Error
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
@@ -18,6 +18,34 @@ def bar(b):
     t,o,h,l,c,v=row
     if type(t) is not int or not 1_600_000_000<=t<=1_990_000_000 or any(type(x) not in (int,float) or not math.isfinite(x) for x in row[1:]) or not 0<l<=min(o,c)<=max(o,c)<=h or v<0:raise Error("行情格式无效")
     return row
+
+# Exact delivery-month lookup through the same official catalogue used by historical replay.
+CONTRACT=re.compile(r"((?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]{1,5})([0-9]{2}(?:0[1-9]|1[0-2]))")
+def market_get(key,path,params,accept,timeout):
+    req=Request("http://127.0.0.1:8765"+path+"?"+urlencode(params),headers={
+        "X-Qihui-Market-Access":key,"Accept-Encoding":"identity","Accept":accept})
+    return build_opener(ProxyHandler({}),NoRedirect()).open(req,timeout=timeout)
+
+def contract_spec(key,symbol,fetch=market_get):
+    m=CONTRACT.fullmatch(symbol) if isinstance(symbol,str) else None
+    if not m:raise Error("请选择具体交割月份，不支持主连代码")
+    product,month=m.groups()
+    try:
+        with fetch(key,"/v1/contracts",{"product":product},"application/json",4) as res:
+            data=json.loads(res.read(1500001))
+        if not isinstance(data,list) or len(data)>10000:raise ValueError()
+    except (OSError,ValueError,TypeError):
+        raise Error("天勤合约目录暂不可用，未启用此合约") from None
+    codes={symbol,product+month[-3:]} if product.startswith("CZCE.") else {symbol}
+    specs=set()
+    for row in data:
+        if not isinstance(row,dict) or not isinstance(row.get("code"),str) or row["code"] not in codes or row.get("month")!=month:continue
+        tick,mult=row.get("priceTick"),row.get("volumeMultiple")
+        if type(tick) in (int,float) and 0.000001<=tick<=10000 and type(mult) in (int,float) and 1<=mult<=100000 and int(mult)==mult:
+            specs.add((tick,int(mult)))
+    if len(specs)!=1:raise Error("找不到此交割月唯一有效的合约规格")
+    tick,mult=specs.pop()
+    return {"tick":tick,"multiplier":mult}
 
 class Feed:
     def __init__(self,desk,key,assets):
@@ -34,9 +62,8 @@ class Feed:
         return signal
 
     def frames(self,symbol,period,stop):
-        params=urlencode(dict(symbol=symbol,period=period,count=1500,intraday="false",delta="true"))
-        req=Request("http://127.0.0.1:8765/v1/stream/klines?"+params,headers={"X-Qihui-Market-Access":self.key,"Accept-Encoding":"identity","Accept":"text/event-stream"})
-        with build_opener(ProxyHandler({}),NoRedirect()).open(req,timeout=32) as res:
+        params=dict(symbol=symbol,period=period,count=1500,intraday="false",delta="true")
+        with market_get(self.key,"/v1/stream/klines",params,"text/event-stream",32) as res:
             while not stop.is_set():
                 line=res.readline(MAX+1)
                 if not line or len(line)>MAX:return
@@ -101,7 +128,7 @@ def handle(desk,port=8097):
             if self.path!="/api/state":return self.out(404,{"error":"接口不存在"})
             return self.out(200,desk.state())
         def do_POST(self):
-            if self.path not in {"/api/plans","/api/start","/api/pause","/api/terminate","/api/manual-close"}:return self.out(404,{"error":"接口不存在"})
+            if self.path not in {"/api/plans","/api/plan-batch","/api/start","/api/pause","/api/terminate","/api/manual-close"}:return self.out(404,{"error":"接口不存在"})
             try:
                 n=int(self.headers.get("Content-Length","0"))
                 if not 2<=n<=12000 or self.headers.get_content_type()!="application/json":raise Error("请求格式不正确")
@@ -109,6 +136,7 @@ def handle(desk,port=8097):
                 if not isinstance(payload,dict):raise Error("请求格式不正确")
                 verb=self.path.rsplit("/",1)[-1]
                 if verb=="plans":result=desk.plan(payload)
+                elif verb=="plan-batch":result=desk.plan_batch(payload.get("plans"))
                 elif verb=="manual-close":result=desk.close_manually(payload.get("symbol"))
                 elif payload:raise Error("操作不接受附加参数")
                 else:result=desk.action(verb)
@@ -119,14 +147,14 @@ def handle(desk,port=8097):
     return Web(("127.0.0.1",port),Handler)
 
 if __name__=="__main__":
-    specs=json.loads(os.environ.get("QH_PAPER_SPECS","null")) or DEFAULT_SPECS
-    for symbol,spec in specs.items():
-        if not isinstance(symbol,str) or set(spec)!={"tick","multiplier"} or any(type(v) not in (int,float) or not 0<v<100000 for v in spec.values()):raise Error("无效合约规格")
-    desk=Desk(os.environ.get("QH_PAPER_STATE","paper-state.json"),specs)
+    state=os.environ.get("QH_PAPER_STATE","paper-state.json")
     if os.environ.get("QH_PAPER_FEED")=="1":
         folder=os.environ.get("CREDENTIALS_DIRECTORY")
         key=(Path(folder)/"market-key").read_text().strip() if folder else os.environ.get("QIHUI_MARKET_ACCESS_KEY","")
         if not key:raise Error("没有只读行情凭据")
+        desk=Desk(state,resolve=lambda symbol:contract_spec(key,symbol))
         feed=Feed(desk,key,os.environ.get("QH_PINE_ASSETS","/opt/qihui-backtest-pwa/pine"))
         threading.Thread(target=feed.run,daemon=True).start()
+    else:
+        desk=Desk(state,specs={},resolve=lambda _symbol: None)
     handle(desk,int(os.environ.get("QH_PAPER_PORT","8097"))).serve_forever()
