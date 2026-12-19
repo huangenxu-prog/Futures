@@ -300,10 +300,10 @@ private struct API {
         catch let failure as APIFailure where failure.code == 404 { return nil }
     }
     func productDisplayName(_ product: ProductChoice) -> String {
-        Self.cleanProductName(product.name) ?? Self.familiarNames[product.id.lowercased()] ?? product.name
+        product.id.lowercased() == "dce.v" ? "PVC" : (Self.cleanProductName(product.name) ?? Self.familiarNames[product.id.lowercased()] ?? product.name)
     }
 
-    private static let familiarNames = ["dce.v": "聚氯乙烯", "dce.p": "棕榈油", "czce.sh": "烧碱"]
+    private static let familiarNames = ["dce.v": "PVC", "dce.p": "棕榈油", "czce.sh": "烧碱"]
     private static func cleanProductName(_ text: String) -> String? {
         let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name.count <= 36, name.range(of: #"\p{Han}"#, options: .regularExpression) != nil else { return nil }
@@ -312,6 +312,7 @@ private struct API {
     func contractTitle(_ symbol: String) -> String {
         guard symbol.range(of: #"^(CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]{1,5}[0-9]{2}(0[1-9]|1[0-2])$"#, options: .regularExpression) != nil else { return symbol }
         let product = String(symbol.dropLast(4)).lowercased()
+        if product == "dce.v" { return "PVC" + String(symbol.suffix(4)) }
         guard let name = Self.cleanProductName(productNames[product] ?? "") ?? Self.familiarNames[product] else { return symbol }
         return name + String(symbol.suffix(4))
     }
