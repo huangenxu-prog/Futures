@@ -244,22 +244,29 @@ private struct HistoryPage: View {
     @State private var stop = "30"
     @State private var target = "100"
     @State private var fee = "5"
+    @State private var lots = "1"
+    @State private var initialLotsLoaded = false
     @State private var inputError: String?
     @State private var path = 0
     @State private var chooser = false
     @State private var contract = ContractChoice.pvc
     @AppStorage("paper.backtest.sizing.v2") private var sizesData = Data()
-    private struct Sizing: Codable { var stop: String; var target: String; var fee: String }
+    private struct Sizing: Codable { var stop: String; var target: String; var fee: String; var lots: String? }
+
+    private func saveSizing() {
+        var all = (try? JSONDecoder().decode([String:Sizing].self, from: sizesData)) ?? [:]
+        all[contract.code] = Sizing(stop: stop, target: target, fee: fee, lots: lots)
+        if let packed = try? JSONEncoder().encode(all) { sizesData = packed }
+    }
 
     private func select(_ choice: ContractChoice, _: String) {
         if choice.code != contract.code {
-            var all = (try? JSONDecoder().decode([String:Sizing].self, from: sizesData)) ?? [:]
-            all[contract.code] = Sizing(stop: stop,target: target,fee: fee)
-            if let packed = try? JSONEncoder().encode(all) { sizesData = packed }
-            let previous = all[choice.code]
+            saveSizing()
+            let previous = (try? JSONDecoder().decode([String:Sizing].self, from: sizesData))?[choice.code]
             stop = previous?.stop ?? (choice.code == "DCE.v2705" ? "30" : "")
             target = previous?.target ?? (choice.code == "DCE.v2705" ? "100" : "")
             fee = previous?.fee ?? (choice.code == "DCE.v2705" ? "5" : "")
+            lots = previous?.lots ?? "1"
         }
         contract = choice
         inputError = nil
@@ -273,9 +280,10 @@ private struct HistoryPage: View {
     private var settings: Settings? {
         guard let stopTicks = Int(stop), let targetTicks = Int(target),
               (1...1000).contains(stopTicks), (1...1000).contains(targetTicks),
+              let quantity = Int(lots), (1...10).contains(quantity),
               let feeAmount = Double(fee.replacingOccurrences(of: ",", with: ".")),
               (0...1000).contains(feeAmount) else { return nil }
-        return Settings(symbol: contract.code, start: startOn ? day(start) : nil, end: endOn ? day(end) : nil, stop: stopTicks, target: targetTicks, fee: feeAmount)
+        return Settings(symbol: contract.code, start: startOn ? day(start) : nil, end: endOn ? day(end) : nil, stop: stopTicks, target: targetTicks, fee: feeAmount, lots: quantity)
     }
     private var resultMatches: Bool {
         guard let settings, let historical = m.historyConfig else { return false }
@@ -287,11 +295,12 @@ private struct HistoryPage: View {
     private func startBacktest() {
         dismissKeyboard()
         guard let settings else {
-            inputError = "请填入有效的止损、止盈和手续费。"
+            inputError = "请填入 1–10 整数手，以及有效的止损、止盈和手续费。"
             return
         }
         inputError = nil
         path = 0
+        saveSizing()
         Task { await m.backtest(settings) }
     }
     var body: some View {
@@ -316,15 +325,16 @@ private struct HistoryPage: View {
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }.buttonStyle(.plain)
-                Notice(text: "15 分钟 · 1 手 · 1 跳 = " + yuan(contract.priceTick * contract.volumeMultiple) + "／手（未计费用）")
+                Notice(text: "15 分钟 · 1 跳 = " + yuan(contract.priceTick * contract.volumeMultiple) + "／手（未计费用）")
                 Notice(text: "日期不填则使用可用历史区间。")
                 Toggle("指定开始日期", isOn: $startOn)
                 if startOn { DatePicker("开始日期", selection: $start, displayedComponents: .date) }
                 Toggle("指定结束日期", isOn: $endOn)
                 if endOn { DatePicker("结束日期", selection: $end, displayedComponents: .date) }
+                numeric("手数（1–10）", value: $lots)
                 numeric("止损（跳）", value: $stop)
                 numeric("止盈（跳）", value: $target)
-                numeric("手续费（元／边）", value: $fee, decimals: true)
+                numeric("手续费（元／手／边）", value: $fee, decimals: true)
                 if let e = inputError ?? m.historyError { Text(e).font(.footnote).foregroundStyle(amber) }
                 MainButton(title: m.workingHistory ? "回测中…" : "开始回测") { startBacktest() }
                     .disabled(m.active == nil || m.workingHistory)
@@ -332,7 +342,7 @@ private struct HistoryPage: View {
             if let output = m.history, !output.results.isEmpty {
                 let result = output.results[min(path, output.results.count - 1)]
                 Card {
-                    HStack { Text(resultMatches ? "回测结果" : "上次回测").font(.headline); Spacer(); Notice(text: "\(m.contractTitle(output.symbol)) · \(output.bars) 根") }
+                    HStack { Text(resultMatches ? "回测结果" : "上次回测").font(.headline); Spacer(); Notice(text: "\(m.contractTitle(output.symbol)) · \(m.historyConfig?.lots ?? 1) 手 · \(output.bars) 根") }
                     Text(yuan(result.net_CNY)).font(.title.bold()).monospacedDigit().foregroundStyle(positiveColor(result.net_CNY))
                     if !result.trades.isEmpty {
                         let curve = result.trades.reduce(into: [0.0]) { $0.append(($0.last ?? 0) + $1.net) }
@@ -366,6 +376,11 @@ private struct HistoryPage: View {
             }
         } action: { EmptyView() }
         .sheet(isPresented: $chooser) { ContractChooser(model: m, select: select) }
+        .onAppear {
+            guard !initialLotsLoaded else { return }
+            initialLotsLoaded = true
+            lots = (try? JSONDecoder().decode([String:Sizing].self, from: sizesData))?[contract.code]?.lots ?? "1"
+        }
     }
     private func numeric(_ title: String, value: Binding<String>, decimals: Bool = false) -> some View {
         HStack {
@@ -468,7 +483,7 @@ private struct PaperPage: View {
             ForEach(m.drafts) { d in
                 Card {
                     Label("待启动 · " + m.contractTitle(d.symbol), systemImage: "clock").font(.headline)
-                    Notice(text: "\(d.strategy_name) · \(d.period / 60) 分钟 · 止损 \(d.stop_ticks) 跳 / 止盈 \(d.target_ticks) 跳")
+                    Notice(text: "\(d.strategy_name) · \(d.lots) 手 · \(d.period / 60) 分钟 · 止损 \(d.stop_ticks) 跳 / 止盈 \(d.target_ticks) 跳")
                     Notice(text: "仅带入回测参数，未启动。")
                     if m.paper?.cannotAddContract(d.symbol) == true {
                         Text("已达上限：10 个合约").font(.footnote).foregroundStyle(amber)
@@ -499,7 +514,7 @@ private struct PaperPage: View {
                     let holding = s.positions.first { $0.symbol == p.symbol }
                     Card {
                         HStack { Text(m.contractTitle(p.symbol)).font(.headline); Spacer(); Text(holding?.manual == true ? "待手动处理" : holding != nil ? "持仓中" : "空仓").font(.caption).foregroundStyle(holding?.manual == true ? amber : mint) }
-                        Notice(text: "\(p.period / 60) 分钟 · 止损 \(p.stop_ticks) 跳 / 止盈 \(p.target_ticks) 跳")
+                        Notice(text: "\(p.period / 60) 分钟 · \(p.lots) 手 · 止损 \(p.stop_ticks) 跳 / 止盈 \(p.target_ticks) 跳")
                         if s.isPaused(p.symbol) { Notice(text: "已暂停开仓") }
                         if p.enabled && s.isStarted(p.symbol) {
                             HStack {
@@ -538,7 +553,7 @@ private struct PaperPage: View {
                                 Spacer()
                                 Text("已终止").font(.caption).foregroundStyle(.secondary)
                             }
-                            Notice(text: "\(plan.period / 60) 分钟 · 止损 \(plan.stop_ticks) 跳 / 止盈 \(plan.target_ticks) 跳")
+                            Notice(text: "\(plan.period / 60) 分钟 · \(plan.lots ?? 1) 手 · 止损 \(plan.stop_ticks) 跳 / 止盈 \(plan.target_ticks) 跳")
                             if let holding = s.positions.first(where: { $0.symbol == plan.symbol }) {
                                 oldPosition(holding)
                             }

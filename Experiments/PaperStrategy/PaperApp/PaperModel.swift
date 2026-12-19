@@ -17,6 +17,9 @@ struct Settings: Encodable, Equatable {
     var stop = 30
     var target = 100
     var fee = 5.0
+    var lots = 1
+    // The current history endpoint replays one lot; the client scales monetary outputs.
+    enum CodingKeys: String, CodingKey { case source, symbol, start, end, stop, target, fee }
 }
 struct PaperPlan: Codable, Identifiable, Equatable {
     var id: String { symbol }
@@ -46,6 +49,18 @@ struct HistoryResponse: Decodable {
     var symbol: String
     var bars: Int
     var results: [HistorySlice]
+
+    func sized(for lots: Int) -> HistoryResponse {
+        guard lots != 1 else { return self }
+        var copy = self
+        let size = Double(lots)
+        for i in copy.results.indices {
+            copy.results[i].net_CNY *= size
+            copy.results[i].fees_CNY *= size
+            for j in copy.results[i].trades.indices { copy.results[i].trades[j].net *= size }
+        }
+        return copy
+    }
 }
 struct HistorySlice: Decodable, Identifiable {
     var id: String { path }
@@ -110,6 +125,7 @@ struct TerminatedPlan: Decodable, Identifiable {
     var stop_ticks: Int
     var target_ticks: Int
     var terminated_at: Int
+    var lots: Int?
 }
 struct PaperSnapshot: Decodable {
     var status: String
@@ -284,7 +300,7 @@ private struct API {
     func backtest(_ c: Settings) async {
         guard credentials.available, !requiresReauth else { pendingBacktest = c; loginShowing = true; return }
         guard active?.runnable == true, !workingHistory else { return }
-        guard (1...1000).contains(c.stop), (1...1000).contains(c.target), c.fee.isFinite, (0...1000).contains(c.fee) else { historyError = "请检查止盈止损和手续费。"; return }
+        guard (1...1000).contains(c.stop), (1...1000).contains(c.target), c.fee.isFinite, (0...1000).contains(c.fee), (1...10).contains(c.lots) else { historyError = "请检查手数、止盈止损和手续费。"; return }
         let epoch = generation
         workingHistory = true; historyError = nil
         defer { workingHistory = false }
@@ -296,7 +312,7 @@ private struct API {
                 historyConfig = nil
                 return
             }
-            history = output; historyConfig = c
+            history = output.sized(for: c.lots); historyConfig = c
         } catch {
             if epoch == generation {
                 recordAuthentication(error)
@@ -359,7 +375,7 @@ private struct API {
     }
     func transfer(_ c: Settings) {
         guard c == historyConfig, let rule = active, rule.runnable else { return }
-        let plan = PaperPlan(symbol: c.symbol, strategy_id: rule.id, strategy_name: rule.name, stop_ticks: c.stop, target_ticks: c.target, fee_per_side: c.fee)
+        let plan = PaperPlan(symbol: c.symbol, strategy_id: rule.id, strategy_name: rule.name, stop_ticks: c.stop, target_ticks: c.target, fee_per_side: c.fee, lots: c.lots)
         if let i = drafts.firstIndex(where: { $0.symbol == plan.symbol }) {
             drafts[i] = plan
         } else {
