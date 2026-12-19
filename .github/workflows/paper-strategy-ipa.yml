@@ -34,7 +34,7 @@ jobs:
           xcodebuild -version
           brew install xcodegen
           xcodegen generate --spec project.yml
-          xcodebuild -project QihuiPaper.xcodeproj -scheme QihuiPaper -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedData derived CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build
+          xcodebuild -project QihuiPaper.xcodeproj -scheme QihuiPaper -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath derived CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build
       - name: Verify bundle and assemble unsigned IPA
         working-directory: Experiments/PaperStrategy
         run: |
