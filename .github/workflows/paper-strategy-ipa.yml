@@ -43,7 +43,7 @@ jobs:
           [ -d "$app" ]
           [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")" = com.huangenxu.futures.paper ]
           [ ! -d "$app/_CodeSignature" ]
-          lipo -verify_arch arm64 "$app/QihuiPaper"
+          lipo "$app/QihuiPaper" -verify_arch arm64
           mkdir -p out/Payload
           ditto "$app" out/Payload/QihuiPaper.app
           (cd out && zip -q -r QihuiPaper-0.1.0-unsigned.ipa Payload)
