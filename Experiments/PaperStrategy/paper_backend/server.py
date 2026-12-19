@@ -88,6 +88,9 @@ class Feed:
                     if not rows or "bar" not in part:continue
                     latest=bar(part["bar"])
                     if latest[0]<rows[-1][0]:continue
+                    previous=rows[-1] if latest[0]==rows[-1][0] else None
+                    new_low=latest[3] if previous is None or latest[3]<previous[3] else None
+                    new_high=latest[2] if previous is None or latest[2]>previous[2] else None
                     if latest[0]==rows[-1][0]:
                         rows[-1]=latest
                     else:
@@ -99,7 +102,7 @@ class Feed:
                     if closed!=confirmed_at:
                         signal=self.brt(rows[:-1],symbol,period)
                         confirmed_at=closed
-                    self.desk.observe(symbol,period,latest[0],closed,latest[4],latest[5],signal)
+                    self.desk.observe(symbol,period,latest[0],closed,latest[4],latest[5],signal,new_low=new_low,new_high=new_high,bar_price_range=(latest[3],latest[2]))
             except Exception as e:logging.warning("read-only feed unavailable for %s: %s",symbol,type(e).__name__)
             finally:self.desk.invalidate_market(symbol)
             stop.wait(4)

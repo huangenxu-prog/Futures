@@ -23,8 +23,17 @@ class PaperTest(unittest.TestCase):
         t=self.flat_then_open()
         s=self.d.state();self.assertEqual(s["positions"][0]["entry_price"],103)
         self.event(t,103,volume=2);self.assertEqual(len(self.d.state()["fills"]),1)
-        self.t+=1;self.event(t,112,volume=3);s=self.d.state()
+        self.t+=1;self.event(t,112,volume=3)
+        self.assertEqual(self.d.state()["closed"],0)
+        self.t=t+30;self.event(t,112,signal=0,volume=8)
+        self.t=t+60;self.event(t+60,112,signal=-1,volume=4);s=self.d.state()
         self.assertEqual((s["net_pnl"],s["fees"],s["wins"],s["closed"]),(41,4,1,1))
+        self.assertEqual(s["fills"][0]["kind"],"反向出字")
+        self.assertEqual(s["positions"],[])
+        self.event(t+60,112,signal=-1,volume=4)
+        self.assertEqual(self.d.state()["positions"],[])
+        self.t+=1;self.event(t+60,111,signal=0,volume=5)
+        self.assertEqual(self.d.state()["positions"][0]["side"],"short")
     def test_terminate_no_auto_close_manual_old_position(self):
         t=self.flat_then_open();s=self.d.action("terminate")
         self.assertTrue(s["positions"][0]["manual"]);self.assertEqual(s["status"],"stopped")
@@ -153,6 +162,34 @@ class PaperTest(unittest.TestCase):
         self.t+=30;self.event(t+60,102)
         self.t+=1;self.event(t+60,103,volume=2)
         self.t+=1;self.event(t+60,112,volume=3)
+        self.assertEqual(self.d.state()["closed"],0)
+        self.t=t+90;self.event(t+60,112,signal=0,volume=8)
+        self.t=t+120;self.event(t+120,112,signal=-1,volume=4)
         state=self.d.state()
         self.assertEqual((state["net_pnl"],state["fees"],state["closed"]),(41000,4000,1))
         self.assertTrue(all(f["lots"]==1000 for f in state["fills"]))
+
+    def test_new_wick_stops_and_same_update_flip_does_not_reopen(self):
+        t=self.flat_then_open()
+        self.t=t+60
+        self.d.observe("DCE.v2705",60,t+60,t,104,5,-1,new_low=98,bar_price_range=(98,105))
+        state=self.d.state()
+        self.assertEqual((state["fills"][0]["kind"],state["fills"][0]["price"]),("stop",99))
+        self.assertEqual(state["positions"],[])
+        self.assertFalse(self.d.data["pending"])
+        self.t+=1;self.event(t+60,98,signal=0,volume=6)
+        self.assertEqual(self.d.state()["positions"],[])
+
+    def test_paused_position_closes_on_opposite_but_does_not_reopen(self):
+        t=self.flat_then_open();self.d.pause_contract("DCE.v2705",True)
+        self.t=t+30;self.event(t,106,signal=0,volume=8)
+        self.t=t+60;self.event(t+60,107,signal=-1,volume=4)
+        self.assertEqual(self.d.state()["fills"][0]["kind"],"反向出字")
+        self.assertFalse(self.d.data["pending"])
+
+    def test_reversal_pending_expires_without_a_valid_tick(self):
+        t=self.flat_then_open()
+        self.t=t+30;self.event(t,106,signal=0,volume=8)
+        self.t=t+60;self.event(t+60,107,signal=-1,volume=4)
+        self.t+=31;self.event(t+60,106,signal=0,volume=5)
+        self.assertEqual(self.d.state()["positions"],[])

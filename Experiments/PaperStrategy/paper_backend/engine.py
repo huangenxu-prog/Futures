@@ -4,6 +4,7 @@ from pathlib import Path
 from decimal import Decimal
 
 BRT="brt-turn-v1"
+EXIT_RULE="stop-or-reverse-v1"
 MAX_CONTRACTS=10
 PERIODS={60,300,900,1800,3600}
 DEFAULT_SPECS={"DCE.v2705":{"tick":1,"multiplier":5}}
@@ -38,7 +39,7 @@ class Desk:
             d["terminated_plans"]=sorted(d["terminated_plans"].values(),key=lambda p:(-p["terminated_at"],p["symbol"]))
             closes=[f for f in d["fills"] if f["pnl"] is not None]
             market="ready" if any(self.clock()-ts<45 for ts in self.last.values()) else ("stale" if self.last else "offline")
-            d.update(market_status=market,awaiting_market=d["status"]=="running" and market!="ready",net_pnl=amount(sum(f["pnl"] for f in closes)),fees=amount(sum(f["fee"] for f in d["fills"])),wins=sum(f["pnl"]>0 for f in closes),closed=len(closes))
+            d.update(exit_rule=EXIT_RULE,market_status=market,awaiting_market=d["status"]=="running" and market!="ready",net_pnl=amount(sum(f["pnl"] for f in closes)),fees=amount(sum(f["fee"] for f in d["fills"])),wins=sum(f["pnl"]>0 for f in closes),closed=len(closes))
             d["fills"]=d["fills"][-200:][::-1]
             return d
 
@@ -241,29 +242,40 @@ class Desk:
             if self.clock()-self.last.get(symbol,0)>=30 or symbol not in self.quotes:raise Error("行情过期，未模拟平仓")
             self._close(p,"manual",self.quotes[symbol]);self.save();return self.state()
 
-    def observe(self,symbol,period,open_time,confirmed_time,price,volume,signal):
+    def observe(self,symbol,period,open_time,confirmed_time,price,volume,signal,*,new_low=None,new_high=None,bar_price_range=None):
         with self.lock:
             spec=self.specs.get(symbol); now=self.clock()
             if not spec or period not in PERIODS or not 0<=now-open_time<period+90 or not 0<price<10000000 or not math.isfinite(price):return
             live=next((p for p in self.data["positions"] if p["symbol"]==symbol),None)
             plan=next((p for p in self.data["plans"] if p["symbol"]==symbol and p["period"]==period and p["enabled"]),None) if symbol in self.data["started_contracts"] else None
             if (live and live["period"]!=period) or (not plan and not live):return
-            token=(open_time,price,volume)
+            token=(open_time,price,volume,bar_price_range)
             old=self.seen.get(symbol)
             if old and (token==old[0] or open_time<old[0][0] or confirmed_time<old[1]):return
             was_fresh=now-self.last.get(symbol,0)<45
             self.last[symbol]=now;self.quotes[symbol]=price
             self.seen[symbol]=(token,confirmed_time)
+            paused=self.data["status"]=="paused" or symbol in self.data["paused_contracts"]
+            new_signal=(old is not None and was_fresh and confirmed_time>old[1] and signal in (1,-1))
             if live and not live["manual"]:
                 direction=1 if live["side"]=="long" else -1
-                dist=(Decimal(str(price))-Decimal(str(live["entry_price"])))*direction
-                tick=Decimal(str(spec["tick"]))
-                if dist<=-live["stop_ticks"]*tick:self._close(live,"stop",price);self.save()
-                elif dist>=live["target_ticks"]*tick:self._close(live,"target",price);self.save()
+                stop=Decimal(str(live["entry_price"]))-direction*live["stop_ticks"]*Decimal(str(spec["tick"]))
+                observed=Decimal(str(price))
+                extreme=new_low if direction==1 else new_high
+                extreme=Decimal(str(extreme)) if extreme is not None and math.isfinite(extreme) and 0<extreme<10000000 else observed
+                if (observed-stop)*direction<=0 or (extreme-stop)*direction<=0:
+                    # Never let a rebound erase a newly observed wick touch.
+                    # A currently observed gap beyond the stop gets a worse fill.
+                    stop_fill=observed if (observed-stop)*direction<=0 else stop
+                    self._close(live,"stop",float(stop_fill));self.save()
+                elif new_signal and signal==-direction:
+                    self._close(live,"反向出字",price)
+                    if not paused and self.data["status"]=="running" and plan:
+                        self.data["pending"][symbol]=dict(plan,side="long" if signal==1 else "short",pending_at=now)
+                    self.save()
                 return
             if live:return
             pending=self.data["pending"].get(symbol)
-            paused=self.data["status"]=="paused" or symbol in self.data["paused_contracts"]
             if pending and paused:
                 if now-pending["pending_at"]>30:
                     self.data["pending"].pop(symbol,None);self.save()
@@ -274,7 +286,7 @@ class Desk:
                     position=dict(pending,entry_price=price,manual=False);position.pop("pending_at")
                     self.data["positions"].append(position);self._fill(position,"open",price)
                 self.save();return
-            if self.data["status"]=="running" and not paused and plan and old and was_fresh and confirmed_time>old[1] and signal in (1,-1):
+            if self.data["status"]=="running" and not paused and plan and new_signal:
                 self.data["pending"][symbol]=dict(plan,side="long" if signal==1 else "short",pending_at=now);self.save()
 
     def invalidate_market(self,symbol):

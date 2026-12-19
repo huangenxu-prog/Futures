@@ -1,0 +1,226 @@
+"""Local/private server. No broker account, order route or external writes."""
+import argparse
+import json
+import math
+import re
+from decimal import Decimal
+import os
+import subprocess
+import threading
+from datetime import date
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from time import perf_counter
+from urllib.request import Request, build_opener, HTTPRedirectHandler, ProxyHandler
+from urllib.parse import urlencode, urlsplit, parse_qs
+
+HERE=Path(__file__).resolve().parent
+SYMBOL="DCE.v2705"
+PERIOD=900
+LIMIT=1500
+MAX_BODY=320_000
+LOCK=threading.BoundedSemaphore(1)
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self,*_args,**_kwargs):
+        return None
+
+def market_key():
+    folder=os.environ.get("CREDENTIALS_DIRECTORY")
+    if folder:
+        return (Path(folder)/"market-key").read_text().strip()
+    return os.environ.get("QIHUI_MARKET_ACCESS_KEY","")
+
+PRODUCT=re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]{1,5}\Z")
+CONTRACT=re.compile(r"((?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]{1,5})[0-9]{3,4}\Z")
+PVC=dict(code=SYMBOL,priceTick=1.0,volumeMultiple=5,name="聚氯乙烯")
+def request_market(path,params=None,accept="application/json"):
+    token=market_key()
+    if not token: raise ValueError("未配置只读天勤行情入口。")
+    query="?"+urlencode(params) if params else ""
+    req=Request("http://127.0.0.1:8765"+path+query,headers={
+        "X-Qihui-Market-Access":token,"Accept-Encoding":"identity","Accept":accept})
+    return build_opener(ProxyHandler({}),NoRedirect()).open(req,timeout=20)
+def catalog(path,params=None):
+    try:
+        with request_market(path,params) as r:
+            data=json.loads(r.read(1_500_001))
+            if isinstance(data,list) and len(data)<=10000:return data
+    except (OSError,ValueError):
+        pass
+    raise ValueError("天勤合约目录暂不可用。")
+def products():
+    return [dict(id=row["id"],name=str(row.get("name") or row["id"])[:80])
+            for row in catalog("/v1/catalog") if isinstance(row,dict)
+            and isinstance(row.get("id"),str) and PRODUCT.fullmatch(row["id"])]
+def contracts(product):
+    if not isinstance(product,str) or not PRODUCT.fullmatch(product):raise ValueError("品种代码无效。")
+    out=[]
+    for row in catalog("/v1/contracts",{"product":product}):
+        if not isinstance(row,dict):continue
+        code,tick,mult,month=(row.get(k) for k in ("code","priceTick","volumeMultiple","month"))
+        m=CONTRACT.fullmatch(code) if isinstance(code,str) else None
+        if not m or m.group(1)!=product or type(tick) not in (int,float) or not 0.000001<=tick<=10000 or type(mult) not in (int,float) or not 1<=mult<=100000 or int(mult)!=mult:continue
+        if not isinstance(month,str) or not re.fullmatch(r"[0-9]{2}(0[1-9]|1[0-2])",month) or not month.endswith(code[len(product):]):continue
+        out.append(dict(code=product+month,month=month,priceTick=tick,volumeMultiple=int(mult)))
+    return sorted(out,key=lambda r:r["month"])
+def symbol_spec(symbol):
+    m=CONTRACT.fullmatch(symbol) if isinstance(symbol,str) else None
+    if not m:raise ValueError("请选择有效的交割合约。")
+    for row in contracts(m.group(1)):
+        if row["code"]==symbol:return row
+    raise ValueError("找不到这个交割月的合约规格，未运行回测。")
+def load_gateway(symbol=SYMBOL):
+    try:
+        with request_market("/v1/stream/klines",dict(symbol=symbol,period=PERIOD,count=LIMIT,intraday="false",delta="true"),"text/event-stream") as res:
+            total=0
+            for _ in range(128):
+                line=res.readline(MAX_BODY+1)
+                total+=len(line)
+                if not line or total>MAX_BODY*2:
+                    break
+                if not line.startswith(b"data:"):
+                    continue
+                frame=json.loads(line[5:])
+                bars=frame.get("bars")
+                if frame.get("symbol")!=symbol or frame.get("period")!=PERIOD or not isinstance(bars,list) or len(bars)<2:
+                    continue
+                # Exclude latest, whose close status is not guaranteed.
+                return {"symbol":symbol,"period":PERIOD,"bars":[[b[k] for k in ("time","open","high","low","close","volume")] for b in bars[:-1]]}
+    except (OSError, ValueError, KeyError, TypeError):
+        raise ValueError("只读行情暂不可用，请稍后再试或上传样本。") from None
+    raise ValueError("只读行情没有返回有效 K 线快照。")
+
+def bars_for(payload):
+    source=payload.get("source")
+    symbol=payload.get("symbol",SYMBOL)
+    spec=PVC
+    if source=="upload":
+        d=payload.get("dataset")
+    elif source=="local":
+        file=os.environ.get("QIHUI_BACKTEST_DATA")
+        if not file:
+            raise ValueError("没有配置本地样本，请上传行情文件。")
+        with open(file,"rb") as f:
+            d=json.loads(f.read(MAX_BODY+1))
+    elif source=="gateway":
+        if symbol!=SYMBOL:spec=symbol_spec(symbol)
+        d=load_gateway(symbol)
+    else:
+        raise ValueError("请选择行情来源。")
+    if not isinstance(d,dict) or d.get("symbol")!=symbol or d.get("period")!=PERIOD:
+        raise ValueError("行情合约或周期与请求不一致。")
+    if source!="gateway" and symbol!=SYMBOL:raise ValueError("非默认合约须从天勤只读行情获取规格和 K 线。")
+    tick=spec["priceTick"]
+    rs=d.get("bars")
+    if not isinstance(rs,list) or not 102<=len(rs)<=LIMIT:
+        raise ValueError("需要 102 到 1500 根按时间升序的 K 线。")
+    last=0
+    for r in rs:
+        if not isinstance(r,list) or len(r)!=6 or any(type(x) not in (int,float) or not 0<=x<=10**15 for x in r):
+            raise ValueError("K 线必须是 [秒级时间,开,高,低,收,量]。")
+        t,o,h,l,c,v=r
+        if type(t) is not int or not 1_600_000_000<=t<=1_990_000_000 or t%PERIOD or (last and t-last<PERIOD) or not 0<l<=min(o,c)<=max(o,c)<=h<=10000000 or int(v)!=v or any(abs(x/tick-round(x/tick))>0.00001 for x in (o,h,l,c)):
+            raise ValueError("K 线时间、价格或成交量无效。")
+        last=t
+    return source,rs,spec
+
+def ranged_int(params,key):
+    v=params.get(key)
+    if type(v) is not int or not 1<=v<=1000:
+        raise ValueError("止盈、止损须为 1 至 1000 跳的整数。")
+    return v
+
+def run(payload):
+    import engine
+    if not isinstance(payload,dict):
+        raise ValueError("请求格式错误。")
+    start,end=[date.fromisoformat(payload[k]).isoformat() if isinstance(payload.get(k),str) and payload[k] else None for k in ("start","end")]
+    if start and end and start>end:
+        raise ValueError("开始日期不能晚于结束日期。")
+    stop,target=[ranged_int(payload,key) for key in ("stop","target")]
+    fee=payload.get("fee")
+    if type(fee) not in (int,float) or not 0<=fee<=1000 or round(fee,2)!=fee:
+        raise ValueError("手续费须为 0 至 1000 元，最多两位小数。")
+    source,rows,spec=bars_for(payload)
+    symbol=spec["code"]; tick=spec["priceTick"]; mult=spec["volumeMultiple"]
+    if min(r[3] for r in rows)<=stop*tick:raise ValueError("止损距离超出历史价格范围。")
+    dates=[engine.stamp(r[0])[:10] for r in rows]
+    if start and (start<dates[0] or start>dates[-1]) or end and (end<dates[0] or end>dates[-1]):
+        raise ValueError(f"所选日期超出本次历史数据范围（{dates[0]} 至 {dates[-1]}）。")
+    start_i=next((i for i,d in enumerate(dates) if not start or d>=start),len(rows))
+    end_i=next((i for i,d in enumerate(dates) if end and d>end),len(rows))
+    eligible=max(start_i,100)
+    if eligible+2>=end_i:
+        raise ValueError("指标预热后可用 K 线太少。请扩大日期范围或提供更早的历史数据。")
+    rows=rows[:end_i]
+    raw=json.dumps({"bars":rows,"symbol":symbol,"tick":tick,"multiplier":mult},separators=(",",":"))
+    result=subprocess.run(["node","signals.cjs"],input=raw,text=True,capture_output=True,cwd=HERE/"pine",timeout=22,check=True)
+    signals={int(i):s for i,s in json.loads(result.stdout).items()}
+    results=[engine.run(rows,signals,stop,target,fee,eligible,p,symbol=symbol,tick=tick,multiplier=mult) for p in (False,True)]
+    relevant=set()
+    for result in results:
+        for t in result["trades"]:
+            # Bound the chart to 16 bars around entry and exit, even for long holding periods.
+            for center in (t["entry_bar"],t["exit_bar"]):
+                relevant.update(range(max(0,center-3),min(len(rows),center+4)))
+    return dict(exit_rule="stop-or-reverse-v1",symbol=symbol,period=PERIOD,tick=tick,multiplier=mult,source=source,bars=len(rows)-start_i,stop=stop,target=target,fee=fee,
+                eligible_from=engine.stamp(rows[eligible][0]), start=engine.stamp(rows[start_i][0]),end=engine.stamp(rows[-1][0]),
+                results=results,candles={str(i): rows[i][:5] for i in sorted(relevant)})
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,directory=str(HERE/"web"),**kwargs)
+    def response(self,status,obj):
+        b=json.dumps(obj,ensure_ascii=False,allow_nan=False,separators=(",",":")).encode()
+        self.send_response(status)
+        self.send_header("Content-Type","application/json; charset=utf-8")
+        self.send_header("Cache-Control","no-store")
+        self.send_header("Content-Length",str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+    def do_GET(self):
+        path=urlsplit(self.path)
+        if path.path in ("/api/products","/api/contracts"):
+            try:
+                if path.path=="/api/products":data=products()
+                else:data=contracts(parse_qs(path.query,max_num_fields=2).get("product",[""])[0])
+                return self.response(200,data)
+            except ValueError as e:return self.response(422,{"error":str(e)})
+        if self.path=="/api/config":
+            self.response(200,{"exit_rule":"stop-or-reverse-v1","local":bool(os.environ.get("QIHUI_BACKTEST_DATA")),"gateway":bool(market_key())})
+        else:
+            super().do_GET()
+    def do_POST(self):
+        if self.path!="/api/backtest":
+            return self.response(404,{"error":"接口不存在。"})
+        if self.headers.get_content_type()!="application/json":
+            return self.response(415,{"error":"请求须为 JSON。"})
+        try:
+            size=int(self.headers.get("Content-Length","0"))
+        except ValueError:
+            return self.response(400,{"error":"请求长度无效。"})
+        if not 1<=size<=MAX_BODY:
+            return self.response(413,{"error":"请求太大或没有数据。"})
+        if not LOCK.acquire(blocking=False):
+            return self.response(429,{"error":"已有回测正在运行，请稍后重试。"})
+        try:
+            t=perf_counter()
+            self.connection.settimeout(12)
+            params=json.loads(self.rfile.read(size))
+            output=run(params)
+            output["runtime_ms"]=round((perf_counter()-t)*1000)
+            self.response(200,output)
+        except (ValueError,TimeoutError) as e:
+            self.response(422,{"error":"回测输入无效。" if isinstance(e,(TimeoutError,json.JSONDecodeError)) else str(e)})
+        except (subprocess.SubprocessError,AssertionError,RuntimeError):
+            self.response(500,{"error":"回测执行失败，没有生成有效结果。"})
+        finally:
+            LOCK.release()
+
+if __name__=="__main__":
+    ap=argparse.ArgumentParser()
+    ap.add_argument("--port",type=int,default=8096)
+    a=ap.parse_args()
+    ThreadingHTTPServer(("127.0.0.1",a.port),Handler).serve_forever()
