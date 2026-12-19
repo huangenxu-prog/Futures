@@ -50,10 +50,51 @@ struct OptimizationRequest: Encodable, Equatable {
     var stop: Int?
     var target: Int?
 }
+struct OptimizationContext: Equatable {
+    let symbol: String
+    let direction: TradeDirection
+    let fee: Double
+    let start: String?
+    let end: String?
+}
+extension OptimizationRequest {
+    var context: OptimizationContext {
+        OptimizationContext(symbol: symbol, direction: direction, fee: fee, start: start, end: end)
+    }
+}
+struct GridJob: Decodable {
+    let id: String
+    let status: String
+    let completed: Int
+    let total: Int
+    let result: OptimizationResponse?
+    let error: String?
+}
+struct GridRow: Decodable, Identifiable {
+    var id: Int { rank }
+    let rank: Int
+    let stop: Int
+    let target: Int
+    let net: Double
+    let drawdown: Double
+    let trades: Int
+    let early: Double
+    let late: Double
+    let stress: Double
+    let pathdiff: Double
+    var valid: Bool {
+        let stops = [20, 30, 40, 50, 60]
+        let targets = [30, 50, 80, 100, 120, 150, 180, 200, 220, 250, 280, 300]
+        let floor = stop == 20 ? 30 : stop == 30 ? 50 : 80
+        return stops.contains(stop) && targets.contains(target) && target >= floor && trades >= 0
+            && drawdown >= 0 && pathdiff >= 0
+            && [net, drawdown, early, late, stress, pathdiff].allSatisfy { $0.isFinite }
+    }
+}
 struct OptimizationResponse: Decodable {
     var symbol: String
     var direction: TradeDirection
-    var accepted: Bool
+    var rows: [GridRow]
     var reason: String
     var candidate: OptimizationCandidate?
     var train_bars: Int
@@ -261,9 +302,9 @@ private struct FailureBody: Decodable { let error: String?; let message: String?
 private struct API {
     static let session = URLSession(configuration: .ephemeral, delegate: StayOnHost(), delegateQueue: nil)
     let credentials: Credentials
-    func perform<T: Decodable>(_ path: String, _ http: String = "GET", body: Data? = nil) async throws -> T {
+    func perform<T: Decodable>(_ path: String, _ http: String = "GET", body: Data? = nil, timeout: TimeInterval = 90) async throws -> T {
         guard credentials.available else { throw APIFailure(line: "先输入期汇网页版账号密码。") }
-        var r = URLRequest(url: URL(string: "https://qh.artfish.top" + path)!, timeoutInterval: 90)
+        var r = URLRequest(url: URL(string: "https://qh.artfish.top" + path)!, timeoutInterval: timeout)
         r.httpMethod = http
         r.cachePolicy = .reloadIgnoringLocalCacheData
         r.httpBody = body
@@ -279,7 +320,7 @@ private struct API {
         case 404: throw APIFailure(line: "此服务还未部署，未开始运行。", code: 404)
         default:
             let f = try? JSONDecoder().decode(FailureBody.self, from: data)
-            throw APIFailure(line: f?.error ?? f?.message ?? "请求未成功（HTTP \(reply.statusCode)）。")
+            throw APIFailure(line: f?.error ?? f?.message ?? "请求未成功（HTTP \(reply.statusCode)）。", code: reply.statusCode)
         }
     }
 }
@@ -295,10 +336,12 @@ private struct API {
     }
     @Published var history: HistoryResponse?
     @Published var historyConfig: Settings?
+    @Published var rankingFillNeedsBacktest = false
     @Published var optimization: OptimizationResponse?
     @Published var optimizationConfig: OptimizationRequest?
     @Published var optimizationError: String?
     @Published var workingOptimization = false
+    @Published var gridCompleted = 0
     @Published var drafts: [PaperPlan] = []
     @Published var paper: PaperSnapshot?
     @Published var historyError: String?
@@ -386,7 +429,7 @@ private struct API {
                 historyConfig = nil
                 return
             }
-            history = output.sized(for: c.lots); historyConfig = c
+            history = output.sized(for: c.lots); historyConfig = c; rankingFillNeedsBacktest = false
         } catch {
             if epoch == generation {
                 recordAuthentication(error)
@@ -401,22 +444,69 @@ private struct API {
         guard active?.runnable == true, !workingOptimization, !workingHistory else { return }
         let epoch = generation
         workingOptimization = true
+        gridCompleted = 0
         optimization = nil; optimizationConfig = c; optimizationError = nil
         defer { workingOptimization = false }
         do {
-            let result: OptimizationResponse = try await API(credentials: credentials)
-                .perform("/qihui-backtest/api/optimize", "POST", body: JSONEncoder().encode(c))
-            guard epoch == generation, active?.runnable == true else { return }
-            guard result.symbol == c.symbol, result.direction == c.direction,
-                  !result.accepted || result.candidate?.valid == true else {
-                optimizationError = "服务未确认本次合约、方向或参数，不采用结果。"
-                return
+            let api = API(credentials: credentials)
+            let first: GridJob = try await api.perform(
+                "/qihui-backtest/api/grid53/start", "POST", body: JSONEncoder().encode(c), timeout: 15)
+            guard !first.id.isEmpty else { throw APIFailure(line: "服务没有返回有效任务编号。") }
+            var route = URLComponents()
+            route.path = "/qihui-backtest/api/grid53/status"
+            route.queryItems = [URLQueryItem(name: "id", value: first.id)]
+            guard let statusPath = route.string else { throw APIFailure(line: "任务地址无效。") }
+            var job = first
+            var failures = 0
+            let deadline = ProcessInfo.processInfo.systemUptime + 200
+            while true {
+                guard epoch == generation, active?.runnable == true, !Task.isCancelled else { return }
+                guard job.id == first.id, job.total == 53, (0...53).contains(job.completed) else {
+                    throw APIFailure(line: "服务返回的组合进度不一致。")
+                }
+                gridCompleted = max(gridCompleted, job.completed)
+                switch job.status {
+                case "done":
+                    guard let result = job.result, result.symbol == c.symbol, result.direction == c.direction,
+                          result.rows.count == 53, job.completed == 53,
+                          Set(result.rows.map(\.rank)) == Set(1...53),
+                          result.rows.allSatisfy({ $0.valid }),
+                          Set(result.rows.map { "\($0.stop):\($0.target)" }).count == 53 else {
+                        throw APIFailure(line: "排行返回的合约、方向或组合不一致，未采用结果。")
+                    }
+                    if let candidate = result.candidate {
+                        guard candidate.valid, result.rows.contains(where: { $0.stop == candidate.stop && $0.target == candidate.target }) else {
+                            throw APIFailure(line: "服务返回的建议参数不在本次结果内。")
+                        }
+                    }
+                    optimization = result
+                    return
+                case "failed":
+                    throw APIFailure(line: job.error ?? "服务未完成本次排行。")
+                case "running": break
+                default: throw APIFailure(line: "服务返回了未知任务状态。")
+                }
+                guard ProcessInfo.processInfo.systemUptime < deadline else {
+                    throw APIFailure(line: "等待 53 组排行超时，未采用未完成的结果。")
+                }
+                try await Task.sleep(nanoseconds: 1_500_000_000)
+                guard epoch == generation, !Task.isCancelled else { return }
+                do {
+                    job = try await api.perform(statusPath, timeout: 8)
+                    failures = 0
+                } catch {
+                    let code = (error as? APIFailure)?.code
+                    let retryable = error is URLError || code == 429 || code.map { (500...599).contains($0) } == true
+                    failures += 1
+                    guard retryable, failures < 4 else { throw error }
+                }
             }
-            optimization = result
         } catch {
-            guard epoch == generation else { return }
+            guard epoch == generation, !Task.isCancelled else { return }
             recordAuthentication(error)
-            optimizationError = error.localizedDescription
+            optimizationError = (error as? APIFailure)?.code == 404
+                ? "排行接口未上线或任务已过期，未使用旧版测算代替。"
+                : error.localizedDescription
             if requiresReauth { loginShowing = true }
         }
     }
@@ -472,7 +562,7 @@ private struct API {
         return try await API(credentials: credentials).perform("/qihui-backtest/api/contracts?product=" + slug)
     }
     func transfer(_ c: Settings) {
-        guard c == historyConfig, let rule = active, rule.runnable else { return }
+        guard !rankingFillNeedsBacktest, c == historyConfig, let rule = active, rule.runnable else { return }
         let plan = PaperPlan(symbol: c.symbol, strategy_id: rule.id, strategy_name: rule.name, stop_ticks: c.stop, target_ticks: c.target, fee_per_side: c.fee, lots: c.lots, direction: c.direction)
         if let i = drafts.firstIndex(where: { $0.symbol == plan.symbol }) {
             drafts[i] = plan

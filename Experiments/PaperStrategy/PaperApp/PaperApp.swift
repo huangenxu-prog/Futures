@@ -175,40 +175,99 @@ private struct RuleEditor: View {
 }
 private struct RecommendationPanel: View {
     @ObservedObject var model: PaperModel
-    var current: OptimizationRequest?
+    var current: OptimizationContext?
+    var stop: Int?
+    var target: Int?
     var run: () -> Void
-    var apply: (OptimizationCandidate) -> Void
+    var apply: (Int, Int) -> Void
+    @State private var detailRank: Int?
 
     var body: some View {
-        let showing = current != nil && current == model.optimizationConfig
+        let showing = current != nil && current == model.optimizationConfig?.context
         VStack(alignment: .leading, spacing: 7) {
             Button(action: run) {
                 HStack {
-                    Label(model.workingOptimization ? "正在测止盈止损…" : "测止盈止损", systemImage: "slider.horizontal.3")
+                    Label(model.workingOptimization ? "正在测 53 组…" : "测止盈止损 · 53 组", systemImage: "slider.horizontal.3")
                     Spacer()
                     if model.workingOptimization { ProgressView().controlSize(.small) }
-                }
-                .frame(minHeight: 38)
+                }.frame(minHeight: 38)
             }
             .buttonStyle(.bordered)
             .disabled(model.active == nil || model.workingHistory || model.workingOptimization)
+            if showing, model.workingOptimization {
+                ProgressView("已完成 \(model.gridCompleted)／53", value: Double(model.gridCompleted), total: 53)
+                    .font(.caption).tint(mint)
+            }
             if showing, let error = model.optimizationError {
                 Text(error).font(.footnote).foregroundStyle(amber)
             }
             if showing, let result = model.optimization {
-                Text(result.reason).font(.footnote).fixedSize(horizontal: false, vertical: true)
-                Notice(text: "筛选 \(result.train_bars) 根 · 验证 \(result.validation_bars) 根 K 线")
-                if result.accepted, let c = result.candidate, c.valid {
-                    HStack {
-                        Text("止损 \(c.stop) 跳 · 止盈 \(c.target) 跳").font(.subheadline.bold())
-                        Spacer()
-                        Button("填入") { apply(c) }.buttonStyle(.borderedProminent).tint(mint).foregroundStyle(.black)
-                    }
-                    Notice(text: "验证净盈亏 " + yuan(c.validation_net) + " · 基准 " + yuan(c.baseline_net))
-                    Notice(text: "验证回撤 " + yuan(c.validation_drawdown) + " · 平仓 \(c.validation_trades) 笔 · 按 1 手")
-                }
+                ranking(result)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func ranking(_ result: OptimizationResponse) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text("53 组全区间排行 · 前 10").font(.subheadline.bold())
+            Notice(text: "按全区间净盈亏排序 · 单手 · 回撤按平仓权益")
+            ForEach(result.rows.sorted { $0.rank < $1.rank }.prefix(10)) { row in
+                rankRow(row, candidate: result.candidate)
+            }
+            if let selected = result.rows.first(where: { $0.rank > 10 && $0.stop == stop && $0.target == target }) {
+                Notice(text: "当前参数第 \(selected.rank) 名 · 净 " + yuan(selected.net) + " · 回撤 " + yuan(selected.drawdown))
+            }
+            Divider()
+            Text(result.reason).font(.footnote).fixedSize(horizontal: false, vertical: true)
+            Notice(text: "筛选 \(result.train_bars) 根 · 验证 \(result.validation_bars) 根 K 线")
+            if let c = result.candidate,
+               let match = result.rows.first(where: { $0.stop == c.stop && $0.target == c.target }) {
+                if match.rank > 10 {
+                    Notice(text: "通过验证的候选未进全区间前 10。")
+                } else {
+                    Notice(text: "验证净盈亏 " + yuan(c.validation_net) + " · 基准 " + yuan(c.baseline_net))
+                    Notice(text: "验证回撤 " + yuan(c.validation_drawdown) + " · 平仓 \(c.validation_trades) 笔")
+                }
+            }
+        }
+    }
+
+    private func rankRow(_ row: GridRow, candidate: OptimizationCandidate?) -> some View {
+        let recommended = candidate?.stop == row.stop && candidate?.target == row.target
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 8) {
+                Button {
+                    apply(row.stop, row.target)
+                } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text("\(row.rank). 止损 \(row.stop) ／ 止盈 \(row.target)").font(.caption.bold())
+                            if recommended { Text("建议").font(.caption2.bold()).foregroundStyle(mint) }
+                            Spacer()
+                            if row.stop == stop && row.target == target {
+                                Image(systemName: "checkmark").foregroundStyle(mint).accessibilityLabel("当前参数")
+                            }
+                        }
+                        HStack(spacing: 3) {
+                            Text("净 " + yuan(row.net)).foregroundStyle(positiveColor(row.net))
+                            Text("· 回撤 " + yuan(row.drawdown) + " · \(row.trades) 笔")
+                        }
+                    }.frame(maxWidth: .infinity, minHeight: 42, alignment: .leading).contentShape(Rectangle())
+                }.buttonStyle(.plain).font(.caption).monospacedDigit()
+                    .accessibilityHint("填入这一组止盈止损，不运行回测")
+                Button {
+                    detailRank = detailRank == row.rank ? nil : row.rank
+                } label: {
+                    Image(systemName: detailRank == row.rank ? "chevron.up" : "chevron.down")
+                        .font(.caption).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel(detailRank == row.rank ? "收起第 \(row.rank) 名明细" : "展开第 \(row.rank) 名明细")
+            }
+            if detailRank == row.rank {
+                Notice(text: "前段 " + yuan(row.early) + " · 后段 " + yuan(row.late) + "（按平仓时间）")
+                Notice(text: "开平各加 1 跳成本：" + yuan(row.stress) + " · 路径差 " + yuan(row.pathdiff))
+            }
+            Divider()
+        }
     }
 }
 
@@ -455,31 +514,32 @@ private struct HistoryPage: View {
               (0...1000).contains(feeAmount) else { return nil }
         return Settings(symbol: contract.code, start: startOn ? day(start) : nil, end: endOn ? day(end) : nil, stop: stopTicks, target: targetTicks, fee: feeAmount, lots: quantity, direction: direction)
     }
+    private var optimizationContext: OptimizationContext? {
+        guard let paid = Double(fee.replacingOccurrences(of: ",", with: ".")),
+              paid.isFinite, (0...1000).contains(paid) else { return nil }
+        return OptimizationContext(symbol: contract.code, direction: direction, fee: paid,
+            start: startOn ? day(start) : nil, end: endOn ? day(end) : nil)
+    }
     private var optimizationRequest: OptimizationRequest? {
-        let s = stop.trimmingCharacters(in: .whitespacesAndNewlines)
-        let t = target.trimmingCharacters(in: .whitespacesAndNewlines)
-        let baselineStop = Int(s)
-        let baselineTarget = Int(t)
-        let validBaseline = baselineStop.map { (1...1000).contains($0) } == true
-            && baselineTarget.map { (1...1000).contains($0) } == true
-        guard (s.isEmpty && t.isEmpty) || validBaseline,
-              let feeAmount = Double(fee.replacingOccurrences(of: ",", with: ".")),
-              feeAmount.isFinite, (0...1000).contains(feeAmount) else { return nil }
-        return OptimizationRequest(symbol: contract.code, direction: direction, fee: feeAmount,
-            start: startOn ? day(start) : nil, end: endOn ? day(end) : nil,
-            stop: baselineStop, target: baselineTarget)
+        guard let context = optimizationContext else { return nil }
+        let s = Int(stop.trimmingCharacters(in: .whitespacesAndNewlines))
+        let t = Int(target.trimmingCharacters(in: .whitespacesAndNewlines))
+        let valid = s.map { (1...1000).contains($0) } == true
+            && t.map { (1...1000).contains($0) } == true
+        return OptimizationRequest(symbol: context.symbol, direction: context.direction, fee: context.fee,
+            start: context.start, end: context.end, stop: valid ? s : nil, target: valid ? t : nil)
     }
     private func tapOptimize() {
         dismissKeyboard()
         guard let request = optimizationRequest else {
-            inputError = "手续费须有效；止损和止盈要么都填跳数，要么都留空。"
+            inputError = "请输入有效手续费，再测止盈止损。"
             return
         }
         inputError = nil
         Task { await m.optimize(request) }
     }
     private var resultMatches: Bool {
-        guard let settings, let historical = m.historyConfig else { return false }
+        guard !m.rankingFillNeedsBacktest, let settings, let historical = m.historyConfig else { return false }
         return settings == historical
     }
     private func dismissKeyboard() {
@@ -534,11 +594,13 @@ private struct HistoryPage: View {
                 if let e = inputError ?? m.historyError { Text(e).font(.footnote).foregroundStyle(amber) }
                 MainButton(title: m.workingHistory ? "回测中…" : "开始回测") { startBacktest() }
                     .disabled(m.active == nil || m.workingHistory || m.workingOptimization)
-                RecommendationPanel(model: m, current: optimizationRequest, run: tapOptimize) { proposed in
-                    guard optimizationRequest == m.optimizationConfig,
-                          m.optimization?.accepted == true else { return }
-                    stop = String(proposed.stop)
-                    target = String(proposed.target)
+                RecommendationPanel(model: m, current: optimizationContext,
+                    stop: Int(stop), target: Int(target), run: tapOptimize) { selectedStop, selectedTarget in
+                    guard let current = optimizationContext, current == m.optimizationConfig?.context,
+                          m.optimization?.rows.contains(where: { $0.rank <= 10 && $0.stop == selectedStop && $0.target == selectedTarget }) == true else { return }
+                    stop = String(selectedStop)
+                    target = String(selectedTarget)
+                    m.rankingFillNeedsBacktest = true
                     saveSizing()
                 }
             }

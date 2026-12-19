@@ -237,6 +237,131 @@ def optimize(payload):
                               baseline_net=round(min(a[0] for a in ref),2)))
     return out
 
+GRID_TARGETS=(30,50,80,100,120,150,180,200,220,250,280,300)
+GRID53=tuple((s,t) for s,m in ((20,30),(30,50),(40,80),(50,80),(60,80)) for t in GRID_TARGETS if t>=m)
+assert len(GRID53)==len(set(GRID53))==53
+GRID_TTL=1800
+GRID_JOBS={}
+GRID_GUARD=threading.Lock()
+
+def grid53(payload, progress):
+    import engine
+    if not isinstance(payload,dict) or payload.get('source')!='gateway':
+        raise ValueError('53 组测算只支持天勤历史行情。')
+    baseline=(50,100) if 'stop' not in payload and 'target' not in payload else tuple(ranged_int(payload,k) for k in ('stop','target'))
+    _,bars,symbol,tick,mult,fee,direction,_,eligible,signals=prepare(payload)
+    if min(b[3] for b in bars)<=max(stop for stop,_ in GRID53)*tick:
+        raise ValueError('历史价格不能覆盖全部 53 组的止损距离，未输出不完整排名。')
+    dates=[engine.stamp(b[0])[:10] for b in bars]
+    pivot=eligible+int((len(bars)-eligible)*.67)
+    boundaries=[i for i in range(eligible+300,len(bars)-149) if dates[i]!=dates[i-1]]
+    valid_split=bool(boundaries)
+    cut=min(boundaries,key=lambda i:abs(i-pivot)) if valid_split else pivot
+    valid_split=valid_split and len(set(dates[eligible:cut]))>=12 and len(set(dates[cut:]))>=6
+    elapsed=perf_counter()
+    friction=2*tick*mult
+    timelines={}
+    def simulate(pair,end,start):
+        paths=[]
+        if (end,start) not in timelines:
+            timelines[end,start]=(bars[:end],{i:s for i,s in signals.items() if start<=i<end})
+        window,labels=timelines[end,start]
+        for high in (False,True):
+            if perf_counter()-elapsed>125:raise RuntimeError('grid53 time limit')
+            sim=engine.run(window,labels,*pair,fee,start,high,symbol=symbol,tick=tick,multiplier=mult,direction=direction)
+            net=peak=dd=early=stress=stress_peak=stress_dd=0.0
+            daily={}
+            for trade in sim['trades']:
+                n=trade['net']; i=trade['exit_bar']
+                net+=n; peak=max(peak,net); dd=max(dd,peak-net)
+                if i<cut:early+=n
+                x=n-friction; stress+=x; stress_peak=max(stress_peak,stress); stress_dd=max(stress_dd,stress_peak-stress)
+                daily[dates[i]]=daily.get(dates[i],0.0)+x
+            paths.append(dict(net=net,dd=dd,n=sim['closed'],early=early,late=net-early,stress=stress,
+                              stress_dd=stress_dd,days=len(daily),stress_ex_best=stress-max(daily.values(),default=0)))
+        return paths
+    rows=[]; training=[]
+    for j,pair in enumerate(GRID53,1):
+        paths=simulate(pair,len(bars),eligible)
+        p=min(paths,key=lambda x:(x['net'],-x['dd']))
+        rows.append(dict(stop=pair[0],target=pair[1],net=round(p['net'],2),drawdown=round(max(x['dd'] for x in paths),2),
+                         trades=p['n'],early=round(p['early'],2),late=round(p['late'],2),stress=round(min(x['stress'] for x in paths),2),
+                         pathdiff=round(abs(paths[0]['net']-paths[1]['net']),2)))
+        if valid_split:
+            train=simulate(pair,cut,eligible)
+            if all(x['stress']>0 and x['n']>=12 and x['days']>=6 for x in train):
+                training.append(((min(x['stress']-x['stress_dd'] for x in train),
+                                  min(x['stress'] for x in train),pair==baseline,-pair[0],-pair[1]),pair))
+        progress(j)
+    rows.sort(key=lambda r:(-r['net'],r['drawdown'],r['stop'],r['target']))
+    for j,r in enumerate(rows,1):r['rank']=j
+    out=dict(symbol=symbol,direction=direction,rows=rows,candidate=None,reason='',train_bars=cut-eligible,
+             validation_bars=len(bars)-cut,validation_start=engine.stamp(bars[cut][0]),
+             baseline_stop=baseline[0],baseline_target=baseline[1],fee=fee,stress_ticks_per_side=1,segment_basis='full-run-exit-bar')
+    def finish(reason):
+        out['reason']=reason
+        return out
+    if not valid_split:return finish('历史不足以做独立后段验证，仅显示全区间排名。')
+    if not training:return finish('筛选段没有组合同时通过交易笔数、交易日和扣费收益门槛。上方仍是完整测算的前 10。')
+    pick=max(training)[1]
+    if pick==baseline:return finish('筛选段最优组合就是当前基准，未建议替换。')
+    if min(b[3] for b in bars)<=baseline[0]*tick:return finish('基准止损超出历史价格范围，无法独立对照。')
+    trial=simulate(pick,len(bars),cut)
+    ref=simulate(baseline,len(bars),cut)
+    if not all(a['n']>=6 and a['days']>=4 and b['n']>=6 and a['stress_ex_best']>0
+               and a['stress']>b['stress'] and a['stress_dd']<=b['stress_dd'] for a,b in zip(trial,ref)):
+        return finish('筛选得到的候选未通过后段验证，不标推荐。')
+    out['candidate']=dict(stop=pick[0],target=pick[1],validation_net=round(min(x['stress'] for x in trial),2),
+                          validation_drawdown=round(max(x['stress_dd'] for x in trial),2),validation_trades=min(x['n'] for x in trial),
+                          baseline_net=round(min(x['stress'] for x in ref),2))
+    return finish('候选通过两种 K 线路径的后段验证。验证账面另扣开平各一跳。')
+
+def grid_prune(now):
+    for key,(state,finished) in list(GRID_JOBS.items()):
+        if finished is not None and now-finished>=GRID_TTL:del GRID_JOBS[key]
+
+def grid_status(key):
+    if not isinstance(key,str) or not re.fullmatch(r'[0-9a-f]{32}',key):return None
+    with GRID_GUARD:
+        grid_prune(perf_counter())
+        job=GRID_JOBS.get(key)
+        return dict(job[0]) if job else None
+
+def grid_start(payload):
+    import secrets
+    if not isinstance(payload,dict) or payload.get('source')!='gateway':
+        raise ValueError('53 组测算只支持天勤历史行情。')
+    if not LOCK.acquire(blocking=False):return None
+    key=secrets.token_hex(16)
+    initial=dict(id=key,status='running',completed=0,total=len(GRID53))
+    with GRID_GUARD:
+        grid_prune(perf_counter())
+        while len(GRID_JOBS)>=16:del GRID_JOBS[next(iter(GRID_JOBS))]
+        GRID_JOBS[key]=(dict(initial),None)
+    def progress(n):
+        with GRID_GUARD:GRID_JOBS[key][0]['completed']=n
+    def worker():
+        state=dict(status='failed',error='53 组测算执行失败，没有生成完整结果。')
+        try:
+            result=grid53(payload,progress)
+            state=dict(status='done',result=result)
+        except ValueError as exc:
+            if not isinstance(exc,json.JSONDecodeError):state['error']=str(exc)
+        except Exception:
+            import traceback
+            traceback.print_exc()
+        finally:
+            with GRID_GUARD:
+                st,_=GRID_JOBS[key]; st.update(state); GRID_JOBS[key]=(st,perf_counter())
+                LOCK.release()
+    try:
+        threading.Thread(target=worker,daemon=True,name='grid53-worker').start()
+    except RuntimeError:
+        with GRID_GUARD:del GRID_JOBS[key]
+        LOCK.release()
+        raise
+    return initial
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self,*args,**kwargs):
         super().__init__(*args,directory=str(HERE/"web"),**kwargs)
@@ -250,6 +375,11 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(b)
     def do_GET(self):
         path=urlsplit(self.path)
+        if path.path=="/api/grid53/status":
+            try:key=parse_qs(path.query,max_num_fields=1).get("id",[""])[0]
+            except ValueError:key=""
+            state=grid_status(key)
+            return self.response(200,state) if state is not None else self.response(404,{"error":"测算任务不存在或已过期。"})
         if path.path in ("/api/products","/api/contracts"):
             try:
                 if path.path=="/api/products":data=products()
@@ -258,11 +388,11 @@ class Handler(SimpleHTTPRequestHandler):
             except ValueError as e:return self.response(422,{"error":str(e)})
         if self.path=="/api/config":
             from engine import DIRECTIONS
-            self.response(200,{"exit_rule":"stop-target-or-reverse-v1","supported_directions":list(DIRECTIONS),"optimizer_v1":True,"local":bool(os.environ.get("QIHUI_BACKTEST_DATA")),"gateway":bool(market_key())})
+            self.response(200,{"exit_rule":"stop-target-or-reverse-v1","supported_directions":list(DIRECTIONS),"optimizer_v1":True,"grid53_v1":True,"local":bool(os.environ.get("QIHUI_BACKTEST_DATA")),"gateway":bool(market_key())})
         else:
             super().do_GET()
     def do_POST(self):
-        if self.path not in {"/api/backtest","/api/optimize"}:
+        if self.path not in {"/api/backtest","/api/optimize","/api/grid53/start"}:
             return self.response(404,{"error":"接口不存在。"})
         if self.headers.get_content_type()!="application/json":
             return self.response(415,{"error":"请求须为 JSON。"})
@@ -272,6 +402,17 @@ class Handler(SimpleHTTPRequestHandler):
             return self.response(400,{"error":"请求长度无效。"})
         if not 1<=size<=MAX_BODY:
             return self.response(413,{"error":"请求太大或没有数据。"})
+        if self.path=="/api/grid53/start":
+            try:
+                self.connection.settimeout(12)
+                result=grid_start(json.loads(self.rfile.read(size)))
+            except (ValueError,TimeoutError) as exc:
+                detail=str(exc) if isinstance(exc,ValueError) and not isinstance(exc,json.JSONDecodeError) else "回测输入无效。"
+                return self.response(422,{"error":detail})
+            except RuntimeError:
+                return self.response(500,{"error":"无法启动测算任务。"})
+            if result is None:return self.response(429,{"error":"已有回测正在运行，请稍后重试。"})
+            return self.response(202,result)
         if not LOCK.acquire(blocking=False):
             return self.response(429,{"error":"已有回测正在运行，请稍后重试。"})
         try:
