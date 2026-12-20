@@ -515,6 +515,7 @@ private struct HistoryPage: View {
     @State private var rankExitMode: ExitMode = .fixed
     @State private var backtestExitMode: ExitMode?
     @State private var appliedFitEnd: String?
+    @State private var distributionExpanded = true
     @State private var legacyExpanded = false
     @State private var initialLotsLoaded = false
     @State private var inputError: String?
@@ -576,12 +577,21 @@ private struct HistoryPage: View {
         guard let context = optimizationContext, context == m.distributionContext else { return nil }
         return m.distribution
     }
+    private var canMeasureDistribution: Bool {
+        m.active != nil && !m.workingHistory && !m.workingDistribution && !m.workingOptimization
+    }
+    private var distributionButtonTitle: String {
+        if m.workingDistribution { return "正在统计跳数…" }
+        if matchingDistribution == nil { return "测试跳数分布" }
+        return distributionExpanded ? "收起跳数分布" : "展开跳数分布"
+    }
     private func tapDistribution() {
         dismissKeyboard()
         guard var request = optimizationRequest else { inputError = "请输入有效手续费。"; return }
         request.end = nil
         guard let current = optimizationContext else { return }
         inputError = nil
+        distributionExpanded = true
         Task { await m.measureDistribution(request, displayContext: current) }
     }
     private func tapOptimize(_ mode: ExitMode? = nil) {
@@ -666,26 +676,34 @@ private struct HistoryPage: View {
                 numeric("止损（跳）", value: $stop)
                 numeric("止盈（跳）", value: $target)
                 numeric("手续费（元／手／边）", value: $fee, decimals: true)
-                Button(action: tapDistribution) {
-                    Label(m.workingDistribution ? "正在统计跳数…" : "测试跳数分布", systemImage: "chart.bar")
-                }.buttonStyle(.borderedProminent).disabled(m.active == nil || m.workingHistory || m.workingDistribution || m.workingOptimization)
+                Button {
+                    if matchingDistribution == nil { tapDistribution() }
+                    else { distributionExpanded.toggle() }
+                } label: {
+                    Label(distributionButtonTitle, systemImage: matchingDistribution == nil ? "chart.bar" :
+                          (distributionExpanded ? "chevron.up" : "chevron.down"))
+                }.buttonStyle(.borderedProminent).disabled(matchingDistribution == nil && !canMeasureDistribution)
                 if optimizationContext != nil && optimizationContext == m.distributionContext, let error = m.distributionError {
                     Notice(text: error)
                 }
                 if let fit = matchingDistribution {
                     Notice(text: "跳数分布 · \(fit.start) 至 \(fit.end) · \(fit.sample_count) 个样本")
-                    HStack { Text("到达跳数"); Spacer(); Text("顺向"); Spacer(); Text("逆向") }.font(.caption.bold())
-                    ForEach(fit.rows.sorted { $0.ticks < $1.ticks }) { row in
-                        let total = max(1, fit.sample_count)
-                        HStack {
-                            Text("≥ \(row.ticks) 跳")
-                            Spacer()
-                            Text("\(row.favorable)／\(total) · \(row.favorable * 100 / total)%")
-                            Spacer()
-                            Text("\(row.adverse)／\(total) · \(row.adverse * 100 / total)%")
-                        }.font(.caption).monospacedDigit()
+                    if distributionExpanded {
+                        HStack { Text("到达跳数"); Spacer(); Text("顺向"); Spacer(); Text("逆向") }.font(.caption.bold())
+                        ForEach(fit.rows.sorted { $0.ticks < $1.ticks }) { row in
+                            let total = max(1, fit.sample_count)
+                            HStack {
+                                Text("≥ \(row.ticks) 跳")
+                                Spacer()
+                                Text("\(row.favorable)／\(total) · \(row.favorable * 100 / total)%")
+                                Spacer()
+                                Text("\(row.adverse)／\(total) · \(row.adverse * 100 / total)%")
+                            }.font(.caption).monospacedDigit()
+                        }
+                        Notice(text: "统计曾达到的比例，不代表在触及止损前也能到达。")
+                        Button("重新测算", action: tapDistribution)
+                            .font(.footnote).disabled(!canMeasureDistribution)
                     }
-                    Notice(text: "统计曾达到的比例，不代表在触及止损前也能到达。")
                     Picker("组合退出模式", selection: $rankExitMode) {
                         ForEach(ExitMode.allCases) { Text($0.title).tag($0) }
                     }.pickerStyle(.segmented)
