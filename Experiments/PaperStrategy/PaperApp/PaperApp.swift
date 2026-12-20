@@ -178,13 +178,14 @@ private struct RecommendationPanel: View {
     var current: OptimizationContext?
     var stop: Int?
     var target: Int?
+    var mode: ExitMode?
     var run: () -> Void
     var apply: (Int, Int) -> Void
     @State private var detailRank: Int?
     @State private var rankingExpanded = true
 
     var body: some View {
-        let showing = current != nil && current == model.optimizationConfig?.context
+        let showing = current != nil && current == model.optimizationConfig?.context && mode == model.rankMode
         let result = showing ? model.optimization : nil
         VStack(alignment: .leading, spacing: 7) {
             Button {
@@ -196,8 +197,8 @@ private struct RecommendationPanel: View {
                 }
             } label: {
                 HStack {
-                    Label(model.workingOptimization ? "正在测 53 组…" :
-                          (result == nil ? "测止盈止损 · 53 组" : (rankingExpanded ? "收起前 10" : "展开前 10")),
+                    Label(model.workingOptimization ? "正在测算…" :
+                          (result == nil ? (mode == nil ? "旧版 53 组测算" : "排列组合测算") : (rankingExpanded ? "收起前 10" : "展开前 10")),
                           systemImage: "slider.horizontal.3")
                     Spacer()
                     if model.workingOptimization {
@@ -208,14 +209,14 @@ private struct RecommendationPanel: View {
                 }.frame(minHeight: 38)
             }
             .buttonStyle(.bordered)
-            .disabled(model.workingOptimization || (result == nil && (model.active == nil || model.workingHistory)))
+            .disabled(model.workingOptimization || (result == nil && (model.active == nil || model.workingHistory || model.workingDistribution)))
             .contextMenu {
                 if result != nil && model.active != nil && !model.workingHistory && !model.workingOptimization {
-                    Button(action: run) { Label("重新测 53 组", systemImage: "arrow.clockwise") }
+                    Button(action: run) { Label("重新测算", systemImage: "arrow.clockwise") }
                 }
             }
             if showing, model.workingOptimization {
-                ProgressView("已完成 \(model.gridCompleted)／53", value: Double(model.gridCompleted), total: 53)
+                ProgressView("已完成 \(model.gridCompleted)／\(model.gridTotal)", value: Double(model.gridCompleted), total: Double(model.gridTotal))
                     .font(.caption).tint(mint)
             }
             if showing, let error = model.optimizationError {
@@ -223,7 +224,7 @@ private struct RecommendationPanel: View {
             }
             if let result {
                 if rankingExpanded {
-                    Text("53 组全区间排行 · 前 10").font(.subheadline.bold())
+                    Text("\(result.rows.count) 组排行 · 前 \(min(10, result.rows.count))" + (mode.map { " · " + $0.title } ?? "")).font(.subheadline.bold())
                     ranking(result)
                 } else if let best = result.rows.first(where: { $0.rank == 1 }) {
                     Notice(text: "第 1 名 \(best.stop)／\(best.target) · 净 " + yuan(best.net) + " · 回撤 " + yuan(best.drawdown))
@@ -237,7 +238,7 @@ private struct RecommendationPanel: View {
 
     private func ranking(_ result: OptimizationResponse) -> some View {
         VStack(alignment: .leading, spacing: 7) {
-            Notice(text: "按全区间净盈亏排序 · 单手 · 回撤按平仓权益")
+            Notice(text: mode == nil ? "按全区间净盈亏排序 · 单手 · 回撤按平仓权益" : "按每边加一跳后净盈亏排序 · 单手 · 回撤按平仓权益")
             ForEach(result.rows.sorted { $0.rank < $1.rank }.prefix(10)) { row in
                 rankRow(row, candidate: result.candidate)
             }
@@ -246,7 +247,11 @@ private struct RecommendationPanel: View {
             }
             Divider()
             Text(result.reason).font(.footnote).fixedSize(horizontal: false, vertical: true)
-            Notice(text: "筛选 \(result.train_bars) 根 · 验证 \(result.validation_bars) 根 K 线")
+            if mode == nil {
+                Notice(text: "筛选 \(result.train_bars) 根 · 验证 \(result.validation_bars) 根 K 线")
+            } else {
+                Notice(text: "仅拟合期 · \(result.train_bars) 根 K 线 · 不作为样本外验证")
+            }
             if let c = result.candidate,
                let match = result.rows.first(where: { $0.stop == c.stop && $0.target == c.target }) {
                 if match.rank > 10 {
@@ -502,6 +507,10 @@ private struct HistoryPage: View {
     @State private var fee = "5"
     @State private var lots = "1"
     @State private var direction: TradeDirection = .both
+    @State private var rankExitMode: ExitMode = .fixed
+    @State private var backtestExitMode: ExitMode?
+    @State private var appliedFitEnd: String?
+    @State private var legacyExpanded = false
     @State private var initialLotsLoaded = false
     @State private var inputError: String?
     @State private var path = 0
@@ -541,7 +550,7 @@ private struct HistoryPage: View {
               let quantity = Int(lots), (1...1000).contains(quantity),
               let feeAmount = Double(fee.replacingOccurrences(of: ",", with: ".")),
               (0...1000).contains(feeAmount) else { return nil }
-        return Settings(symbol: contract.code, start: startOn ? day(start) : nil, end: endOn ? day(end) : nil, stop: stopTicks, target: targetTicks, fee: feeAmount, lots: quantity, direction: direction)
+        return Settings(symbol: contract.code, start: startOn ? day(start) : nil, end: endOn ? day(end) : nil, stop: stopTicks, target: targetTicks, fee: feeAmount, lots: quantity, direction: direction, exit_mode: backtestExitMode)
     }
     private var optimizationContext: OptimizationContext? {
         guard let paid = Double(fee.replacingOccurrences(of: ",", with: ".")),
@@ -558,14 +567,26 @@ private struct HistoryPage: View {
         return OptimizationRequest(symbol: context.symbol, direction: context.direction, fee: context.fee,
             start: context.start, end: context.end, stop: valid ? s : nil, target: valid ? t : nil)
     }
-    private func tapOptimize() {
+    private var matchingDistribution: TickDistribution? {
+        guard let context = optimizationContext, context == m.distributionContext else { return nil }
+        return m.distribution
+    }
+    private func tapDistribution() {
+        dismissKeyboard()
+        guard var request = optimizationRequest else { inputError = "请输入有效手续费。"; return }
+        request.end = nil
+        guard let current = optimizationContext else { return }
+        inputError = nil
+        Task { await m.measureDistribution(request, displayContext: current) }
+    }
+    private func tapOptimize(_ mode: ExitMode? = nil) {
         dismissKeyboard()
         guard let request = optimizationRequest else {
             inputError = "请输入有效手续费，再测止盈止损。"
             return
         }
         inputError = nil
-        Task { await m.optimize(request) }
+        Task { await m.optimize(request, exitMode: mode) }
     }
     private var resultMatches: Bool {
         guard !m.rankingFillNeedsBacktest, let settings, let historical = m.historyConfig else { return false }
@@ -580,10 +601,30 @@ private struct HistoryPage: View {
             inputError = "请填入 1–1000 整数手，以及有效的止损、止盈和手续费。"
             return
         }
+        if backtestExitMode != nil, let fitEnd = appliedFitEnd,
+           settings.start.map({ $0 > fitEnd }) != true {
+            inputError = "请指定晚于分布结束日（\(fitEnd)）的回测开始日期，避免拿测参样本验证同一组参数。"
+            return
+        }
         inputError = nil
         path = 0
         saveSizing()
         Task { await m.backtest(settings) }
+    }
+    private func rankingPanel(mode: ExitMode?) -> some View {
+        RecommendationPanel(model: m, current: optimizationContext,
+            stop: Int(stop), target: Int(target), mode: mode, run: { tapOptimize(mode) }) { selectedStop, selectedTarget in
+            guard let context = optimizationContext, context == m.optimizationConfig?.context,
+                  m.rankMode == mode,
+                  m.optimization?.rows.contains(where: { $0.stop == selectedStop && $0.target == selectedTarget }) == true else { return }
+            if mode != nil && matchingDistribution == nil { return }
+            stop = String(selectedStop)
+            target = String(selectedTarget)
+            backtestExitMode = mode
+            appliedFitEnd = mode == nil ? nil : matchingDistribution.map { String($0.end.prefix(10)) }
+            m.rankingFillNeedsBacktest = true
+            saveSizing()
+        }
     }
     var body: some View {
         Screen(title: "历史回测", dismissKeyboardOnScroll: true) {
@@ -620,18 +661,44 @@ private struct HistoryPage: View {
                 numeric("止损（跳）", value: $stop)
                 numeric("止盈（跳）", value: $target)
                 numeric("手续费（元／手／边）", value: $fee, decimals: true)
+                Button(action: tapDistribution) {
+                    Label(m.workingDistribution ? "正在统计跳数…" : "测试跳数分布", systemImage: "chart.bar")
+                }.buttonStyle(.borderedProminent).disabled(m.active == nil || m.workingHistory || m.workingDistribution || m.workingOptimization)
+                if optimizationContext != nil && optimizationContext == m.distributionContext, let error = m.distributionError {
+                    Notice(text: error)
+                }
+                if let fit = matchingDistribution {
+                    Notice(text: "跳数分布 · \(fit.start) 至 \(fit.end) · \(fit.sample_count) 个样本")
+                    HStack { Text("到达跳数"); Spacer(); Text("顺向"); Spacer(); Text("逆向") }.font(.caption.bold())
+                    ForEach(fit.rows.sorted { $0.ticks < $1.ticks }) { row in
+                        let total = max(1, fit.sample_count)
+                        HStack {
+                            Text("≥ \(row.ticks) 跳")
+                            Spacer()
+                            Text("\(row.favorable)／\(total) · \(row.favorable * 100 / total)%")
+                            Spacer()
+                            Text("\(row.adverse)／\(total) · \(row.adverse * 100 / total)%")
+                        }.font(.caption).monospacedDigit()
+                    }
+                    Notice(text: "统计曾达到的比例，不代表在触及止损前也能到达。")
+                    Picker("组合退出模式", selection: $rankExitMode) {
+                        ForEach(ExitMode.allCases) { Text($0.title).tag($0) }
+                    }.pickerStyle(.segmented)
+                        .onChange(of: rankExitMode) { _ in m.clearRanking() }
+                    rankingPanel(mode: rankExitMode)
+                }
+                DisclosureGroup("旧版手动测算", isExpanded: $legacyExpanded) {
+                    rankingPanel(mode: nil)
+                }
+                if let mode = backtestExitMode {
+                    Notice(text: "当前回测退出方式：\(mode.title)")
+                    if let fitEnd = appliedFitEnd { Notice(text: "参数已填入。开始日期须晚于 \(fitEnd)；改日期后已填参数会保留。") }
+                    Button("恢复旧版回测模式") { backtestExitMode = nil; appliedFitEnd = nil }
+                        .buttonStyle(.bordered)
+                }
                 if let e = inputError ?? m.historyError { Text(e).font(.footnote).foregroundStyle(amber) }
                 MainButton(title: m.workingHistory ? "回测中…" : "开始回测") { startBacktest() }
-                    .disabled(m.active == nil || m.workingHistory || m.workingOptimization)
-                RecommendationPanel(model: m, current: optimizationContext,
-                    stop: Int(stop), target: Int(target), run: tapOptimize) { selectedStop, selectedTarget in
-                    guard let current = optimizationContext, current == m.optimizationConfig?.context,
-                          m.optimization?.rows.contains(where: { $0.rank <= 10 && $0.stop == selectedStop && $0.target == selectedTarget }) == true else { return }
-                    stop = String(selectedStop)
-                    target = String(selectedTarget)
-                    m.rankingFillNeedsBacktest = true
-                    saveSizing()
-                }
+                    .disabled(m.active == nil || m.workingHistory || m.workingOptimization || m.workingDistribution)
             }
             if let output = m.history, !output.results.isEmpty {
                 let result = output.results[min(path, output.results.count - 1)]
@@ -656,7 +723,10 @@ private struct HistoryPage: View {
                         dismissKeyboard()
                         if let settings { m.transfer(settings) }
                     }
-                    .disabled(!resultMatches || m.workingHistory)
+                    .disabled(!resultMatches || m.workingHistory || (backtestExitMode != nil && backtestExitMode != .reverse))
+                    if backtestExitMode != nil && backtestExitMode != .reverse {
+                        Notice(text: "此退出模式仅支持历史回测，不能带到实盘。")
+                    }
                 }
                 Card {
                     Text("逐笔明细").font(.headline)
@@ -669,6 +739,7 @@ private struct HistoryPage: View {
                 }
             }
         } action: { EmptyView() }
+        .onChange(of: optimizationContext) { _ in m.clearDistribution() }
         .sheet(isPresented: $chooser) { ContractChooser(model: m, select: select) }
         .onAppear {
             guard !initialLotsLoaded else { return }

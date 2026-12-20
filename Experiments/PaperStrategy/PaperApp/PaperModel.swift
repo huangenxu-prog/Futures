@@ -27,6 +27,34 @@ enum TradeDirection: String, Codable, CaseIterable, Identifiable {
         }
     }
 }
+enum ExitMode: String, Codable, CaseIterable, Identifiable {
+    case fixed, exitOnly = "exit_only", reverse
+    var id: Self { self }
+    var title: String {
+        switch self { case .fixed: return "纯固定"; case .exitOnly: return "反向字只平"; case .reverse: return "反向字反手" }
+    }
+}
+struct TickDistribution: Decodable {
+    struct Row: Decodable, Identifiable {
+        let ticks: Int
+        let favorable: Int
+        let adverse: Int
+        var id: Int { ticks }
+    }
+    let id: String
+    let symbol: String
+    let direction: TradeDirection
+    let start: String
+    let end: String
+    let sample_count: Int
+    let rows: [Row]
+    let stop_candidates: [Int]
+    let target_candidates: [Int]
+}
+private struct DistributionRankRequest: Encodable {
+    let id: String
+    let exit_mode: ExitMode
+}
 struct Settings: Encodable, Equatable {
     let source = "gateway"
     var symbol = "DCE.v2705"
@@ -37,8 +65,9 @@ struct Settings: Encodable, Equatable {
     var fee = 5.0
     var lots = 1
     var direction: TradeDirection = .both
+    var exit_mode: ExitMode? = nil
     // The current history endpoint replays one lot; the client scales monetary outputs.
-    enum CodingKeys: String, CodingKey { case source, symbol, start, end, stop, target, fee, direction }
+    enum CodingKeys: String, CodingKey { case source, symbol, start, end, stop, target, fee, direction, exit_mode }
 }
 struct OptimizationRequest: Encodable, Equatable {
     let source = "gateway"
@@ -86,12 +115,16 @@ struct GridRow: Decodable, Identifiable {
         let stops = [20, 30, 40, 50, 60]
         let targets = [30, 50, 80, 100, 120, 150, 180, 200, 220, 250, 280, 300]
         let floor = stop == 20 ? 30 : stop == 30 ? 50 : 80
-        return stops.contains(stop) && targets.contains(target) && target >= floor && trades >= 0
+        return stops.contains(stop) && targets.contains(target) && target >= floor && numericallyValid
+    }
+    var numericallyValid: Bool {
+        (1...1000).contains(stop) && (1...1000).contains(target) && trades >= 0
             && drawdown >= 0 && pathdiff >= 0
             && [net, drawdown, early, late, stress, pathdiff].allSatisfy { $0.isFinite }
     }
 }
 struct OptimizationResponse: Decodable {
+    var exit_mode: ExitMode?
     var symbol: String
     var direction: TradeDirection
     var rows: [GridRow]
@@ -141,6 +174,7 @@ struct ContractChoice: Decodable, Identifiable, Equatable {
     static let pvc=ContractChoice(code:"DCE.v2705",month:"2705",priceTick:1,volumeMultiple:5)
 }
 struct HistoryResponse: Decodable {
+    var exit_mode: ExitMode?
     var symbol: String
     var bars: Int
     var results: [HistorySlice]
@@ -340,6 +374,14 @@ private struct API {
     @Published var optimization: OptimizationResponse?
     @Published var optimizationConfig: OptimizationRequest?
     @Published var optimizationError: String?
+    @Published var distribution: TickDistribution?
+    @Published var distributionContext: OptimizationContext?
+    @Published var distributionError: String?
+    @Published var workingDistribution = false
+    @Published var rankMode: ExitMode?
+    @Published var gridTotal = 53
+    private var fitRevision = 0
+    private var rankRevision = 0
     @Published var workingOptimization = false
     @Published var gridCompleted = 0
     @Published var drafts: [PaperPlan] = []
@@ -389,7 +431,7 @@ private struct API {
         generation += 1
         activeID = id
         history = nil; historyConfig = nil; drafts = []
-        optimization = nil; optimizationConfig = nil; optimizationError = nil
+        clearDistribution()
         persist()
     }
     func login(_ value: Credentials) {
@@ -399,7 +441,7 @@ private struct API {
         DeviceCredentials.save(value)
         requiresReauth = false
         history = nil; historyConfig = nil; drafts = []
-        optimization = nil; optimizationConfig = nil; optimizationError = nil
+        clearDistribution()
         paper = nil; paperError = nil; historyError = nil
         loginShowing = false
         if let resume {
@@ -410,7 +452,7 @@ private struct API {
     }
     func backtest(_ c: Settings) async {
         guard credentials.available, !requiresReauth else { pendingBacktest = c; loginShowing = true; return }
-        guard active?.runnable == true, !workingHistory, !workingOptimization else { return }
+        guard active?.runnable == true, !workingHistory, !workingOptimization, !workingDistribution else { return }
         guard (1...1000).contains(c.stop), (1...1000).contains(c.target), c.fee.isFinite, (0...1000).contains(c.fee), (1...1000).contains(c.lots) else { historyError = "请检查手数、止盈止损和手续费。"; return }
         let epoch = generation
         workingHistory = true; historyError = nil
@@ -420,6 +462,11 @@ private struct API {
             guard epoch == generation, active?.runnable == true else { return }
             guard output.symbol == c.symbol else {
                 historyError = "服务器返回了另一个合约，未接受该结果。"
+                historyConfig = nil
+                return
+            }
+            guard c.exit_mode == nil || output.exit_mode == c.exit_mode else {
+                historyError = "回测服务未确认所选退出模式，该结果未接受。"
                 historyConfig = nil
                 return
             }
@@ -439,18 +486,75 @@ private struct API {
             }
         }
     }
-    func optimize(_ c: OptimizationRequest) async {
+    func clearRanking() {
+        rankRevision += 1
+        optimization = nil; optimizationConfig = nil; optimizationError = nil; rankMode = nil
+    }
+    func clearDistribution() {
+        fitRevision += 1
+        distribution = nil; distributionContext = nil; distributionError = nil
+        clearRanking()
+    }
+    func measureDistribution(_ c: OptimizationRequest, displayContext: OptimizationContext) async {
+        guard credentials.available, !requiresReauth else { loginShowing = true; return }
+        guard !workingDistribution, !workingOptimization, !workingHistory, active?.runnable == true else { return }
+        clearDistribution()
+        let revision = fitRevision, epoch = generation
+        distributionContext = displayContext
+        workingDistribution = true
+        defer { workingDistribution = false }
+        do {
+            let d: TickDistribution = try await API(credentials: credentials).perform(
+                "/qihui-backtest/api/distribution", "POST", body: JSONEncoder().encode(c), timeout: 90)
+            guard revision == fitRevision, epoch == generation else { return }
+            guard d.symbol == c.symbol, d.direction == c.direction, !d.id.isEmpty, !d.rows.isEmpty,
+                  d.sample_count > 0, d.start <= d.end,
+                  Set(d.rows.map(\.ticks)).count == d.rows.count,
+                  (1...7).contains(d.stop_candidates.count), (1...7).contains(d.target_candidates.count),
+                  Set(d.stop_candidates).count == d.stop_candidates.count,
+                  Set(d.target_candidates).count == d.target_candidates.count,
+                  (d.stop_candidates + d.target_candidates).allSatisfy({ (1...1000).contains($0) }),
+                  d.rows.allSatisfy({ $0.ticks >= 0 && (0...d.sample_count).contains($0.favorable) &&
+                      (0...d.sample_count).contains($0.adverse) }) else {
+                throw APIFailure(line: "分布响应不完整，未采用结果。")
+            }
+            distribution = d
+        } catch {
+            guard revision == fitRevision, epoch == generation else { return }
+            recordAuthentication(error)
+            distributionError = (error as? APIFailure)?.code == 404 ? "服务器尚未升级跳数分布，普通回测仍可用。" : error.localizedDescription
+            if requiresReauth { loginShowing = true }
+        }
+    }
+    func optimize(_ c: OptimizationRequest, exitMode: ExitMode? = nil) async {
         guard credentials.available, !requiresReauth else { loginShowing = true; return }
         guard active?.runnable == true, !workingOptimization, !workingHistory else { return }
-        let epoch = generation
+        guard !workingDistribution else { return }
+        let fit = distributionContext == c.context ? distribution : nil
+        if exitMode != nil && fit == nil { return }
+        let expectedTotal = exitMode == nil ? 53 : (fit.map { $0.stop_candidates.count * $0.target_candidates.count } ?? 0)
+        clearRanking()
+        let revision = rankRevision, epoch = generation
+        rankMode = exitMode
         workingOptimization = true
+        gridTotal = exitMode == nil ? 53 : 1
         gridCompleted = 0
         optimization = nil; optimizationConfig = c; optimizationError = nil
         defer { workingOptimization = false }
         do {
             let api = API(credentials: credentials)
-            let first: GridJob = try await api.perform(
-                "/qihui-backtest/api/grid53/start", "POST", body: JSONEncoder().encode(c), timeout: 15)
+            let first: GridJob
+            if let exitMode, let fit {
+                first = try await api.perform("/qihui-backtest/api/distribution/rank/start", "POST",
+                    body: JSONEncoder().encode(DistributionRankRequest(id: fit.id, exit_mode: exitMode)), timeout: 15)
+            } else {
+                first = try await api.perform("/qihui-backtest/api/grid53/start", "POST", body: JSONEncoder().encode(c), timeout: 15)
+            }
+            guard revision == rankRevision, epoch == generation else { return }
+            guard first.total > 0, first.total == expectedTotal else {
+                throw APIFailure(line: "组合总数无效。")
+            }
+            gridTotal = first.total
             guard !first.id.isEmpty else { throw APIFailure(line: "服务没有返回有效任务编号。") }
             var route = URLComponents()
             route.path = "/qihui-backtest/api/grid53/status"
@@ -460,18 +564,23 @@ private struct API {
             var failures = 0
             let deadline = ProcessInfo.processInfo.systemUptime + 200
             while true {
-                guard epoch == generation, active?.runnable == true, !Task.isCancelled else { return }
-                guard job.id == first.id, job.total == 53, (0...53).contains(job.completed) else {
+                guard revision == rankRevision, epoch == generation, active?.runnable == true, !Task.isCancelled else { return }
+                guard job.id == first.id, job.total == first.total, (0...first.total).contains(job.completed) else {
                     throw APIFailure(line: "服务返回的组合进度不一致。")
                 }
                 gridCompleted = max(gridCompleted, job.completed)
                 switch job.status {
                 case "done":
                     guard let result = job.result, result.symbol == c.symbol, result.direction == c.direction,
-                          result.rows.count == 53, job.completed == 53,
-                          Set(result.rows.map(\.rank)) == Set(1...53),
-                          result.rows.allSatisfy({ $0.valid }),
-                          Set(result.rows.map { "\($0.stop):\($0.target)" }).count == 53 else {
+                          exitMode == nil || result.exit_mode == exitMode,
+                          result.rows.count == first.total, job.completed == first.total,
+                          Set(result.rows.map(\.rank)) == Set(1...first.total),
+                          result.rows.allSatisfy({ row in
+                              guard exitMode != nil, let fit else { return row.valid }
+                              return row.numericallyValid && fit.stop_candidates.contains(row.stop)
+                                  && fit.target_candidates.contains(row.target)
+                          }),
+                          Set(result.rows.map { "\($0.stop):\($0.target)" }).count == first.total else {
                         throw APIFailure(line: "排行返回的合约、方向或组合不一致，未采用结果。")
                     }
                     if let candidate = result.candidate {
@@ -487,10 +596,10 @@ private struct API {
                 default: throw APIFailure(line: "服务返回了未知任务状态。")
                 }
                 guard ProcessInfo.processInfo.systemUptime < deadline else {
-                    throw APIFailure(line: "等待 53 组排行超时，未采用未完成的结果。")
+                    throw APIFailure(line: "等待组合排行超时，未采用未完成的结果。")
                 }
                 try await Task.sleep(nanoseconds: 1_500_000_000)
-                guard epoch == generation, !Task.isCancelled else { return }
+                guard revision == rankRevision, epoch == generation, !Task.isCancelled else { return }
                 do {
                     job = try await api.perform(statusPath, timeout: 8)
                     failures = 0
@@ -502,7 +611,7 @@ private struct API {
                 }
             }
         } catch {
-            guard epoch == generation, !Task.isCancelled else { return }
+            guard revision == rankRevision, epoch == generation, !Task.isCancelled else { return }
             recordAuthentication(error)
             optimizationError = (error as? APIFailure)?.code == 404
                 ? "排行接口未上线或任务已过期，未使用旧版测算代替。"
@@ -562,7 +671,7 @@ private struct API {
         return try await API(credentials: credentials).perform("/qihui-backtest/api/contracts?product=" + slug)
     }
     func transfer(_ c: Settings) {
-        guard !rankingFillNeedsBacktest, c == historyConfig, let rule = active, rule.runnable else { return }
+        guard (c.exit_mode == nil || c.exit_mode == .reverse), !rankingFillNeedsBacktest, c == historyConfig, let rule = active, rule.runnable else { return }
         let plan = PaperPlan(symbol: c.symbol, strategy_id: rule.id, strategy_name: rule.name, stop_ticks: c.stop, target_ticks: c.target, fee_per_side: c.fee, lots: c.lots, direction: c.direction)
         if let i = drafts.firstIndex(where: { $0.symbol == plan.symbol }) {
             drafts[i] = plan

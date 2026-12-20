@@ -23,8 +23,11 @@ def stamp(t):
 
 DIRECTIONS=("both","long","short")
 
-def run(rows, signals, stop_ticks, target_ticks, fee_per_side, eligible_from, high_first=False, *, symbol='DCE.v2705', tick=1.0, multiplier=5, direction="both"):
+EXIT_MODES=("fixed","exit_only","reverse")
+
+def run(rows, signals, stop_ticks, target_ticks, fee_per_side, eligible_from, high_first=False, *, symbol='DCE.v2705', tick=1.0, multiplier=5, direction="both", exit_mode="reverse"):
     if direction not in DIRECTIONS:raise ValueError("交易方向必须是双向、只做多或只做空")
+    if exit_mode not in EXIT_MODES:raise ValueError("退出模式无效。")
     def permits_opening(sign):
         return sign in (-1,1) and (direction=="both" or direction==("long" if sign==1 else "short"))
     venue = Venue("OFFLINE")
@@ -110,10 +113,10 @@ def run(rows, signals, stop_ticks, target_ticks, fee_per_side, eligible_from, hi
                 return
             if self.live is None:
                 self.enter(sign,i)
-            elif sign!=self.live["sign"]:
+            elif sign!=self.live["sign"] and exit_mode!="fixed":
                 side=OrderSide.SELL if self.live["sign"]==1 else OrderSide.BUY
                 self.cancel_protection()
-                self.reopen=(i,sign) if permits_opening(sign) else None
+                self.reopen=(i,sign) if exit_mode=="reverse" and permits_opening(sign) else None
                 self.market_exit("反向出字",side)
 
         def on_position_closed(self,event):
@@ -165,7 +168,7 @@ def run(rows, signals, stop_ticks, target_ticks, fee_per_side, eligible_from, hi
         account=engine.cache.accounts()[0]
         final=float(account.balance_total(CNY).as_decimal())
         assert round(final,2)==round(100000+sum(t["net"] for t in s.trades),2),(final,s.trades)
-        return {"exit_rule":"stop-target-or-reverse-v1","direction":direction,"path":"O-H-L-C" if high_first else "O-L-H-C","stop_ticks":stop_ticks,"target_ticks":target_ticks,"closed":len(closed),
+        return {"exit_rule":"stop-target-or-reverse-v1","direction":direction,"exit_mode":exit_mode,"path":"O-H-L-C" if high_first else "O-L-H-C","stop_ticks":stop_ticks,"target_ticks":target_ticks,"closed":len(closed),
                 "net_CNY":round(final-100000,2),"fees_CNY":sum(t["entryFee"]+t["exitFee"] for t in s.trades),
                 "wins":sum(t["net"]>0 for t in s.trades),"losses":sum(t["net"]<0 for t in s.trades),
                 "flat_pnl":sum(t["net"]==0 for t in s.trades),"skipped_signals_while_holding":s.skipped,

@@ -7,7 +7,9 @@ from decimal import Decimal
 import os
 import subprocess
 import threading
-from datetime import date
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
+from collections import Counter
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -132,7 +134,7 @@ def ranged_int(params,key):
         raise ValueError("止盈、止损须为 1 至 1000 跳的整数。")
     return v
 
-def prepare(payload):
+def prepare(payload, *, fit=None):
     import engine
     if not isinstance(payload,dict):
         raise ValueError("请求格式错误。")
@@ -151,6 +153,14 @@ def prepare(payload):
         raise ValueError(f"所选日期超出本次历史数据范围（{dates[0]} 至 {dates[-1]}）。")
     start_i=next((i for i,d in enumerate(dates) if not start or d>=start),len(rows))
     end_i=next((i for i,d in enumerate(dates) if end and d>end),len(rows))
+    if fit is not None:
+        first, boundary, first_monday = fit
+        start_i=next((i for i,r in enumerate(rows) if r[0]>=first.timestamp()),len(rows))
+        end_i=next((i for i,r in enumerate(rows) if r[0]>=boundary.timestamp()),len(rows))
+        starts=[session_time(first_monday+timedelta(weeks=w,days=-3),21).timestamp() for w in range(4)]
+        weeks={max(w for w,t in enumerate(starts) if t<=r[0]) for r in rows[start_i:end_i]}
+        if start_i<100 or weeks!={0,1,2,3}:
+            raise ValueError("历史数据不足：需要完整覆盖四个交易周及至少 100 根预热 K 线。")
     eligible=max(start_i,100)
     if eligible+2>=end_i:
         raise ValueError("指标预热后可用 K 线太少。请扩大日期范围或提供更早的历史数据。")
@@ -164,16 +174,17 @@ def run(payload):
     import engine
     if not isinstance(payload,dict):raise ValueError("请求格式错误。")
     stop,target=[ranged_int(payload,key) for key in ("stop","target")]
+    exit_mode=get_exit_mode(payload)
     source,rows,symbol,tick,mult,fee,direction,start_i,eligible,signals=prepare(payload)
     if min(r[3] for r in rows)<=stop*tick:raise ValueError("止损距离超出历史价格范围。")
-    results=[engine.run(rows,signals,stop,target,fee,eligible,p,symbol=symbol,tick=tick,multiplier=mult,direction=direction) for p in (False,True)]
+    results=[engine.run(rows,signals,stop,target,fee,eligible,p,symbol=symbol,tick=tick,multiplier=mult,direction=direction,exit_mode=exit_mode) for p in (False,True)]
     relevant=set()
     for result in results:
         for t in result["trades"]:
             # Bound the chart to 16 bars around entry and exit, even for long holding periods.
             for center in (t["entry_bar"],t["exit_bar"]):
                 relevant.update(range(max(0,center-3),min(len(rows),center+4)))
-    return dict(exit_rule="stop-target-or-reverse-v1",direction=direction,symbol=symbol,period=PERIOD,tick=tick,multiplier=mult,source=source,bars=len(rows)-start_i,stop=stop,target=target,fee=fee,
+    return dict(exit_rule="stop-target-or-reverse-v1",exit_mode=exit_mode,direction=direction,symbol=symbol,period=PERIOD,tick=tick,multiplier=mult,source=source,bars=len(rows)-start_i,stop=stop,target=target,fee=fee,
                 eligible_from=engine.stamp(rows[eligible][0]), start=engine.stamp(rows[start_i][0]),end=engine.stamp(rows[-1][0]),
                 results=results,candles={str(i): rows[i][:5] for i in sorted(relevant)})
 
@@ -328,12 +339,15 @@ def grid_status(key):
         return dict(job[0]) if job else None
 
 def grid_start(payload):
-    import secrets
     if not isinstance(payload,dict) or payload.get('source')!='gateway':
         raise ValueError('53 组测算只支持天勤历史行情。')
+    return start_rank_job(lambda progress:grid53(payload,progress),len(GRID53))
+
+def start_rank_job(runner,total):
+    import secrets
     if not LOCK.acquire(blocking=False):return None
     key=secrets.token_hex(16)
-    initial=dict(id=key,status='running',completed=0,total=len(GRID53))
+    initial=dict(id=key,status='running',completed=0,total=total)
     with GRID_GUARD:
         grid_prune(perf_counter())
         while len(GRID_JOBS)>=16:del GRID_JOBS[next(iter(GRID_JOBS))]
@@ -341,9 +355,9 @@ def grid_start(payload):
     def progress(n):
         with GRID_GUARD:GRID_JOBS[key][0]['completed']=n
     def worker():
-        state=dict(status='failed',error='53 组测算执行失败，没有生成完整结果。')
+        state=dict(status='failed',error='组合测算执行失败，没有生成完整结果。')
         try:
-            result=grid53(payload,progress)
+            result=runner(progress)
             state=dict(status='done',result=result)
         except ValueError as exc:
             if not isinstance(exc,json.JSONDecodeError):state['error']=str(exc)
@@ -361,6 +375,140 @@ def grid_start(payload):
         LOCK.release()
         raise
     return initial
+
+FIT_TZ=ZoneInfo("Asia/Shanghai")
+FITS={}
+
+def get_exit_mode(payload):
+    import engine
+    mode=payload.get("exit_mode","reverse")
+    if mode not in engine.EXIT_MODES:raise ValueError("退出模式无效。")
+    return mode
+
+def session_time(day,hour):
+    return datetime.combine(day,time(hour),tzinfo=FIT_TZ)
+
+def fit_window(value, now=None):
+    now=now or datetime.now(FIT_TZ)
+    if value is not None and not isinstance(value,str):
+        raise ValueError("开始日期无效。")
+    requested=date.fromisoformat(value) if value else None
+    use_now=requested is None or requested>now.date()
+    anchor=now.date() if use_now else requested
+    monday=anchor-timedelta(days=anchor.weekday())
+    # Only complete trading weeks strictly before an explicit evaluation date.
+    friday=monday+timedelta(days=4)
+    if anchor>friday or (use_now and now>=session_time(friday,15)):
+        monday+=timedelta(weeks=1)
+    first_monday=monday-timedelta(weeks=4)
+    return session_time(first_monday-timedelta(days=3),21), session_time(monday-timedelta(days=3),15), first_monday
+
+def label_excursions(bars, signals, eligible, direction, tick):
+    selected={"both":(-1,1),"long":(1,),"short":(-1,)}[direction]
+    entry=None
+    for i in range(eligible+1,len(bars)):
+        price=bars[i][1]
+        sign=signals.get(i-1)
+        if entry is not None and sign in (-1,1) and sign!=entry[0]:
+            side,initial,high,low=entry
+            # Measure only through the bar that confirmed the opposite label.
+            # The next open and its wick belong to the next leg.
+            favorable,adverse=(high-initial,initial-low) if side==1 else (initial-low,high-initial)
+            if side in selected:yield round(favorable/tick),round(adverse/tick)
+            entry=None
+        if entry is None and sign in (-1,1):entry=(sign,price,price,price)
+        if entry is not None:
+            side,initial,high,low=entry
+            entry=(side,initial,max(high,bars[i][2]),min(low,bars[i][3]))
+    # The final confirmed label can end a leg without a next open. It cannot
+    # open a new leg; an unclosed final leg never enters the distribution.
+    if entry is not None and signals.get(len(bars)-1)==-entry[0]:
+        side,initial,high,low=entry
+        favorable,adverse=(high-initial,initial-low) if side==1 else (initial-low,high-initial)
+        if side in selected:yield round(favorable/tick),round(adverse/tick)
+
+def excursion_candidates(values,current,limit):
+    ordered=sorted(values)
+    picks={max(1,min(limit,ordered[math.ceil(len(ordered)*q)-1])) for q in (.25,.5,.75,.9)} if ordered else set()
+    if ordered:
+        center=max(1,min(limit,ordered[math.ceil(len(ordered)*.5)-1]))
+        step=max(1,round(center*.10))
+        picks.update((max(1,center-step),min(limit,center+step)))
+    if current is not None:picks.add(current)
+    return sorted(picks)
+
+def distribution(payload):
+    import secrets
+    if not isinstance(payload,dict) or payload.get("source")!="gateway":
+        raise ValueError("分布仅支持天勤历史行情。")
+    fit=fit_window(payload.get("start"))
+    first,boundary,_=fit
+    requested={k:ranged_int(payload,k) if k in payload else None for k in ("stop","target")}
+    prepared=prepare({k:v for k,v in payload.items() if k not in ("start","end")},fit=fit)
+    _,bars,symbol,tick,mult,fee,direction,start_i,eligible,signals=prepared
+    legs=list(label_excursions(bars,signals,eligible,direction,tick))
+    if not legs:raise ValueError("拟合窗口内没有符合所选方向的完整信号段。")
+    adverse=Counter(a for _,a in legs); favorable=Counter(f for f,_ in legs)
+    stop_cap=min(1000,math.ceil(min(b[3] for b in bars)/tick)-1)
+    if stop_cap<1 or (requested["stop"] is not None and requested["stop"]>stop_cap):
+        raise ValueError("当前止损超出拟合期价格范围。")
+    stops=excursion_candidates([a for _,a in legs],requested["stop"],stop_cap)
+    targets=excursion_candidates([f for f,_ in legs],requested["target"],1000)
+    key=secrets.token_hex(16)
+    start=first.isoformat(); end=boundary.isoformat()
+    with GRID_GUARD:
+        now=perf_counter()
+        for k in tuple(FITS):
+            if FITS[k][0]<=now:del FITS[k]
+        while len(FITS)>=8:del FITS[next(iter(FITS))]
+        FITS[key]=(now+GRID_TTL,prepared,tuple(stops),tuple(targets),start,end,requested["stop"],requested["target"])
+    bands=sorted({20,30,40,50,60,80,100,120,150,180,200,*stops,*targets})
+    return dict(id=key,symbol=symbol,direction=direction,start=start,end=end,sample_count=len(legs),
+                rows=[dict(ticks=n,favorable=sum(c for a,c in favorable.items() if a>=n),
+                           adverse=sum(c for a,c in adverse.items() if a>=n)) for n in bands],
+                stop_candidates=stops,target_candidates=targets)
+
+def rank_distribution(fit,mode,progress):
+    import engine
+    _,prepared,stops,targets,start,end,baseline_stop,baseline_target=fit
+    _,bars,symbol,tick,mult,fee,direction,_,eligible,signals=prepared
+    began=perf_counter(); cut=(eligible+len(bars))//2; out=[]
+    def metrics(stop,target,high):
+        if perf_counter()-began>150:raise RuntimeError("distribution rank time limit")
+        sim=engine.run(bars,signals,stop,target,fee,eligible,high,symbol=symbol,tick=tick,multiplier=mult,
+                       direction=direction,exit_mode=mode)
+        net=peak=dd=early=0.0
+        for t in sim["trades"]:
+            net+=t["net"]; peak=max(peak,net); dd=max(dd,peak-net)
+            if t["exit_bar"]<cut:early+=t["net"]
+        return net,dd,early,sim["closed"],net-2*tick*mult*sim["closed"]
+    for stop in stops:
+        for target in targets:
+            paths=[metrics(stop,target,high) for high in (False,True)]
+            net,_,early,n,_=min(paths,key=lambda r:(r[0],-r[1]))
+            out.append(dict(stop=stop,target=target,net=round(net,2),drawdown=round(max(p[1] for p in paths),2),
+                            trades=n,early=round(early,2),late=round(net-early,2),
+                            stress=round(min(p[4] for p in paths),2),pathdiff=round(abs(paths[0][0]-paths[1][0]),2)))
+            progress(len(out))
+    out.sort(key=lambda r:(-r["stress"],r["drawdown"],-r["net"],r["stop"],r["target"]))
+    for n,r in enumerate(out,1):r["rank"]=n
+    return dict(symbol=symbol,direction=direction,exit_mode=mode,rows=out,candidate=None,
+                reason="按拟合期每边加 1 跳后的净盈亏排序；回撤为已平仓回撤。没有样本外验证，不推荐参数。",
+                start=start,end=end,train_bars=len(bars)-eligible,validation_bars=0,validation_start="",fee=fee,baseline_stop=baseline_stop,baseline_target=baseline_target,accepted=False)
+
+def distribution_rank_start(payload):
+    if not isinstance(payload,dict):raise ValueError("请求格式错误。")
+    key=payload.get("id")
+    if not isinstance(key,str) or not re.fullmatch(r"[0-9a-f]{32}",key):
+        raise ValueError("分布标识无效。")
+    mode=get_exit_mode(payload)
+    with GRID_GUARD:
+        fit=FITS.get(key)
+        if fit is None or fit[0]<=perf_counter():
+            FITS.pop(key,None)
+            raise ValueError("分布已过期，请重新计算。")
+    return start_rank_job(lambda progress:rank_distribution(fit,mode,progress),len(fit[2])*len(fit[3]))
+
 
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self,*args,**kwargs):
@@ -388,11 +536,11 @@ class Handler(SimpleHTTPRequestHandler):
             except ValueError as e:return self.response(422,{"error":str(e)})
         if self.path=="/api/config":
             from engine import DIRECTIONS
-            self.response(200,{"exit_rule":"stop-target-or-reverse-v1","supported_directions":list(DIRECTIONS),"optimizer_v1":True,"grid53_v1":True,"local":bool(os.environ.get("QIHUI_BACKTEST_DATA")),"gateway":bool(market_key())})
+            self.response(200,{"exit_rule":"stop-target-or-reverse-v1","supported_directions":list(DIRECTIONS),"optimizer_v1":True,"grid53_v1":True,"distribution_v1":True,"supported_exit_modes":["fixed","exit_only","reverse"],"local":bool(os.environ.get("QIHUI_BACKTEST_DATA")),"gateway":bool(market_key())})
         else:
             super().do_GET()
     def do_POST(self):
-        if self.path not in {"/api/backtest","/api/optimize","/api/grid53/start"}:
+        if self.path not in {"/api/backtest","/api/optimize","/api/grid53/start","/api/distribution","/api/distribution/rank/start"}:
             return self.response(404,{"error":"接口不存在。"})
         if self.headers.get_content_type()!="application/json":
             return self.response(415,{"error":"请求须为 JSON。"})
@@ -402,10 +550,11 @@ class Handler(SimpleHTTPRequestHandler):
             return self.response(400,{"error":"请求长度无效。"})
         if not 1<=size<=MAX_BODY:
             return self.response(413,{"error":"请求太大或没有数据。"})
-        if self.path=="/api/grid53/start":
+        if self.path in ("/api/grid53/start","/api/distribution/rank/start"):
             try:
                 self.connection.settimeout(12)
-                result=grid_start(json.loads(self.rfile.read(size)))
+                params=json.loads(self.rfile.read(size))
+                result=(grid_start if self.path=="/api/grid53/start" else distribution_rank_start)(params)
             except (ValueError,TimeoutError) as exc:
                 detail=str(exc) if isinstance(exc,ValueError) and not isinstance(exc,json.JSONDecodeError) else "回测输入无效。"
                 return self.response(422,{"error":detail})
@@ -419,7 +568,7 @@ class Handler(SimpleHTTPRequestHandler):
             t=perf_counter()
             self.connection.settimeout(12)
             params=json.loads(self.rfile.read(size))
-            output=(optimize if self.path=="/api/optimize" else run)(params)
+            output={"/api/optimize":optimize,"/api/backtest":run,"/api/distribution":distribution}[self.path](params)
             output["runtime_ms"]=round((perf_counter()-t)*1000)
             self.response(200,output)
         except (ValueError,TimeoutError) as e:

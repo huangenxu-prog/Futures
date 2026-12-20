@@ -55,3 +55,14 @@ class ReversalTest(unittest.TestCase):
         data=rows([(100,101,99,100)]*5)
         self.assertEqual(run(data,{0:-1},10,50,0,0)["direction"],"both")
         with self.assertRaises(ValueError):run(data,{},10,50,0,0,direction="sideways")
+
+    def test_exit_modes_keep_targets_and_choose_opposite_behavior(self):
+        data=rows([(100,101,99,100)]*8)
+        for h in (False,True):
+            by_mode={mode:run(data,{0:1,2:-1},20,40,2,0,h,exit_mode=mode)
+                     for mode in ("fixed","exit_only","reverse")}
+            self.assertEqual(by_mode["fixed"]["exits"],{"end":1})
+            self.assertEqual(by_mode["exit_only"]["exits"],{"反向出字":1})
+            self.assertEqual(by_mode["reverse"]["exits"],{"反向出字":1,"end":1})
+            self.assertEqual([by_mode[m]["fees_CNY"] for m in by_mode],[4,4,8])
+            self.assertEqual([by_mode[m]["exit_mode"] for m in by_mode],list(by_mode))
