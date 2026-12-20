@@ -512,11 +512,9 @@ private struct HistoryPage: View {
     @State private var fee = "5"
     @State private var lots = "1"
     @State private var direction: TradeDirection = .both
-    @State private var rankExitMode: ExitMode = .fixed
-    @State private var backtestExitMode: ExitMode?
+    @State private var exitMode: ExitMode = .fixed
     @State private var appliedFitEnd: String?
     @State private var distributionExpanded = true
-    @State private var legacyExpanded = false
     @State private var initialLotsLoaded = false
     @State private var inputError: String?
     @State private var path = 0
@@ -556,7 +554,7 @@ private struct HistoryPage: View {
               let quantity = Int(lots), (1...1000).contains(quantity),
               let feeAmount = Double(fee.replacingOccurrences(of: ",", with: ".")),
               (0...1000).contains(feeAmount) else { return nil }
-        return Settings(symbol: contract.code, start: startOn ? day(start) : nil, end: endOn ? day(end) : nil, stop: stopTicks, target: targetTicks, fee: feeAmount, lots: quantity, direction: direction, exit_mode: backtestExitMode)
+        return Settings(symbol: contract.code, start: startOn ? day(start) : nil, end: endOn ? day(end) : nil, stop: stopTicks, target: targetTicks, fee: feeAmount, lots: quantity, direction: direction, exit_mode: exitMode)
     }
     private var optimizationContext: OptimizationContext? {
         guard let paid = Double(fee.replacingOccurrences(of: ",", with: ".")),
@@ -594,7 +592,7 @@ private struct HistoryPage: View {
         distributionExpanded = true
         Task { await m.measureDistribution(request, displayContext: current) }
     }
-    private func tapOptimize(_ mode: ExitMode? = nil) {
+    private func tapOptimize(_ mode: ExitMode) {
         dismissKeyboard()
         guard let request = optimizationRequest else {
             inputError = "请输入有效手续费，再测止盈止损。"
@@ -621,17 +619,16 @@ private struct HistoryPage: View {
         saveSizing()
         Task { await m.backtest(settings) }
     }
-    private func rankingPanel(mode: ExitMode?) -> some View {
+    private func rankingPanel(mode: ExitMode) -> some View {
         RecommendationPanel(model: m, current: optimizationContext,
             stop: Int(stop), target: Int(target), mode: mode, run: { tapOptimize(mode) }) { selectedStop, selectedTarget in
             guard let context = optimizationContext, context == m.optimizationConfig?.context,
                   m.rankMode == mode,
                   m.optimization?.rows.contains(where: { $0.stop == selectedStop && $0.target == selectedTarget }) == true else { return }
-            if mode != nil && matchingDistribution == nil { return }
+            guard mode == exitMode, let fit = matchingDistribution else { return }
             stop = String(selectedStop)
             target = String(selectedTarget)
-            backtestExitMode = mode
-            appliedFitEnd = mode == nil ? nil : matchingDistribution.map { String($0.end.prefix(10)) }
+            appliedFitEnd = String(fit.end.prefix(10))
             m.rankingFillNeedsBacktest = true
             saveSizing()
         }
@@ -671,6 +668,11 @@ private struct HistoryPage: View {
                 numeric("止损（跳）", value: $stop)
                 numeric("止盈（跳）", value: $target)
                 numeric("手续费（元／手／边）", value: $fee, decimals: true)
+                Picker("退出方式", selection: $exitMode) {
+                    ForEach(ExitMode.allCases) { Text($0.title).tag($0) }
+                }.pickerStyle(.segmented).accessibilityLabel("退出方式")
+                    .disabled(m.workingHistory)
+                    .onChange(of: exitMode) { _ in m.clearRanking() }
                 Button {
                     if matchingDistribution == nil { tapDistribution() }
                     else { distributionExpanded.toggle() }
@@ -699,22 +701,10 @@ private struct HistoryPage: View {
                         Button("重新测算", action: tapDistribution)
                             .font(.footnote).disabled(!canMeasureDistribution)
                     }
-                    Picker("组合退出模式", selection: $rankExitMode) {
-                        ForEach(ExitMode.allCases) { Text($0.title).tag($0) }
-                    }.pickerStyle(.segmented)
-                        .onChange(of: rankExitMode) { _ in m.clearRanking() }
-                    rankingPanel(mode: rankExitMode)
+                    rankingPanel(mode: exitMode)
                 }
-                DisclosureGroup("旧版手动测算", isExpanded: $legacyExpanded) {
-                    rankingPanel(mode: nil)
-                }
-                if let mode = backtestExitMode {
-                    Notice(text: "当前回测退出方式：\(mode.title)")
-                    if let fitEnd = appliedFitEnd {
-                        Notice(text: "参数已填入。日期可选，留空使用可用历史。若要独立验证，请选择 \(fitEnd) 之后的行情。")
-                    }
-                    Button("恢复旧版回测模式") { backtestExitMode = nil; appliedFitEnd = nil }
-                        .buttonStyle(.bordered)
+                if let fitEnd = appliedFitEnd {
+                    Notice(text: "日期可选；如需独立验证，可选 \(fitEnd) 之后的数据。")
                 }
                 if let e = inputError ?? m.historyError { Text(e).font(.footnote).foregroundStyle(amber) }
                 MainButton(title: m.workingHistory ? "回测中…" : "开始回测") { startBacktest() }
@@ -724,6 +714,9 @@ private struct HistoryPage: View {
                 let result = output.results[min(path, output.results.count - 1)]
                 Card {
                     HStack { Text(resultMatches ? "回测结果" : "上次回测").font(.headline); Spacer(); Notice(text: "\(m.contractTitle(output.symbol)) · \(output.effectiveDirection.title) · \(m.historyConfig?.lots ?? 1) 手 · \(output.bars) 根") }
+                    if let completedMode = m.historyConfig?.exit_mode {
+                        Notice(text: "退出方式：\(completedMode.title)")
+                    }
                     Text(yuan(result.net_CNY)).font(.title.bold()).monospacedDigit().foregroundStyle(positiveColor(result.net_CNY))
                     if !result.trades.isEmpty {
                         let curve = result.trades.reduce(into: [0.0]) { $0.append(($0.last ?? 0) + $1.net) }
@@ -743,8 +736,8 @@ private struct HistoryPage: View {
                         dismissKeyboard()
                         if let settings { m.transfer(settings) }
                     }
-                    .disabled(!resultMatches || m.workingHistory || (backtestExitMode != nil && backtestExitMode != .reverse))
-                    if backtestExitMode != nil && backtestExitMode != .reverse {
+                    .disabled(!resultMatches || m.workingHistory || exitMode != .reverse)
+                    if exitMode != .reverse {
                         Notice(text: "此退出模式仅支持历史回测，不能带到实盘。")
                     }
                 }
