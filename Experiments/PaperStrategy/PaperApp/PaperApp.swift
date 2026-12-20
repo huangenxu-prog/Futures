@@ -616,11 +616,6 @@ private struct HistoryPage: View {
             inputError = "请填入 1–1000 整数手，以及有效的止损、止盈和手续费。"
             return
         }
-        if backtestExitMode != nil, let fitEnd = appliedFitEnd,
-           settings.start.map({ $0 > fitEnd }) != true {
-            inputError = "请指定晚于分布结束日（\(fitEnd)）的回测开始日期，避免拿测参样本验证同一组参数。"
-            return
-        }
         inputError = nil
         path = 0
         saveSizing()
@@ -715,7 +710,9 @@ private struct HistoryPage: View {
                 }
                 if let mode = backtestExitMode {
                     Notice(text: "当前回测退出方式：\(mode.title)")
-                    if let fitEnd = appliedFitEnd { Notice(text: "参数已填入。开始日期须晚于 \(fitEnd)；改日期后已填参数会保留。") }
+                    if let fitEnd = appliedFitEnd {
+                        Notice(text: "参数已填入。日期可选，留空使用可用历史。若要独立验证，请选择 \(fitEnd) 之后的行情。")
+                    }
                     Button("恢复旧版回测模式") { backtestExitMode = nil; appliedFitEnd = nil }
                         .buttonStyle(.bordered)
                 }
