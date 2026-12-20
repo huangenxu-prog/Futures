@@ -106,6 +106,7 @@ private struct StrategyPage: View {
     @ObservedObject var m: PaperModel
     @State private var editor: Rule?
     @State private var deleting: Rule?
+    @State private var confirmingDelete = false
     var body: some View {
         Screen(title: "策略") {
             Notice(text: "一次只启用一套策略。启用不会开始成交。")
@@ -134,10 +135,11 @@ private struct StrategyPage: View {
                                 .disabled(m.paper?.canChangeRule == false)
                         }
                         if !r.runnable {
-                            Menu {
-                                Button("编辑") { editor = r }
-                                Button("删除", role: .destructive) { deleting = r }
-                            } label: { Image(systemName: "ellipsis").padding(8).accessibilityLabel("策略操作") }
+                            Button("编辑") { editor = r }.buttonStyle(.bordered)
+                            Button(role: .destructive) { deleting = r; confirmingDelete = true } label: {
+                                Image(systemName: "trash").frame(minWidth: 32, minHeight: 32)
+                                    .accessibilityLabel("删除草稿 " + r.name)
+                            }.buttonStyle(.bordered)
                         }
                     }
                 }
@@ -146,8 +148,11 @@ private struct StrategyPage: View {
             Button { editor = Rule(id: UUID().uuidString, name: "", pine: "") } label: { Label("新增", systemImage: "plus") }
         }
         .sheet(item: $editor) { rule in RuleEditor(rule: rule, m: m) }
-        .confirmationDialog("删除策略草稿？", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
-            Button("删除草稿", role: .destructive) { if let removing = deleting { m.remove(removing) }; deleting = nil }
+        .alert("删除策略草稿？", isPresented: $confirmingDelete, presenting: deleting) { rule in
+            Button("删除草稿", role: .destructive) { m.remove(rule); deleting = nil }
+            Button("取消", role: .cancel) { deleting = nil }
+        } message: { rule in
+            Text("仅删除本机的「" + rule.name + "」草稿，不影响当前策略或持仓。")
         }
     }
 }
@@ -835,6 +840,8 @@ private struct PaperPage: View {
     @State private var stoppingSymbol: String?
     @State private var selectedManual: PaperPosition?
     @State private var closingManual = false
+    @State private var removingTermination: TerminatedPlan?
+    @State private var confirmingTerminationRemoval = false
     private func status(_ raw: String) -> String {
         switch raw { case "running": return "运行中"; case "paused": return "已暂停"; case "terminating": return "撤单确认中"; default: return "已停止" }
     }
@@ -913,7 +920,7 @@ private struct PaperPage: View {
                         }
                     }
                 }
-                let terminated = s.terminated_plans ?? []
+                let terminated = m.visibleTerminations(s.terminated_plans ?? [])
                 let orphans = s.positions.filter { h in
                     !s.plans.contains { $0.symbol == h.symbol } && !terminated.contains { $0.symbol == h.symbol }
                 }
@@ -924,7 +931,10 @@ private struct PaperPage: View {
                             HStack {
                                 Text(m.contractTitle(plan.symbol)).font(.headline)
                                 Spacer()
-                                Text("已终止").font(.caption).foregroundStyle(.secondary)
+                                Button("移除", role: .destructive) {
+                                    removingTermination = plan
+                                    confirmingTerminationRemoval = true
+                                }.buttonStyle(.bordered).controlSize(.small)
                             }
                             Notice(text: "\(plan.period / 60) 分钟 · \(plan.lots ?? 1) 手 · 止损 \(plan.stop_ticks) 跳 / 止盈 \(plan.target_ticks) 跳")
                             Notice(text: "交易方向：\(plan.effectiveDirection.title)")
@@ -975,6 +985,12 @@ private struct PaperPage: View {
         .alert("无法启动合约", isPresented: $m.startIssueShowing) {
             Button("知道了", role: .cancel) {}
         } message: { Text(m.startIssue) }
+        .alert("从已终止列表移除？", isPresented: $confirmingTerminationRemoval, presenting: removingTermination) { plan in
+            Button("移除", role: .destructive) { m.hideTermination(plan); removingTermination = nil }
+            Button("取消", role: .cancel) { removingTermination = nil }
+        } message: { plan in
+            Text(m.contractTitle(plan.symbol) + "仅从本机列表移除。成交、持仓和挂单不变；如果还有旧仓，仍可在「待手动处理的旧仓」查看。")
+        }
         .alert("手动平仓", isPresented: $closingManual, presenting: selectedManual) { h in
             Button("确认平仓", role: .destructive) { Task { await m.manualClose(h.symbol) } }
             Button("取消", role: .cancel) {}

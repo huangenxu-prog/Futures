@@ -250,7 +250,7 @@ struct ClosedTradePage: Decodable {
     var next_before: Int?
 }
 struct TerminatedPlan: Decodable, Identifiable {
-    var id: String { symbol }
+    var id: String { "\(symbol):\(terminated_at)" }
     var symbol: String
     var period: Int
     var stop_ticks: Int
@@ -423,8 +423,24 @@ private struct API {
         persist()
     }
     func remove(_ rule: Rule) {
-        guard !rule.runnable else { return }
-        rules.removeAll { $0.id == rule.id }; persist()
+        guard !rule.runnable, rule.id != activeID else { return }
+        rules.removeAll { $0.id == rule.id }
+        UserDefaults.standard.set(try? JSONEncoder().encode(rules.filter { !$0.runnable }), forKey: key)
+    }
+
+    private static let hiddenTerminationsKey = "qihui.paper.hidden-terminations.v1"
+    @Published private var hiddenTerminations = UserDefaults.standard.dictionary(
+        forKey: PaperModel.hiddenTerminationsKey) as? [String: [String]] ?? [:]
+    func visibleTerminations(_ plans: [TerminatedPlan]) -> [TerminatedPlan] {
+        let hidden = Set(hiddenTerminations[credentials.user] ?? [])
+        return plans.filter { !hidden.contains($0.id) }
+    }
+    func hideTermination(_ plan: TerminatedPlan) {
+        guard paper?.terminated_plans?.contains(where: { $0.id == plan.id }) == true else { return }
+        var ids = Set(hiddenTerminations[credentials.user] ?? [])
+        guard ids.insert(plan.id).inserted else { return }
+        hiddenTerminations[credentials.user] = ids.sorted()
+        UserDefaults.standard.set(hiddenTerminations, forKey: Self.hiddenTerminationsKey)
     }
     func changeActive(_ id: String?) {
         guard paper?.canChangeRule != false, !(paper == nil && paperError != nil && activeID != nil), id == nil || id == "brt-turn-v1" else { return }
@@ -458,7 +474,8 @@ private struct API {
         workingHistory = true; historyError = nil
         defer { workingHistory = false }
         do {
-            let output: HistoryResponse = try await API(credentials: credentials).perform("/qihui-backtest/api/backtest", "POST", body: JSONEncoder().encode(c))
+            let endpoint = c.exit_mode == nil ? "/qihui-backtest/api/backtest" : "/qihui-backtest-preview/api/backtest"
+            let output: HistoryResponse = try await API(credentials: credentials).perform(endpoint, "POST", body: JSONEncoder().encode(c))
             guard epoch == generation, active?.runnable == true else { return }
             guard output.symbol == c.symbol else {
                 historyError = "服务器返回了另一个合约，未接受该结果。"
@@ -505,7 +522,7 @@ private struct API {
         defer { workingDistribution = false }
         do {
             let d: TickDistribution = try await API(credentials: credentials).perform(
-                "/qihui-backtest/api/distribution", "POST", body: JSONEncoder().encode(c), timeout: 90)
+                "/qihui-backtest-preview/api/distribution", "POST", body: JSONEncoder().encode(c), timeout: 90)
             guard revision == fitRevision, epoch == generation else { return }
             guard d.symbol == c.symbol, d.direction == c.direction, !d.id.isEmpty, !d.rows.isEmpty,
                   d.sample_count > 0, d.start <= d.end,
@@ -545,7 +562,7 @@ private struct API {
             let api = API(credentials: credentials)
             let first: GridJob
             if let exitMode, let fit {
-                first = try await api.perform("/qihui-backtest/api/distribution/rank/start", "POST",
+                first = try await api.perform("/qihui-backtest-preview/api/distribution/rank/start", "POST",
                     body: JSONEncoder().encode(DistributionRankRequest(id: fit.id, exit_mode: exitMode)), timeout: 15)
             } else {
                 first = try await api.perform("/qihui-backtest/api/grid53/start", "POST", body: JSONEncoder().encode(c), timeout: 15)
@@ -557,7 +574,7 @@ private struct API {
             gridTotal = first.total
             guard !first.id.isEmpty else { throw APIFailure(line: "服务没有返回有效任务编号。") }
             var route = URLComponents()
-            route.path = "/qihui-backtest/api/grid53/status"
+            route.path = exitMode == nil ? "/qihui-backtest/api/grid53/status" : "/qihui-backtest-preview/api/grid53/status"
             route.queryItems = [URLQueryItem(name: "id", value: first.id)]
             guard let statusPath = route.string else { throw APIFailure(line: "任务地址无效。") }
             var job = first
