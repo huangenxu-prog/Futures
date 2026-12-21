@@ -76,7 +76,7 @@ def equal(a, b):
     return hmac.compare_digest(a.encode(), b.encode())
 
 
-def create_app(access, state_path, *, audit_path=None, profit_capture=False, protection_adapter=None):
+def create_app(access, state_path, *, audit_path=None, profit_capture=False, protection_adapter=None, protection_store=None):
     if not isinstance(access, str) or len(access) < 32 or not access.isascii():
         raise ValueError("private trade access required")
     if sdk.TRADE_MODE != "live":
@@ -216,7 +216,12 @@ def create_app(access, state_path, *, audit_path=None, profit_capture=False, pro
                 if sdk.MAINTENANCE.is_set():
                     raise HTTPException(503)
                 if not reuse:
-                    s = sdk.SESSION = sdk.Session(body.username,password,body.broker_account,broker_password)
+                    credentials = (body.username,password,body.broker_account,broker_password)
+                    if protection_store is None:
+                        s = sdk.SESSION = sdk.Session(*credentials)
+                    else:
+                        s = sdk.SESSION = sdk.Session(*credentials,protection_owner=protection_adapter)
+                    del credentials
                 del password,broker_password
             s.ready.wait()
             with sdk.IDLE:
@@ -510,6 +515,20 @@ def create_app(access, state_path, *, audit_path=None, profit_capture=False, pro
     def protection_session(bearer):
         with sdk.LOCK:
             return authenticated(bearer)
+
+    if protection_store is not None:
+        if protection_adapter is not None:
+            raise ValueError("configure only one protection adapter")
+        from server.protection.owner_runtime import OptInProtectionOwner
+
+        def call_protection_owner(s, action, payload):
+            with sdk.LOCK:
+                if sdk.SESSION is not s or sdk.MAINTENANCE.is_set() or s.stop.is_set() or s.closing:
+                    raise HTTPException(503)
+                attempt = enqueue(s,action,payload)
+            return wait(attempt)["reply"]["value"]
+
+        protection_adapter = OptInProtectionOwner(protection_store,call_protection_owner)
 
     register_protection_routes(app, protection_session, protection_adapter)
 

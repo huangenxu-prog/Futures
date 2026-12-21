@@ -5,11 +5,12 @@ struct ProtectionStatus: Decodable, Identifiable {
     let state: String
     let filled: Int?
     let quantity: Int?
-    var canDisarm: Bool { state == "armed" }
+    var canDisarm: Bool { state == "armed" || state == "paused_session_changed" }
     var unresolved: Bool { !["filled", "cancelled", "rejected", "disarmed"].contains(state) }
     var label: String {
         switch state {
         case "armed": "待触发"
+        case "paused_session_changed": "会话已变更，条件暂停"
         case "awaiting_broker": "已触发，等待柜台回报"
         case "working": "委托已挂，未成交"
         case "partially_filled": "部分成交，余量沿用原单"

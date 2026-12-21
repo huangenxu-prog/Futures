@@ -346,7 +346,8 @@ def snapshot(account, positions, orders=None, fills=None, *, cached_orders=_ORDE
             "simulation_orders": False}
 
 class Session:
-    def __init__(self, username, password, broker_account, broker_password):
+    def __init__(self, username, password, broker_account, broker_password, *, protection_owner=None):
+        self.protection_owner = protection_owner
         self.token = secrets.token_urlsafe(32)
         self.username = username
         self.broker_account = broker_account
@@ -475,6 +476,21 @@ class Session:
             phase = progress("get_trade")
             fills = api.get_trade()
             phase = progress("wait_update")
+
+            def protection_current():
+                with LOCK:
+                    return (SESSION is self and self.mode == "live" and self.ready.is_set()
+                            and not MAINTENANCE.is_set() and not self.stop.is_set() and not self.closing)
+
+            def protection_submit(payload):
+                # The same SDK owner handles this command. Fence session replacement
+                # under admission lock immediately before sending one exact limit.
+                with LOCK:
+                    if (SESSION is not self or self.mode != "live" or self.closing
+                            or self.stop.is_set() or MAINTENANCE.is_set()):
+                        return 503
+                    return self.submit_order(api, orders, payload)
+
             async def process_command(action, payload, done, result):
                 with LOCK:
                     if result.get("abandoned"):
@@ -493,6 +509,28 @@ class Session:
                         audit("order_attempt", id=oid, symbol=symbol, direction=direction,
                               offset=offset, quantity=qty, price=price)
                         result["status"] = self.submit_order(api, orders, payload)
+                    elif action in ("protection_arm", "protection_disarm"):
+                        owner = self.protection_owner
+                        if owner is None or not protection_current():
+                            result["status"] = 503
+                        elif action == "protection_disarm":
+                            result["reply"] = {"value":owner.owner_disarm(self,payload)}
+                            result["status"] = 200
+                        else:
+                            quote = self.watch_quote(api,payload["symbol"])
+                            if quote is None:
+                                task = self.quote_tasks.get(payload["symbol"])
+                                if task is not None:
+                                    await task
+                                quote = self.quotes.get(payload["symbol"])
+                            try:
+                                data = snapshot(account,positions,orders,fills)
+                                value = owner.owner_arm(self,payload,quote=quote,snapshot=data,
+                                    still_current=protection_current,orders=None if data is None else data["orders"])
+                                result["reply"] = {"value":value}
+                                result["status"] = 200
+                            except (KeyError, ValueError, TypeError, ArithmeticError):
+                                result["status"] = 409
                     elif action in ("ticket", "prepare", "price_step"):
                         data = self.read()
                         if data is None:
@@ -666,6 +704,14 @@ class Session:
                         with self.data_lock:
                             self.data = data
                         snapshot_changed = True
+                if self.protection_owner is not None and updated and data is not None:
+                    try:
+                        self.protection_owner.owner_tick(self,watch_quote=lambda sym:self.watch_quote(api,sym),
+                            trade_status=lambda sym:self.watch_trading_status(api,sym),
+                            changed=lambda q:api.is_changing(q,"datetime"),orders=cached_orders,
+                            snapshot=data,still_current=protection_current,existing_submit=protection_submit)
+                    except Exception as exc:
+                        audit("protection_tick_unavailable",error_type=type(exc).__name__)
                 if snapshot_changed or (updated and api.is_changing(list(self.quotes.values()) +
                     [ts for ts in self.trading_statuses.values() if ts is not None])):
                     self.notify_updates()
@@ -689,6 +735,8 @@ class Session:
             audit("session_exception", phase=phase, error_type=type(exc).__name__,
                   elapsed_ms=int((time.monotonic()-started)*1000), frames=frames)
         finally:
+            if self.protection_owner is not None:
+                self.protection_owner.release_session(self)
             audit("session_end")
             with LOCK:
                 self.command_dispatch = None

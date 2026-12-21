@@ -2075,5 +2075,32 @@
         "after": "100644 blob 7956a721d7b2813ff92cb344eadbed7b2eb0022c"
       }
     }
+  },
+  {
+    "owner_request": "Owner 2026-12-21 17:00/17:07/17:39/17:45 CST: implement one fixed-limit protection, optional stop concession; continue only TP/SL; no edits to unrelated modules.",
+    "scope": "Only disabled-by-default protection owner composition and guarded reuse of existing close sender; no change to manual order/cancel/reprice, chart, market or calendar. No production settings change or deployment.",
+    "basis": "Signed-in current SDK owner, verified position/symbol/quote and continuous-session state; at most one submitted limit, SDK-order reconciliation only; 44 targeted fake-broker and regression tests pass.",
+    "changes": {
+      "App/Models/ProtectionPreview.swift": {
+        "before": "100644 blob 155650c76fddb909da3ced659f7970da2f3c574b",
+        "after": "100644 blob 81cc728e92d52feba4ffe239b488f7ce2dbab329"
+      },
+      "server/protection/owner_runtime.py": {
+        "before": null,
+        "after": "100644 blob 38cc9623c75bd7efabe354b18bddb659e82325fc"
+      },
+      "server/rebuild/live_cutover/production_trade.py": {
+        "before": "100644 blob 98a1219812782b516d1befc7dae6358367a62704",
+        "after": "100644 blob 80d127266e6813b30287a85ddef8951bbbea9a84"
+      },
+      "server/rebuild/live_cutover/trade_gateway.py": {
+        "before": "100644 blob f2a334be455199142e56a572802f038c15bb297c",
+        "after": "100644 blob 400584d24206e57564250e5b32b8f2dac37499f9"
+      },
+      "server/rebuild/test_protection_owner_runtime.py": {
+        "before": null,
+        "after": "100644 blob 71251151b970abcf66fbcd39d4db0ba3b04c6aca"
+      }
+    }
   }
 ]

@@ -66,7 +66,7 @@
     "App/Models/ExternalQuoteStudies.swift": "; Owner 2026-12-18 personal iOS overseas observation, BRT + MACD, no trading; preserve existing chart/resource gates; build authorized, device acceptance pending.",
     "App/Models/MarketInsight.swift": "Owner 2026-12-21: authorized watchlist-only Market Insight, 15/60-minute existing PineTS/ready-only K-lines and home swipe vs hold-swipe favorite reveal; source checks passed, iOS compile and device/coverage validation pending; no chart/trade/server change. Owner 2026-12-21: dual-period watchlist BRT structure projection / peer page navigation and existing theme roles; trade change limited to root navigation callbacks, no order or subscription changes; simulator validation pending.",
     "App/Views/MarketInsightView.swift": "Owner 2026-12-21: authorized watchlist-only Market Insight, 15/60-minute existing PineTS/ready-only K-lines and home swipe vs hold-swipe favorite reveal; source checks passed, iOS compile and device/coverage validation pending; no chart/trade/server change. Owner 2026-12-21: dual-period watchlist BRT structure projection / peer page navigation and existing theme roles; trade change limited to root navigation callbacks, no order or subscription changes; simulator validation pending.",
-    "App/Models/ProtectionPreview.swift": "; Owner 2026-12-21 17:00/17:07/17:33: protection preview, one fixed limit on trigger and optional one-tick concession for stop only; no active broker routes, no production deploy.; Owner 2026-12-21 17:39/17:42 CST: continue protection only; do not change other modules without permission. Capability-gated explicit confirmation, manual refresh and stopping an untriggered rule.",
+    "App/Models/ProtectionPreview.swift": "; Owner 2026-12-21 17:00/17:07/17:33: protection preview, one fixed limit on trigger and optional one-tick concession for stop only; no active broker routes, no production deploy.; Owner 2026-12-21 17:39/17:42 CST: continue protection only; do not change other modules without permission. Capability-gated explicit confirmation, manual refresh and stopping an untriggered rule.; Owner 2026-12-21 17:00/17:07/17:39/17:45 CST: implement one fixed-limit protection, optional stop concession; continue only TP/SL; no edits to unrelated modules. Display paused protection after a session switch and allow explicit disarm.",
     "App/Views/HoldingProtectionPreview.swift": "; Owner 2026-12-21 17:00/17:07/17:33: protection preview, one fixed limit on trigger and optional one-tick concession for stop only; no active broker routes, no production deploy.; Owner 2026-12-21 17:39/17:42 CST: continue protection only; do not change other modules without permission. Capability-gated explicit confirmation, manual refresh and stopping an untriggered rule."
   },
   "files": {
@@ -132,7 +132,7 @@
     "App/Models/ExternalQuoteStudies.swift": "0d7f6b18c0e7b2186ab06f44bf27274090eae29c",
     "App/Models/MarketInsight.swift": "120117272580e9b0966983c7f9c82d7887f465c2",
     "App/Views/MarketInsightView.swift": "fa840488f57e0dc410501bbea62a0ecc070a1db2",
-    "App/Models/ProtectionPreview.swift": "155650c76fddb909da3ced659f7970da2f3c574b",
+    "App/Models/ProtectionPreview.swift": "81cc728e92d52feba4ffe239b488f7ce2dbab329",
     "App/Views/HoldingProtectionPreview.swift": "7afe8113c92fb8899b77fb576bcb6d2f32517020"
   }
 }
