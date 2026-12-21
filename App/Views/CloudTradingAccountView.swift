@@ -556,13 +556,14 @@ private final class CloudTradeSession: ObservableObject {
         if !stored { error = "退出成功，但本机安全存储清理失败，请检查交易设置" }
     }
     // Read-only, on demand. Does not change login, snapshot or order state.
-    func profitCalendar(year: Int, expireOnUnauthorized: Bool = true) async throws -> ProfitCalendarResponse {
+    func profitCalendar(year: Int, day: String? = nil, expireOnUnauthorized: Bool = true) async throws -> ProfitCalendarResponse {
         guard signedIn, let endpoint, let token,
               var parts = URLComponents(url: endpoint.appendingPathComponent("v1/trade/profit-calendar"), resolvingAgainstBaseURL: false) else {
             throw CloudTradeError.expired
         }
         let currentGeneration = generation
-        parts.queryItems = [URLQueryItem(name: "year", value: String(year))]
+        parts.queryItems = [URLQueryItem(name: "year", value: String(year)), URLQueryItem(name: "basis", value: ProfitCalendarResponse.closeBasis)]
+        if let day { parts.queryItems?.append(URLQueryItem(name: "day", value: day)) }
         guard let url = parts.url else { throw CloudTradeError.invalidURL }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
         request.setValue(accessKey, forHTTPHeaderField: "X-Qihui-Access")
@@ -775,7 +776,11 @@ struct TradingCenterView: View {
             }
         }
         .navigationDestination(isPresented: $showProfitCalendar) {
-            ProfitCalendarView(loadYear: { year in try await session.profitCalendar(year: year) })
+            ProfitCalendarView(
+                loadYear: { year in try await session.profitCalendar(year: year) },
+                loadDay: { year, day in try await session.profitCalendar(year: year, day: day) },
+                contractName: { symbol in tradeContractName(symbol) }
+            )
         }
         .navigationDestination(isPresented: $showHoldingChart) {
             if let chartProduct, let chartQuote {

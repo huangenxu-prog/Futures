@@ -1,12 +1,23 @@
 import Foundation
 
 struct ProfitCalendarResponse: Decodable {
+    static let closeBasis = "futures_close_fill_open_cost_v1"
     struct Day: Decodable, Identifiable {
         var id: String { trading_day }
         let trading_day: String
         let net_cents: Int64
         let observed_at: Int64
         let settled: Bool
+        var known_count: Int? = nil
+        var missing_count: Int? = nil
+        var fee_missing_count: Int? = nil
+        var hasAmount: Bool { (known_count ?? 1) > 0 }
+        var closeNote: String {
+            var notes: [String] = []
+            if (missing_count ?? 0) > 0 { notes.append("部分成本缺失") }
+            if (fee_missing_count ?? 0) > 0 { notes.append("部分手续费未扣") }
+            return hasAmount ? notes.joined(separator: " · ") : "成本缺失"
+        }
     }
     let year: Int
     let basis: String
@@ -15,6 +26,21 @@ struct ProfitCalendarResponse: Decodable {
         let date: String
         let trading: Bool
     }
+    struct CloseFill: Decodable, Identifiable {
+        let id: String
+        let symbol: String
+        let side: String
+        let quantity: Int
+        let time: Int64
+        let open_cost: String?
+        let close_price: Double?
+        let gross_cents: Int64?
+        let fee_cents: Int64?
+        let net_cents: Int64?
+    }
+    var detail_day: String? = nil
+    var details: [CloseFill]? = nil
+    var details_truncated: Bool? = nil
     var trading_days: [TradingDay]? = nil
 
     func isTradingDay(_ key: String) -> Bool? {
@@ -22,7 +48,7 @@ struct ProfitCalendarResponse: Decodable {
     }
 
     func isValid(for expectedYear: Int) -> Bool {
-        guard year == expectedYear, basis == "futures_mtm_net_commission_v1",
+        guard year == expectedYear, basis == Self.closeBasis,
               records.count <= 366, Set(records.map(\.id)).count == records.count else { return false }
         let prefix = String(format: "%04d-", year)
         return records.allSatisfy { row in

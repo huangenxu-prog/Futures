@@ -4,6 +4,10 @@ struct ProfitCalendarView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.qihuiThemeRevision) private var themeRevision
     let loadYear: @MainActor (Int) async throws -> ProfitCalendarResponse
+    let loadDay: @MainActor (Int, String) async throws -> ProfitCalendarResponse
+    let contractName: (String) -> String
+    @State private var dayDetail: ProfitCalendarResponse?
+    @State private var detailsFailed = false
     @State private var monthOffset = 0
     @State private var anchor = Date()
     @State private var selected: String?
@@ -19,8 +23,8 @@ struct ProfitCalendarView: View {
     private var activeResponse: ProfitCalendarResponse? { response?.year == year ? response : nil }
     private var rows: [ProfitCalendarResponse.Day] { activeResponse?.records ?? [] }
     private var monthRows: [ProfitCalendarResponse.Day] { rows.filter { $0.trading_day.hasPrefix(monthKey + "-") } }
-    private var monthly: ProfitCalendarTotals { .init(monthRows) }
-    private var annual: ProfitCalendarTotals { .init(rows) }
+    private var monthly: ProfitCalendarTotals { .init(monthRows.filter(\.hasAmount)) }
+    private var annual: ProfitCalendarTotals { .init(rows.filter(\.hasAmount)) }
     private var monthTitle: String {
         "\(year)年\(calendar.component(.month, from: bounds.0))月"
     }
@@ -32,6 +36,7 @@ struct ProfitCalendarView: View {
                     monthBar
                     overview
                     monthGrid
+                    if let selected { closeDetails(selected) }
                     monthlyCard
                     status
                 }.padding(.horizontal, 14).padding(.vertical, 12)
@@ -42,6 +47,18 @@ struct ProfitCalendarView: View {
         .gesture(QihuiPageEdgeBack(onBack: { dismiss() }))
         .toolbar(.hidden, for: .navigationBar)
         .task(id: "\(year)/\(revision)") { await load() }
+        .task(id: "\(selected ?? "")/\(revision)") {
+            guard let day = selected else { return }
+            dayDetail = nil
+            detailsFailed = false
+            do {
+                let detail = try await loadDay(year, day)
+                guard !Task.isCancelled, selected == day, detail.detail_day == day else { return }
+                dayDetail = detail
+            } catch {
+                if !Task.isCancelled, selected == day { detailsFailed = true }
+            }
+        }
         .onChange(of: monthOffset) { _, _ in selected = nil }
     }
 
@@ -125,7 +142,7 @@ struct ProfitCalendarView: View {
         HStack(spacing: 7) {
             Image(systemName: icon).font(.system(size: 21)).foregroundStyle(purple)
             VStack(alignment: .leading, spacing: 5) {
-                Text(total.provisional > 0 ? title + " · 暂记" : title)
+                Text(title)
                     .font(.system(size: 12)).foregroundStyle(MarketPalette.muted)
                     .lineLimit(1).minimumScaleFactor(0.75)
                 Text(amount(total.net, known: total.recordedCount > 0))
@@ -172,31 +189,76 @@ struct ProfitCalendarView: View {
                     HStack {
                         Text(record.trading_day).font(.system(size: 12))
                         Spacer()
-                        Text(ProfitCalendarTotals.amount(record.net_cents)).monospacedDigit()
+                        Text(record.hasAmount ? ProfitCalendarTotals.amount(record.net_cents) : "—").monospacedDigit()
                             .foregroundStyle(color(record.net_cents))
-                        Text(record.settled ? "已结算" : "未结算").font(.system(size: 10))
+                        Text(record.closeNote.isEmpty ? "平仓成交" : record.closeNote).font(.system(size: 10))
                             .foregroundStyle(MarketPalette.muted)
                     }.font(.system(size: 14)).padding(.top, 5)
                 }
             }
         }
     }
+    private func fillTime(_ time: Int64) -> String {
+        let f = DateFormatter()
+        f.timeZone = TimeZone(identifier: "Asia/Shanghai")
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "MM-dd HH:mm:ss"
+        return f.string(from: Date(timeIntervalSince1970: Double(time)))
+    }
+
+    private func closeDetails(_ day: String) -> some View {
+        card {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("平仓明细 · " + day).font(.subheadline.weight(.semibold))
+                if detailsFailed {
+                    Text("明细暂不可用").font(.caption)
+                } else if dayDetail?.detail_day != day {
+                    ProgressView().controlSize(.small)
+                } else if let rows = dayDetail?.details, !rows.isEmpty {
+                    ForEach(rows) { fill in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(fillTime(fill.time)).monospacedDigit()
+                                Text(contractName(fill.symbol) + (fill.side == "long" ? " 平多" : " 平空"))
+                                Text("\(fill.quantity) 手")
+                                Spacer()
+                                Text(fill.net_cents.map { ProfitCalendarTotals.amount($0) + " 元" } ?? "成本缺失")
+                                    .foregroundStyle(fill.net_cents.map { color($0) } ?? MarketPalette.muted)
+                            }
+                            HStack {
+                                Text("成本 " + (fill.open_cost.flatMap { Double($0) }.map { $0.formatted(.number.precision(.fractionLength(0...4))) } ?? "—"))
+                                Text("成交 " + (fill.close_price.map { $0.formatted(.number.precision(.fractionLength(0...4))) } ?? "—"))
+                                Spacer()
+                                Text(fill.fee_cents.map { "手续费 " + ProfitCalendarTotals.amount($0) } ?? "手续费未扣")
+                            }.foregroundStyle(MarketPalette.muted)
+                        }.font(.caption)
+                    }
+                    if dayDetail?.details_truncated == true {
+                        Text("仅显示最近 500 笔").font(.caption).foregroundStyle(MarketPalette.muted)
+                    }
+                } else {
+                    Text("没有已记录的平仓成交").font(.caption).foregroundStyle(MarketPalette.muted)
+                }
+            }
+        }
+    }
+
     private func dayCell(_ n: Int, key: String, row: ProfitCalendarResponse.Day?) -> some View {
-        let tint = row.map { color($0.net_cents) } ?? MarketPalette.muted
+        let tint = row.flatMap { $0.hasAmount ? color($0.net_cents) : nil } ?? MarketPalette.muted
         let isToday = key == FinancialCalendarDates.key(anchor)
         let rest = activeResponse?.isTradingDay(key) == false
         return Button { selected = selected == key ? nil : key } label: {
             VStack(spacing: 3) {
                 Text(String(n)).font(.system(size: 13, weight: .medium))
-                Text(row.map { ProfitCalendarTotals.amount($0.net_cents) } ?? (rest ? "休市" : "—"))
+                Text(row.map { $0.hasAmount ? ProfitCalendarTotals.amount($0.net_cents) : "成本缺失" } ?? (rest ? "休市" : "—"))
                     .font(.system(size: 10, weight: .medium)).monospacedDigit()
                     .foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.48)
-                Circle().fill(row?.settled == false ? purple : Color.clear).frame(width: 3, height: 3)
+                Circle().fill(row?.closeNote.isEmpty == false ? purple : Color.clear).frame(width: 3, height: 3)
             }.frame(maxWidth: .infinity).frame(height: 52)
                 .background(row == nil ? MarketPalette.background.opacity(0.55) : tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(selected == key || isToday ? purple : Color.clear, lineWidth: 1.2))
         }.buttonStyle(.plain)
-            .accessibilityLabel(key + " " + (row.map { ProfitCalendarTotals.amount($0.net_cents) + ($0.settled ? " 已结算" : " 未结算") } ?? (rest ? "休市" : "无记录")))
+            .accessibilityLabel(key + " " + (row.map { ($0.hasAmount ? ProfitCalendarTotals.amount($0.net_cents) : "—") + " " + $0.closeNote } ?? (rest ? "休市" : "无记录")))
     }
 
     private var monthlyCard: some View {
@@ -204,7 +266,7 @@ struct ProfitCalendarView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Image(systemName: "chart.bar.fill").foregroundStyle(purple)
-                    Text(monthly.provisional > 0 ? "月度统计 · 含暂记" : "月度统计").font(.system(size: 16, weight: .semibold))
+                    Text("月度统计 · 平仓成交").font(.system(size: 16, weight: .semibold))
                 }
                 Divider()
                 statRow("本月盈利", monthly.profit)
@@ -212,6 +274,12 @@ struct ProfitCalendarView: View {
                 statRow("本月亏损", monthly.loss)
                 Divider()
                 statRow("本月净盈亏", monthly.net)
+                if monthRows.contains(where: { ($0.missing_count ?? 0) > 0 }) {
+                    Text("有成交缺少成本，未计入合计").font(.caption).foregroundStyle(MarketPalette.muted)
+                }
+                if monthRows.contains(where: { ($0.fee_missing_count ?? 0) > 0 }) {
+                    Text("部分手续费未扣").font(.caption).foregroundStyle(MarketPalette.muted)
+                }
             }
         }
     }
