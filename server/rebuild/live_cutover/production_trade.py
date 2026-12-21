@@ -92,7 +92,7 @@ def create_app(access, state_path, *, audit_path=None, profit_capture=False):
         with sdk.LOCK:
             if s is not sdk.SESSION or s.closing or s.stop.is_set():
                 return None
-        return scope, data
+        return scope, data, s
 
     @asynccontextmanager
     async def lifespan(app):
@@ -227,8 +227,11 @@ def create_app(access, state_path, *, audit_path=None, profit_capture=False):
                 return issue_token()
 
     @app.get("/v1/trade/profit-calendar")
-    def profit_calendar(year: int, authorization: str = Header(default="")):
-        from server.profit.daily_profit import BASIS, Ledger
+    def profit_calendar(year: int, authorization: str = Header(default=""), basis: str = "", day: str | None = None):
+        from server.profit.daily_profit import BASIS as LEGACY_BASIS, Ledger, trade_date
+        from server.profit.close_calendar import BASIS, CloseLedger
+        if basis not in ("", BASIS):
+            raise HTTPException(400, "unsupported_profit_basis")
         from datetime import datetime
         with sdk.LOCK:
             session = authenticated(authorization)
@@ -240,7 +243,24 @@ def create_app(access, state_path, *, audit_path=None, profit_capture=False):
         # another brokerage session or change the authenticated trade state.
         try:
             profit_path = Path(state_path).resolve().parent / "daily-profit.sqlite3"
-            records = Ledger(profit_path).read(scope, f"{year:04d}-01-01", f"{year:04d}-12-31")
+            start, end = f"{year:04d}-01-01", f"{year:04d}-12-31"
+            if day is not None:
+                try:
+                    valid_day = basis == BASIS and trade_date(day) == day and start <= day <= end
+                except ValueError:
+                    valid_day = False
+                if not valid_day:
+                    raise HTTPException(400, "invalid_profit_day")
+                details, truncated = CloseLedger(profit_path).details(scope, day)
+                with sdk.LOCK:
+                    if authenticated(authorization) is not session:
+                        raise HTTPException(401)
+                return {"year":year,"basis":BASIS,"records":[],"detail_day":day,
+                        "details":details,"details_truncated":truncated}
+            records = (CloseLedger(profit_path).calendar(scope, start, end) if basis
+                       else Ledger(profit_path).read(scope, start, end))
+        except HTTPException:
+            raise
         except Exception:
             raise HTTPException(503, "profit_calendar_unavailable")
         with sdk.LOCK:
@@ -251,7 +271,7 @@ def create_app(access, state_path, *, audit_path=None, profit_capture=False):
         with sdk.LOCK:
             if authenticated(authorization) is not session:
                 raise HTTPException(401)
-        return {"year": year, "basis": BASIS, "records": records, "trading_days":calendar}
+        return {"year": year, "basis": basis or LEGACY_BASIS, "records": records, "trading_days":calendar}
 
     @app.get("/v1/trade/snapshot")
     def snapshot(authorization: str = Header(default="")):

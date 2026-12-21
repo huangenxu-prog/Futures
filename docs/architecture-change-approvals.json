@@ -1943,5 +1943,48 @@
         "after": "100644 blob 35121313e04129b059f459f4a3b1ec8b916dbad2"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-21 16:29/16:33（北京时间）：盈亏日历按逐笔平仓改；16:53：接管，最终合并一个 IPA；16:57：等实盘止盈止损一起打包。",
+    "scope": "仅合并逐笔平仓盈亏日历的客户端、只读查询、独立成交记账及测试。不变更委托成交逻辑，不部署生产，不触发 IPA。",
+    "basis": "开仓均价与平仓成交价按平仓交易日入账；仅扣已提供手续费，保留旧账本不混算。服务端 18 项离线测试、合并版 iOS 编译与网关 CI 已通过。",
+    "changes": {
+      "App/Models/ProfitCalendar.swift": {
+        "before": "100644 blob 774a07c77cf33ad4227497dca053ca917558512e",
+        "after": "100644 blob fbe33e7cbb0c9866e21b9aa673174b686c99c8d6"
+      },
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob 6f456346642668f69b12242bb486d1c8a1c0a5ba",
+        "after": "100644 blob 45bb884b73b536093182fb1718e4b2749ac56dd4"
+      },
+      "App/Views/ProfitCalendarView.swift": {
+        "before": "100644 blob 28f3cec6c2fda6120b5140d3e90247ffb39e6ab4",
+        "after": "100644 blob 6c1ee748cebc126dfb9e3f4020caf14f1e32139d"
+      },
+      "server/profit/close_calendar.py": {
+        "before": null,
+        "after": "100644 blob 109d81989bd7d6c5ea5edd14d3e490829fd0a1ce"
+      },
+      "server/profit/snapshot_capture.py": {
+        "before": "100644 blob 570470a67c628844ebec4d4664a9495ce0bec717",
+        "after": "100644 blob 960017fdaba8ea0e1b2628354a55c504c788fc99"
+      },
+      "server/profit/test_close_calendar.py": {
+        "before": null,
+        "after": "100644 blob 23a1f705f8c2958badd584a0136ef91983a1771d"
+      },
+      "server/rebuild/live_cutover/production_trade.py": {
+        "before": "100644 blob 9744c4658244b0da04f523e41219ad2fd62f5e9a",
+        "after": "100644 blob 41be71e0a724a582d81315da7f50df6970470638"
+      },
+      "server/rebuild/live_cutover/trade_gateway.py": {
+        "before": "100644 blob e062c3b695cbd19bfcbce014807111ea2169ec92",
+        "after": "100644 blob f2a334be455199142e56a572802f038c15bb297c"
+      },
+      "server/rebuild/test_profit_calendar.py": {
+        "before": "100644 blob 3549f09d12b05bd514474f1f8d26c2e5cb3b94b0",
+        "after": "100644 blob 56eb19be5ad38204a82f37ff05c8fa8ef5e36607"
+      }
+    }
   }
 ]
