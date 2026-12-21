@@ -484,11 +484,11 @@ const bars=Array.from({length:240},(_,i)=>{
     assert.deepEqual(paneProbe.errors,[],'WMA/MACD bridge errors');
     assert.equal(paneProbe.result.length,4);
     console.log('REAL_VELA_MAIN_SUB_PANE_OK',JSON.stringify(paneProbe.result));
-    // Actual pinned renderer: 200-bar first frame, Vela-owned backfill,
-    // no chart recreation, beyond 5000, stop at source genesis.
+    // Installed 3.642.1 / owner 2026-12-17: one 1500-bar SDK window,
+    // visible last 200, native pan within it; no network backfill or expansion.
+    // Exercise actual Vela and Pine worker, not the obsolete qihuiHistory port.
     const historyProbe=await page.evaluate(async()=>{
-      const tape=Array.from({length:5300},(_,i)=>{
-        // Real-shaped session gaps, not a continuous wall-clock timeline.
+      const tape=Array.from({length:1500},(_,i)=>{
         const time=1700000000000+i*300000+Math.floor(i/20)*3600000;
         const close=3200+i%37;
         return {time,open:close-1,high:close+1,low:close-2,close,volume:100+i%9};
@@ -499,52 +499,64 @@ const bars=Array.from({length:240},(_,i)=>{
         while(!pred()){if(Date.now()>end)throw new Error(label);await delay(20)}
       };
       const port=window.webkit.messageHandlers.qihuiVela,original=port.postMessage;
-      const requests=[],completions=[];
-      port.postMessage=m=>{
-        original(m);
-        if(m.type==='historyStatus')completions.push(m);
-        if(m.type==='history'){
-          requests.push(m);
-          const rows=tape.filter(b=>b.time<m.before).slice(-m.count);
-          setTimeout(()=>window.qihuiHistory(m.id,rows,false),0);
-        }
+      const originalExecute=VelaPinets.PineWorkerEngine.prototype.execute;
+      const originalBars=provider.getBars;
+      const requests=[],nativeHistory=[],inputs=[];
+      port.postMessage=m=>{original(m);if(m.type==='history'||m.type==='historyStatus')nativeHistory.push(m)};
+      provider.getBars=async function(ticker,timeframe,range){
+        const rows=await originalBars.call(this,ticker,timeframe,range);
+        requests.push({ticker,timeframe,range,count:rows.length});
+        if(rows.some(row=>!tape.some(b=>b.time===row.time&&b.close===row.close)))
+          throw new Error('Provider returned a bar outside the SDK snapshot');
+        return rows;
+      };
+      VelaPinets.PineWorkerEngine.prototype.execute=function(req,handlers){
+        return originalExecute.call(this,req,{...handlers,onModel(model){
+          const rows=Array.isArray(req.market.bars)?req.market.bars:Array.isArray(req.bars)?req.bars:null;
+          if(model.series.some(s=>s.title==='SDK close'))
+            inputs.push({count:rows?.length??null,exact:!!rows&&rows.length===tape.length&&rows.every((r,i)=>['time','open','high','low','close','volume'].every(k=>r[k]===tape[i][k]))});
+          handlers.onModel(model);
+        }});
       };
       try{
-        const p={...current,symbol:'CZCE.MA709',timeframe:'5',sourceKey:'history-paging-fixture',bars:tape.slice(-200),studies:[],
-          historyLimit:1,drawingPersistence:true,drawingDocument:null,drawingCommand:null};
+        const p={...current,symbol:'CZCE.MA709',timeframe:'5',sourceKey:'fixed-window-fixture',bars:tape,
+          initialVisibleBars:200,rememberLiveZoom:false,studies:[{id:'sdk-window-probe',title:'SDK window',source:'//@version=6\nindicator("SDK window", overlay=true)\nplot(close, title="SDK close")',placement:'overlay'}],
+          drawingPersistence:false,drawingDocument:null,drawingCommand:null};
         await window.qihuiUpdate(p);
         const owner=chart;
-        await delay(200);
-        if(requests.length!==0)throw new Error('First frame requested history without pan');
+        await owner.historyComplete();
+        await until(()=>inputs.some(x=>x.exact),'Pine worker did not receive exact 1500 SDK bars: '+JSON.stringify(inputs));
+        // NativeRenderer reports ceil(left)/floor(right) of floating logical
+        // viewport coordinates, allowing at most one edge bar of rounding.
+        const matchesRange=(r,first,last)=>{
+          const a=tape.findIndex(b=>b.time===r?.from),b=tape.findIndex(b=>b.time===r?.to);
+          return a>=0&&b>=0&&Math.abs(a-first)<=1&&Math.abs(b-last)<=1;
+        };
         const initial=owner.getVisibleRange();
-        if(initial.to!==tape.at(-1).time)throw new Error('Latest candle not framed '+JSON.stringify(initial));
+        if(!matchesRange(initial,1300,1499)||initial.to!==tape.at(-1).time)
+          throw new Error('Expected latest 200 bars: '+JSON.stringify(initial));
         const levels=[];
-        for(const target of [400,800,1600,3200,5300]){
-          const loaded=levels.at(-1)??200,start=tape.length-loaded;
-          owner.setVisibleRange({from:tape.at(-80).time,to:tape.at(-1).time});
-          await until(()=>owner.getVisibleRange()?.from>=tape.at(-100).time,'Pan to recent bars failed');
-          owner.setVisibleRange({from:tape[start].time,to:tape[start+60].time});
-          await until(()=>completions.some(x=>x.barsLoaded===target&&x.reason===(target===tape.length?'genesis':'depth')),'Vela depth '+target+' not reached; '+JSON.stringify(completions.slice(-2)));
-          const last=completions.findLast(x=>x.barsLoaded===target);
-          if(last.oldestTime!==tape[tape.length-target].time)throw new Error('Wrong oldest candle at '+target);
-          if(chart!==owner)throw new Error('Chart rebuilt during history extension');
-          if(!requests.some(r=>[tape[start].time,tape[start].time+1000].includes(r.before)))throw new Error('Wrong native boundary');
-          levels.push(target);
+        for(const i of [1300,800,400,0,1300,0]){
+          owner.setVisibleRange({from:tape[i].time,to:tape[i+199].time});
+          await until(()=>matchesRange(owner.getVisibleRange(),i,i+199),'Pan within SDK window failed at '+i);
+          if(chart!==owner||current.bars.length!==1500)throw new Error('Chart rebuilt or SDK window changed on pan');
+          levels.push(i);
           await delay(80);
         }
-        const total=requests.length;
-        if(requests.some(r=>r.symbol!==p.symbol||r.timeframe!==p.timeframe||r.sourceKey!==p.sourceKey))
-          throw new Error('Native history request identity missing or incorrect');
-        owner.setVisibleRange({from:tape.at(-80).time,to:tape.at(-1).time});await delay(120);
-        owner.setVisibleRange({from:tape[0].time,to:tape[60].time});await delay(250);
-        if(requests.length!==total)throw new Error('Requested after source genesis');
-        return {levels,pages:total,initial,errors:window.nativeEvents.filter(e=>e.type==='error')};
-      }finally{port.postMessage=original}
+        const before=tape[0].time;
+        const older=await originalBars.call(provider,p.symbol,p.timeframe,{to:before-1,limit:1500});
+        if(older.length!==0)throw new Error('Provider returned unavailable older bars');
+        if(nativeHistory.length!==0)throw new Error('Native history expansion requested: '+JSON.stringify(nativeHistory));
+        if(requests.some(r=>r.ticker!==p.symbol||r.timeframe!==p.timeframe))throw new Error('Unexpected source identity');
+        return {levels,initial,inputs,requests:requests.length,nativeHistory:nativeHistory.length,errors:window.nativeEvents.filter(e=>e.type==='error')};
+      }finally{port.postMessage=original;provider.getBars=originalBars;VelaPinets.PineWorkerEngine.prototype.execute=originalExecute}
     });
-    assert.deepEqual(historyProbe.levels,[400,800,1600,3200,5300]);
-    assert.ok(historyProbe.pages>0);
-    assert.deepEqual(historyProbe.errors,[],'Real Vela paging errors');
-    console.log('REAL_VELA_SOURCE_GENESIS_PAGING_OK',JSON.stringify(historyProbe));
+    assert.deepEqual(historyProbe.levels,[1300,800,400,0,1300,0]);
+    assert.ok(historyProbe.requests>0);
+    assert.ok(historyProbe.inputs.some(x=>x.count===1500&&x.exact));
+    assert.equal(historyProbe.nativeHistory,0);
+    assert.deepEqual(historyProbe.errors,[],'Real Vela fixed-window errors');
+    console.log('REAL_VELA_FIXED_SDK_WINDOW_OK',JSON.stringify(historyProbe));
     // Use the actual renderer input surface, not a fake chart or programmatic zoom.
     const drawingPinch=await page.evaluate(async bars=>{
       const p={...current,symbol:'SHFE.rb2705',timeframe:'15',bars,studies:[],
