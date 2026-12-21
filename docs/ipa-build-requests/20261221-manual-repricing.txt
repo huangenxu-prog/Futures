@@ -1,0 +1,5 @@
+source=7dcb30a3e01ae7343b0f1071a86825434584e1f4
+workflow-authorization=允许，直接构建
+status=device-preview-not-final-acceptance
+scope=manual-repricing-tick-controls-only; stop-profit-loss-not-included
+server-deployment=unchanged
