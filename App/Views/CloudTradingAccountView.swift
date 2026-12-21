@@ -630,6 +630,9 @@ struct TradingCenterView: View {
     @State private var repricePrice = ""
     @State private var repriceGeneration: UUID?
     @State private var repriceManual = true
+    @State private var showManualReprice = false
+    @State private var repriceTick: Double?
+    @FocusState private var repriceInputFocused: Bool
     @State private var repriceQuoteTime = ""
     @State private var fetchingReprice = false
     @State private var showReprice = false
@@ -697,9 +700,9 @@ struct TradingCenterView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .disabled(pendingAction != nil || cancelID != nil || closingSide != nil)
+        .disabled(pendingAction != nil || cancelID != nil || closingSide != nil || showManualReprice)
         .overlay {
-            if pendingAction != nil || cancelID != nil || closingSide != nil {
+            if pendingAction != nil || cancelID != nil || closingSide != nil || showManualReprice {
                 ZStack {
                     Color.black.opacity(0.25).ignoresSafeArea()
                     ViewThatFits(in: .vertical) {
@@ -715,7 +718,7 @@ struct TradingCenterView: View {
         }
         .background(MarketPalette.background)
         .toolbar(.visible, for: .navigationBar)
-        .navigationBarBackButtonHidden(nativeDetailNavigation && (pendingAction != nil || cancelID != nil || closingSide != nil))
+        .navigationBarBackButtonHidden(nativeDetailNavigation && (pendingAction != nil || cancelID != nil || closingSide != nil || showManualReprice))
         .navigationTitle(session.signedIn ? "银河期货" : "交易")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -750,10 +753,7 @@ struct TradingCenterView: View {
                 InstrumentDetailView(instrument: chartProduct, selectedContract: chartQuote)
             }
         }
-        .alert(repriceManual ? "手动改价" : "对价跟进", isPresented: $showReprice, presenting: repriceOrder) { original in
-            if repriceManual {
-                TextField("新的委托价格", text: $repricePrice).keyboardType(.decimalPad)
-            }
+        .alert("对价跟进", isPresented: $showReprice, presenting: repriceOrder) { original in
             Button("确认改价") {
                 guard let expected = repriceGeneration, let price = Double(repricePrice) else { return }
                 Task { await session.replaceOrder(original, price: price, generation: expected) }
@@ -1418,17 +1418,22 @@ struct TradingCenterView: View {
     private func stepPrice(_ delta: Int) {
         guard canStepPrice, let tick = selected?.tick,
               let base = priceMode == .limit ? Double(selectedPrice) : selected?.last,
+              let next = adjustedPrice(String(base), tick: tick, delta: delta) else { return }
+        // No network round trip for editing. The ticket task refreshes server
+        // validation for the new key; old tickets cannot authorize this input.
+        selectedPrice = next
+        priceMode = .limit
+    }
+    private func adjustedPrice(_ input: String, tick: Double, delta: Int) -> String? {
+        guard tick.isFinite, tick > 0, let base = Double(input), base.isFinite, base > 0,
               let decimalTick = Decimal(string: String(tick), locale: Locale(identifier: "en_US_POSIX")),
-              let decimalBase = Decimal(string: String(base), locale: Locale(identifier: "en_US_POSIX")) else { return }
+              let decimalBase = Decimal(string: String(base), locale: Locale(identifier: "en_US_POSIX")) else { return nil }
         var units = decimalBase / decimalTick
         var rounded = Decimal()
         NSDecimalRound(&rounded, &units, 0, .plain)
         let next = (rounded + Decimal(delta)) * decimalTick
-        guard next > 0, NSDecimalNumber(decimal: next).doubleValue.isFinite else { return }
-        // No network round trip for editing. The ticket task refreshes server
-        // validation for the new key; old tickets cannot authorize this input.
-        selectedPrice = NSDecimalNumber(decimal: next).stringValue
-        priceMode = .limit
+        guard next > 0, NSDecimalNumber(decimal: next).doubleValue.isFinite else { return nil }
+        return NSDecimalNumber(decimal: next).stringValue
     }
     private func choose(_ c: PaperContract) {
 
@@ -1862,7 +1867,30 @@ struct TradingCenterView: View {
         repriceQuoteTime = ""
         if manual {
             repricePrice = priceText(order.price)
-            showReprice = true
+            repriceTick = selected?.symbol == order.symbol ? selected?.tick : nil
+            repriceInputFocused = false
+            showManualReprice = true
+            // Exact SDK quote metadata only; never borrow another contract's tick.
+            if repriceTick == nil || repriceTick?.isFinite != true || (repriceTick ?? 0) <= 0 {
+                Task {
+                    let tick: Double?
+                    do {
+                        guard let isOption = sdkOption(order.symbol) else { return }
+                        if isOption {
+                            guard let option = holdingContract(order.symbol).option else { return }
+                            let q = try await MarketDataService.optionQuote(symbol: order.symbol, underlying: option.underlying)
+                            tick = q.code == order.symbol ? q.priceTick : nil
+                        } else {
+                            let q = try await MarketDataService.contractQuote(symbol: order.symbol)
+                            tick = q.code == order.symbol ? q.priceTick : nil
+                        }
+                    } catch { return }
+                    guard showManualReprice, repriceOrder?.id == order.id,
+                          repriceGeneration == expected, session.orderGeneration == expected,
+                          let tick, tick.isFinite, tick > 0 else { return }
+                    repriceTick = tick
+                }
+            }
             return
         }
         fetchingReprice = true
@@ -1974,9 +2002,59 @@ struct TradingCenterView: View {
         closingSide = nil; closingIntent = nil; pendingCloseType = nil
     }
     @ViewBuilder private var confirmationContent: some View {
-        if let intent = closingIntent { directClosingBar(intent) }
+        if showManualReprice, let original = repriceOrder { manualRepricePanel(original) }
+        else if let intent = closingIntent { directClosingBar(intent) }
         else if let id = cancelID { cancelConfirmationBar(id) }
         else if let action = pendingAction { orderConfirmationBar(action) }
+    }
+
+    private func manualRepricePanel(_ original: CloudSnapshot.Order) -> some View {
+        confirmationPanel("手动改价") {
+            confirmationCard {
+                confirmationRow("合约") { Text(tradeContractName(original.symbol)) }
+                confirmationRow("方向") { Text(original.action_text) }
+                confirmationRow("原委托价") { Text(priceText(original.price)) }
+                confirmationRow("剩余手数") { Text(String(original.remaining)) }
+                Text("新委托价").font(.system(size: 14))
+                HStack(spacing: 0) {
+                    repriceStepButton("minus", delta: -1)
+                    Rectangle().fill(tradeOutline).frame(width: 0.5)
+                    TextField("新的委托价格", text: $repricePrice)
+                        .keyboardType(.decimalPad).multilineTextAlignment(.center)
+                        .font(.system(size: 20, weight: .medium)).monospacedDigit()
+                        .focused($repriceInputFocused)
+                    Rectangle().fill(tradeOutline).frame(width: 0.5)
+                    repriceStepButton("plus", delta: 1)
+                }
+                .frame(height: 40).background(MarketPalette.background)
+                .clipShape(RoundedRectangle(cornerRadius: 5))
+                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(tradeOutline, lineWidth: 0.6))
+                if repriceTick == nil || repriceTick?.isFinite != true || (repriceTick ?? 0) <= 0 {
+                    Text("最小变动价位暂不可用，可手动输入价格。").font(.caption)
+                }
+                Text("撤单确认后，只按最终未成交手数重新委托。").font(.caption)
+            }
+            confirmationButtons("确认改价", tint: quickDialogRed,
+                enabled: session.canTrade && repriceGeneration == session.orderGeneration && validRepricePrice(original),
+                cancel: { repriceInputFocused = false; showManualReprice = false }) {
+                guard let expected = repriceGeneration, let price = Double(repricePrice),
+                      validRepricePrice(original), session.canTrade, session.orderGeneration == expected else { return }
+                repriceInputFocused = false
+                showManualReprice = false
+                Task { await session.replaceOrder(original, price: price, generation: expected) }
+            }
+        }
+    }
+    private func repriceStepButton(_ icon: String, delta: Int) -> some View {
+        let next = repriceTick.flatMap { TradePriceStep.adjust(repricePrice, tick: $0, delta: delta) }
+        return Button {
+            if let next { repricePrice = next }
+        } label: {
+            Image(systemName: icon).font(.system(size: 19, weight: .medium))
+                .frame(width: 40, height: 40)
+                .foregroundStyle(MarketPalette.ink).background(tradeStepFill)
+        }.buttonStyle(.plain).disabled(next == nil)
+            .accessibilityLabel(delta < 0 ? "减少一个最小变动价位" : "增加一个最小变动价位")
     }
 
     private func confirmationRow<Content: View>(_ label: String, @ViewBuilder value: () -> Content) -> some View {
@@ -2010,7 +2088,7 @@ struct TradingCenterView: View {
                     .background(CandleAppearance.color(dialogCancelRGB,fallback:MarketPalette.raised), in: RoundedRectangle(cornerRadius: 5))
             }.buttonStyle(.plain)
             Button(action: confirm) {
-                Text("确认").font(.system(size: 16)).frame(maxWidth: .infinity).frame(height: 38)
+                Text(title).font(.system(size: 16)).frame(maxWidth: .infinity).frame(height: 38)
                     .foregroundStyle(enabled ? tradeButtonInk(quickClose) : MarketPalette.muted)
                     .background(enabled ? quickClose : tradeDisabledFill, in: RoundedRectangle(cornerRadius: 5))
             }.buttonStyle(.plain).disabled(!enabled)
