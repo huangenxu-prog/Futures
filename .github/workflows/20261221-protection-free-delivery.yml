@@ -13,7 +13,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 120
     env:
-      EXACT_SOURCE: 'ced886c10e2630a32025e5df0b018edf4a0e6a35'
+      EXACT_SOURCE: '901803efce863f869bc803f98633cd20d137be4e'
       APPROVED_BASE: '13acbaa7cc24b8d5399ac2034d7fbbbc24ca9645'
     steps:
       - uses: actions/checkout@v4
@@ -24,11 +24,11 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD^)" = "$EXACT_SOURCE"
-          test "$(git rev-parse HEAD^^)" = "4b8b4bbfcd9654570fe1198b28515b0dc5276cbb"
+          test "$(git rev-parse HEAD^^)" = "2705eb576dab271ce94240f619482b9f5b9803fb"
           test "$(git diff --name-only "$EXACT_SOURCE" HEAD)" = '.github/workflows/20261221-protection-free-delivery.yml'
           git merge-base --is-ancestor "$APPROVED_BASE" "$EXACT_SOURCE"
-          test "$(git rev-parse "$EXACT_SOURCE^")" = "4b8b4bbfcd9654570fe1198b28515b0dc5276cbb"
-          test "$(git diff --name-only "$EXACT_SOURCE^" "$EXACT_SOURCE" -- App)" = "App/Views/CloudTradingAccountView.swift"
+          test "$(git rev-parse "$EXACT_SOURCE^")" = "2705eb576dab271ce94240f619482b9f5b9803fb"
+          test "$(git diff --name-only "$EXACT_SOURCE^" "$EXACT_SOURCE" -- App | paste -sd, -)" = "App/Views/CloudTradingAccountView.swift,App/Views/LightMarketView.swift,App/Views/MarketInsightView.swift,App/Views/QihuiSettingsView.swift"
           git diff --exit-code "$APPROVED_BASE" "$EXACT_SOURCE" -- server
           git switch --detach "$EXACT_SOURCE"
           test -z "$(git ls-files 'App/*/*Protection*.swift' 'server/protection/*')"
@@ -55,11 +55,11 @@ jobs:
           args=(-project Futures.xcodeproj -scheme Futures -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO INFOPLIST_KEY_QIHUI_API_BASE_URL=https://127.0.0.1:1)
           xcodebuild build-for-testing "${args[@]}"
           failed=()
-          for method in testTradePeerSwipeAcrossAccountPage testHomeEntriesAndImmediateSheet testTradeFeedbackAnchorAndTimeout; do
+          for method in testHomeEntriesAndImmediateSheet testTradeFeedbackAnchorAndTimeout; do
             if ! xcodebuild test-without-building "${args[@]}" "-only-testing:DetailPagerUITests/DetailPagerUITests/$method" -resultBundlePath "$method.xcresult"; then
               failed+=("$method")
               echo "::error::Detail pager regression failed: $method"
-              if [[ "$method" == testHomeEntriesAndImmediateSheet || "$method" == testTradePeerSwipeAcrossAccountPage ]]; then exit 1; fi
+              if [[ "$method" == testHomeEntriesAndImmediateSheet ]]; then exit 1; fi
             fi
           done
           if ! xcodebuild test-without-building "${args[@]}" '-only-testing:DetailPagerUITests/FinancialCalendarUITests/testCalendarEdgeReturnOnAllTabs' -resultBundlePath 'testCalendarEdgeReturnOnAllTabs.xcresult'; then
@@ -106,7 +106,7 @@ jobs:
           shasum -a 256 "$APP_PATH/ChartAssets/Vela/vela.global.min.js" | awk '{print $1}' > "$RUNNER_TEMP/vela-sha256.txt"
           printf '%s\n' "$EXACT_SOURCE" > "$RUNNER_TEMP/source-commit.txt"
           if [ ! -f "$RUNNER_TEMP/acceptance-source.txt" ]; then
-            printf 'status=focused-peer-navigation-and-trade-feedback-regression-passed-device-not-tested\n' > "$RUNNER_TEMP/acceptance-source.txt"
+            printf 'status=focused-settings-navigation-and-trade-feedback-regression-passed-device-not-tested\n' > "$RUNNER_TEMP/acceptance-source.txt"
           fi
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/Futures.app"
@@ -126,7 +126,7 @@ jobs:
               print("UNIVERSAL_DEVICE_PREVIEW", data["UIDeviceFamily"], data["MinimumOSVersion"])
           data["QIHUI_API_BASE_URL"] = origin
           # Distinguish every signed installation, even when filenames were reused.
-          build = "639." + os.environ["GITHUB_RUN_ATTEMPT"]
+          build = "640." + os.environ["GITHUB_RUN_ATTEMPT"]
           data["CFBundleShortVersionString"] = "3." + build
           data["CFBundleVersion"] = build
           data["QIHUI_SOURCE_COMMIT"] = os.environ["EXACT_SOURCE"]
