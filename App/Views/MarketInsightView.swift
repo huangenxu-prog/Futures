@@ -3,9 +3,6 @@ import SwiftUI
 /// Independent read-only, on-demand watchlist analysis. Home/chart/trading
 /// continue using their existing data subscriptions and navigation.
 struct MarketInsightView: View {
-    let peerActive: Bool
-    let onPeerSwipe: (CGSize) -> Void
-    let onHome: () -> Void
     @Environment(\.scenePhase) private var scene
     @Environment(\.futuresCatalog) private var catalog
     @Environment(\.mainContracts) private var homeQuotes
@@ -29,20 +26,9 @@ struct MarketInsightView: View {
         let identity: Identity
         let signal: MarketInsightSignal
     }
-    // Retain the scan and scroll position between peers, never a hidden detail
-    // push from the same physical touch that dismissed this peer.
-    private var visibleSelection: Binding<FuturesInstrument?> {
-        Binding(get: { peerActive ? selected : nil }, set: { value in
-            if value == nil || peerActive { selected = value }
-        })
-    }
+    private func openRow(_ item: FuturesInstrument) { selected = item }
 
-    private func openRow(_ item: FuturesInstrument) {
-        guard peerActive else { return }
-        selected = item
-    }
-
-    private var active: Bool { peerActive && scene == .active && selected == nil }
+    private var active: Bool { scene == .active && selected == nil }
     private var items: [FuturesInstrument] {
         favorites.entries.map { id in
             let product = Favorites.Delivery(id: id)?.product ?? id
@@ -107,12 +93,6 @@ struct MarketInsightView: View {
             }
             .padding(12)
         }
-        // Native SwiftUI drag on the visible root only. Detail uses its
-        // existing navigation stack and chart interactions.
-        .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
-            guard peerActive, selected == nil else { return }
-            onPeerSwipe(drag.translation)
-        })
         .foregroundStyle(MarketPalette.ink)
         .background(MarketPalette.background.ignoresSafeArea())
         .tint(MarketPalette.accent)
@@ -120,19 +100,12 @@ struct MarketInsightView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button(action: onHome) { Image(systemName: "chevron.left") }
-                    .accessibilityLabel("返回行情")
-            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { revision += 1 } label: { Image(systemName: "arrow.clockwise") }
                     .accessibilityLabel("刷新趋势扫描")
             }
         }
-        .onChange(of: peerActive) { _, isActive in
-            if !isActive { selected = nil }
-        }
-        .navigationDestination(item: visibleSelection) { item in
+        .navigationDestination(item: $selected) { item in
             InstrumentDetailView(instrument: item,
                 selectedContract: Favorites.Delivery(id: item.id).map { fixed[item.id] ?? $0.identity },
                 sequence: items)

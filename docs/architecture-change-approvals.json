@@ -2068,5 +2068,32 @@
         "after": "100644 blob 6e33b47c4a5ce1587733ba6f99ffb9fd89530b12"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-21 21:28 CST: 洞察放进设置页；恢复原手势，不要洞察、交易、首页循环滑动。",
+    "scope": "Only settings entry and removal of peer-cycle navigation/gestures. Restore original explicit trade push and native back; preserve existing watchlist hold actions/reorder, BRT analysis, calendar, and trading logic. Revise UI assertions to verify no accidental page change from horizontal swipes.",
+    "basis": "User superseded the earlier carousel and full-screen swipe request. Reuse pre-cycle trade presentation and existing Settings style.",
+    "changes": {
+      "App/Views/LightMarketView.swift": {
+        "before": "100644 blob 675f9da673a07e62de699596872ae18330d197db",
+        "after": "100644 blob a4fbc06af68c1b5cdfdc3ccde01607fb6383ef49"
+      },
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob b070e41d0261b8c16394e56344e4fd9154f69e90",
+        "after": "100644 blob a925c6a5f978621a38ce63e45efb070310c4b7e6"
+      },
+      "App/Views/MarketInsightView.swift": {
+        "before": "100644 blob bf54a0fd5b8675f3facd997f0bf20d2db0de2771",
+        "after": "100644 blob 161d1dae55f0a44b01157f76d33f4647b4966006"
+      },
+      "App/Views/QihuiSettingsView.swift": {
+        "before": "100644 blob 140b006db4bd8e735e609a4f881a71fdc2e69f35",
+        "after": "100644 blob 606ba5222220d6d098b0ae3d2241148d4c2c1e2b"
+      },
+      "Tests/DetailPagerUITests/DetailPagerUITests.swift": {
+        "before": "100644 blob 6e33b47c4a5ce1587733ba6f99ffb9fd89530b12",
+        "after": "100644 blob f7774288bbbc55e24dc7cb55a99d11262c7ee255"
+      }
+    }
   }
 ]

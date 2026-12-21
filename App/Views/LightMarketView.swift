@@ -166,11 +166,7 @@ struct LightMarketView: View {
     @State private var showingSettings = false
     @State private var showingCalendar = false
     @State private var showingExternalQuotes = false
-    // [项目设计·用户授权] Three peer pages, default home. Left swipe:
-    // market → insight → trade → market; right swipe reverses the cycle.
-    private enum PeerPage: Int, CaseIterable { case insight, market, trade }
-    @State private var peerPage: PeerPage = .market
-    @State private var insightVisited = false
+    @State private var showingTradingCenter = false
     private struct FavoriteReveal {
         let id: String
         let leading: Bool
@@ -228,7 +224,7 @@ struct LightMarketView: View {
     }
 
     private var homeVisible: Bool {
-        peerPage == .market && detailSelection == nil && !showingSettings && !showingCalendar && !showingExternalQuotes
+        detailSelection == nil && !showingTradingCenter && !showingSettings && !showingCalendar && !showingExternalQuotes
     }
 
     private var favoriteWarmKey: String {
@@ -455,30 +451,6 @@ struct LightMarketView: View {
         abs(translation.width) > 70 && abs(translation.width) > abs(translation.height) * 2
     }
 
-    private func swipeHome(_ translation: CGSize) {
-        guard homeVisible, !editing, search.isEmpty, !immersiveSearching,
-              !homeMorePresented, !homeScopePresented,
-              isHorizontal(translation) else { return }
-        favoriteReveal = nil
-        cyclePeer(translation)
-    }
-
-    private func showPeer(_ page: PeerPage) {
-        if page == .insight { insightVisited = true }
-        peerPage = page
-    }
-
-    private func cyclePeer(_ translation: CGSize) {
-        guard isHorizontal(translation) else { return }
-        let count = PeerPage.allCases.count
-        let next = (peerPage.rawValue + (translation.width < 0 ? 1 : count - 1)) % count
-        if let page = PeerPage(rawValue: next) { showPeer(page) }
-    }
-
-    private var insightSwipe: some Gesture {
-        DragGesture(minimumDistance: 24).onEnded { swipeHome($0.translation) }
-    }
-
     // A single native drag owns the row gesture's timing. The previous
     // LongPress -> Drag exclusive sequence did not reveal the action
     // in the native List regression (50752209452, testHomeEntriesAndImmediateSheet).
@@ -529,13 +501,9 @@ struct LightMarketView: View {
                     moveImmersiveFavorite(id, by: translation.height)
                     return
                 }
-                guard isHorizontal(translation) else { return }
-                if held {
-                    // Hold + either direction only reveals the existing action.
-                    favoriteReveal = FavoriteReveal(id: id, leading: translation.width > 0)
-                } else {
-                    swipeHome(translation)
-                }
+                guard held, isHorizontal(translation) else { return }
+                // Hold + either direction only reveals the existing action.
+                favoriteReveal = FavoriteReveal(id: id, leading: translation.width > 0)
             })
             .overlay(alignment: favoriteReveal?.leading == true ? .leading : .trailing) {
                 if favoriteReveal?.id == id {
@@ -565,15 +533,15 @@ struct LightMarketView: View {
     private var marketContent: some View {
         VStack(spacing: 0) {
             if immersive {
-                immersiveHeader.simultaneousGesture(insightSwipe)
+                immersiveHeader
                 if immersiveSearching { immersiveSearchField }
                 immersiveList
             } else {
                 searchField
-                scopeSelector.simultaneousGesture(insightSwipe)
-                // Exchange selector owns horizontal scrolling; row/header swipes remain available.
+                scopeSelector
+                // Exchange selector retains its native horizontal scrolling.
                 if scope != .favorites { categorySelector }
-                columnHeadings.simultaneousGesture(insightSwipe)
+                columnHeadings
                 classicList
             }
         }
@@ -592,7 +560,7 @@ struct LightMarketView: View {
                     ImmersiveHomeMoreMenu(openTrade: {
                         homeMorePresented = false
                         IndicatorKeyboard.dismiss()
-                        showPeer(.trade)
+                        showingTradingCenter = true
                     }, openSettings: {
                         homeMorePresented = false
                         showingSettings = true
@@ -671,11 +639,14 @@ struct LightMarketView: View {
 
     private var marketDestinations: some View {
         marketContent
-            .accessibilityAction(named: Text("市场洞察")) { if homeVisible { showPeer(.insight) } }
             .navigationDestination(item: $detailSelection) { selection in
                 InstrumentDetailView(instrument: selection.instrument, selectedContract: selection.contract, sequence: selection.sequence)
                     .id(selection.contract?.code ?? selection.instrument.id)
                     .environment(\.mainContracts, contracts)
+            }
+            .navigationDestination(isPresented: $showingTradingCenter) {
+                TradingCenterView(favoriteIDs: favorites.ids, mainCodes: mainCodes)
+                    .environment(\.qihuiInPageStack, true)
             }
             .navigationDestination(isPresented: $showingCalendar) {
                 FinancialCalendarView()
@@ -707,37 +678,10 @@ struct LightMarketView: View {
     }
 
     var body: some View {
-        ZStack {
-            // Keep the original market stack and scroll state mounted.
-            // No parent pan recognizer: row hold+swipe and exchange scrolling
-            // remain owned by the original list.
-            NavigationStack {
-                marketDestinations
-                    .task(id: searchTaskID) { await runSearchTask() }
-                    .task(id: warmTaskID) { await runWarmTask() }
-            }
-            .opacity(peerPage == .market ? 1 : 0)
-            .allowsHitTesting(peerPage == .market)
-            .accessibilityHidden(peerPage != .market)
-            if insightVisited {
-                NavigationStack {
-                    MarketInsightView(peerActive: peerPage == .insight,
-                                      onPeerSwipe: cyclePeer, onHome: { showPeer(.market) })
-                }
-                .opacity(peerPage == .insight ? 1 : 0)
-                .allowsHitTesting(peerPage == .insight)
-                .accessibilityHidden(peerPage != .insight)
-            }
-            // Trade is mounted only while selected, exactly like its original
-            // navigation entry. Shared session still owns login/SDK state.
-            // Do not keep a second hidden ticket/snapshot subscriber alive.
-            if peerPage == .trade {
-                NavigationStack {
-                    TradingCenterView(favoriteIDs: favorites.ids, mainCodes: mainCodes,
-                                      onPeerSwipe: cyclePeer, onPeerHome: { showPeer(.market) })
-                        .environment(\.qihuiInPageStack, true)
-                }
-            }
+        NavigationStack {
+            marketDestinations
+                .task(id: searchTaskID) { await runSearchTask() }
+                .task(id: warmTaskID) { await runWarmTask() }
         }
         .tint(MarketPalette.accent)
         .onChange(of: requestedQuoteProducts, initial: true) { _, products in
@@ -1037,7 +981,7 @@ struct LightMarketView: View {
             .accessibilityLabel("设置")
             Button {
                 IndicatorKeyboard.dismiss()
-                showPeer(.trade)
+                showingTradingCenter = true
             } label: {
                 Text("交易").font(.system(size:13,weight:.medium))
                     .foregroundStyle(HomeMarketPalette.accent)

@@ -5,49 +5,6 @@ import UIKit
 import Foundation
 import Security
 
-// Used only on the standalone trading page that participates in the peer cycle.
-// Resolve direction early so vertical scrolling is not captured.
-private struct TradePeerHorizontalPan: UIGestureRecognizerRepresentable {
-    let enabled: Bool
-    let onEnded: (CGSize) -> Void
-
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
-            let velocity = pan.velocity(in: nil)
-            return abs(velocity.x) > abs(velocity.y) * 2
-        }
-
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
-                               shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-            // Keep native scrolling available; only a clearly horizontal pan pages.
-            guard let scroll = otherGestureRecognizer.view as? UIScrollView else { return false }
-            return scroll.panGestureRecognizer === otherGestureRecognizer
-        }
-    }
-
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
-
-    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
-        let pan = UIPanGestureRecognizer()
-        pan.maximumNumberOfTouches = 1
-        pan.cancelsTouchesInView = true
-        pan.isEnabled = enabled
-        pan.delegate = context.coordinator
-        return pan
-    }
-
-    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
-        if recognizer.isEnabled != enabled { recognizer.isEnabled = enabled }
-    }
-
-    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
-        guard recognizer.state == .ended else { return }
-        let translation = recognizer.translation(in: nil)
-        onEnded(CGSize(width: translation.x, height: translation.y))
-    }
-}
-
 // Presentation adapter only; the wire model has no UI/model dependency.
 private extension CloudSnapshot.InstrumentMetadata {
     var option: PaperOptionDetails? {
@@ -726,18 +683,6 @@ struct TradingCenterView: View {
     var mainCodes: [String:String] = [:]
     var initialContract: PaperContract? = nil
     var nativeDetailNavigation = false
-    // Only peer-root entry supplies navigation callbacks. Order, ticket,
-    // snapshot and existing detail-trade routes retain their original code.
-    var onPeerSwipe: ((CGSize) -> Void)? = nil
-    var onPeerHome: (() -> Void)? = nil
-
-    private var peerNavigationAllowed: Bool {
-        pendingAction == nil && cancelID == nil && closingSide == nil &&
-        !showManualReprice && !showReprice && !showAccount && !showSessionReplaced &&
-        !selecting && !selectingOptionChain && !showProfitCalendar && !showHoldingChart &&
-        !showConnectionSettings && !priceInputFocused && !repriceInputFocused
-    }
-
     var body: some View {
         let _ = themeRevision
         QihuiPageStack { tradePageLifecycle }
@@ -747,7 +692,13 @@ struct TradingCenterView: View {
     // Opaque view boundaries reduce SwiftUI type-check complexity. Modifier
     // order and the mounted layout are unchanged.
     private var tradePageBase: some View {
-        tradePeerSurface
+        Group {
+            if layout.compactTrade {
+                ScrollView(.vertical) { tradeContent.fixedSize(horizontal: false, vertical: true) }
+            } else {
+                tradeContent
+            }
+        }
         .scrollContentBackground(.hidden)
         .disabled(pendingAction != nil || cancelID != nil || closingSide != nil || showManualReprice)
         .overlay {
@@ -771,45 +722,12 @@ struct TradingCenterView: View {
         .navigationTitle(session.signedIn ? "银河期货" : "交易")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if let onPeerHome {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button(action: onPeerHome) { Image(systemName: "chevron.left") }
-                        .disabled(!peerNavigationAllowed)
-                        .accessibilityLabel("返回行情")
-                        .accessibilityIdentifier("BackButton")
-                }
-            } else if !inPageStack {
+            if !inPageStack {
                 ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
             }
             if session.signedIn {
                 ToolbarItem(placement: .topBarTrailing) { connectionIndicator }
             }
-        }
-    }
-
-    private var tradeLayoutContent: some View {
-        Group {
-            if layout.compactTrade {
-                ScrollView(.vertical) { tradeContent.fixedSize(horizontal: false, vertical: true) }
-            } else {
-                tradeContent
-            }
-        }
-    }
-
-    @ViewBuilder private var tradePeerSurface: some View {
-        if let onPeerSwipe {
-            // Attach once to the complete root for both account states.
-            // This callback is absent on trade sheets opened from a chart.
-            tradeLayoutContent
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .gesture(TradePeerHorizontalPan(enabled: peerNavigationAllowed) { translation in
-                    guard peerNavigationAllowed else { return }
-                    onPeerSwipe(translation)
-                })
-        } else {
-            tradeLayoutContent
         }
     }
 

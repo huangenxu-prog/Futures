@@ -565,33 +565,6 @@ final class DetailPagerUITests: XCTestCase {
         app.buttons["关闭"].tap()
     }
 
-    func testTradePeerSwipeAcrossAccountPage() {
-        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive", "-trade-feedback-layout-test"]
-        app.launch()
-        let scope = app.buttons["切换行情列表"]
-        XCTAssertTrue(scope.waitForExistence(timeout: 8))
-        scope.tap()
-        app.buttons["全部商品"].tap()
-        let row = element("immersive.home.CZCE.SR")
-        XCTAssertTrue(row.waitForExistence(timeout: 8))
-        let rowRight = row.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
-        let rowLeft = row.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
-        rowRight.press(forDuration: 0.02, thenDragTo: rowLeft, withVelocity: .fast, thenHoldForDuration: 0)
-        let summary = element("trade.account.summary")
-        XCTAssertTrue(summary.waitForExistence(timeout: 8) && summary.isHittable)
-        // Start in the middle, away from the account summary.
-        drag(0.8, 0.46, to: 0.2, 0.46)
-        let insight = app.navigationBars["市场洞察"]
-        XCTAssertTrue(insight.waitForExistence(timeout: 8))
-        XCTAssertFalse(app.buttons["trade.feedback.probe"].exists)
-        // Return to trade, then start a right swipe in its lower half.
-        drag(0.2, 0.45, to: 0.8, 0.45)
-        XCTAssertTrue(summary.waitForExistence(timeout: 8) && summary.isHittable)
-        drag(0.2, 0.73, to: 0.8, 0.73)
-        XCTAssertTrue(scope.waitForExistence(timeout: 8) && scope.isHittable)
-        XCTAssertFalse(app.buttons["trade.feedback.probe"].exists)
-    }
-
     func testTradeFeedbackAnchorAndTimeout() {
         openImmersiveFixture(["-trade-feedback-layout-test"])
         openDetailTool("交易")
@@ -780,8 +753,8 @@ final class DetailPagerUITests: XCTestCase {
                 verify(index, requireChartReady: false)
                 app.buttons["detail.back"].tap()
             }
-            // A hold + either horizontal direction reveals the same action;
-            // a quick horizontal swipe opens insight instead. No toggle until tap.
+            // A hold + either horizontal direction reveals the same action.
+            // A quick horizontal swipe must no longer leave the current page.
             let header = app.buttons["行情排行"]
             XCTAssertTrue(header.waitForExistence(timeout: 5))
             let row = app.cells.element(boundBy: 0)
@@ -824,7 +797,19 @@ final class DetailPagerUITests: XCTestCase {
                 XCTAssertTrue(revealed.waitForExistence(timeout: 5))
                 revealed.tap()
             }
-            horizontal(false, hold: 0.02)
+            for left in [true, false] {
+                horizontal(left, hold: 0.02)
+                XCTAssertTrue(header.exists && header.isHittable)
+                XCTAssertFalse(app.navigationBars["市场洞察"].exists)
+                XCTAssertFalse(app.navigationBars["交易"].exists)
+            }
+            let openSettings = app.buttons["设置"]
+            XCTAssertTrue(openSettings.waitForExistence(timeout: 8) && openSettings.isHittable)
+            openSettings.tap()
+            let insightEntry = app.buttons["settings.market.insight"]
+            if !insightEntry.isHittable { app.swipeUp() }
+            XCTAssertTrue(insightEntry.waitForExistence(timeout: 8) && insightEntry.isHittable)
+            insightEntry.tap()
             let insight = app.navigationBars["市场洞察"]
             XCTAssertTrue(insight.waitForExistence(timeout: 8))
             let intervals = app.staticTexts["insight.period"]
@@ -856,23 +841,22 @@ final class DetailPagerUITests: XCTestCase {
             for _ in 0..<5 where !intervals.isHittable { app.swipeDown() }
             XCTAssertTrue(intervals.isHittable)
             XCTAssertEqual(intervals.label, "15分 · 60分")
-            // Leftward cycle: insight → market → trade → insight.
-            drag(0.8, 0.45, to: 0.2, 0.45)
-            XCTAssertTrue(header.waitForExistence(timeout: 8))
-            horizontal(true, hold: 0.02)
+            app.swipeFromLeftEdge(y: 0.5)
+            XCTAssertTrue(insightEntry.waitForExistence(timeout: 8))
+            app.swipeFromLeftEdge(y: 0.5)
+            XCTAssertTrue(header.waitForExistence(timeout: 8) && header.isHittable)
+            let openTrade = app.buttons["交易中心"]
+            XCTAssertTrue(openTrade.waitForExistence(timeout: 8) && openTrade.isHittable)
+            openTrade.tap()
             let trade = app.navigationBars["交易"]
             XCTAssertTrue(trade.waitForExistence(timeout: 8))
             drag(0.8, 0.45, to: 0.2, 0.45)
-            XCTAssertTrue(insight.waitForExistence(timeout: 8))
-            drag(0.8, 0.45, to: 0.2, 0.45)
-            XCTAssertTrue(header.waitForExistence(timeout: 8))
-            // Reverse cycle: market → insight → trade → market.
-            horizontal(false, hold: 0.02)
-            XCTAssertTrue(insight.waitForExistence(timeout: 8))
+            XCTAssertTrue(trade.exists)
+            XCTAssertFalse(insight.exists)
             drag(0.2, 0.45, to: 0.8, 0.45)
-            XCTAssertTrue(trade.waitForExistence(timeout: 8))
-            drag(0.2, 0.45, to: 0.8, 0.45)
-            XCTAssertTrue(header.waitForExistence(timeout: 8))
+            XCTAssertTrue(trade.exists)
+            app.swipeFromLeftEdge(y: 0.5)
+            XCTAssertTrue(header.waitForExistence(timeout: 8) && header.isHittable)
             if temporarilyAdded {
                 horizontal(true, hold: 0.7)
                 XCTAssertTrue(revealed.waitForExistence(timeout: 5))
