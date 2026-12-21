@@ -13,7 +13,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 180
     env:
-      EXACT_SOURCE: '096bfaca3c05643278a008fa0f837e9190863277'
+      EXACT_SOURCE: 'e12d3c251eadb4fb6a2d81e02aad1548dca2450e'
       APPROVED_BASE: '5595d300bae215f949229f2e67b47252a6fb80c8'
     steps:
       - uses: actions/checkout@v4
@@ -50,7 +50,7 @@ jobs:
           SCOPE
           diff -u "$RUNNER_TEMP/approved-scope" "$RUNNER_TEMP/actual-scope"
           git diff --exit-code "$APPROVED_BASE" "$EXACT_SOURCE" -- server App/Views/CloudTradingAccountView.swift App/Views/TradingCenterView.swift App/Views/MarketInsightView.swift App/Views/VelaChartHost.swift ChartAssets
-          test "$(git rev-parse "$EXACT_SOURCE:.github/workflows/20261221-vela-menu-delivery.yml")" = "7dc615313667555ad4ee7352cad3c8855cbf3141"
+          test "$(git rev-parse "$EXACT_SOURCE:.github/workflows/20261221-vela-menu-delivery.yml")" = "32dc2f6d74976a66d0a90dee99e9a19268ab1f40"
           git switch --detach "$EXACT_SOURCE"
           test -z "$(git ls-files 'App/*/*Protection*.swift' 'server/protection/*')"
           python3 scripts/check-owner-change-scope.py --self-test
