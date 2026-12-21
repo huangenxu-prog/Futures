@@ -41,22 +41,6 @@ struct QihuiSettingsView: View {
                 groupHeader(.appearance, "外观与配色", icon: "paintpalette", subtitle: "主题、界面风格、K线样式")
                 groupHeader(.trade, "交易连接", icon: "wallet.bifold", subtitle: "交易账户与连接配置")
                 groupHeader(.server, "服务器配置", icon: "server.rack", subtitle: "行情服务器与访问密钥")
-                Section {
-                    NavigationLink {
-                        MarketInsightView()
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "chart.bar.xaxis").font(.system(size: 20, weight: .medium))
-                                .foregroundStyle(MarketPalette.accent).frame(width: 30)
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text("市场洞察").font(.headline).foregroundStyle(MarketPalette.ink)
-                                Text("自选趋势和板块表现").font(.caption).foregroundStyle(MarketPalette.muted)
-                            }
-                            Spacer(minLength: 0)
-                        }.frame(minHeight: 54).contentShape(Rectangle())
-                    }.listRowBackground(backgroundStyle.formRow)
-                        .accessibilityIdentifier("settings.market.insight")
-                }
             }
             .scrollContentBackground(backgroundStyle.isCustom ? .hidden : .automatic)
             .background(backgroundStyle.isCustom ? backgroundStyle.surface : Color.clear)

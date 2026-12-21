@@ -2096,5 +2096,24 @@
         "after": "100644 blob ff72105cb70dc84b53dd863a3d96d81e10807bf4"
       }
     }
+  },
+  {
+    "owner_request": "以刚装的 3.642.1 为底，Vela 升级和菜单调整一起做：把「市场洞察」从设置页移到首页「···」菜单，放在「财经日历」正上方。保留原来的自选手势，不动交易和服务器，验收后只出一个 IPA。",
+    "scope": "Move existing MarketInsightView entry to immediately before FinancialCalendarView in the existing immersive home overflow. Remove settings entry. Classic mode has no overflow, so add only a native two-action analysis menu with fixed order while preserving its existing trade and settings buttons. Reuse native navigation; match home visibility behavior of the settings entry. No change to self-selection gestures, market analysis, trading, server, chart layout, or high-DPI rendering.",
+    "basis": "Base installed 5595d300bae215f949229f2e67b47252a6fb80c8 and Vela candidate 249b20cbb35f21bc38c315f12f412c11ca053b12. Existing menu and route inspected. UI regression extends original menu/gesture/BRT tests, settings entry absent, return to home, correct adjacent order. Actual simulator and browser tests pending.",
+    "changes": {
+      "App/Views/LightMarketView.swift": {
+        "before": "100644 blob a5315f9d63fe89a339858425909f8cfe3d4c1d70",
+        "after": "100644 blob c484d428d8023e758f2bcb1a3040b6f4bcec7fd7"
+      },
+      "App/Views/ImmersiveInterface.swift": {
+        "before": "100644 blob 68d13e1f229b8c224ef05300ad2c9b81e8f8370d",
+        "after": "100644 blob ca686b2f4b194e84133280d129173b6ebb70674c"
+      },
+      "App/Views/QihuiSettingsView.swift": {
+        "before": "100644 blob 606ba5222220d6d098b0ae3d2241148d4c2c1e2b",
+        "after": "100644 blob 84ee9bbbcf0169ad0f6c2d8ed6af8cc9fd36c37a"
+      }
+    }
   }
 ]

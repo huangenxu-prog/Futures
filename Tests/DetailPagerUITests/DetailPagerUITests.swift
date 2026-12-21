@@ -704,15 +704,25 @@ final class DetailPagerUITests: XCTestCase {
         more.tap()
         let panel = element("home.more.panel")
         XCTAssertTrue(panel.waitForExistence(timeout: 5))
-        for entry in ["交易", "设置", "财经日历"] {
+        for entry in ["交易", "设置", "市场洞察", "财经日历"] {
             XCTAssertTrue(app.buttons[entry].isHittable)
         }
+        XCTAssertLessThan(app.buttons["市场洞察"].frame.midY, app.buttons["财经日历"].frame.midY)
+        XCTAssertEqual(app.buttons["市场洞察"].frame.maxY, app.buttons["财经日历"].frame.minY, accuracy: 2)
         for entry in ["行情排行", "默认", "涨幅", "成交量", "日增仓"] {
             XCTAssertFalse(app.buttons[entry].exists, "Global menu must not contain list controls")
         }
         point(0.93, 0.75).tap()
         XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
         XCTAssertFalse(app.buttons["detail.toolbar.back"].exists, "Outside dismissal must not open a market row")
+        more.tap()
+        XCTAssertTrue(panel.waitForExistence(timeout: 5))
+        app.buttons["市场洞察"].tap()
+        let insight = app.navigationBars["市场洞察"]
+        XCTAssertTrue(insight.waitForExistence(timeout: 8))
+        app.swipeFromLeftEdge(y: 0.5)
+        XCTAssertTrue(more.waitForExistence(timeout: 8) && more.isHittable)
+        XCTAssertFalse(insight.exists)
         scope.tap()
         app.buttons["行情排行"].tap()
         XCTAssertTrue(scope.waitForExistence(timeout: 8))
@@ -791,9 +801,17 @@ final class DetailPagerUITests: XCTestCase {
             let openSettings = app.buttons["设置"]
             XCTAssertTrue(openSettings.waitForExistence(timeout: 8) && openSettings.isHittable)
             openSettings.tap()
-            let insightEntry = app.buttons["settings.market.insight"]
-            if !insightEntry.isHittable { app.swipeUp() }
+            XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 8))
+            XCTAssertFalse(app.buttons["settings.market.insight"].exists)
+            XCTAssertFalse(app.staticTexts["市场洞察"].exists)
+            app.swipeFromLeftEdge(y: 0.5)
+            XCTAssertTrue(header.waitForExistence(timeout: 8) && header.isHittable)
+            let more = app.buttons["更多"]
+            XCTAssertTrue(more.waitForExistence(timeout: 8) && more.isHittable)
+            more.tap()
+            let insightEntry = app.buttons["市场洞察"]
             XCTAssertTrue(insightEntry.waitForExistence(timeout: 8) && insightEntry.isHittable)
+            XCTAssertTrue(app.buttons["财经日历"].isHittable)
             insightEntry.tap()
             let insight = app.navigationBars["市场洞察"]
             XCTAssertTrue(insight.waitForExistence(timeout: 8))
@@ -827,9 +845,8 @@ final class DetailPagerUITests: XCTestCase {
             XCTAssertTrue(intervals.isHittable)
             XCTAssertEqual(intervals.label, "15分 · 60分")
             app.swipeFromLeftEdge(y: 0.5)
-            XCTAssertTrue(insightEntry.waitForExistence(timeout: 8))
-            app.swipeFromLeftEdge(y: 0.5)
             XCTAssertTrue(header.waitForExistence(timeout: 8) && header.isHittable)
+            XCTAssertFalse(insight.exists)
             let openTrade = app.buttons["交易中心"]
             XCTAssertTrue(openTrade.waitForExistence(timeout: 8) && openTrade.isHittable)
             openTrade.tap()

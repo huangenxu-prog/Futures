@@ -315,12 +315,14 @@ struct ImmersiveMenuSelectionRow: View {
 struct ImmersiveHomeMoreMenu: View {
     let openTrade: () -> Void
     let openSettings: () -> Void
+    let openInsight: () -> Void
     var openCalendar: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 0) {
             actionRow("交易", icon: "arrow.left.arrow.right", action: openTrade)
             actionRow("设置", icon: "gearshape", action: openSettings)
+            actionRow("市场洞察", icon: "chart.bar.xaxis", action: openInsight)
             actionRow("财经日历", icon: "calendar", action: openCalendar)
         }
         .padding(.vertical, 8)

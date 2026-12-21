@@ -165,6 +165,7 @@ struct LightMarketView: View {
     @AppStorage("qihui.change.basis.v1") private var changeBasis = "settlement"
     @State private var showingSettings = false
     @State private var showingTradingCenter = false
+    @State private var showingMarketInsight = false
     @State private var showingCalendar = false
     @State private var showingExternalQuotes = false
     @State private var selectedCategory = "全部"
@@ -219,7 +220,7 @@ struct LightMarketView: View {
     }
 
     private var homeVisible: Bool {
-        detailSelection == nil && !showingTradingCenter && !showingSettings && !showingCalendar && !showingExternalQuotes
+        detailSelection == nil && !showingTradingCenter && !showingSettings && !showingMarketInsight && !showingCalendar && !showingExternalQuotes
     }
 
     private var favoriteWarmKey: String {
@@ -475,6 +476,9 @@ struct LightMarketView: View {
                     }, openSettings: {
                         homeMorePresented = false
                         showingSettings = true
+                    }, openInsight: {
+                        homeMorePresented = false
+                        showingMarketInsight = true
                     }, openCalendar: {
                         homeMorePresented = false
                         showingCalendar = true
@@ -556,6 +560,10 @@ struct LightMarketView: View {
             }
             .navigationDestination(isPresented: $showingTradingCenter) {
                 TradingCenterView(favoriteIDs: favorites.ids, mainCodes: mainCodes)
+                    .environment(\.qihuiInPageStack, true)
+            }
+            .navigationDestination(isPresented: $showingMarketInsight) {
+                MarketInsightView()
                     .environment(\.qihuiInPageStack, true)
             }
             .navigationDestination(isPresented: $showingCalendar) {
@@ -891,6 +899,26 @@ struct LightMarketView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("交易中心")
+
+            // Classic mode has no existing global overflow. Keep Settings and
+            // Trade as-is and expose the same two analysis destinations here.
+            Menu {
+                Button { showingMarketInsight = true } label: {
+                    Label("市场洞察", systemImage: "chart.bar.xaxis")
+                }
+                Button { showingCalendar = true } label: {
+                    Label("财经日历", systemImage: "calendar")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(HomeMarketPalette.accent)
+                    .frame(height: 36)
+                    .padding(.horizontal, 3)
+                    .contentShape(Rectangle())
+            }
+            .menuOrder(.fixed)
+            .accessibilityLabel("更多")
 
         }
         .padding(.horizontal, 12)
