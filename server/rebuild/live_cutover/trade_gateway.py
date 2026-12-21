@@ -651,6 +651,9 @@ class Session:
                         if identity != symbol or not isinstance(kind,str) or not kind:
                             continue
                         item = {"ins_class":kind}
+                        multiple = number(getattr(quote, "volume_multiple", None))
+                        if multiple is not None and multiple > 0:
+                            item["volume_multiple"] = multiple
                         if kind in ("OPTION","FUTURE_OPTION"):
                             underlying = getattr(quote,"underlying_symbol",None)
                             side = getattr(quote,"option_class",None)

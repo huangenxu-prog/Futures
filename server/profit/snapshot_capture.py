@@ -109,7 +109,11 @@ def run_capture(stop, path, read_snapshot, *, calendar=None, interval=10):
     Errors are isolated from the SDK thread. A previous final settlement is
     never overwritten by a provisional snapshot. No raw fills are persisted.
     """
+    from .close_calendar import CloseLedger, close_rows
     calendar = calendar or TradingCalendar()
+    prior = None
+    prior_session = None
+    close_ledger = None
     ledger = None
     last = None
     last_error = None
@@ -117,8 +121,25 @@ def run_capture(stop, path, read_snapshot, *, calendar=None, interval=10):
         try:
             item = read_snapshot()
             if item is not None:
-                scope, snapshot = item
+                scope, snapshot = item[:2]
+                session = item[2] if len(item) > 2 else scope
                 now = time.time()
+                age = (snapshot or {}).get("snapshot_age_ms")
+                if (snapshot and snapshot.get("trade_mode") == "live"
+                        and snapshot.get("simulation_orders") is False
+                        and not snapshot.get("maintenance")
+                        and type(age) is int and 0 <= age <= 120000):
+                    if prior_session is not session:
+                        prior = None
+                    if snapshot.get("fills"):
+                        rows = list(close_rows(prior, snapshot, calendar.get(now)))
+                        if rows:
+                            if close_ledger is None:
+                                close_ledger = CloseLedger(path)
+                            close_ledger.save(scope, rows)
+                    prior, prior_session = snapshot, session
+                else:
+                    prior = prior_session = None
                 if snapshot and snapshot.get("fills"):
                     record = candidate(snapshot, now, calendar.get(now))
                     if record is not None:
@@ -129,6 +150,8 @@ def run_capture(stop, path, read_snapshot, *, calendar=None, interval=10):
                                 ledger = Ledger(path)
                             ledger.put(scope,day,cents,observed,settled=False)
                             last = identity
+            else:
+                prior = prior_session = None
             last_error = None
         except Exception as exc:
             error = type(exc).__name__
