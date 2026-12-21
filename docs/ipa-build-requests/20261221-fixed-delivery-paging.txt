@@ -1,0 +1,8 @@
+source=7ebfe28acac9c5cc6fd49ad2087df1102eef5595
+status=device-preview-not-final-acceptance
+owner-request=完成后提交并构建IPA
+workflow-authorization=允许添加一次性打包入口（推荐）
+scope=fixed-delivery-home-paging
+architecture-run=50716848206
+detail-pager-run=50716848215
+server-deployment=unchanged
