@@ -1,4 +1,4 @@
-source=7dcb30a3e01ae7343b0f1071a86825434584e1f4
+source=ca72f1a36c7f617e3a0245bf8319af233640f54c
 workflow-authorization=允许，直接构建
 status=device-preview-not-final-acceptance
 scope=manual-repricing-tick-controls-only; stop-profit-loss-not-included
