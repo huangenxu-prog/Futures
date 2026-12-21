@@ -31,7 +31,7 @@ enum ExitMode: String, Codable, CaseIterable, Identifiable {
     case fixed, exitOnly = "exit_only", reverse
     var id: Self { self }
     var title: String {
-        switch self { case .fixed: return "纯固定"; case .exitOnly: return "反向字只平"; case .reverse: return "反向字反手" }
+        switch self { case .fixed: return "固定止盈止损"; case .exitOnly: return "反向字只平仓"; case .reverse: return "反向字平仓并反手" }
     }
 }
 struct TickDistribution: Decodable {
@@ -491,7 +491,7 @@ private struct API {
                 return
             }
             guard c.exit_mode == nil || output.exit_mode == c.exit_mode else {
-                historyError = "回测服务未确认所选退出模式，该结果未接受。"
+                historyError = "回测服务未确认所选平仓规则，该结果未接受。"
                 historyConfig = nil
                 return
             }
@@ -738,7 +738,7 @@ private struct API {
             guard !drafts.isEmpty || snapshot.plans.contains(where: { $0.enabled && $0.strategy_id == activeID }) else { return }
             let all = drafts + snapshot.plans.filter { plan in plan.enabled && !drafts.contains { $0.symbol == plan.symbol } }
             guard all.allSatisfy({ snapshot.supportsPlan($0) }) else {
-                reportStartIssue("运行服务暂不支持所选交易方向或退出方式，没有启动。")
+                reportStartIssue("运行服务暂不支持所选交易方向或平仓规则，没有启动。")
                 return
             }
             directionSuffix = requirements(all)
@@ -757,7 +757,7 @@ private struct API {
                     guard updated.supportsPlan(plan), let saved = updated.plans.first(where: { $0.symbol == plan.symbol }) else { return false }
                     return saved.effectiveDirection == plan.effectiveDirection && saved.effectiveExitMode == plan.effectiveExitMode
                 }) else {
-                    reportStartIssue("运行服务未确认合约的交易方向或退出方式，没有启动。")
+                    reportStartIssue("运行服务未确认合约的交易方向或平仓规则，没有启动。")
                     return
                 }
                 directionSuffix = requirements(updated.plans.filter { $0.enabled })
@@ -782,7 +782,7 @@ private struct API {
         let resuming = op == "resume-contract" ? snapshot.plans.filter { $0.symbol == symbol } : []
         let directionSuffix = requirements(resuming)
         if !resuming.allSatisfy({ snapshot.supportsPlan($0) }) {
-            reportStartIssue("运行服务暂不支持此合约的交易方向或退出方式，没有继续。")
+            reportStartIssue("运行服务暂不支持此合约的交易方向或平仓规则，没有继续。")
             return
         }
         let epoch = generation
@@ -800,7 +800,7 @@ private struct API {
         guard credentials.available, !requiresReauth, !workingPaper, let snapshot = paper,
               !snapshot.isStarted(plan.symbol), active?.runnable == true, plan.strategy_id == activeID else { return }
         guard snapshot.supportsPlan(plan) else {
-            reportStartIssue("运行服务暂不支持此合约的交易方向或退出方式，没有启动。")
+            reportStartIssue("运行服务暂不支持此合约的交易方向或平仓规则，没有启动。")
             return
         }
         if snapshot.cannotAddContract(plan.symbol) {
@@ -817,7 +817,7 @@ private struct API {
             guard let started = result.plans.first(where: { $0.symbol == plan.symbol }),
                   started.effectiveDirection == plan.effectiveDirection,
                   started.effectiveExitMode == plan.effectiveExitMode else {
-                reportStartIssue("运行服务没有确认策略方向或退出方式，请检查该合约状态。")
+                reportStartIssue("运行服务没有确认策略方向或平仓规则，请检查该合约状态。")
                 return
             }
             drafts.removeAll { $0.symbol == plan.symbol }

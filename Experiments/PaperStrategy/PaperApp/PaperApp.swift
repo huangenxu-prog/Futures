@@ -668,9 +668,9 @@ private struct HistoryPage: View {
                 numeric("止损（跳）", value: $stop)
                 numeric("止盈（跳）", value: $target)
                 numeric("手续费（元／手／边）", value: $fee, decimals: true)
-                Picker("退出方式", selection: $exitMode) {
+                Picker("平仓规则", selection: $exitMode) {
                     ForEach(ExitMode.allCases) { Text($0.title).tag($0) }
-                }.pickerStyle(.segmented).accessibilityLabel("退出方式")
+                }.pickerStyle(.segmented).accessibilityLabel("平仓规则")
                     .disabled(m.workingHistory)
                     .onChange(of: exitMode) { _ in m.clearRanking() }
                 Button {
@@ -715,7 +715,7 @@ private struct HistoryPage: View {
                 Card {
                     HStack { Text(resultMatches ? "回测结果" : "上次回测").font(.headline); Spacer(); Notice(text: "\(m.contractTitle(output.symbol)) · \(output.effectiveDirection.title) · \(m.historyConfig?.lots ?? 1) 手 · \(output.bars) 根") }
                     if let completedMode = m.historyConfig?.exit_mode {
-                        Notice(text: "退出方式：\(completedMode.title)")
+                        Notice(text: "平仓规则：\(completedMode.title)")
                     }
                     Text(yuan(result.net_CNY)).font(.title.bold()).monospacedDigit().foregroundStyle(positiveColor(result.net_CNY))
                     if !result.trades.isEmpty {
@@ -866,7 +866,7 @@ private struct PaperPage: View {
                     Notice(text: "\(d.effectiveDirection.title) · \(d.effectiveExitMode.title)")
                     Notice(text: "仅带入回测参数，未启动。")
                     if m.paper?.supportsPlan(d) == false {
-                        Text("运行服务需支持此交易方向和退出方式").font(.footnote).foregroundStyle(amber)
+                        Text("运行服务需支持此交易方向和平仓规则").font(.footnote).foregroundStyle(amber)
                     }
                     if m.paper?.cannotAddContract(d.symbol) == true {
                         Text("已达上限：10 个合约").font(.footnote).foregroundStyle(amber)
@@ -899,7 +899,7 @@ private struct PaperPage: View {
                         HStack { Text(m.contractTitle(p.symbol)).font(.headline); Spacer(); Text(holding?.manual == true ? "待手动处理" : holding != nil ? "持仓中" : "空仓").font(.caption).foregroundStyle(holding?.manual == true ? amber : mint) }
                         Notice(text: "\(p.period / 60) 分钟 · \(p.lots) 手 · 止损 \(p.stop_ticks) 跳 / 止盈 \(p.target_ticks) 跳")
                         Notice(text: "\(p.effectiveDirection.title) · \(p.effectiveExitMode.title)")
-                        if !s.supportsPlan(p) { Text("运行服务需支持此交易方向和退出方式").font(.footnote).foregroundStyle(amber) }
+                        if !s.supportsPlan(p) { Text("运行服务需支持此交易方向和平仓规则").font(.footnote).foregroundStyle(amber) }
                         if s.isPaused(p.symbol) { Notice(text: "已暂停开仓") }
                         if p.enabled && s.isStarted(p.symbol) {
                             HStack {
