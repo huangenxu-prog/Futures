@@ -934,8 +934,6 @@ jobs:
 
       - name: Verify authorized fixed delivery paging IPA
         if: github.ref == 'refs/heads/rebuild/native-chart-dual' && github.event.head_commit.message == 'Request authorized fixed delivery paging IPA'
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           request=docs/ipa-build-requests/20261221-fixed-delivery-paging.txt
           source=7ebfe28acac9c5cc6fd49ad2087df1102eef5595
@@ -944,16 +942,11 @@ jobs:
           grep -Fx "source=$source" "$request"
           grep -Fx 'workflow-authorization=允许添加一次性打包入口（推荐）' "$request"
           grep -Fx 'status=device-preview-not-final-acceptance' "$request"
-          # Reuse the two existing runs; do not launch another regression.
-          for run in 50716848206 50716848215; do
-            for attempt in $(seq 1 260); do
-              result="$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$run --jq '[.head_sha,.status,.conclusion] | join(":")')"
-              if [ "$result" = "$source:completed:success" ]; then break; fi
-              case "$result" in "$source:completed:"*) echo "Required CI failed: $run $result"; exit 1;; esac
-              sleep 15
-            done
-            test "$result" = "$source:completed:success"
-          done
+          # Preview authorization stays before compilation. Future explicitly
+          # authorized preview requests can opt into the shared pre-upload gate
+          # with their exact tested source and required existing CI run IDs.
+          echo "PREVIEW_CI_SOURCE=$source" >> "$GITHUB_ENV"
+          echo "PREVIEW_CI_RUNS=50716848206 50716848215" >> "$GITHUB_ENV"
           printf 'status=device-preview-not-final-acceptance\nsource=%s\nserver-deployment=unchanged\n' "$source" > "$RUNNER_TEMP/acceptance-source.txt"
 
       - name: Record accepted dual-chart source
@@ -1138,6 +1131,31 @@ jobs:
           echo "IPA_SHORT_SHA=$SHORT_SHA" >> "$GITHUB_ENV"
           /usr/bin/zip -r "$RUNNER_TEMP/Futures-${SHORT_SHA}-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}.ipa" Payload
           shasum -a 256 "$RUNNER_TEMP"/Futures-*.ipa > "$RUNNER_TEMP/ipa-sha256.txt"
+
+      - name: Verify required preview CI before upload
+        if: env.PREVIEW_CI_RUNS != '' || github.event.head_commit.message == 'Request authorized fixed delivery paging IPA'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Compiling and testing may overlap; a failed or missing exact-source
+          # result still prevents delivery. Never launch duplicate regressions.
+          source="${PREVIEW_CI_SOURCE:?Missing tested source}"
+          runs="${PREVIEW_CI_RUNS:?Missing required CI runs}"
+          [[ "$source" =~ ^[0-9a-f]{40}$ ]]
+          grep -Fx "source=$source" "$RUNNER_TEMP/acceptance-source.txt"
+          for run in $runs; do
+            for attempt in $(seq 1 260); do
+              result="$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$run --jq '[.head_sha,.status,.conclusion] | join(":")')"
+              if [ "$result" = "$source:completed:success" ]; then break; fi
+              case "$result" in
+                "$source:completed:"*) echo "Required CI failed: $run $result"; exit 1;;
+                "$source:"*) ;;
+                *) echo "Required CI source mismatch: $run $result"; exit 1;;
+              esac
+              sleep 15
+            done
+            test "$result" = "$source:completed:success"
+          done
 
       - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
