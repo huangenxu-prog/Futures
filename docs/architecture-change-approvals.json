@@ -2023,5 +2023,16 @@
         "after": "100644 blob e064a23454082eb0f3834de2d87dc60e4c92a1bb"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-21 CST: finish the authorized peer swipe cycle including trade to Market Insight, leave other modules and trading controls unchanged, then build after acceptance.",
+    "scope": "Only the Market Insight peer root: separate a real row tap from horizontal paging and clear hidden detail selection; preserve the watchlist, scroll, analysis, and all manual order behavior.",
+    "basis": "Existing failed run 50794780399, artifact 17435319866: recording shows signed-out trade then SHFE.rb detail instead of the insight root on the test's right swipe. Retained insight navigation accepts row selection via a plain Button under a simultaneous page drag. No test changes.",
+    "changes": {
+      "App/Views/MarketInsightView.swift": {
+        "before": "100644 blob fa840488f57e0dc410501bbea62a0ecc070a1db2",
+        "after": "100644 blob bf54a0fd5b8675f3facd997f0bf20d2db0de2771"
+      }
+    }
   }
 ]

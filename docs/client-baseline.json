@@ -65,7 +65,7 @@
     "App/Views/ExternalQuoteView.swift": "; Owner 2026-12-18 personal iOS overseas observation, BRT + MACD, no trading; preserve existing chart/resource gates; build authorized, device acceptance pending.",
     "App/Models/ExternalQuoteStudies.swift": "; Owner 2026-12-18 personal iOS overseas observation, BRT + MACD, no trading; preserve existing chart/resource gates; build authorized, device acceptance pending.",
     "App/Models/MarketInsight.swift": "Owner 2026-12-21: authorized watchlist-only Market Insight, 15/60-minute existing PineTS/ready-only K-lines and home swipe vs hold-swipe favorite reveal; source checks passed, iOS compile and device/coverage validation pending; no chart/trade/server change. Owner 2026-12-21: dual-period watchlist BRT structure projection / peer page navigation and existing theme roles; trade change limited to root navigation callbacks, no order or subscription changes; simulator validation pending.",
-    "App/Views/MarketInsightView.swift": "Owner 2026-12-21: authorized watchlist-only Market Insight, 15/60-minute existing PineTS/ready-only K-lines and home swipe vs hold-swipe favorite reveal; source checks passed, iOS compile and device/coverage validation pending; no chart/trade/server change. Owner 2026-12-21: dual-period watchlist BRT structure projection / peer page navigation and existing theme roles; trade change limited to root navigation callbacks, no order or subscription changes; simulator validation pending."
+    "App/Views/MarketInsightView.swift": "Owner 2026-12-21: authorized watchlist-only Market Insight, 15/60-minute existing PineTS/ready-only K-lines and home swipe vs hold-swipe favorite reveal; source checks passed, iOS compile and device/coverage validation pending; no chart/trade/server change. Owner 2026-12-21: dual-period watchlist BRT structure projection / peer page navigation and existing theme roles; trade change limited to root navigation callbacks, no order or subscription changes; simulator validation pending. Only the Market Insight peer root: separate a real row tap from horizontal paging and clear hidden detail selection; preserve the watchlist, scroll, analysis, and all manual order behavior. Simulator validation pending."
   },
   "files": {
     "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "369bfab835a6f9c04ed99184ba19a15d52792dd4",
@@ -129,6 +129,6 @@
     "App/Views/ExternalQuoteView.swift": "6d865636621665e6c7010989e7c6650be5ebef3c",
     "App/Models/ExternalQuoteStudies.swift": "0d7f6b18c0e7b2186ab06f44bf27274090eae29c",
     "App/Models/MarketInsight.swift": "120117272580e9b0966983c7f9c82d7887f465c2",
-    "App/Views/MarketInsightView.swift": "fa840488f57e0dc410501bbea62a0ecc070a1db2"
+    "App/Views/MarketInsightView.swift": "bf54a0fd5b8675f3facd997f0bf20d2db0de2771"
   }
 }

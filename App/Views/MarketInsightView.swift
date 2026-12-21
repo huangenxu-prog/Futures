@@ -29,6 +29,19 @@ struct MarketInsightView: View {
         let identity: Identity
         let signal: MarketInsightSignal
     }
+    // Retain the scan and scroll position between peers, never a hidden detail
+    // push from the same physical touch that dismissed this peer.
+    private var visibleSelection: Binding<FuturesInstrument?> {
+        Binding(get: { peerActive ? selected : nil }, set: { value in
+            if value == nil || peerActive { selected = value }
+        })
+    }
+
+    private func openRow(_ item: FuturesInstrument) {
+        guard peerActive else { return }
+        selected = item
+    }
+
     private var active: Bool { peerActive && scene == .active && selected == nil }
     private var items: [FuturesInstrument] {
         favorites.entries.map { id in
@@ -116,7 +129,10 @@ struct MarketInsightView: View {
                     .accessibilityLabel("刷新趋势扫描")
             }
         }
-        .navigationDestination(item: $selected) { item in
+        .onChange(of: peerActive) { _, isActive in
+            if !isActive { selected = nil }
+        }
+        .navigationDestination(item: visibleSelection) { item in
             InstrumentDetailView(instrument: item,
                 selectedContract: Favorites.Delivery(id: item.id).map { fixed[item.id] ?? $0.identity },
                 sequence: items)
@@ -215,10 +231,17 @@ struct MarketInsightView: View {
             }
             LazyVStack(spacing: 0) {
                 ForEach(items.filter(matches)) { item in
-                    Button { selected = item } label: { scanLabel(item) }
-                        .buttonStyle(.plain)
+                    // A horizontal pan across a plain Button can also activate
+                    // that full-width row on lift. A tap recognizer must fail
+                    // on displacement; the parent drag alone performs paging.
+                    scanLabel(item)
+                        .contentShape(Rectangle())
+                        .onTapGesture { openRow(item) }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityAddTraits(.isButton)
                         .accessibilityLabel(scanAccessibility(item))
                         .accessibilityIdentifier("insight.row." + item.id)
+                        .accessibilityAction { openRow(item) }
                     Divider().overlay(MarketPalette.divider)
                 }
             }
