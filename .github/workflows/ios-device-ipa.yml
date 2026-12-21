@@ -936,7 +936,7 @@ jobs:
         if: github.ref == 'refs/heads/rebuild/native-chart-dual' && github.event.head_commit.message == 'Request authorized fixed delivery paging IPA'
         run: |
           request=docs/ipa-build-requests/20261221-fixed-delivery-paging.txt
-          source=7ebfe28acac9c5cc6fd49ad2087df1102eef5595
+          source=3176b90d168a2291051f48eb4e6d9501b8acd140
           test "$(git rev-parse HEAD^)" = "$source"
           test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' '.github/workflows/ios-device-ipa.yml' "$request" | sort)"
           grep -Fx "source=$source" "$request"
@@ -946,7 +946,7 @@ jobs:
           # authorized preview requests can opt into the shared pre-upload gate
           # with their exact tested source and required existing CI run IDs.
           echo "PREVIEW_CI_SOURCE=$source" >> "$GITHUB_ENV"
-          echo "PREVIEW_CI_RUNS=50716848206 50716848215" >> "$GITHUB_ENV"
+          echo "PREVIEW_CI_RUNS=50723771623 50723771625" >> "$GITHUB_ENV"
           printf 'status=device-preview-not-final-acceptance\nsource=%s\nserver-deployment=unchanged\n' "$source" > "$RUNNER_TEMP/acceptance-source.txt"
 
       - name: Record accepted dual-chart source
