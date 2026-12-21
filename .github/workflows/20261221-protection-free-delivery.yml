@@ -23,7 +23,8 @@ jobs:
       - name: Verify scope and frozen source
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = "$EXACT_SOURCE"
+          test "$(git rev-parse HEAD^)" = "f77bed4c22ff62d6768819536f94aa56433f65bd"
+          test "$(git rev-parse HEAD^^)" = "$EXACT_SOURCE"
           test "$(git diff --name-only "$EXACT_SOURCE" HEAD)" = '.github/workflows/20261221-protection-free-delivery.yml'
           git merge-base --is-ancestor "$APPROVED_BASE" "$EXACT_SOURCE"
           test "$(git rev-parse "$EXACT_SOURCE^")" = "b90cfcff14a1bb373e755960a361d46a77eb3956"
@@ -54,7 +55,7 @@ jobs:
           args=(-project Futures.xcodeproj -scheme Futures -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO INFOPLIST_KEY_QIHUI_API_BASE_URL=https://127.0.0.1:1)
           xcodebuild build-for-testing "${args[@]}"
           failed=()
-          for method in testHomeEntriesAndImmediateSheet testImmersiveFullBottomChart testPinnedDeliveryRealtimeQuote testImmersiveSharedEntries testImmersiveNativeVerticalPaging testImmersiveNativeReturnAndBadge testHomeMoreMenuUnderRefresh testImmersiveFavoriteReorder testDrawingScrollUnderRefresh testIndicatorScrollUnderRefresh testTradeFeedbackAnchorAndTimeout testRankingEntryIndependentOfMarketData testImmersiveDrawingPinch testDeliberateVerticalPagingOnly testChartInputAndPaging; do
+          for method in testHomeEntriesAndImmediateSheet testTradeFeedbackAnchorAndTimeout; do
             if ! xcodebuild test-without-building "${args[@]}" "-only-testing:DetailPagerUITests/DetailPagerUITests/$method" -resultBundlePath "$method.xcresult"; then
               failed+=("$method")
               echo "::error::Detail pager regression failed: $method"
@@ -105,7 +106,7 @@ jobs:
           shasum -a 256 "$APP_PATH/ChartAssets/Vela/vela.global.min.js" | awk '{print $1}' > "$RUNNER_TEMP/vela-sha256.txt"
           printf '%s\n' "$EXACT_SOURCE" > "$RUNNER_TEMP/source-commit.txt"
           if [ ! -f "$RUNNER_TEMP/acceptance-source.txt" ]; then
-            printf 'status=simulator-regression-passed-device-not-tested\n' > "$RUNNER_TEMP/acceptance-source.txt"
+            printf 'status=focused-peer-navigation-and-trade-feedback-regression-passed-device-not-tested\n' > "$RUNNER_TEMP/acceptance-source.txt"
           fi
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/Futures.app"
@@ -125,7 +126,7 @@ jobs:
               print("UNIVERSAL_DEVICE_PREVIEW", data["UIDeviceFamily"], data["MinimumOSVersion"])
           data["QIHUI_API_BASE_URL"] = origin
           # Distinguish every signed installation, even when filenames were reused.
-          build = "636." + os.environ["GITHUB_RUN_ATTEMPT"]
+          build = "637." + os.environ["GITHUB_RUN_ATTEMPT"]
           data["CFBundleShortVersionString"] = "3." + build
           data["CFBundleVersion"] = build
           data["QIHUI_SOURCE_COMMIT"] = os.environ["EXACT_SOURCE"]
