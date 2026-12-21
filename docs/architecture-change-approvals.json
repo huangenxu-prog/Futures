@@ -2034,5 +2034,28 @@
         "after": "100644 blob bf54a0fd5b8675f3facd997f0bf20d2db0de2771"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-21 21:28–21:32 CST: 洞察放进设置页，不要洞察、交易、首页循环滑动；自选恢复原来的手势，还有拖动位置。",
+    "scope": "Reapply the exact latest user-authorized source atop the last verified scope history. Settings-only Market Insight; restore original homepage native left-swipe actions and drag reorder, and original explicit trading entry and native return. No change to orders, trading SDK, server, chart calculation or results. UI tests are tracked in Git, not in the protected runtime ledger.",
+    "basis": "Run 50812050817 stopped before tests at historical owner-scope mismatch. Preserve the unchanged history checker and exact released baseline; record one exact runtime blob change set, and add focused simulator tests without adding test-only files to the runtime ledger.",
+    "changes": {
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob e064a23454082eb0f3834de2d87dc60e4c92a1bb",
+        "after": "100644 blob a925c6a5f978621a38ce63e45efb070310c4b7e6"
+      },
+      "App/Views/LightMarketView.swift": {
+        "before": "100644 blob d12d052d35ce6d412101fef3d79865c7533b4ecf",
+        "after": "100644 blob a5315f9d63fe89a339858425909f8cfe3d4c1d70"
+      },
+      "App/Views/MarketInsightView.swift": {
+        "before": "100644 blob bf54a0fd5b8675f3facd997f0bf20d2db0de2771",
+        "after": "100644 blob 161d1dae55f0a44b01157f76d33f4647b4966006"
+      },
+      "App/Views/QihuiSettingsView.swift": {
+        "before": "100644 blob 140b006db4bd8e735e609a4f881a71fdc2e69f35",
+        "after": "100644 blob 606ba5222220d6d098b0ae3d2241148d4c2c1e2b"
+      }
+    }
   }
 ]

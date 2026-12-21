@@ -753,51 +753,43 @@ final class DetailPagerUITests: XCTestCase {
                 verify(index, requireChartReady: false)
                 app.buttons["detail.back"].tap()
             }
-            // A hold + either horizontal direction reveals the same action;
-            // a quick horizontal swipe opens insight instead. No toggle until tap.
+            // Native left swipe opens the favorite action without a hold;
+            // touching the row and changing favorites are separate actions.
             let header = app.buttons["行情排行"]
             XCTAssertTrue(header.waitForExistence(timeout: 5))
             let row = app.cells.element(boundBy: 0)
             XCTAssertTrue(row.waitForExistence(timeout: 5))
-            let revealed = app.buttons["home.favorite.reveal." + ids[0]]
-            func horizontal(_ left: Bool, hold: Double) {
-                let start = row.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.8 : 0.2, dy: 0.5))
-                let end = row.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.2 : 0.8, dy: 0.5))
-                start.press(forDuration: hold, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+            let addFavorite = app.buttons["加入自选"]
+            let removeFavorite = app.buttons["移出自选"]
+            func revealFavoriteAction(_ action: XCUIElement) {
+                row.swipeLeft(velocity: .fast)
+                XCTAssertTrue(action.waitForExistence(timeout: 5) && action.isHittable)
             }
-            horizontal(true, hold: 0.7)
-            let firstReveal = revealed.waitForExistence(timeout: 5)
-            if !firstReveal {
-                let insightVisible = app.navigationBars["市场洞察"].exists
-                let tradeVisible = app.navigationBars["交易"].exists
-                print("HOLD_SWIPE_FAILURE home=\(header.exists) insight=\(insightVisible) trade=\(tradeVisible)")
-                print(app.debugDescription)
-                let screenshot = XCTAttachment(screenshot: app.screenshot())
-                screenshot.name = "Hold swipe did not reveal favorite action"
-                screenshot.lifetime = .keepAlways
-                add(screenshot)
-            }
-            XCTAssertTrue(firstReveal, "Hold + left swipe must reveal the existing self-select action")
-            let initialAction = revealed.label
-            XCTAssertTrue(["移出自选", "加入自选"].contains(initialAction))
-            XCTAssertTrue(header.exists)
-            horizontal(false, hold: 0.7)
-            XCTAssertTrue(revealed.waitForExistence(timeout: 5))
-            XCTAssertEqual(revealed.label, initialAction, "Hold-and-swipe must not toggle")
-            revealed.tap()
-            horizontal(true, hold: 0.7)
-            XCTAssertTrue(revealed.waitForExistence(timeout: 5))
-            XCTAssertNotEqual(revealed.label, initialAction, "Only tapping the action toggles the saved state")
-            revealed.tap() // restore prior state
-            // Ensure the selected fixture contract is in the self-selected scan;
-            // restore it after navigation if this test had to add it.
-            let temporarilyAdded = initialAction == "加入自选"
+            row.swipeLeft(velocity: .fast)
+            let action = app.buttons.matching(NSPredicate(format: "label IN %@", ["加入自选", "移出自选"])).firstMatch
+            XCTAssertTrue(action.waitForExistence(timeout: 5) && action.isHittable)
+            let temporarilyAdded = action.label == "加入自选"
+            action.tap()
             if temporarilyAdded {
-                horizontal(false, hold: 0.7)
-                XCTAssertTrue(revealed.waitForExistence(timeout: 5))
-                revealed.tap()
+                revealFavoriteAction(removeFavorite)
+                removeFavorite.tap()
+                revealFavoriteAction(addFavorite)
+                addFavorite.tap()
+            } else {
+                revealFavoriteAction(addFavorite)
+                addFavorite.tap()
             }
-            horizontal(true, hold: 0.02)
+            row.swipeRight(velocity: .fast)
+            XCTAssertTrue(header.exists && header.isHittable)
+            XCTAssertFalse(app.navigationBars["市场洞察"].exists)
+            XCTAssertFalse(app.navigationBars["交易"].exists)
+            let openSettings = app.buttons["设置"]
+            XCTAssertTrue(openSettings.waitForExistence(timeout: 8) && openSettings.isHittable)
+            openSettings.tap()
+            let insightEntry = app.buttons["settings.market.insight"]
+            if !insightEntry.isHittable { app.swipeUp() }
+            XCTAssertTrue(insightEntry.waitForExistence(timeout: 8) && insightEntry.isHittable)
+            insightEntry.tap()
             let insight = app.navigationBars["市场洞察"]
             XCTAssertTrue(insight.waitForExistence(timeout: 8))
             let intervals = app.staticTexts["insight.period"]
@@ -829,27 +821,25 @@ final class DetailPagerUITests: XCTestCase {
             for _ in 0..<5 where !intervals.isHittable { app.swipeDown() }
             XCTAssertTrue(intervals.isHittable)
             XCTAssertEqual(intervals.label, "15分 · 60分")
-            // Not an edge-only gesture; the content also accepts a right swipe.
-            drag(0.2, 0.45, to: 0.8, 0.45)
-            XCTAssertTrue(header.waitForExistence(timeout: 8))
-            // Both complete cycles; login panel only (no real orders).
-            horizontal(false, hold: 0.02) // market → trade
+            app.swipeFromLeftEdge(y: 0.5)
+            XCTAssertTrue(insightEntry.waitForExistence(timeout: 8))
+            app.swipeFromLeftEdge(y: 0.5)
+            XCTAssertTrue(header.waitForExistence(timeout: 8) && header.isHittable)
+            let openTrade = app.buttons["交易中心"]
+            XCTAssertTrue(openTrade.waitForExistence(timeout: 8) && openTrade.isHittable)
+            openTrade.tap()
             let trade = app.navigationBars["交易"]
             XCTAssertTrue(trade.waitForExistence(timeout: 8))
-            drag(0.2, 0.45, to: 0.8, 0.45) // trade → insight
-            XCTAssertTrue(insight.waitForExistence(timeout: 8))
-            drag(0.2, 0.45, to: 0.8, 0.45) // insight → market
-            XCTAssertTrue(header.waitForExistence(timeout: 8))
-            horizontal(true, hold: 0.02) // market → insight
-            XCTAssertTrue(insight.waitForExistence(timeout: 8))
-            drag(0.8, 0.45, to: 0.2, 0.45) // insight → trade
-            XCTAssertTrue(trade.waitForExistence(timeout: 8))
-            drag(0.8, 0.45, to: 0.2, 0.45) // trade → market
-            XCTAssertTrue(header.waitForExistence(timeout: 8))
+            drag(0.8, 0.45, to: 0.2, 0.45)
+            XCTAssertTrue(trade.exists)
+            XCTAssertFalse(insight.exists)
+            drag(0.2, 0.45, to: 0.8, 0.45)
+            XCTAssertTrue(trade.exists)
+            app.swipeFromLeftEdge(y: 0.5)
+            XCTAssertTrue(header.waitForExistence(timeout: 8) && header.isHittable)
             if temporarilyAdded {
-                horizontal(true, hold: 0.7)
-                XCTAssertTrue(revealed.waitForExistence(timeout: 5))
-                revealed.tap()
+                revealFavoriteAction(removeFavorite)
+                removeFavorite.tap()
             }
             app.terminate()
         }
