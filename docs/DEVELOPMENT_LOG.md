@@ -1845,3 +1845,9 @@ App 版本号 / 内部构建号：
 - 核验已安装 3.642.1 源码 5595d300bae215f949229f2e67b47252a6fb80c8 的 ChartAssets/Vela/bridge.js：quietGridColor 在深色默认背景 #111111 下按 2% 混白得到 #161616，原 settings 以同值设置横竖网格。与候选运行源码完全一致。缺陷在旧测试期望，不是 Vela 新版画质回归。仅修正 scripts/vela-numerical-test.cjs 两个精确颜色期望；所有断言仍执行，未改运行代码、未降低分辨率、未跳过任何测试；候选源码 `d5250508e5867949f0633c5bb0d73a99d41dcc9a`，回滚点 `47769ad12df4087653c977d2cd516107bc357cff`。
 - 继续原一次性验收入口，更新锁定源码 SHA，严格检查相较安装基准的新增测试文件及历史验收入口路径；既有工作流和所有验收步骤不放宽。仅验收全通过后打包一次，第一次未生成 IPA，不部署、不改交易/服务端。后续 Chromium/WebKit、完整模拟器回归及最终产物待核验。
 
+## 2026-12-22 — 合并版固定历史窗口验收修复（待 CI）
+
+- 用户反馈“失败了”，继续既有合并交付任务。第二轮 Actions [50835403866](https://github.com/huangenxu-prog/Futures/actions/runs/50835403866)：架构、Vela 全量测试、Chromium 52900 项比较、首帧/网格、价格轴、BRT 实时及主副图稳定性均通过；第489行旧分页测试等待400根失败，WebKit、后续模拟器和IPA未运行。
+- 已装版本 `5595d300bae215f949229f2e67b47252a6fb80c8` 的 AGENTS.md 2026-12-17 授权、ChartAssets/Vela/bridge.js provider 与 Experiments/VelaDemo/bridge-test.cjs 均明确固定1500根SDK窗口、默认200根可视、无向服务端历史回补；旧测试却模拟已删除的 qihuiHistory 桥，要求扩容至5300。只将该实际失败的浏览器测试替换为同口径真实 Vela 验收：1500根逐字段 Pine worker 输入一致、最后200根可视、往返多个历史区段、渲染器不重建、早于源窗口无数据、不发原生回补事件、无错误。官方 renderer 对逻辑边界 ceil/floor 取整允许至多一根边缘量化误差。其他测试原样保留，node --check通过；真实浏览器结果待 CI，无运行代码改变。
+- 本次测试源码 `6f21594217758a9ab6939e1e887e763e3b91ffd1`；回滚 `096bfaca3c05643278a008fa0f837e9190863277`。复用本次专用验收入口，仅更新精确源码绑定及历史入口 blob；仍须所有架构、Vela、Chromium/WebKit、模拟器门禁成功才出唯一IPA；未部署，无新IPA。
+

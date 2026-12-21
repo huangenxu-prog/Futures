@@ -1,5 +1,11 @@
 # 期汇当前唯一开发基准与全局审计
 
+## 2026-12-22 — 合并版固定历史窗口验收修复（待 CI）
+
+- 用户反馈“失败了”，继续既有合并交付任务。第二轮 Actions [50835403866](https://github.com/huangenxu-prog/Futures/actions/runs/50835403866)：架构、Vela 全量测试、Chromium 52900 项比较、首帧/网格、价格轴、BRT 实时及主副图稳定性均通过；第489行旧分页测试等待400根失败，WebKit、后续模拟器和IPA未运行。
+- 已装版本 `5595d300bae215f949229f2e67b47252a6fb80c8` 的 AGENTS.md 2026-12-17 授权、ChartAssets/Vela/bridge.js provider 与 Experiments/VelaDemo/bridge-test.cjs 均明确固定1500根SDK窗口、默认200根可视、无向服务端历史回补；旧测试却模拟已删除的 qihuiHistory 桥，要求扩容至5300。只将该实际失败的浏览器测试替换为同口径真实 Vela 验收：1500根逐字段 Pine worker 输入一致、最后200根可视、往返多个历史区段、渲染器不重建、早于源窗口无数据、不发原生回补事件、无错误。官方 renderer 对逻辑边界 ceil/floor 取整允许至多一根边缘量化误差。其他测试原样保留，node --check通过；真实浏览器结果待 CI，无运行代码改变。
+- 本次测试源码 `6f21594217758a9ab6939e1e887e763e3b91ffd1`；回滚 `096bfaca3c05643278a008fa0f837e9190863277`。复用本次专用验收入口，仅更新精确源码绑定及历史入口 blob；仍须所有架构、Vela、Chromium/WebKit、模拟器门禁成功才出唯一IPA；未部署，无新IPA。
+
 ## 2026-12-21 — 合并版网格断言修复（候选，继续验收）
 
 - 用户授权“那就继续，哈哈哈哈”，只修复实际失败。第一次合并版 CI [50828654058](https://github.com/huangenxu-prog/Futures/actions/runs/50828654058)：架构、源资源校验、311 个文件/3967 项 Vela 测试全通过；Chromium 指标 52900 项比较、主副图调节通过；第175行网格精确颜色断言失败（实际 #161616，旧断言 #191919），WebKit、模拟器及 IPA 尚未运行。
