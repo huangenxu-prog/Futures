@@ -759,14 +759,19 @@ final class DetailPagerUITests: XCTestCase {
             XCTAssertTrue(header.waitForExistence(timeout: 5))
             let row = app.cells.element(boundBy: 0)
             XCTAssertTrue(row.waitForExistence(timeout: 5))
-            let addFavorite = app.buttons["加入自选"]
-            let removeFavorite = app.buttons["移出自选"]
+            // The row's permanent star uses the same spoken labels. Only
+            // match the action exposed by the native swipe.
+            let nativeSwipeButtons = app.buttons.matching(NSPredicate(
+                format: "label IN %@ AND NOT (identifier BEGINSWITH %@)",
+                ["加入自选", "移出自选"], "home.favorite."))
+            let addFavorite = nativeSwipeButtons.matching(NSPredicate(format: "label == %@", "加入自选")).firstMatch
+            let removeFavorite = nativeSwipeButtons.matching(NSPredicate(format: "label == %@", "移出自选")).firstMatch
             func revealFavoriteAction(_ action: XCUIElement) {
                 row.swipeLeft(velocity: .fast)
                 XCTAssertTrue(action.waitForExistence(timeout: 5) && action.isHittable)
             }
             row.swipeLeft(velocity: .fast)
-            let action = app.buttons.matching(NSPredicate(format: "label IN %@", ["加入自选", "移出自选"])).firstMatch
+            let action = nativeSwipeButtons.firstMatch
             XCTAssertTrue(action.waitForExistence(timeout: 5) && action.isHittable)
             let temporarilyAdded = action.label == "加入自选"
             action.tap()
