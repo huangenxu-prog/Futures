@@ -643,6 +643,7 @@ struct TradingCenterView: View {
     @State private var selectingOptionChain = false
         @State private var ticketRefreshID = UUID()
     @State private var expandedHolding: String?
+    @State private var holdingProtectionPreview: HoldingProtectionPreviewInput?
     @State private var detailedQuote: MarketDataService.ContractQuote?
     @State private var optionQuote: MarketDataService.OptionQuote?
     @State private var chartQuote: MarketDataService.ContractQuote?
@@ -795,6 +796,10 @@ struct TradingCenterView: View {
             Button("取消", role: .cancel) {}
         } message: { original in
             Text(repriceMessage(original))
+        }
+        .sheet(item: $holdingProtectionPreview) { input in
+            HoldingProtectionPreview(symbol: input.symbol, name: input.name, isLong: input.isLong,
+                                     heldLots: input.heldLots, openingAverage: input.openingAverage)
         }
         .sheet(isPresented: $showAccount) {
             NavigationStack {
@@ -1782,7 +1787,18 @@ struct TradingCenterView: View {
                         .frame(width: layout.widths[4])
                 }.font(.system(size: 13)).monospacedDigit().lineLimit(1)
                     .foregroundStyle(MarketPalette.ink).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel(contractName(p.symbol) + (long ? " 多" : " 空"))
+            }.buttonStyle(.plain)
+                .accessibilityLabel(contractName(p.symbol) + (long ? " 多" : " 空"))
+                .contextMenu {
+                    if !optionsMode && sdkOption(p.symbol) == false {
+                        Button("止盈止损预览", systemImage: "shield") {
+                            holdingProtectionPreview = .init(
+                                symbol: p.symbol, name: tradeContractName(p.symbol), isLong: long,
+                                heldLots: qty, openingAverage: average
+                            )
+                        }
+                    }
+                }
         }
     }
     private func compactPositionTotal(_ positions: [CloudSnapshot.Position], layout: RecordLayout) -> some View {

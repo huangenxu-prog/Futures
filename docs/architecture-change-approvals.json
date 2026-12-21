@@ -1986,5 +1986,40 @@
         "after": "100644 blob 56eb19be5ad38204a82f37ff05c8fa8ef5e36607"
       }
     }
+  },
+  {
+    "owner_request": "Owner 2026-12-21 17:00/17:07/17:33: protection preview, one fixed limit on trigger and optional one-tick concession for stop only; no active broker routes, no production deploy.",
+    "scope": "Read-only holding protection preview and fake-broker tests only. No live endpoints, order submission changes or site deployment.",
+    "basis": "User specified exact limit and optional one-tick stop concession; display trigger, order limit, and estimate separately and never claim armed status.",
+    "changes": {
+      "App/Models/ProtectionPreview.swift": {
+        "before": null,
+        "after": "100644 blob c2df33d2ecc793184bddc56c0dd3678c44a5d143"
+      },
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob 45bb884b73b536093182fb1718e4b2749ac56dd4",
+        "after": "100644 blob 5f16d32876e2e98173f92bf72ba1e372ec25b194"
+      },
+      "App/Views/HoldingProtectionPreview.swift": {
+        "before": null,
+        "after": "100644 blob 28206eff6b552ffae391ff96474eb19579d64805"
+      },
+      "server/protection/dispatch.py": {
+        "before": null,
+        "after": "100644 blob 8542527b0f9735f59920c84b711e9875a4d280ba"
+      },
+      "server/protection/one_shot.py": {
+        "before": null,
+        "after": "100644 blob 1f169cf3caf2e4fe42a5a21a2046cc7ef1709b49"
+      },
+      "server/protection/test_dispatch.py": {
+        "before": null,
+        "after": "100644 blob 8fcbfac963b49f25bd2b0b3a1b2a5ec2c82ebfa1"
+      },
+      "server/protection/test_one_shot.py": {
+        "before": null,
+        "after": "100644 blob 43b1ea6c998dc061aa1fea69fbfa1a5a8a489e83"
+      }
+    }
   }
 ]
