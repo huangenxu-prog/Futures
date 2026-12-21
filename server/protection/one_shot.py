@@ -33,6 +33,21 @@ def limit(value, tick):
     return n
 
 
+def stop_limit_price(*, side, stop, tick, one_tick, lower=None, upper=None):
+    """Calculate from the configured trigger, never the price after a gap."""
+    if side not in ("long", "short") or type(one_tick) is not bool:
+        raise ValueError("invalid stop limit settings")
+    tick = amount(tick)
+    stop = limit(stop, tick)
+    if not one_tick:
+        return stop
+    low, high = limit(lower, tick), limit(upper, tick)
+    if not low <= stop <= high:
+        raise ValueError("stop outside current price limits")
+    # At the venue limit there is no legal additional tick to concede.
+    return max(low, stop - tick) if side == "long" else min(high, stop + tick)
+
+
 def estimate_at_limit(*, side, open_cost, target_price, lots, multiplier, tick):
     """Price-only preview. It never claims a rule or assumes an actual fill."""
     if side not in ("long", "short") or type(lots) is not int or lots < 1:
@@ -67,21 +82,24 @@ class OneShotBook:
                     scope TEXT NOT NULL, id TEXT NOT NULL, symbol TEXT NOT NULL,
                     side TEXT NOT NULL, lots INTEGER NOT NULL, offset TEXT NOT NULL,
                     stop TEXT, target TEXT, tick TEXT NOT NULL, armed_ns INTEGER NOT NULL,
-                    state TEXT NOT NULL,
+                    state TEXT NOT NULL, stop_one_tick INTEGER NOT NULL DEFAULT 0,
                     PRIMARY KEY(scope,id));
                 CREATE UNIQUE INDEX IF NOT EXISTS active_protection_side
                     ON rules(scope,symbol,side) WHERE state IN ('armed','claimed');
             """)
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(rules)")}
+            if "stop_one_tick" not in columns:
+                db.execute("ALTER TABLE rules ADD COLUMN stop_one_tick INTEGER NOT NULL DEFAULT 0")
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=5)
         db.row_factory = sqlite3.Row
         return db
 
-    def arm(self, scope, symbol, side, lots, *, stop, target, tick, offset, now_ns):
+    def arm(self, scope, symbol, side, lots, *, stop, target, tick, offset, now_ns, stop_one_tick=False):
         if (not scope or not isinstance(symbol, str) or not CONTRACT.fullmatch(symbol)
                 or side not in ("long", "short") or type(lots) is not int or not 0 < lots <= 10_000
-                or type(now_ns) is not int or now_ns <= 0):
+                or type(now_ns) is not int or now_ns <= 0 or type(stop_one_tick) is not bool):
             raise ValueError("invalid protection rule")
         split = symbol.split(".", 1)[0] in ("SHFE", "INE")
         if offset not in (("CLOSE","CLOSETODAY") if split else ("CLOSE",)):
@@ -89,16 +107,18 @@ class OneShotBook:
         tick = amount(tick)
         stop = limit(stop, tick) if stop is not None else None
         target = limit(target, tick) if target is not None else None
-        if stop is target is None or (stop is not None and target is not None
+        if (stop_one_tick and stop is None) or stop is target is None or (stop is not None and target is not None
                                         and (stop >= target if side == "long" else stop <= target)):
             raise ValueError("invalid stop/target pair")
         rid = uuid4().hex
         try:
             with closing(self.connect()) as db, db:
-                db.execute("INSERT INTO rules VALUES (?,?,?,?,?,?,?,?,?,?,'armed')",
+                db.execute("""INSERT INTO rules
+                    (scope,id,symbol,side,lots,offset,stop,target,tick,armed_ns,state,stop_one_tick)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,'armed',?)""",
                            (scope,rid,symbol,side,lots,offset,
                             str(stop) if stop is not None else None,
-                            str(target) if target is not None else None,str(tick),now_ns))
+                            str(target) if target is not None else None,str(tick),now_ns,int(stop_one_tick)))
         except sqlite3.IntegrityError as exc:
             raise ValueError("position already has protection or an unresolved close") from exc
         return rid
@@ -124,7 +144,8 @@ class OneShotBook:
             return cur.rowcount == 1
 
     def claim(self, scope, rule_id, *, symbol, last_price, quote_ns, now_ns,
-              trading, connection_ready, close_capacity, existing_close, current_tick):
+              trading, connection_ready, close_capacity, existing_close, current_tick,
+              lower_limit=None, upper_limit=None):
         """Evaluate a verified fresh quote and atomically reserve a single intent.
         Consume before the first dispatch; a restart/uncertain outcome must never replay it.
         """
@@ -153,7 +174,14 @@ class OneShotBook:
             target = Decimal(row["target"]) if row["target"] else None
             long = row["side"] == "long"
             if stop is not None and (price <= stop if long else price >= stop):
-                reason, chosen = "stop", stop
+                reason = "stop"
+                try:
+                    chosen = stop_limit_price(side=row["side"],stop=stop,tick=current_tick,
+                                              one_tick=bool(row["stop_one_tick"]),
+                                              lower=lower_limit,upper=upper_limit)
+                except ValueError:
+                    # No invented limits and no claim until the quote supplies valid bounds.
+                    return None
             elif target is not None and (price >= target if long else price <= target):
                 reason, chosen = "target", target
             else:

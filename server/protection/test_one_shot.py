@@ -93,3 +93,22 @@ class OneShotTests(unittest.TestCase):
         params = dict(open_cost=8000, target_price=8100, lots=2, multiplier=10, tick=1)
         self.assertEqual(estimate_at_limit(side="long",**params), Decimal(2000))
         self.assertEqual(estimate_at_limit(side="short",**params), Decimal(-2000))
+
+    def test_stop_can_concede_one_tick_from_configured_trigger_only(self):
+        rid = self.arm(stop_one_tick=True)
+        x = self.claim(rid,7700,lower_limit=7600,upper_limit=8500)
+        self.assertEqual((x.reason,x.limit_price),("stop",Decimal(7899)))
+        short = self.arm("short",scope="b",stop_one_tick=True,tick="0.5")
+        x = self.claim(short,8200,scope="b",current_tick="0.5",lower_limit=7600,upper_limit=8500)
+        self.assertEqual((x.reason,x.limit_price),("stop",Decimal("8100.5")))
+
+    def test_stop_tick_option_does_not_affect_take_profit(self):
+        x = self.claim(self.arm(stop_one_tick=True),8200)
+        self.assertEqual((x.reason,x.limit_price),("target",Decimal(8100)))
+
+    def test_no_tick_beyond_daily_limit_or_without_verified_bounds(self):
+        rid = self.arm(stop_one_tick=True)
+        self.assertIsNone(self.claim(rid,7900))
+        self.assertEqual(self.book.read("a",rid)["state"],"armed")
+        x = self.claim(rid,7900,lower_limit=7900,upper_limit=8500)
+        self.assertEqual(x.limit_price,Decimal(7900))
