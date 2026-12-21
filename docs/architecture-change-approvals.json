@@ -2001,5 +2001,16 @@
         "after": "100644 blob 580a8f674c9fb23f5de50bc545b427ea2981834f"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-21 17:57 CST, owner authorized only favorite reorder and trade peer paging, followed by passing simulator gates and IPA; 18:27 requested status.",
+    "scope": "Restore the prior, unchanged indexed reorder handler still used by the existing classic view, only to resolve the missing reference from the favorite gesture fix. No change to other views, live trade or server.",
+    "basis": "Exact-source macOS simulator compiler on run 50776294056 reported missing moveImmersiveFavorites at the remaining classic caller. Restored original implementation byte-for-byte.",
+    "changes": {
+      "App/Views/LightMarketView.swift": {
+        "before": "100644 blob 580a8f674c9fb23f5de50bc545b427ea2981834f",
+        "after": "100644 blob d12d052d35ce6d412101fef3d79865c7533b4ecf"
+      }
+    }
   }
 ]

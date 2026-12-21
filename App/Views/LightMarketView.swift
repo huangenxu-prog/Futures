@@ -870,6 +870,17 @@ struct LightMarketView: View {
         .accessibilityIdentifier("immersive.home.list")
     }
 
+    private func moveImmersiveFavorites(from source: IndexSet, to destination: Int) {
+        guard scope == .favorites, search.isEmpty, sortBy == "默认",
+              let from = source.first, source.count == 1 else { return }
+        let visible = instruments.map(\.id)
+        guard visible.indices.contains(from), (0...visible.count).contains(destination) else { return }
+        let target = destination > from ? destination - 1 : destination
+        guard visible.indices.contains(target), target != from,
+              let savedTarget = favorites.entries.firstIndex(of: visible[target]) else { return }
+        favorites.move(visible[from], to: savedTarget)
+    }
+
     private var immersiveRowHeight: CGFloat { 62 * layout.scale }
 
     // The held row drag already samples the first movement. Route its
