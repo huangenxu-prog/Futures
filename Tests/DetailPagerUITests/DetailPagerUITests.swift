@@ -753,6 +753,75 @@ final class DetailPagerUITests: XCTestCase {
                 verify(index, requireChartReady: false)
                 app.buttons["detail.back"].tap()
             }
+            // A hold + either horizontal direction reveals the same action;
+            // a quick horizontal swipe opens insight instead. No toggle until tap.
+            let header = app.buttons["行情排行"]
+            XCTAssertTrue(header.waitForExistence(timeout: 5))
+            let row = app.cells.element(boundBy: 0)
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            let revealed = app.buttons["home.favorite.reveal." + ids[0]]
+            func horizontal(_ left: Bool, hold: Double) {
+                let start = row.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.8 : 0.2, dy: 0.5))
+                let end = row.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.2 : 0.8, dy: 0.5))
+                start.press(forDuration: hold, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+            }
+            horizontal(true, hold: 0.7)
+            XCTAssertTrue(revealed.waitForExistence(timeout: 5))
+            let initialAction = revealed.label
+            XCTAssertTrue(["移出自选", "加入自选"].contains(initialAction))
+            XCTAssertTrue(header.exists)
+            horizontal(false, hold: 0.7)
+            XCTAssertTrue(revealed.waitForExistence(timeout: 5))
+            XCTAssertEqual(revealed.label, initialAction, "Hold-and-swipe must not toggle")
+            revealed.tap()
+            horizontal(true, hold: 0.7)
+            XCTAssertTrue(revealed.waitForExistence(timeout: 5))
+            XCTAssertNotEqual(revealed.label, initialAction, "Only tapping the action toggles the saved state")
+            revealed.tap() // restore prior state
+            // Ensure the selected fixture contract is in the self-selected scan;
+            // restore it after navigation if this test had to add it.
+            let temporarilyAdded = initialAction == "加入自选"
+            if temporarilyAdded {
+                horizontal(false, hold: 0.7)
+                XCTAssertTrue(revealed.waitForExistence(timeout: 5))
+                revealed.tap()
+            }
+            horizontal(true, hold: 0.02)
+            let insight = app.navigationBars["市场洞察"]
+            XCTAssertTrue(insight.waitForExistence(timeout: 8))
+            let intervals = app.segmentedControls["insight.period"]
+            if !intervals.isHittable { app.swipeUp() }
+            XCTAssertTrue(intervals.waitForExistence(timeout: 5))
+            XCTAssertTrue(intervals.buttons["15分"].isSelected)
+            XCTAssertFalse(intervals.buttons["5分"].exists)
+            XCTAssertFalse(intervals.buttons["30分"].exists)
+            let coverage = app.staticTexts["insight.coverage"]
+            let computed = NSPredicate { _, _ in
+                guard coverage.exists else { return false }
+                let text = coverage.label
+                return text.hasPrefix("BRT ") && !text.hasPrefix("BRT 0/")
+            }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: computed, object: nil)], timeout: 35), .completed,
+                           "Existing PineTS must return a confirmed BRT result from the chart fixture")
+            let insightRow = app.buttons["insight.row." + ids[0]]
+            for _ in 0..<5 where !insightRow.isHittable { app.swipeUp() }
+            XCTAssertTrue(insightRow.waitForExistence(timeout: 5) && insightRow.isHittable)
+            insightRow.tap()
+            requireDetailTitle(ids[0])
+            app.buttons["detail.back"].tap()
+            XCTAssertTrue(insight.waitForExistence(timeout: 8))
+            for _ in 0..<5 where !intervals.isHittable { app.swipeDown() }
+            XCTAssertTrue(intervals.isHittable)
+            intervals.buttons["60分"].tap()
+            XCTAssertTrue(intervals.buttons["60分"].isSelected)
+            // Not an edge-only gesture; the content also accepts a right swipe.
+            drag(0.2, 0.45, to: 0.8, 0.45)
+            XCTAssertTrue(header.waitForExistence(timeout: 8))
+            if temporarilyAdded {
+                horizontal(true, hold: 0.7)
+                XCTAssertTrue(revealed.waitForExistence(timeout: 5))
+                revealed.tap()
+            }
             app.terminate()
         }
     }

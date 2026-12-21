@@ -827,7 +827,7 @@ enum MarketDataService {
         return result
     }
 
-    static func fetch(symbol: String, period: Int, count: Int = 100, requirePeriod: Bool = false) async throws -> [MarketBar] {
+    static func fetch(symbol: String, period: Int, count: Int = 100, requirePeriod: Bool = false, readyOnly: Bool = false) async throws -> [MarketBar] {
         let url = try baseURL().appendingPathComponent("v1/klines")
         guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             throw MarketDataError.invalidResponse
@@ -837,6 +837,9 @@ enum MarketDataService {
             URLQueryItem(name: "period", value: String(period)),
             URLQueryItem(name: "count", value: String(count))
         ]
+        // [项目设计·市场洞察] 只读已有 SDK 序列；服务端 market.py /v1/klines
+        // ready_only=true 不调用 register，避免扫描创建持久行情订阅。
+        if readyOnly { parts.queryItems?.append(URLQueryItem(name: "ready_only", value: "true")) }
         guard let endpoint = parts.url else { throw MarketDataError.invalidResponse }
         let request = authorizedRequest(url: endpoint)
         let (data, response) = try await httpSession.data(for: request)

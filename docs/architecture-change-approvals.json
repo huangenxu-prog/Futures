@@ -1875,5 +1875,28 @@
         "after": "100644 blob 9eaeadfa21e66074acbc16667acdcf197f456461"
       }
     }
+  },
+  {
+    "owner_request": "接管 GitHub huangenxu-prog/Futures 的 rebuild/native-chart-dual 最新分支，研发期汇首页左滑后的独立市场洞察模块。完全适配现有三个主题，复用现有视觉组件和 BRT 计算逻辑。实现市场概览、板块强弱、趋势扫描（5/15/30/60分钟，默认15分钟）、异动监测、点击合约进入详情及右滑返回。优先复用现有行情接口，核查全市场数据覆盖和性能，采用按需加载与增量刷新。不引入大模型或付费接口，不改变现有首页布局、双图表引擎、交易模块，不擅自部署生产服务器。完成专项测试并提交代码，提供构建状态及验收结果，条件允许时构建 IPA。 / 改成 自选 ？ / 周期 要不要减少 / 我觉得可以。 / 长按左滑。长按右滑！ / 长按后左滑或右滑都显示原有加入／移出自选操作 / 对   继续 / 你构建的时候。在止盈止损版基础上进行",
+    "scope": "仅自选（含固定交割月）15/60分钟，默认15分钟。独立 SwiftUI 市场洞察页面复用现有主题、BRT PineTS 和行情接口；正常左滑进入、右滑返回；长按横向双向手势仅显示原加入/移出自选动作，点击才执行，保留普通点击、原纵向滚动/排序与自选星标。行情只读既有 scoped quotes/精确报价 SSE、/v1/klines ready_only 和 /v1/contracts，逐步显示实际覆盖率；不新增服务端订阅或算法，不改图表和交易。不发起新版 IPA，待已验收止盈止损版纳入并满足原构建门禁。",
+    "basis": "现有 market.py /v1/klines ready_only 已实现只读且不 register，无需扩展线上 SDK 能力；WARM_PERIODS 包含 900、3600。ExternalQuoteStudies.brt 是既有锁定 Pine 脚本，直接追加数值输出并通过 PineFormulaRuntime/PineChartSnapshot 读取上一根有后继的已确认 K 线；板块、涨跌与异动为用户新授权展示层。SwiftUI LongPressGesture/DragGesture/ExclusiveGesture 区分两类操作，List 原生滚动排序及系统返回不被替换。实际 iOS 编译/手势/Pine 输出及线上覆盖尚待验收。",
+    "changes": {
+      "App/Models/MarketInsight.swift": {
+        "before": null,
+        "after": "100644 blob 3e658fe6157f7af8a8c82cb476468526009e6372"
+      },
+      "App/Views/MarketInsightView.swift": {
+        "before": null,
+        "after": "100644 blob 7bd55601b387fb7840ad740a1a845d7e7e5d7d4d"
+      },
+      "App/Views/LightMarketView.swift": {
+        "before": "100644 blob a5315f9d63fe89a339858425909f8cfe3d4c1d70",
+        "after": "100644 blob c934804658f863fb3591c2e8a74cf5c43eef3bd7"
+      },
+      "App/Models/MarketDataService.swift": {
+        "before": "100644 blob 1c72cd2554073956a0295a495229fadeaa529a3e",
+        "after": "100644 blob d4fd8cba2cad1c4bad2cbe65030c6a807cd0321e"
+      }
+    }
   }
 ]

@@ -167,6 +167,12 @@ struct LightMarketView: View {
     @State private var showingTradingCenter = false
     @State private var showingCalendar = false
     @State private var showingExternalQuotes = false
+    @State private var showingMarketInsight = false
+    private struct FavoriteReveal {
+        let id: String
+        let leading: Bool
+    }
+    @State private var favoriteReveal: FavoriteReveal?
     @State private var selectedCategory = "全部"
     @State private var sortBy = "默认"
     @State private var homeMorePresented = false
@@ -219,7 +225,7 @@ struct LightMarketView: View {
     }
 
     private var homeVisible: Bool {
-        detailSelection == nil && !showingTradingCenter && !showingSettings && !showingCalendar && !showingExternalQuotes
+        detailSelection == nil && !showingTradingCenter && !showingSettings && !showingCalendar && !showingExternalQuotes && !showingMarketInsight
     }
 
     private var favoriteWarmKey: String {
@@ -420,9 +426,6 @@ struct LightMarketView: View {
                     .listRowBackground(backgroundStyle.surface)
                     .listRowSeparatorTint(backgroundStyle.divider)
                     .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
-                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        watchlistSwipe(item.id)
-                    }
 
             }
             .onMove(perform: move)
@@ -442,17 +445,83 @@ struct LightMarketView: View {
         .environment(\.editMode, .constant(editing ? .active : .inactive))
     }
 
+    // [项目设计·2026-12-21] 用户明确区分普通左滑翻页与长按后双向横滑。
+    // LongPress / Drag / ExclusiveGesture 都是 SwiftUI 原生手势；
+    // 仅处理明确横向位移，不接管 List 的滚动、纵向排序或系统导航。
+    private func isHorizontal(_ translation: CGSize) -> Bool {
+        abs(translation.width) > 70 && abs(translation.width) > abs(translation.height) * 2
+    }
+
+    private func openInsight(_ translation: CGSize) {
+        guard homeVisible, !editing, search.isEmpty, !immersiveSearching,
+              !homeMorePresented, !homeScopePresented,
+              isHorizontal(translation) else { return }
+        favoriteReveal = nil
+        if translation.width < 0 { showingMarketInsight = true }
+    }
+
+    private var insightSwipe: some Gesture {
+        DragGesture(minimumDistance: 24).onEnded { openInsight($0.translation) }
+    }
+
+    private func rowSwipe(_ id: String) -> some Gesture {
+        let held = LongPressGesture(minimumDuration: 0.45, maximumDistance: 12)
+            .sequenced(before: DragGesture(minimumDistance: 24))
+        return held.exclusively(before: DragGesture(minimumDistance: 24))
+            .onEnded { result in
+                switch result {
+                case .first(.second(true, let drag?)):
+                    guard homeVisible, !editing, !homeMorePresented, !homeScopePresented,
+                          isHorizontal(drag.translation) else { return }
+                    // A hold + either horizontal direction only reveals the button.
+                    favoriteReveal = FavoriteReveal(id: id, leading: drag.translation.width > 0)
+                case .second(let drag):
+                    openInsight(drag.translation)
+                default:
+                    break
+                }
+            }
+    }
+
+    private func favoriteRowActions<Content: View>(_ id: String, @ViewBuilder content: () -> Content) -> some View {
+        content()
+            .simultaneousGesture(rowSwipe(id))
+            .overlay(alignment: favoriteReveal?.leading == true ? .leading : .trailing) {
+                if favoriteReveal?.id == id {
+                    let saved = favorites.entries.contains(id)
+                    Button(role: saved ? .destructive : nil) {
+                        favorites.toggle(id)
+                        favoriteReveal = nil
+                    } label: {
+                        Text(saved ? "移出自选" : "加入自选")
+                            .font(.system(size: 13, weight: .semibold))
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(saved ? MarketPalette.up : HomeMarketPalette.accent)
+                    .accessibilityIdentifier("home.favorite.reveal." + id)
+                }
+            }
+            .accessibilityAction(named: Text("自选操作")) {
+                favoriteReveal = FavoriteReveal(id: id, leading: false)
+            }
+            .onDisappear {
+                if favoriteReveal?.id == id { favoriteReveal = nil }
+            }
+    }
+
     private var marketContent: some View {
         VStack(spacing: 0) {
             if immersive {
-                immersiveHeader
+                immersiveHeader.simultaneousGesture(insightSwipe)
                 if immersiveSearching { immersiveSearchField }
                 immersiveList
             } else {
                 searchField
-                scopeSelector
-                if scope != .favorites { categorySelector }
-                columnHeadings
+                scopeSelector.simultaneousGesture(insightSwipe)
+                if scope != .favorites { categorySelector.simultaneousGesture(insightSwipe) }
+                columnHeadings.simultaneousGesture(insightSwipe)
                 classicList
             }
         }
@@ -542,6 +611,7 @@ struct LightMarketView: View {
             homeMorePresented = false
             homeScopePresented = false
             selectedCategory = "全部"
+            favoriteReveal = nil
             editing = false
             immersiveSearching = immersive && !search.isEmpty
         }
@@ -549,6 +619,10 @@ struct LightMarketView: View {
 
     private var marketDestinations: some View {
         marketContent
+            .accessibilityAction(named: Text("市场洞察")) { if homeVisible { showingMarketInsight = true } }
+            .navigationDestination(isPresented: $showingMarketInsight) {
+                MarketInsightView()
+            }
             .navigationDestination(item: $detailSelection) { selection in
                 InstrumentDetailView(instrument: selection.instrument, selectedContract: selection.contract, sequence: selection.sequence)
                     .id(selection.contract?.code ?? selection.instrument.id)
@@ -603,6 +677,7 @@ struct LightMarketView: View {
 
     private func selectImmersiveScope(_ option: Scope) {
         scope = option
+        favoriteReveal = nil
         selectedCategory = "全部"
         editing = false
         sortBy = "默认"
@@ -737,7 +812,7 @@ struct LightMarketView: View {
 
     private func immersiveListRow(_ item: FuturesInstrument) -> some View {
         // Native List reorder owns the entire drag. Do not nest a competing
-        // NSItemProvider drop target inside a swipe-enabled List row.
+        // NSItemProvider drop target inside a native reorderable List row.
         marketRow(item)
             .onAppear { visibleQuoteIDs.insert(item.id) }
             .onDisappear { visibleQuoteIDs.remove(item.id) }
@@ -745,17 +820,6 @@ struct LightMarketView: View {
             .listRowSeparatorTint(ImmersivePalette.divider)
             .listRowSeparator(appearanceMode == "navy" ? .hidden : .automatic)
             .listRowInsets(EdgeInsets(top: 0, leading: 17, bottom: 0, trailing: 17))
-            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                watchlistSwipe(item.id)
-            }
-    }
-
-    @ViewBuilder private func watchlistSwipe(_ id: String) -> some View {
-        if favorites.entries.contains(id) {
-            Button("移出自选", role: .destructive) { favorites.toggle(id) }
-        } else {
-            Button("加入自选") { favorites.toggle(id) }.tint(HomeMarketPalette.accent)
-        }
     }
 
     private func watchlistStar(_ id: String, width: CGFloat = 23) -> some View {
@@ -782,6 +846,7 @@ struct LightMarketView: View {
         let sequence = searchKeyword.isEmpty
             ? (immersive ? immersiveSequence : instruments)
             : monthSearchRows.map { deliveryPage($0.instrument, $0.contract) }
+        favoriteReveal = nil
         detailSelection = DetailSelection(instrument: initial, sequence: sequence, contract: exact)
     }
 
@@ -793,7 +858,9 @@ struct LightMarketView: View {
         let movement = quoteAppearance.movement(change, neutral: ImmersivePalette.ink)
         let label = ImmersivePalette.contractLabel(symbol: q?.code ?? item.id, month: q?.month)
         let changeLabel = change.map { ($0 > 0 ? "+" : "") + $0.formatted() } ?? "--"
-        return Button {
+        let favoriteID = exact.map { deliveryID(item, $0) } ?? item.id
+        return favoriteRowActions(favoriteID) {
+        Button {
             openDetail(item, exact: exact)
         } label: {
             HStack(spacing: 14) {
@@ -841,6 +908,7 @@ struct LightMarketView: View {
             }
         }
         .accessibilityIdentifier("immersive.home." + (exact?.code ?? item.id))
+        }
     }
 
     private var searchField: some View {
@@ -903,6 +971,7 @@ struct LightMarketView: View {
             ForEach(Scope.allCases, id: \.self) { option in
                 Button {
                     scope = option
+                    favoriteReveal = nil
                     selectedCategory = "全部"
                     editing = false
                 } label: {
@@ -1033,7 +1102,8 @@ struct LightMarketView: View {
         let q = exact.map { searchQuote(item, $0) } ?? quote(for: item.id)
         let isMain = exact != nil && exact?.code == quote(for: item.id)?.code
         let favoriteID = exact.map { deliveryID(item, $0) } ?? item.id
-        return HStack(spacing: 5) {
+        return favoriteRowActions(favoriteID) {
+        HStack(spacing: 5) {
             HStack(spacing: 5) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 3) {
@@ -1077,6 +1147,7 @@ struct LightMarketView: View {
                 watchlistStar(favoriteID)
             }
         }.frame(height: 57)
+        }
     }
     private func dataValue(_ index: Int, _ q: MarketDataService.MainContract?) -> String {
         func number(_ value: Double?) -> String {
