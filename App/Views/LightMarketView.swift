@@ -449,7 +449,7 @@ struct LightMarketView: View {
     }
 
     // [项目设计·2026-12-21] 用户明确区分普通左滑翻页与长按后双向横滑。
-    // LongPress / Drag / ExclusiveGesture 都是 SwiftUI 原生手势；
+    // 原生 DragGesture 同步接收行触摸，单次横滑只触发一种操作；
     // 仅处理明确横向位移，不接管 List 的滚动、纵向排序或系统导航。
     private func isHorizontal(_ translation: CGSize) -> Bool {
         abs(translation.width) > 70 && abs(translation.width) > abs(translation.height) * 2
@@ -479,28 +479,60 @@ struct LightMarketView: View {
         DragGesture(minimumDistance: 24).onEnded { swipeHome($0.translation) }
     }
 
-    private func rowSwipe(_ id: String) -> some Gesture {
-        let held = LongPressGesture(minimumDuration: 0.45, maximumDistance: 12)
-            .sequenced(before: DragGesture(minimumDistance: 24))
-        return held.exclusively(before: DragGesture(minimumDistance: 24))
-            .onEnded { result in
-                switch result {
-                case .first(.second(true, let drag?)):
-                    guard homeVisible, !editing, !homeMorePresented, !homeScopePresented,
-                          isHorizontal(drag.translation) else { return }
-                    // A hold + either horizontal direction only reveals the button.
-                    favoriteReveal = FavoriteReveal(id: id, leading: drag.translation.width > 0)
-                case .second(let drag):
-                    swipeHome(drag.translation)
-                default:
-                    break
+    // A single native drag owns the row gesture's timing. The previous
+    // LongPress -> Drag exclusive sequence did not reveal the action
+    // in the native List regression (50752209452, testHomeEntriesAndImmediateSheet).
+    // Keep the existing 0.45s/12pt hold and horizontal 70pt/2:1 criteria.
+    private struct RowHorizontalSwipe: ViewModifier {
+        let onSwipe: (CGSize, Bool) -> Void
+        @GestureState private var tracking = false
+        @State private var beganAt: Date?
+        @State private var heldAtFirstMovement: Bool?
+
+        func body(content: Content) -> some View {
+            content.simultaneousGesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                    .updating($tracking) { _, active, _ in active = true }
+                    .onChanged { value in
+                        if beganAt == nil { beganAt = value.time }
+                        // Classify at the first movement beyond the original
+                        // long-press tolerance, not by total drag duration.
+                        if heldAtFirstMovement == nil,
+                           hypot(value.translation.width, value.translation.height) > 12,
+                           let beganAt {
+                            heldAtFirstMovement = value.time.timeIntervalSince(beganAt) >= 0.45
+                        }
+                    }
+                    .onEnded { value in
+                        let held = heldAtFirstMovement ?? false
+                        beganAt = nil
+                        heldAtFirstMovement = nil
+                        onSwipe(value.translation, held)
+                    }
+            )
+            .onChange(of: tracking) { _, active in
+                // Native cancellation (e.g. List scroll/reorder) must not
+                // carry a previous touch's hold state into the next touch.
+                if !active {
+                    beganAt = nil
+                    heldAtFirstMovement = nil
                 }
             }
+        }
     }
 
     private func favoriteRowActions<Content: View>(_ id: String, @ViewBuilder content: () -> Content) -> some View {
         content()
-            .simultaneousGesture(rowSwipe(id))
+            .modifier(RowHorizontalSwipe { translation, held in
+                guard homeVisible, !editing, !homeMorePresented, !homeScopePresented,
+                      isHorizontal(translation) else { return }
+                if held {
+                    // Hold + either direction only reveals the existing action.
+                    favoriteReveal = FavoriteReveal(id: id, leading: translation.width > 0)
+                } else {
+                    swipeHome(translation)
+                }
+            })
             .overlay(alignment: favoriteReveal?.leading == true ? .leading : .trailing) {
                 if favoriteReveal?.id == id {
                     let saved = favorites.entries.contains(id)

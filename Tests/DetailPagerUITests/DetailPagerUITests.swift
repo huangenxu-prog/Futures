@@ -766,7 +766,18 @@ final class DetailPagerUITests: XCTestCase {
                 start.press(forDuration: hold, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
             }
             horizontal(true, hold: 0.7)
-            XCTAssertTrue(revealed.waitForExistence(timeout: 5))
+            let firstReveal = revealed.waitForExistence(timeout: 5)
+            if !firstReveal {
+                let insightVisible = app.navigationBars["市场洞察"].exists
+                let tradeVisible = app.navigationBars["交易"].exists
+                print("HOLD_SWIPE_FAILURE home=\(header.exists) insight=\(insightVisible) trade=\(tradeVisible)")
+                print(app.debugDescription)
+                let screenshot = XCTAttachment(screenshot: app.screenshot())
+                screenshot.name = "Hold swipe did not reveal favorite action"
+                screenshot.lifetime = .keepAlways
+                add(screenshot)
+            }
+            XCTAssertTrue(firstReveal, "Hold + left swipe must reveal the existing self-select action")
             let initialAction = revealed.label
             XCTAssertTrue(["移出自选", "加入自选"].contains(initialAction))
             XCTAssertTrue(header.exists)

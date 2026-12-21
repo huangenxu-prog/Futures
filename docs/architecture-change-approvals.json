@@ -1932,5 +1932,16 @@
         "after": "100644 blob 6f456346642668f69b12242bb486d1c8a1c0a5ba"
       }
     }
+  },
+  {
+    "owner_request": "修复一下",
+    "scope": "仅修复 50752209452 中首页长按横滑未显示自选操作的失败；保留普通横滑翻页、长按双向仅展示按钮、原生纵向滚动及排序；增强失败诊断，不降级原断言。",
+    "basis": "UI 日志 testHomeEntriesAndImmediateSheet 第769行首次0.7秒长按左滑找不到 home.favorite.reveal.DCE.m；改用一个原生 SwiftUI DragGesture 同步读取首次位移前的停留时间，避免原 LongPress→Drag exclusive 序列在 List 中的失效；沿用现有0.45秒/12pt与70pt/2:1条件，取消清空手势状态。Apple DragGesture/minimumDistance 文档说明距离是手势成功阈值；候选行为须由真实模拟器验证。",
+    "changes": {
+      "App/Views/LightMarketView.swift": {
+        "before": "100644 blob 4f1f0d5b219181bd6c5b8944d166c367fed02340",
+        "after": "100644 blob 35121313e04129b059f459f4a3b1ec8b916dbad2"
+      }
+    }
   }
 ]

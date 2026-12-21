@@ -1820,3 +1820,9 @@ App 版本号 / 内部构建号：
 - 普通左滑 行情→洞察→交易→行情，右滑反向，启动行情。保留原首页与洞察栈/滚动状态；交易使用既有同一 CloudTradeSession，保持原离页卸载行为，未提交订单表单不保证保留。交易页仅登录区/账户概览可翻页；确认弹窗、输入与子导航时禁止根页切换，不拦截交易表横向滚动；原来详情页系统返回及交易命令/账户/订阅源码不变。用户长按左右滑仍仅显示自选按钮；排序、排行、交易所滚动不变。
 - 上一源码架构 50747500853、交易编译 50747501317 成功；UI 50747500775 查询时 pending。本地 OWNER_CHANGE_SCOPE_SELF_TEST_OK、ARCHITECTURE_SELF_TEST_OK、ARCHITECTURE_CHANGED_FILES_OK、PEER_SCOPE_STATIC_OK；离线静态检查不等同 Swift 编译/模拟器。既有 UI 测试改为双周期实际 PineTS 结果与结构字段、双向循环、长按不误触，其它原断言保留。源码提交以本提交为准，新的架构/编译/UI 结果待 CI，未进行真机/生产联调。
 
+## 2026-12-21 — 首页长按横滑回归专项修复（候选）
+
+- 用户授权“修复一下”；基准及回滚 `84da8574eb3632ac02753e1bb8a31dd133c962f5`。架构 50752209433、iOS 编译 50752209398、TradingChart pilot 50752209414 均成功；UI 50752209452 仅 testHomeEntriesAndImmediateSheet 失败，日志第769行首次0.7秒长按左滑后自选按钮未出现，后续双周期与循环断言尚未执行；其他15项 UI 用例通过。不能从日志单独确定是手势取消、未送达还是误翻页。
+- 仅 LightMarketView 行级原生 SwiftUI 手势改为同步 DragGesture(minimumDistance:0)，初始时间与首次越过12pt移动时的时间差判定0.45秒长按，结束仍用既有70pt及2:1横向判定；取消清理状态。未改自选操作、页面布局、图表、交易或行情接口。保留测试原断言，首个按钮缺失时增加页面可见状态、可访问树及截图诊断。官方 DragGesture 文档：https://developer.apple.com/documentation/swiftui/draggesture/minimumdistance 。实际手势竞争及纵向排序须在新源码 CI 验证，未假定已修复。
+- 验收依本提交触发的架构检查、iOS编译及既有 UI 回归；未真机验收，当前仍未合并止盈止损版本；不启动 IPA、不部署。
+
