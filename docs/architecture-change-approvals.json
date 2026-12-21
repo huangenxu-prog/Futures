@@ -2012,5 +2012,16 @@
         "after": "100644 blob d12d052d35ce6d412101fef3d79865c7533b4ecf"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-21 17:57–17:58 CST: only repair both gestures and package after validation; 19:19 asked to repair failed trade swipe.",
+    "scope": "Only the signed-out trade root's horizontal paging gesture. Existing routing, thresholds, modal checks, vertical scrolling, signed-in trade controls and server are unchanged.",
+    "basis": "Run 50780464286 line 840 failed the actual right swipe after favorites reorder passed. Use a direction-gated UIKit pan while retaining the original paging callback and simulator assertions.",
+    "changes": {
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob 9f16a4699f7acdf88a1d5f44138b0bb27bd61dc3",
+        "after": "100644 blob e064a23454082eb0f3834de2d87dc60e4c92a1bb"
+      }
+    }
   }
 ]

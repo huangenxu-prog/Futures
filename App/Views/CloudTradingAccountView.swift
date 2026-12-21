@@ -5,6 +5,42 @@ import UIKit
 import Foundation
 import Security
 
+// Restricted to the signed-out peer root. Resolve direction before a pan
+// begins so an ordinary vertical scroll never becomes a page gesture.
+private struct TradePeerHorizontalPan: UIGestureRecognizerRepresentable {
+    let onEnded: (CGSize) -> Void
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+            let velocity = pan.velocity(in: nil)
+            return abs(velocity.x) > abs(velocity.y) * 2
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            // The compact login screen may be wrapped in a vertical scroll view.
+            guard let scroll = otherGestureRecognizer.view as? UIScrollView else { return false }
+            return scroll.panGestureRecognizer === otherGestureRecognizer
+        }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        guard recognizer.state == .ended else { return }
+        let translation = recognizer.translation(in: nil)
+        onEnded(CGSize(width: translation.x, height: translation.y))
+    }
+}
+
 // Presentation adapter only; the wire model has no UI/model dependency.
 private extension CloudSnapshot.InstrumentMetadata {
     var option: PaperOptionDetails? {
@@ -772,9 +808,9 @@ struct TradingCenterView: View {
             tradeLayoutContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
-                .highPriorityGesture(DragGesture(minimumDistance: 24, coordinateSpace: .global).onEnded { drag in
+                .gesture(TradePeerHorizontalPan { translation in
                     guard peerNavigationAllowed else { return }
-                    onPeerSwipe(drag.translation)
+                    onPeerSwipe(translation)
                 })
         } else {
             tradeLayoutContent
