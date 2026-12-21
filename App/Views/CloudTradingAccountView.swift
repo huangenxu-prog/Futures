@@ -2046,7 +2046,7 @@ struct TradingCenterView: View {
         }
     }
     private func repriceStepButton(_ icon: String, delta: Int) -> some View {
-        let next = repriceTick.flatMap { TradePriceStep.adjust(repricePrice, tick: $0, delta: delta) }
+        let next = repriceTick.flatMap { adjustedPrice(repricePrice, tick: $0, delta: delta) }
         return Button {
             if let next { repricePrice = next }
         } label: {

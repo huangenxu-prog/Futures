@@ -1864,5 +1864,16 @@
         "after": "100644 blob 25a8c5d39ca20b1da701ffe1cbd8b46925f589c3"
       }
     }
+  },
+  {
+    "owner_request": "构建呀 / 允许，直接构建",
+    "scope": "修复当前改价版编译失败，仅改价步进按钮错误的函数名引用，使用同一视图已存在的 adjustedPrice；不改交易行为。",
+    "basis": "交易客户端编译 CI 50744140482 实际错误：CloudTradingAccountView.swift:2049:42 cannot find 'TradePriceStep' in scope；此前提取共用函数后残余引用。",
+    "changes": {
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob 25a8c5d39ca20b1da701ffe1cbd8b46925f589c3",
+        "after": "100644 blob 9eaeadfa21e66074acbc16667acdcf197f456461"
+      }
+    }
   }
 ]
