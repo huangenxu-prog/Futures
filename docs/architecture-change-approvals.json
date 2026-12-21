@@ -2044,5 +2044,36 @@
         "after": "100644 blob e4fa5f1d105388e90c7ebeeec943875c9b9c7e94"
       }
     }
+  },
+  {
+    "owner_request": "Owner 2026-12-21 17:39/17:42 CST: continue protection only; do not change other modules without permission.",
+    "scope": "Only TP/SL UI transport, capability-gated confirmation and rule status plus protection current-rule lookup and test. No manual order, K-line, calendar, ranking, other page gesture, or live deployment changes.",
+    "basis": "Bind exact session generation from selected holding, no automatic arm/disarm retry and no active state without enabled backend. 39 targeted Python tests and Swift source syntax checks passed.",
+    "changes": {
+      "App/Models/ProtectionPreview.swift": {
+        "before": "100644 blob c2df33d2ecc793184bddc56c0dd3678c44a5d143",
+        "after": "100644 blob 155650c76fddb909da3ced659f7970da2f3c574b"
+      },
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob 5f16d32876e2e98173f92bf72ba1e372ec25b194",
+        "after": "100644 blob 961b898678513e32dca61b60a58f7aba6ff7ed5b"
+      },
+      "App/Views/HoldingProtectionPreview.swift": {
+        "before": "100644 blob 28206eff6b552ffae391ff96474eb19579d64805",
+        "after": "100644 blob 7afe8113c92fb8899b77fb576bcb6d2f32517020"
+      },
+      "server/protection/one_shot.py": {
+        "before": "100644 blob 1f169cf3caf2e4fe42a5a21a2046cc7ef1709b49",
+        "after": "100644 blob 13c3c698180c5157a37581276d19a6ef983bc1a4"
+      },
+      "server/protection/routes.py": {
+        "before": "100644 blob 1ca3ac539f1589946ba30cfcc6c69f619a8c825f",
+        "after": "100644 blob 19dcd96b2ab5f12b280840594d2337a63c2639ed"
+      },
+      "server/rebuild/test_protection_api.py": {
+        "before": "100644 blob e4fa5f1d105388e90c7ebeeec943875c9b9c7e94",
+        "after": "100644 blob 7956a721d7b2813ff92cb344eadbed7b2eb0022c"
+      }
+    }
   }
 ]

@@ -44,6 +44,11 @@ def register_protection_routes(app, authenticate_session, adapter):
             raise HTTPException(409,"protection_rule_rejected")
         return status
 
+    @app.get(prefix + "/current")
+    def current(symbol: str, side: Literal["long","short"], authorization: str = Header(default="")):
+        s = active(authorization)
+        return {"rule": adapter.current(s,symbol,side)}
+
     @app.get(prefix + "/{rule_id}")
     def read(rule_id: str, authorization: str = Header(default="")):
         s = active(authorization)

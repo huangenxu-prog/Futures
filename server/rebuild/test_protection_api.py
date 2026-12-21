@@ -34,6 +34,10 @@ class FakeOwner:
         rid=self.book.arm(s.account_scope(),now_ns=NOW-2,tick=1,**draft)
         return self.dispatch.status(s.account_scope(),rid)
 
+    def current(self,s,symbol,side):
+        rid=self.book.current(s.account_scope(),symbol,side)
+        return self.read(s,rid) if rid else None
+
     def read(self,s,rid):
         return self.dispatch.status(s.account_scope(),rid)
 
@@ -84,6 +88,8 @@ def test_explicit_confirmation_then_one_existing_close_dispatch(tmp_path,monkeyp
             r=c.post(PREFIX+"/arm",headers=HEADERS,json=DRAFT)
             assert r.status_code==200 and r.json()["state"]=="armed"
             rid=r.json()["id"]
+            current=PREFIX+"/current?symbol="+SYMBOL+"&side=long"
+            assert c.get(current,headers=HEADERS).json()["rule"]["id"]==rid
             assert owner.quote(a,rid,admission=Admission(True,False,True,False)) is None
             assert owner.quote(a,rid,admission=Admission(True,True,False,False)) is None
             assert owner.quote(a,rid,admission=Admission(True,True,True,None)) is None
@@ -95,5 +101,6 @@ def test_explicit_confirmation_then_one_existing_close_dispatch(tmp_path,monkeyp
             assert c.post(PREFIX+"/"+rid+"/disarm",headers=HEADERS).status_code==409
             monkeypatch.setattr(sdk,"SESSION",session("fake-b"))
             assert c.get(PREFIX+"/"+rid,headers=HEADERS).status_code==404
+            assert c.get(current,headers=HEADERS).json()["rule"] is None
         finally:
             monkeypatch.setattr(sdk,"SESSION",None)

@@ -128,6 +128,13 @@ class OneShotBook:
             row = db.execute("SELECT * FROM rules WHERE scope=? AND id=?", (scope,rule_id)).fetchone()
             return dict(row) if row is not None else None
 
+    def current(self, scope, symbol, side):
+        with closing(self.connect()) as db:
+            row = db.execute("""SELECT id FROM rules WHERE scope=? AND symbol=? AND side=?
+                              ORDER BY CASE WHEN state IN ('armed','claimed') THEN 0 ELSE 1 END,
+                                       armed_ns DESC,rowid DESC LIMIT 1""",(scope,symbol,side)).fetchone()
+            return row["id"] if row is not None else None
+
     def disarm(self, scope, rule_id):
         with closing(self.connect()) as db, db:
             cur = db.execute("UPDATE rules SET state='disarmed' WHERE scope=? AND id=? AND state='armed'",

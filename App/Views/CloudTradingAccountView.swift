@@ -555,6 +555,40 @@ private final class CloudTradeSession: ObservableObject {
         }
         if !stored { error = "退出成功，但本机安全存储清理失败，请检查交易设置" }
     }
+    // Dedicated protection API. Do not use the regular manual submit path.
+    func protectionRequest<T: Decodable>(
+        _ route: String, query: [URLQueryItem] = [], body: Data? = nil, post: Bool = false,
+        expectedGeneration: UUID
+    ) async throws -> T {
+        guard signedIn, orderGeneration == expectedGeneration, let endpoint, let token else {
+            throw CloudTradeError.expired
+        }
+        let path = route.split(separator: "/").reduce(endpoint.appendingPathComponent("v1/trade/protection")) {
+            $0.appendingPathComponent(String($1))
+        }
+        guard var parts = URLComponents(url: path, resolvingAgainstBaseURL: false) else {
+            throw CloudTradeError.invalidURL
+        }
+        if !query.isEmpty { parts.queryItems = query }
+        guard let url = parts.url else { throw CloudTradeError.invalidURL }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        request.setValue(accessKey, forHTTPHeaderField: "X-Qihui-Access")
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        if post {
+            request.httpMethod = "POST"
+            if let body {
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.httpBody = body
+            }
+        }
+        let (data, response) = try await http.data(for: request)
+        guard signedIn, orderGeneration == expectedGeneration, !Task.isCancelled else {
+            throw CancellationError()
+        }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw CloudTradeError.unavailable }
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+
     // Read-only, on demand. Does not change login, snapshot or order state.
     func profitCalendar(year: Int, day: String? = nil, expireOnUnauthorized: Bool = true) async throws -> ProfitCalendarResponse {
         guard signedIn, let endpoint, let token,
@@ -799,7 +833,8 @@ struct TradingCenterView: View {
         }
         .sheet(item: $holdingProtectionPreview) { input in
             HoldingProtectionPreview(symbol: input.symbol, name: input.name, isLong: input.isLong,
-                                     heldLots: input.heldLots, openingAverage: input.openingAverage)
+                                     heldLots: input.heldLots, openingAverage: input.openingAverage,
+                                     transport: protectionTransport(for: input.generation))
         }
         .sheet(isPresented: $showAccount) {
             NavigationStack {
@@ -1794,7 +1829,7 @@ struct TradingCenterView: View {
                         Button("止盈止损预览", systemImage: "shield") {
                             holdingProtectionPreview = .init(
                                 symbol: p.symbol, name: tradeContractName(p.symbol), isLong: long,
-                                heldLots: qty, openingAverage: average
+                                heldLots: qty, openingAverage: average, generation: session.orderGeneration
                             )
                         }
                     }
@@ -2210,6 +2245,26 @@ struct TradingCenterView: View {
             }
         }
     }
+    private func protectionTransport(for generation: UUID) -> HoldingProtectionTransport {
+        HoldingProtectionTransport(
+            generation: generation,
+            isCurrent: { session.signedIn && session.orderGeneration == generation },
+            capability: { try await session.protectionRequest("capability", expectedGeneration: generation) },
+            current: { symbol, side in
+                try await session.protectionRequest("current", query: [
+                    .init(name: "symbol", value: symbol), .init(name: "side", value: side)
+                ], expectedGeneration: generation)
+            },
+            arm: { rule in
+                try await session.protectionRequest("arm", body: JSONEncoder().encode(rule),
+                                                    post: true, expectedGeneration: generation)
+            },
+            disarm: { id in
+                try await session.protectionRequest(id + "/disarm", post: true, expectedGeneration: generation)
+            }
+        )
+    }
+
     private func selectPosition(_ p: CloudSnapshot.Position, long: Bool) {
         selectHolding(p.symbol)
         expandedHolding = p.symbol + (long ? "/long" : "/short")

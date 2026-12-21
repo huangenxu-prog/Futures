@@ -7,6 +7,16 @@ struct HoldingProtectionPreviewInput: Identifiable {
     let isLong: Bool
     let heldLots: Int
     let openingAverage: Double?
+    let generation: UUID
+}
+
+struct HoldingProtectionTransport {
+    let generation: UUID
+    let isCurrent: @MainActor () -> Bool
+    let capability: @MainActor () async throws -> ProtectionCapability
+    let current: @MainActor (String, String) async throws -> ProtectionCurrent
+    let arm: @MainActor (ProtectionArmRequest) async throws -> ProtectionStatus
+    let disarm: @MainActor (String) async throws -> ProtectionStatus
 }
 
 struct HoldingProtectionPreview: View {
@@ -16,6 +26,18 @@ struct HoldingProtectionPreview: View {
     let heldLots: Int
     let openingAverage: Double?
     @Environment(\.dismiss) private var dismiss
+    let transport: HoldingProtectionTransport
+    @State private var online = false
+    @State private var busy = false
+    @State private var status: ProtectionStatus?
+    @State private var statusKnown = false
+    @State private var statusMessage: String?
+    @State private var pendingRule: ProtectionArmRequest?
+    @State private var pendingGeneration: UUID?
+    @State private var showConfirmation = false
+    @State private var offset = "CLOSE"
+    private var splitPosition: Bool { symbol.hasPrefix("SHFE.") || symbol.hasPrefix("INE.") }
+    private var sideText: String { isLong ? "long" : "short" }
     @State private var stop = ""
     @State private var target = ""
     @State private var lots = 1
@@ -50,10 +72,11 @@ struct HoldingProtectionPreview: View {
         QihuiPageStack {
             Form {
                 Section {
-                    Text("仅预览，实盘保护未启用")
+                    Text(online ? (status?.label ?? (statusKnown ? "暂无条件单" : "状态未核实")) : "仅预览，实盘保护未启用")
                         .fontWeight(.semibold)
                         .accessibilityIdentifier("protection.preview.disabled")
-                    Text("这里不会保存条件或发送委托。触发价格不等于成交价格。")
+                    Text(online ? "触发只发一次限价平仓单，不追价。挂单不等于成交。" :
+                         "这里不会保存条件或发送委托。触发价格不等于成交价格。")
                         .font(.footnote).foregroundStyle(MarketPalette.muted)
                 }
                 Section("持仓") {
@@ -80,6 +103,34 @@ struct HoldingProtectionPreview: View {
                     Text(isLong ? "平多的止损价必须低于止盈价。" : "平空的止损价必须高于止盈价。")
                         .font(.footnote).foregroundStyle(MarketPalette.down)
                 }
+                if online {
+                    Section("条件单") {
+                        if splitPosition {
+                            Picker("平仓类型", selection: $offset) {
+                                Text("平昨").tag("CLOSE")
+                                Text("平今").tag("CLOSETODAY")
+                            }
+                        }
+                        if let status, let filled = status.filled, let quantity = status.quantity {
+                            LabeledContent("成交", value: "\(filled) / \(quantity) 手")
+                        }
+                        Button("刷新状态") { Task { await refreshProtection() } }.disabled(busy)
+                        if let status, status.canDisarm {
+                            Button("停用未触发条件", role: .destructive) {
+                                Task { await disarm(status.id) }
+                            }.disabled(busy)
+                        } else if status?.unresolved != true {
+                            Button("确认设置条件单") {
+                                pendingGeneration = transport.generation
+                                pendingRule = draft()
+                                showConfirmation = pendingRule != nil
+                            }.disabled(draft() == nil || busy || !statusKnown)
+                        }
+                    }
+                }
+                if let statusMessage {
+                    Text(statusMessage).font(.footnote).foregroundStyle(MarketPalette.muted)
+                }
                 if quoteFailed {
                     Text("合约行情不可用，暂不能估算挂单价及盈亏。")
                         .font(.footnote).foregroundStyle(MarketPalette.muted)
@@ -90,6 +141,19 @@ struct HoldingProtectionPreview: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
         }
         .tint(MarketPalette.accent)
+        .task(id: transport.generation) { await refreshProtection() }
+        .confirmationDialog("设置限价平仓条件", isPresented: $showConfirmation, titleVisibility: .visible) {
+            if let rule = pendingRule, let pendingGeneration {
+                Button("本人确认启用") { Task { await arm(rule, confirmedGeneration: pendingGeneration) } }
+            }
+            Button("取消", role: .cancel) { pendingRule = nil }
+        } message: {
+            if let rule = pendingRule {
+                Text(name + (isLong ? " 平多 " : " 平空 ") + "\(rule.lots) 手｜止损 " +
+                     (rule.stop ?? "未设置") + "｜止盈 " + (rule.target ?? "未设置") +
+                     (rule.stop_one_tick ? "｜止损让 1 跳" : "") + "\n只发一次限价单，不保证成交。")
+            }
+        }
         .task(id: symbol) {
             quote = nil
             quoteFailed = false
@@ -100,6 +164,74 @@ struct HoldingProtectionPreview: View {
                 quote = next
             } catch {
                 if !Task.isCancelled { quoteFailed = true }
+            }
+        }
+    }
+
+    private func draft() -> ProtectionArmRequest? {
+        let a = stop.trimmingCharacters(in: .whitespacesAndNewlines)
+        let b = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (!a.isEmpty || !b.isEmpty), !reversedPair,
+              a.isEmpty || result(a, isStop: true) != nil,
+              b.isEmpty || result(b, isStop: false) != nil else { return nil }
+        return .init(symbol: symbol, side: sideText, lots: lots, offset: offset,
+                     stop: a.isEmpty ? nil : a, target: b.isEmpty ? nil : b,
+                     stop_one_tick: !a.isEmpty && oneTick, confirmed: true)
+    }
+
+    @MainActor private func refreshProtection() async {
+        online = false
+        statusKnown = false
+        status = nil
+        guard transport.isCurrent() else { return }
+        do {
+            let capability = try await transport.capability()
+            guard capability.enabled, !Task.isCancelled, transport.isCurrent() else { return }
+            online = true
+            let response = try await transport.current(symbol, sideText)
+            guard !Task.isCancelled, transport.isCurrent() else { return }
+            status = response.rule
+            statusKnown = true
+        } catch {
+            if online && !Task.isCancelled && transport.isCurrent() {
+                statusMessage = "无法核对条件单状态，刷新前不能再次设置。"
+            }
+        }
+    }
+
+    @MainActor private func arm(_ rule: ProtectionArmRequest, confirmedGeneration: UUID) async {
+        guard online, statusKnown, !busy, rule.symbol == symbol, confirmedGeneration == transport.generation, transport.isCurrent() else { return }
+        busy = true
+        statusKnown = false
+        pendingRule = nil
+        pendingGeneration = nil
+        defer { busy = false }
+        do {
+            let result = try await transport.arm(rule)
+            status = result
+            statusKnown = true
+            statusMessage = nil
+        } catch {
+            if !Task.isCancelled && transport.isCurrent() {
+                statusMessage = "设置结果未确认。请先刷新状态，不会自动重试。"
+            }
+        }
+    }
+
+    @MainActor private func disarm(_ id: String) async {
+        guard online, statusKnown, !busy, status?.id == id, status?.canDisarm == true, transport.isCurrent(),
+              id.range(of: "^[0-9a-f]{32}$", options: .regularExpression) != nil else { return }
+        busy = true
+        statusKnown = false
+        defer { busy = false }
+        do {
+            let result = try await transport.disarm(id)
+            status = result
+            statusKnown = true
+            statusMessage = nil
+        } catch {
+            if !Task.isCancelled && transport.isCurrent() {
+                statusMessage = "未能确认停用结果，请先刷新。停用不会撤销已经发出的委托。"
             }
         }
     }
