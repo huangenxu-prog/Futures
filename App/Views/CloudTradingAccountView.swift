@@ -5,9 +5,10 @@ import UIKit
 import Foundation
 import Security
 
-// Used only on the signed-out peer root or the signed-in summary.
+// Used only on the standalone trading page that participates in the peer cycle.
 // Resolve direction early so vertical scrolling is not captured.
 private struct TradePeerHorizontalPan: UIGestureRecognizerRepresentable {
+    let enabled: Bool
     let onEnded: (CGSize) -> Void
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
@@ -19,7 +20,7 @@ private struct TradePeerHorizontalPan: UIGestureRecognizerRepresentable {
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-            // The compact login screen may be wrapped in a vertical scroll view.
+            // Keep native scrolling available; only a clearly horizontal pan pages.
             guard let scroll = otherGestureRecognizer.view as? UIScrollView else { return false }
             return scroll.panGestureRecognizer === otherGestureRecognizer
         }
@@ -30,8 +31,14 @@ private struct TradePeerHorizontalPan: UIGestureRecognizerRepresentable {
     func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
         let pan = UIPanGestureRecognizer()
         pan.maximumNumberOfTouches = 1
+        pan.cancelsTouchesInView = true
+        pan.isEnabled = enabled
         pan.delegate = context.coordinator
         return pan
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        if recognizer.isEnabled != enabled { recognizer.isEnabled = enabled }
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
@@ -731,20 +738,6 @@ struct TradingCenterView: View {
         !showConnectionSettings && !priceInputFocused && !repriceInputFocused
     }
 
-    // The account summary/login surface has no horizontal record scroller.
-    // Do not attach page dragging to order controls or horizontally scrolling tables.
-    @ViewBuilder private func peerSwipeArea<Content: View>(_ content: Content) -> some View {
-        if let onPeerSwipe {
-            content
-                .frame(maxWidth: .infinity)
-                .contentShape(Rectangle())
-                .gesture(TradePeerHorizontalPan { translation in
-                    guard peerNavigationAllowed else { return }
-                    onPeerSwipe(translation)
-                })
-        } else { content }
-    }
-
     var body: some View {
         let _ = themeRevision
         QihuiPageStack { tradePageLifecycle }
@@ -805,13 +798,13 @@ struct TradingCenterView: View {
     }
 
     @ViewBuilder private var tradePeerSurface: some View {
-        if let onPeerSwipe, !session.signedIn, !feedbackLayoutProbe {
-            // Attach outside the login controls (and the compact scroll view)
-            // so the visible root, including its unoccupied area, can page.
+        if let onPeerSwipe {
+            // Attach once to the complete root for both account states.
+            // This callback is absent on trade sheets opened from a chart.
             tradeLayoutContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
-                .gesture(TradePeerHorizontalPan { translation in
+                .gesture(TradePeerHorizontalPan(enabled: peerNavigationAllowed) { translation in
                     guard peerNavigationAllowed else { return }
                     onPeerSwipe(translation)
                 })
@@ -1024,7 +1017,7 @@ struct TradingCenterView: View {
                     .frame(maxWidth: .infinity).frame(height: 25)
                     .background(MarketPalette.background)
             }
-            peerSwipeArea(accountHeader).padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 8)
+            accountHeader.padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 8)
             VStack(spacing: 0) {
                 tradeProductTabs
                 #if DEBUG

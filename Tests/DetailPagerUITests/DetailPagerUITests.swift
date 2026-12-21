@@ -565,7 +565,7 @@ final class DetailPagerUITests: XCTestCase {
         app.buttons["关闭"].tap()
     }
 
-    func testTradePeerSwipeWithAccountSummary() {
+    func testTradePeerSwipeAcrossAccountPage() {
         app.launchArguments = ["-detail-pager-ui-test", "-test-immersive", "-trade-feedback-layout-test"]
         app.launch()
         let scope = app.buttons["切换行情列表"]
@@ -579,10 +579,16 @@ final class DetailPagerUITests: XCTestCase {
         rowRight.press(forDuration: 0.02, thenDragTo: rowLeft, withVelocity: .fast, thenHoldForDuration: 0)
         let summary = element("trade.account.summary")
         XCTAssertTrue(summary.waitForExistence(timeout: 8) && summary.isHittable)
-        let right = summary.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
-        let left = summary.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
-        right.press(forDuration: 0.02, thenDragTo: left, withVelocity: .fast, thenHoldForDuration: 0)
-        XCTAssertTrue(app.navigationBars["市场洞察"].waitForExistence(timeout: 8))
+        // Start in the middle, away from the account summary.
+        drag(0.8, 0.46, to: 0.2, 0.46)
+        let insight = app.navigationBars["市场洞察"]
+        XCTAssertTrue(insight.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["trade.feedback.probe"].exists)
+        // Return to trade, then start a right swipe in its lower half.
+        drag(0.2, 0.45, to: 0.8, 0.45)
+        XCTAssertTrue(summary.waitForExistence(timeout: 8) && summary.isHittable)
+        drag(0.2, 0.73, to: 0.8, 0.73)
+        XCTAssertTrue(scope.waitForExistence(timeout: 8) && scope.isHittable)
         XCTAssertFalse(app.buttons["trade.feedback.probe"].exists)
     }
 

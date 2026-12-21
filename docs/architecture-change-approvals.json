@@ -2053,5 +2053,20 @@
         "after": "100644 blob 5f5d6a7c4976cbdc3bb3cb686c7ad644ff4a0d2e"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-21 21:20 CST: 我不要顶部！我要全屏区域",
+    "scope": "Use the same direction-gated native pan on full trading peer root for both account states. Keep modals and focused price entry out, accept vertical scrolling, preserve taps and non-peer trading screens. Extend no-login simulated account layout test to swipe from middle and lower screen.",
+    "basis": "Top-only candidate did not satisfy real-device layout requirement. Attach to complete peer root; retain existing directional threshold and routing, no SDK, server or order changes.",
+    "changes": {
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob 9fdb2502f5ef459db4599adb963fde46e7791eef",
+        "after": "100644 blob b070e41d0261b8c16394e56344e4fd9154f69e90"
+      },
+      "Tests/DetailPagerUITests/DetailPagerUITests.swift": {
+        "before": "100644 blob 5f5d6a7c4976cbdc3bb3cb686c7ad644ff4a0d2e",
+        "after": "100644 blob 6e33b47c4a5ce1587733ba6f99ffb9fd89530b12"
+      }
+    }
   }
 ]
