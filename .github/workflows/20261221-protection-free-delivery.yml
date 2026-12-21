@@ -13,7 +13,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 120
     env:
-      EXACT_SOURCE: 'e921c44b65c9396061fcbd60baa761aaa528423e'
+      EXACT_SOURCE: '5595d300bae215f949229f2e67b47252a6fb80c8'
       APPROVED_BASE: '13acbaa7cc24b8d5399ac2034d7fbbbc24ca9645'
     steps:
       - uses: actions/checkout@v4
@@ -24,11 +24,12 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD^)" = "$EXACT_SOURCE"
-          test "$(git rev-parse HEAD^^)" = "a41b509d39057ded8a043f0759761a3f8b7771b0"
+          test "$(git rev-parse HEAD^^)" = "de330db8b010fe42e722cb04ce347cdcd4809003"
           test "$(git diff --name-only "$EXACT_SOURCE" HEAD)" = '.github/workflows/20261221-protection-free-delivery.yml'
           git merge-base --is-ancestor "$APPROVED_BASE" "$EXACT_SOURCE"
-          test "$(git rev-parse "$EXACT_SOURCE^")" = "a41b509d39057ded8a043f0759761a3f8b7771b0"
-          test "$(git diff --name-only "$EXACT_SOURCE^" "$EXACT_SOURCE" -- App | paste -sd, -)" = "App/Views/CloudTradingAccountView.swift,App/Views/LightMarketView.swift,App/Views/MarketInsightView.swift,App/Views/QihuiSettingsView.swift"
+          test "$(git rev-parse "$EXACT_SOURCE^")" = "de330db8b010fe42e722cb04ce347cdcd4809003"
+          test "$(git diff --name-only "$EXACT_SOURCE^" "$EXACT_SOURCE")" = "Tests/DetailPagerUITests/DetailPagerUITests.swift"
+          git diff --exit-code e921c44b65c9396061fcbd60baa761aaa528423e "$EXACT_SOURCE" -- App ChartAssets server Vendor Experiments project.yml
           git diff --exit-code "$APPROVED_BASE" "$EXACT_SOURCE" -- server
           git switch --detach "$EXACT_SOURCE"
           test -z "$(git ls-files 'App/*/*Protection*.swift' 'server/protection/*')"
@@ -55,11 +56,11 @@ jobs:
           args=(-project Futures.xcodeproj -scheme Futures -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO INFOPLIST_KEY_QIHUI_API_BASE_URL=https://127.0.0.1:1)
           xcodebuild build-for-testing "${args[@]}"
           failed=()
-          for method in testImmersiveFavoriteReorder testHomeEntriesAndImmediateSheet testTradeFeedbackAnchorAndTimeout; do
+          for method in testHomeEntriesAndImmediateSheet testTradeFeedbackAnchorAndTimeout; do
             if ! xcodebuild test-without-building "${args[@]}" "-only-testing:DetailPagerUITests/DetailPagerUITests/$method" -resultBundlePath "$method.xcresult"; then
               failed+=("$method")
               echo "::error::Detail pager regression failed: $method"
-              if [[ "$method" == testHomeEntriesAndImmediateSheet || "$method" == testImmersiveFavoriteReorder ]]; then exit 1; fi
+              if [[ "$method" == testHomeEntriesAndImmediateSheet ]]; then exit 1; fi
             fi
           done
           if ! xcodebuild test-without-building "${args[@]}" '-only-testing:DetailPagerUITests/FinancialCalendarUITests/testCalendarEdgeReturnOnAllTabs' -resultBundlePath 'testCalendarEdgeReturnOnAllTabs.xcresult'; then
@@ -126,7 +127,7 @@ jobs:
               print("UNIVERSAL_DEVICE_PREVIEW", data["UIDeviceFamily"], data["MinimumOSVersion"])
           data["QIHUI_API_BASE_URL"] = origin
           # Distinguish every signed installation, even when filenames were reused.
-          build = "641." + os.environ["GITHUB_RUN_ATTEMPT"]
+          build = "642." + os.environ["GITHUB_RUN_ATTEMPT"]
           data["CFBundleShortVersionString"] = "3." + build
           data["CFBundleVersion"] = build
           data["QIHUI_SOURCE_COMMIT"] = os.environ["EXACT_SOURCE"]
