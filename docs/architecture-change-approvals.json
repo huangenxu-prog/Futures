@@ -1986,5 +1986,20 @@
         "after": "100644 blob 56eb19be5ad38204a82f37ff05c8fa8ef5e36607"
       }
     }
+  },
+  {
+    "owner_request": "Owner 2026-12-21 17:57–17:58 CST: only fix favorite reorder and trade-to-insight paging, then package; omit automatic TP/SL and leave live execution and server unchanged.",
+    "scope": "Only home favorite hold-vertical reorder and signed-out peer-root horizontal paging. Release candidate is based on 13acbaa, before automatic protection.",
+    "basis": "Existing simulator run 50764148209 reproduced unchanged favorite order and trade-to-insight swipe failure. Reuse existing held row tracking and attach trade paging to the visible signed-out root; simulator acceptance pending.",
+    "changes": {
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob 45bb884b73b536093182fb1718e4b2749ac56dd4",
+        "after": "100644 blob 9f16a4699f7acdf88a1d5f44138b0bb27bd61dc3"
+      },
+      "App/Views/LightMarketView.swift": {
+        "before": "100644 blob 35121313e04129b059f459f4a3b1ec8b916dbad2",
+        "after": "100644 blob 580a8f674c9fb23f5de50bc545b427ea2981834f"
+      }
+    }
   }
 ]

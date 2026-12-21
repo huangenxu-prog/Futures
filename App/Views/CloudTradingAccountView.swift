@@ -715,13 +715,7 @@ struct TradingCenterView: View {
     // Opaque view boundaries reduce SwiftUI type-check complexity. Modifier
     // order and the mounted layout are unchanged.
     private var tradePageBase: some View {
-        Group {
-            if layout.compactTrade {
-                ScrollView(.vertical) { tradeContent.fixedSize(horizontal: false, vertical: true) }
-            } else {
-                tradeContent
-            }
-        }
+        tradePeerSurface
         .scrollContentBackground(.hidden)
         .disabled(pendingAction != nil || cancelID != nil || closingSide != nil || showManualReprice)
         .overlay {
@@ -758,6 +752,32 @@ struct TradingCenterView: View {
             if session.signedIn {
                 ToolbarItem(placement: .topBarTrailing) { connectionIndicator }
             }
+        }
+    }
+
+    private var tradeLayoutContent: some View {
+        Group {
+            if layout.compactTrade {
+                ScrollView(.vertical) { tradeContent.fixedSize(horizontal: false, vertical: true) }
+            } else {
+                tradeContent
+            }
+        }
+    }
+
+    @ViewBuilder private var tradePeerSurface: some View {
+        if let onPeerSwipe, !session.signedIn, !feedbackLayoutProbe {
+            // Attach outside the login controls (and the compact scroll view)
+            // so the visible root, including its unoccupied area, can page.
+            tradeLayoutContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .highPriorityGesture(DragGesture(minimumDistance: 24, coordinateSpace: .global).onEnded { drag in
+                    guard peerNavigationAllowed else { return }
+                    onPeerSwipe(drag.translation)
+                })
+        } else {
+            tradeLayoutContent
         }
     }
 
@@ -954,7 +974,7 @@ struct TradingCenterView: View {
         if session.signedIn || feedbackLayoutProbe {
             signedInPanel
         } else {
-            peerSwipeArea(loginPanel)
+            loginPanel
         }
     }
     private var signedInPanel: some View {

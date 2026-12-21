@@ -450,7 +450,7 @@ struct LightMarketView: View {
 
     // [项目设计·2026-12-21] 用户明确区分普通左滑翻页与长按后双向横滑。
     // 原生 DragGesture 同步接收行触摸，单次横滑只触发一种操作；
-    // 仅处理明确横向位移，不接管 List 的滚动、纵向排序或系统导航。
+    // 普通纵滑仍由 List 滚动；只有长按后的明确纵向位移用于自选排序。
     private func isHorizontal(_ translation: CGSize) -> Bool {
         abs(translation.width) > 70 && abs(translation.width) > abs(translation.height) * 2
     }
@@ -483,7 +483,7 @@ struct LightMarketView: View {
     // LongPress -> Drag exclusive sequence did not reveal the action
     // in the native List regression (50752209452, testHomeEntriesAndImmediateSheet).
     // Keep the existing 0.45s/12pt hold and horizontal 70pt/2:1 criteria.
-    private struct RowHorizontalSwipe: ViewModifier {
+    private struct HomeRowSwipe: ViewModifier {
         let onSwipe: (CGSize, Bool) -> Void
         @GestureState private var tracking = false
         @State private var beganAt: Date?
@@ -523,9 +523,13 @@ struct LightMarketView: View {
 
     private func favoriteRowActions<Content: View>(_ id: String, @ViewBuilder content: () -> Content) -> some View {
         content()
-            .modifier(RowHorizontalSwipe { translation, held in
-                guard homeVisible, !editing, !homeMorePresented, !homeScopePresented,
-                      isHorizontal(translation) else { return }
+            .modifier(HomeRowSwipe { translation, held in
+                guard homeVisible, !editing, !homeMorePresented, !homeScopePresented else { return }
+                if held && immersive && abs(translation.height) > abs(translation.width) * 2 {
+                    moveImmersiveFavorite(id, by: translation.height)
+                    return
+                }
+                guard isHorizontal(translation) else { return }
                 if held {
                     // Hold + either direction only reveals the existing action.
                     favoriteReveal = FavoriteReveal(id: id, leading: translation.width > 0)
@@ -849,7 +853,6 @@ struct LightMarketView: View {
                 }
             } else {
                 ForEach(instruments) { item in immersiveListRow(item) }
-                    .onMove(perform: scope == .favorites && search.isEmpty && sortBy == "默认" ? moveImmersiveFavorites : nil)
             }
             if searchKeyword.isEmpty && instruments.isEmpty {
                 Text(search.isEmpty ? "还没有自选品种，可在全部商品中添加。" : "没有找到匹配的品种")
@@ -867,20 +870,24 @@ struct LightMarketView: View {
         .accessibilityIdentifier("immersive.home.list")
     }
 
-    private func moveImmersiveFavorites(from source: IndexSet, to destination: Int) {
-        guard scope == .favorites, search.isEmpty, sortBy == "默认",
-              let from = source.first, source.count == 1 else { return }
+    private var immersiveRowHeight: CGFloat { 62 * layout.scale }
+
+    // The held row drag already samples the first movement. Route its
+    // vertical branch to the persisted favorite order instead of installing
+    // a second long-press recognizer on the same List cell.
+    private func moveImmersiveFavorite(_ id: String, by distance: CGFloat) {
+        guard scope == .favorites, searchKeyword.isEmpty, sortBy == "默认",
+              distance.isFinite, abs(distance) >= immersiveRowHeight / 2 else { return }
         let visible = instruments.map(\.id)
-        guard visible.indices.contains(from), (0...visible.count).contains(destination) else { return }
-        let target = destination > from ? destination - 1 : destination
-        guard visible.indices.contains(target), target != from,
-              let savedTarget = favorites.entries.firstIndex(of: visible[target]) else { return }
-        favorites.move(visible[from], to: savedTarget)
+        guard let from = visible.firstIndex(of: id) else { return }
+        let offset = (distance / immersiveRowHeight).rounded()
+        let target = Int(min(max(CGFloat(from) + offset, 0), CGFloat(visible.count - 1)))
+        guard target != from, let savedTarget = favorites.entries.firstIndex(of: visible[target]) else { return }
+        favoriteReveal = nil
+        favorites.move(id, to: savedTarget)
     }
 
     private func immersiveListRow(_ item: FuturesInstrument) -> some View {
-        // Native List reorder owns the entire drag. Do not nest a competing
-        // NSItemProvider drop target inside a native reorderable List row.
         marketRow(item)
             .onAppear { visibleQuoteIDs.insert(item.id) }
             .onDisappear { visibleQuoteIDs.remove(item.id) }
@@ -963,7 +970,7 @@ struct LightMarketView: View {
             }
             .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
         }
-            .frame(height: 62 * layout.scale)
+            .frame(height: immersiveRowHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
