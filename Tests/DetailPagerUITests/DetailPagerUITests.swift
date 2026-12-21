@@ -904,7 +904,10 @@ final class DetailPagerUITests: XCTestCase {
         choose("2701")
         expectPrice(3026)
 
-        app.buttons["detail.back"].tap()
+        // Immersive mode returns through the contract heading, not classic detail.back.
+        let back = app.buttons["detail.contract.CZCE.SR"]
+        XCTAssertTrue(back.waitForExistence(timeout: 8) && back.isHittable)
+        back.tap()
         app.buttons["切换行情列表"].tap()
         app.buttons["自选"].tap()
         let main = element("immersive.home.CZCE.SR")
@@ -964,7 +967,8 @@ final class DetailPagerUITests: XCTestCase {
         try expectMain(previous)
         dragPriceAxis(up: true)
         try expectFixed()
-        app.buttons["detail.back"].tap()
+        XCTAssertTrue(back.waitForExistence(timeout: 8) && back.isHittable)
+        back.tap()
 
         searchMonth()
         XCTAssertEqual(star.label, "移出自选")
