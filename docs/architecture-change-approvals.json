@@ -2034,5 +2034,24 @@
         "after": "100644 blob bf54a0fd5b8675f3facd997f0bf20d2db0de2771"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-21 21:17 CST: 洞察——首页——交易——洞察。这样循环啊！而且，交易左滑，你都没反应。",
+    "scope": "Explicit leftward order insight → market → trade → insight. Restore swipe on signed-in account summary only; no order, table, price, backend or auto-protection changes. Update simulator directional assertions and add signed-in visual fixture validation without logging in or placing orders.",
+    "basis": "Delivered source used market→insight→trade for leftward navigation and only the signed-out route used the verified native directional recognizer; signed-in summary used a different gesture.",
+    "changes": {
+      "App/Views/LightMarketView.swift": {
+        "before": "100644 blob d12d052d35ce6d412101fef3d79865c7533b4ecf",
+        "after": "100644 blob 675f9da673a07e62de699596872ae18330d197db"
+      },
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob e064a23454082eb0f3834de2d87dc60e4c92a1bb",
+        "after": "100644 blob 9fdb2502f5ef459db4599adb963fde46e7791eef"
+      },
+      "Tests/DetailPagerUITests/DetailPagerUITests.swift": {
+        "before": "100644 blob 770ddba4d287de4d4dec58e015ab1c9ab14262a8",
+        "after": "100644 blob 5f5d6a7c4976cbdc3bb3cb686c7ad644ff4a0d2e"
+      }
+    }
   }
 ]

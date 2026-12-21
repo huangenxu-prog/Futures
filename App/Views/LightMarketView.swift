@@ -168,7 +168,7 @@ struct LightMarketView: View {
     @State private var showingExternalQuotes = false
     // [项目设计·用户授权] Three peer pages, default home. Left swipe:
     // market → insight → trade → market; right swipe reverses the cycle.
-    private enum PeerPage: Int, CaseIterable { case market, insight, trade }
+    private enum PeerPage: Int, CaseIterable { case insight, market, trade }
     @State private var peerPage: PeerPage = .market
     @State private var insightVisited = false
     private struct FavoriteReveal {

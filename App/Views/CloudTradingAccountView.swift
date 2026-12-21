@@ -5,8 +5,8 @@ import UIKit
 import Foundation
 import Security
 
-// Restricted to the signed-out peer root. Resolve direction before a pan
-// begins so an ordinary vertical scroll never becomes a page gesture.
+// Used only on the signed-out peer root or the signed-in summary.
+// Resolve direction early so vertical scrolling is not captured.
 private struct TradePeerHorizontalPan: UIGestureRecognizerRepresentable {
     let onEnded: (CGSize) -> Void
 
@@ -735,10 +735,13 @@ struct TradingCenterView: View {
     // Do not attach page dragging to order controls or horizontally scrolling tables.
     @ViewBuilder private func peerSwipeArea<Content: View>(_ content: Content) -> some View {
         if let onPeerSwipe {
-            content.simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
-                guard peerNavigationAllowed else { return }
-                onPeerSwipe(drag.translation)
-            })
+            content
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+                .gesture(TradePeerHorizontalPan { translation in
+                    guard peerNavigationAllowed else { return }
+                    onPeerSwipe(translation)
+                })
         } else { content }
     }
 
