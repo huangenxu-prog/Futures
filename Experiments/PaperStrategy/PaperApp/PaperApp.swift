@@ -732,14 +732,11 @@ private struct HistoryPage: View {
                             ForEach(output.results.indices, id: \.self) { i in Text(output.results[i].path == "O-L-H-C" ? "先低后高" : "先高后低").tag(i) }
                         }.pickerStyle(.segmented)
                     }
-                    MainButton(title: "带到实盘") {
+                    MainButton(title: "带到模拟盘") {
                         dismissKeyboard()
                         if let settings { m.transfer(settings) }
                     }
-                    .disabled(!resultMatches || m.workingHistory || exitMode != .reverse)
-                    if exitMode != .reverse {
-                        Notice(text: "此退出模式仅支持历史回测，不能带到实盘。")
-                    }
+                    .disabled(!resultMatches || m.workingHistory)
                 }
                 Card {
                     Text("逐笔明细").font(.headline)
@@ -866,10 +863,10 @@ private struct PaperPage: View {
                 Card {
                     Label("待启动 · " + m.contractTitle(d.symbol), systemImage: "clock").font(.headline)
                     Notice(text: "\(d.strategy_name) · \(d.lots) 手 · \(d.period / 60) 分钟 · 止损 \(d.stop_ticks) 跳 / 止盈 \(d.target_ticks) 跳")
-                    Notice(text: "交易方向：\(d.effectiveDirection.title)")
+                    Notice(text: "\(d.effectiveDirection.title) · \(d.effectiveExitMode.title)")
                     Notice(text: "仅带入回测参数，未启动。")
-                    if m.paper?.supportsDirection(d.effectiveDirection) == false {
-                        Text("运行服务暂不支持这个交易方向").font(.footnote).foregroundStyle(amber)
+                    if m.paper?.supportsPlan(d) == false {
+                        Text("运行服务需支持此交易方向和退出方式").font(.footnote).foregroundStyle(amber)
                     }
                     if m.paper?.cannotAddContract(d.symbol) == true {
                         Text("已达上限：10 个合约").font(.footnote).foregroundStyle(amber)
@@ -877,7 +874,7 @@ private struct PaperPage: View {
                     HStack {
                         Button("启动") { Task { await m.startContract(d) } }
                             .buttonStyle(.borderedProminent).tint(mint).foregroundStyle(.black)
-                            .disabled(m.workingPaper || m.paper == nil || m.paper?.isStarted(d.symbol) == true || m.paper?.supportsDirection(d.effectiveDirection) == false)
+                            .disabled(m.workingPaper || m.paper == nil || m.paper?.isStarted(d.symbol) == true || m.paper?.supportsPlan(d) == false)
                         Button("移除待启动合约") { m.drafts.removeAll { $0.symbol == d.symbol } }
                             .font(.caption).disabled(m.workingPaper)
                     }
@@ -901,14 +898,14 @@ private struct PaperPage: View {
                     Card {
                         HStack { Text(m.contractTitle(p.symbol)).font(.headline); Spacer(); Text(holding?.manual == true ? "待手动处理" : holding != nil ? "持仓中" : "空仓").font(.caption).foregroundStyle(holding?.manual == true ? amber : mint) }
                         Notice(text: "\(p.period / 60) 分钟 · \(p.lots) 手 · 止损 \(p.stop_ticks) 跳 / 止盈 \(p.target_ticks) 跳")
-                        Notice(text: "交易方向：\(p.effectiveDirection.title)")
-                        if !s.supportsDirection(p.effectiveDirection) { Text("运行服务暂不支持这个交易方向").font(.footnote).foregroundStyle(amber) }
+                        Notice(text: "\(p.effectiveDirection.title) · \(p.effectiveExitMode.title)")
+                        if !s.supportsPlan(p) { Text("运行服务需支持此交易方向和退出方式").font(.footnote).foregroundStyle(amber) }
                         if s.isPaused(p.symbol) { Notice(text: "已暂停开仓") }
                         if p.enabled && s.isStarted(p.symbol) {
                             HStack {
                                 Button(s.isPaused(p.symbol) ? "继续" : "暂停") {
                                     Task { await m.contractCommand(s.isPaused(p.symbol) ? "resume-contract" : "pause-contract", symbol: p.symbol) }
-                                }.buttonStyle(.bordered).disabled(s.isPaused(p.symbol) && !s.supportsDirection(p.effectiveDirection))
+                                }.buttonStyle(.bordered).disabled(s.isPaused(p.symbol) && !s.supportsPlan(p))
                                 Button("终止", role: .destructive) { stoppingSymbol = p.symbol; stopping = true }
                                     .buttonStyle(.bordered)
                             }.disabled(m.workingPaper)
@@ -916,7 +913,7 @@ private struct PaperPage: View {
                             HStack {
                                 Button("启动") { Task { await m.startContract(p) } }
                                     .buttonStyle(.borderedProminent).tint(mint).foregroundStyle(.black)
-                                    .disabled(!p.enabled || m.active == nil || !s.supportsDirection(p.effectiveDirection) || m.drafts.contains { $0.symbol == p.symbol })
+                                    .disabled(!p.enabled || m.active == nil || !s.supportsPlan(p) || m.drafts.contains { $0.symbol == p.symbol })
                                 Button("移除合约") { Task { await m.contractCommand("remove-contract", symbol: p.symbol) } }.buttonStyle(.bordered)
                             }.disabled(m.workingPaper)
                         }
@@ -945,7 +942,7 @@ private struct PaperPage: View {
                                 }.buttonStyle(.bordered).controlSize(.small)
                             }
                             Notice(text: "\(plan.period / 60) 分钟 · \(plan.lots ?? 1) 手 · 止损 \(plan.stop_ticks) 跳 / 止盈 \(plan.target_ticks) 跳")
-                            Notice(text: "交易方向：\(plan.effectiveDirection.title)")
+                            Notice(text: "\(plan.effectiveDirection.title) · \(plan.effectiveExitMode.title)")
                             if let holding = s.positions.first(where: { $0.symbol == plan.symbol }) {
                                 oldPosition(holding)
                             }

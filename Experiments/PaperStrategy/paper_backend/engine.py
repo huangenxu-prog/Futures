@@ -6,6 +6,7 @@ from decimal import Decimal
 BRT="brt-turn-v1"
 EXIT_RULE="stop-target-or-reverse-v1"
 DIRECTIONS=("both","long","short")
+EXIT_MODES=("fixed","exit_only","reverse")
 
 def permits_opening(plan,side):
     direction=plan.get("direction","both")
@@ -30,6 +31,7 @@ class Desk:
             self.data.setdefault("terminated_plans",{})
             for plan in self.data["plans"]+self.data["positions"]+list(self.data["terminated_plans"].values()):
                 plan.setdefault("direction","both")
+                plan.setdefault("exit_mode","reverse")
             if self.data["status"]!="stopped" or self.data["pending"]:
                 self.data["status"]="paused"; self.data["paused_contracts"]=list(self.data["started_contracts"]); self.data["pending"]={}; self.save()
 
@@ -46,7 +48,7 @@ class Desk:
             d["terminated_plans"]=sorted(d["terminated_plans"].values(),key=lambda p:(-p["terminated_at"],p["symbol"]))
             closes=[f for f in d["fills"] if f["pnl"] is not None]
             market="ready" if any(self.clock()-ts<45 for ts in self.last.values()) else ("stale" if self.last else "offline")
-            d.update(exit_rule=EXIT_RULE,supported_directions=list(DIRECTIONS),market_status=market,awaiting_market=d["status"]=="running" and market!="ready",net_pnl=amount(sum(f["pnl"] for f in closes)),fees=amount(sum(f["fee"] for f in d["fills"])),wins=sum(f["pnl"]>0 for f in closes),closed=len(closes))
+            d.update(exit_rule=EXIT_RULE,supported_directions=list(DIRECTIONS),supported_exit_modes=list(EXIT_MODES),market_status=market,awaiting_market=d["status"]=="running" and market!="ready",net_pnl=amount(sum(f["pnl"] for f in closes)),fees=amount(sum(f["fee"] for f in d["fills"])),wins=sum(f["pnl"]>0 for f in closes),closed=len(closes))
             d["fills"]=d["fills"][-200:][::-1]
             return d
 
@@ -88,6 +90,9 @@ class Desk:
         direction=p.get("direction","both")
         if direction not in DIRECTIONS:raise Error("交易方向必须是双向、只做多或只做空")
         entry["direction"]=direction
+        mode=p.get("exit_mode","reverse")
+        if mode not in EXIT_MODES:raise Error("退出模式无效")
+        entry["exit_mode"]=mode
         entry["strategy_name"]="BRT 转向"
         return entry
 
@@ -289,9 +294,9 @@ class Desk:
                     self._close(live,"stop",float(stop_fill));self.save()
                 elif self._target_touched(live,direction,spec,observed,new_high if direction==1 else new_low):
                     self.save()
-                elif new_signal and signal==-direction:
+                elif new_signal and signal==-direction and live.get("exit_mode","reverse")!="fixed":
                     self._close(live,"反向出字",price)
-                    if not paused and self.data["status"]=="running" and plan and permits_opening(plan,signal_side):
+                    if live.get("exit_mode","reverse")=="reverse" and not paused and self.data["status"]=="running" and plan and permits_opening(plan,signal_side):
                         self.data["pending"][symbol]=dict(plan,side=signal_side,pending_at=now)
                     self.save()
                 return

@@ -160,6 +160,8 @@ struct PaperPlan: Codable, Identifiable, Equatable {
     var enabled = true
     var direction: TradeDirection? = nil
     var effectiveDirection: TradeDirection { direction ?? .both }
+    var exit_mode: ExitMode? = nil
+    var effectiveExitMode: ExitMode { exit_mode ?? .reverse }
 }
 struct ProductChoice: Decodable, Identifiable {
     var id: String
@@ -259,11 +261,17 @@ struct TerminatedPlan: Decodable, Identifiable {
     var lots: Int?
     var direction: TradeDirection?
     var effectiveDirection: TradeDirection { direction ?? .both }
+    var exit_mode: ExitMode? = nil
+    var effectiveExitMode: ExitMode { exit_mode ?? .reverse }
 }
 struct PaperSnapshot: Decodable {
     var status: String
     var market_status: String
     var supported_directions: [String]?
+    var supported_exit_modes: [String]?
+    func supportsPlan(_ plan: PaperPlan) -> Bool {
+        supportsDirection(plan.effectiveDirection) && (plan.effectiveExitMode == .reverse || supported_exit_modes?.contains(plan.effectiveExitMode.rawValue) == true)
+    }
     func supportsDirection(_ direction: TradeDirection) -> Bool {
         direction == .both || supported_directions?.contains(direction.rawValue) == true
     }
@@ -688,8 +696,8 @@ private struct API {
         return try await API(credentials: credentials).perform("/qihui-backtest/api/contracts?product=" + slug)
     }
     func transfer(_ c: Settings) {
-        guard (c.exit_mode == nil || c.exit_mode == .reverse), !rankingFillNeedsBacktest, c == historyConfig, let rule = active, rule.runnable else { return }
-        let plan = PaperPlan(symbol: c.symbol, strategy_id: rule.id, strategy_name: rule.name, stop_ticks: c.stop, target_ticks: c.target, fee_per_side: c.fee, lots: c.lots, direction: c.direction)
+        guard !rankingFillNeedsBacktest, c == historyConfig, let rule = active, rule.runnable else { return }
+        let plan = PaperPlan(symbol: c.symbol, strategy_id: rule.id, strategy_name: rule.name, stop_ticks: c.stop, target_ticks: c.target, fee_per_side: c.fee, lots: c.lots, direction: c.direction, exit_mode: c.exit_mode == .reverse ? nil : c.exit_mode)
         if let i = drafts.firstIndex(where: { $0.symbol == plan.symbol }) {
             drafts[i] = plan
         } else {
@@ -714,6 +722,12 @@ private struct API {
             if epoch == generation { recordAuthentication(error); paper = nil; paperError = error.localizedDescription }
         }
     }
+    private func requirements(_ plans: [PaperPlan]) -> String {
+        var flags: [String] = []
+        if plans.contains(where: { $0.effectiveDirection != .both }) { flags.append("require_direction=1") }
+        if plans.contains(where: { $0.effectiveExitMode != .reverse }) { flags.append("require_exit_mode=1") }
+        return flags.isEmpty ? "" : "?" + flags.joined(separator: "&")
+    }
     func command(_ op: String) async {
         guard credentials.available, !requiresReauth else { loginShowing = true; return }
         guard ["start", "pause", "terminate"].contains(op), !workingPaper else { return }
@@ -723,11 +737,11 @@ private struct API {
             guard active?.runnable == true, snapshot.status == "stopped" || snapshot.status == "paused" else { return }
             guard !drafts.isEmpty || snapshot.plans.contains(where: { $0.enabled && $0.strategy_id == activeID }) else { return }
             let all = drafts + snapshot.plans.filter { plan in plan.enabled && !drafts.contains { $0.symbol == plan.symbol } }
-            guard all.allSatisfy({ snapshot.supportsDirection($0.effectiveDirection) }) else {
-                reportStartIssue("运行服务暂不支持所选交易方向，没有启动。")
+            guard all.allSatisfy({ snapshot.supportsPlan($0) }) else {
+                reportStartIssue("运行服务暂不支持所选交易方向或退出方式，没有启动。")
                 return
             }
-            if all.contains(where: { $0.effectiveDirection != .both }) { directionSuffix = "?require_direction=1" }
+            directionSuffix = requirements(all)
         }
         let epoch = generation
         let api = API(credentials: credentials)
@@ -738,11 +752,15 @@ private struct API {
                 let updated: PaperSnapshot = try await api.perform("/qihui-paper/api/plan-batch" + directionSuffix, "POST", body: JSONEncoder().encode(PlanBatch(plans: drafts)))
                 guard epoch == generation else { return }
                 paper = updated
-                guard drafts.allSatisfy({ plan in updated.supportsDirection(plan.effectiveDirection) &&
-                    updated.plans.first(where: { $0.symbol == plan.symbol })?.effectiveDirection == plan.effectiveDirection }) else {
-                    reportStartIssue("运行服务未确认合约的交易方向，没有启动。")
+                guard updated.plans.filter({ $0.enabled }).allSatisfy({ updated.supportsPlan($0) }),
+                      drafts.allSatisfy({ plan in
+                    guard updated.supportsPlan(plan), let saved = updated.plans.first(where: { $0.symbol == plan.symbol }) else { return false }
+                    return saved.effectiveDirection == plan.effectiveDirection && saved.effectiveExitMode == plan.effectiveExitMode
+                }) else {
+                    reportStartIssue("运行服务未确认合约的交易方向或退出方式，没有启动。")
                     return
                 }
+                directionSuffix = requirements(updated.plans.filter { $0.enabled })
             }
             let _: PaperSnapshot = try await api.perform("/qihui-paper/api/" + op + directionSuffix, "POST", body: JSONEncoder().encode(Empty()))
             guard epoch == generation else { return }
@@ -761,9 +779,10 @@ private struct API {
         guard credentials.available, !requiresReauth, !workingPaper, let snapshot = paper,
               snapshot.plans.contains(where: { $0.enabled && $0.symbol == symbol }),
               snapshot.isStarted(symbol) == (op != "remove-contract") else { return }
-        let directionSuffix = op == "resume-contract" && snapshot.plans.contains(where: { $0.symbol == symbol && $0.effectiveDirection != .both }) ? "?require_direction=1" : ""
-        if !directionSuffix.isEmpty, let plan = snapshot.plans.first(where: { $0.symbol == symbol }), !snapshot.supportsDirection(plan.effectiveDirection) {
-            reportStartIssue("运行服务暂不支持此合约的交易方向，没有继续。")
+        let resuming = op == "resume-contract" ? snapshot.plans.filter { $0.symbol == symbol } : []
+        let directionSuffix = requirements(resuming)
+        if !resuming.allSatisfy({ snapshot.supportsPlan($0) }) {
+            reportStartIssue("运行服务暂不支持此合约的交易方向或退出方式，没有继续。")
             return
         }
         let epoch = generation
@@ -780,8 +799,8 @@ private struct API {
     func startContract(_ plan: PaperPlan) async {
         guard credentials.available, !requiresReauth, !workingPaper, let snapshot = paper,
               !snapshot.isStarted(plan.symbol), active?.runnable == true, plan.strategy_id == activeID else { return }
-        guard snapshot.supportsDirection(plan.effectiveDirection) else {
-            reportStartIssue("运行服务暂不支持此合约的交易方向，没有启动。")
+        guard snapshot.supportsPlan(plan) else {
+            reportStartIssue("运行服务暂不支持此合约的交易方向或退出方式，没有启动。")
             return
         }
         if snapshot.cannotAddContract(plan.symbol) {
@@ -792,11 +811,13 @@ private struct API {
         workingPaper = true; paperError = nil
         defer { workingPaper = false }
         do {
-            let result: PaperSnapshot = try await API(credentials: credentials).perform("/qihui-paper/api/start-contract" + (plan.effectiveDirection == .both ? "" : "?require_direction=1"), "POST", body: JSONEncoder().encode(plan))
+            let result: PaperSnapshot = try await API(credentials: credentials).perform("/qihui-paper/api/start-contract" + requirements([plan]), "POST", body: JSONEncoder().encode(plan))
             guard epoch == generation else { return }
             paper = result
-            guard result.plans.first(where: { $0.symbol == plan.symbol })?.effectiveDirection == plan.effectiveDirection else {
-                reportStartIssue("运行服务没有确认策略方向，请检查该合约状态。")
+            guard let started = result.plans.first(where: { $0.symbol == plan.symbol }),
+                  started.effectiveDirection == plan.effectiveDirection,
+                  started.effectiveExitMode == plan.effectiveExitMode else {
+                reportStartIssue("运行服务没有确认策略方向或退出方式，请检查该合约状态。")
                 return
             }
             drafts.removeAll { $0.symbol == plan.symbol }

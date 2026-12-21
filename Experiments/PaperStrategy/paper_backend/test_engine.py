@@ -242,3 +242,30 @@ class PaperTest(unittest.TestCase):
         del self.d.data["plans"][0]["direction"];self.d.save()
         self.assertEqual(Desk(self.path,self.specs,lambda:self.t).state()["plans"][0]["direction"],"both")
         with self.assertRaises(Error):self.d.plan(dict(self.cfg(),direction="invalid"))
+
+    def test_exit_mode_legacy_and_validation(self):
+        self.assertEqual(self.d.plan(self.cfg())["plans"][0]["exit_mode"],"reverse")
+        del self.d.data["plans"][0]["exit_mode"]; self.d.save()
+        self.assertEqual(Desk(self.path,self.specs,lambda:self.t).state()["plans"][0]["exit_mode"],"reverse")
+        with self.assertRaises(Error):self.d.plan(dict(self.cfg(),exit_mode="invalid"))
+
+    def test_exit_modes_frozen_per_position(self):
+        for mode in ("fixed","exit_only","reverse"):
+            with self.subTest(mode=mode):
+                self.path.unlink(missing_ok=True)
+                self.d=Desk(self.path,self.specs,lambda:self.t)
+                self.t=1797604200; t=self.t
+                s=self.d.plan(dict(self.cfg(),target_ticks=100,exit_mode=mode))
+                self.assertEqual(s["supported_exit_modes"],["fixed","exit_only","reverse"])
+                self.d.action("start")
+                self.event(t,100); self.t+=20; self.event(t,101)
+                self.t=t+60; self.event(t+60,102)
+                self.t+=1; self.event(t+60,103,volume=2)
+                self.assertEqual(self.d.state()["positions"][0]["exit_mode"],mode)
+                self.d.data["plans"][0]["exit_mode"]="fixed" if mode=="reverse" else "reverse"
+                self.t=t+90; self.event(t+60,112,signal=0,volume=8)
+                self.t=t+120; self.event(t+120,112,signal=-1,volume=4)
+                self.assertEqual(bool(self.d.state()["positions"]),mode=="fixed")
+                self.assertEqual(bool(self.d.data["pending"]),mode=="reverse")
+                self.t+=1; self.event(t+120,111,signal=0,volume=5)
+                self.assertEqual(bool(self.d.state()["positions"]),mode!="exit_only")

@@ -12,6 +12,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Run paper execution isolation tests
         working-directory: Experiments/PaperStrategy/paper_backend
         run: |
@@ -21,6 +24,26 @@ jobs:
             echo "Broker/real trade API may not be imported or called by this branch."
             exit 1
           fi
+      - name: Assemble and verify isolated simulator upgrade
+        working-directory: Experiments/PaperStrategy/paper_backend
+        run: |
+          set -euo pipefail
+          stage=$(mktemp -d)
+          mkdir -p "$RUNNER_TEMP/paper-out"
+          cp engine.py server.py signals.cjs test_*.py "$stage/"
+          printf '%s  %s\n' ffe1a9321879620eb24e365351b9938af9060587ab02621f3c410cd6ae04879b engine.py 274f657382566d696210ef9a5d9135ee1738830faef5d4a5d245be189c4563b4 server.py > "$stage/BASE.sha256"
+          tar -czf "$RUNNER_TEMP/simulator.tgz" -C "$stage" .
+          sha=$(sha256sum "$RUNNER_TEMP/simulator.tgz" | cut -d ' ' -f 1)
+          dst="$RUNNER_TEMP/paper-out/Qihui-Paper-Exit-Modes-0.2.14.sh"
+          sed "s/__PAYLOAD_SHA__/$sha/" exit-modes-upgrade-template.sh > "$dst"
+          base64 "$RUNNER_TEMP/simulator.tgz" >> "$dst"
+          bash "$dst" --verify
+          (cd "$RUNNER_TEMP/paper-out" && sha256sum Qihui-Paper-Exit-Modes-0.2.14.sh > sha256.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Qihui-Paper-Exit-Modes-0.2.14
+          path: ${{ runner.temp }}/paper-out
+          if-no-files-found: error
   iphone-ipa:
     needs: paper-tests
     runs-on: macos-26
@@ -46,13 +69,13 @@ jobs:
           lipo "$app/QihuiPaper" -verify_arch arm64
           mkdir -p out/Payload
           ditto "$app" out/Payload/QihuiPaper.app
-          (cd out && zip -q -r QihuiPaper-0.2.13-unsigned.ipa Payload)
+          (cd out && zip -q -r QihuiPaper-0.2.14-unsigned.ipa Payload)
           rm -rf out/Payload
-          unzip -tq out/QihuiPaper-0.2.13-unsigned.ipa
+          unzip -tq out/QihuiPaper-0.2.14-unsigned.ipa
           git rev-parse HEAD > out/source-commit.txt
-          shasum -a 256 out/QihuiPaper-0.2.13-unsigned.ipa > out/sha256.txt
+          shasum -a 256 out/QihuiPaper-0.2.14-unsigned.ipa > out/sha256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: QihuiPaper-0.2.13-unsigned
+          name: QihuiPaper-0.2.14-unsigned
           path: Experiments/PaperStrategy/out/
           if-no-files-found: error

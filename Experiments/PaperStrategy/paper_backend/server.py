@@ -143,7 +143,7 @@ def handle(desk,port=8097):
                 return self.out(400,{"error":"合约或翻页参数无效"})
         def do_POST(self):
             path,_,required=self.path.partition("?")
-            if required and (required!="require_direction=1" or path not in {"/api/plan-batch","/api/start","/api/start-contract","/api/resume-contract"}):return self.out(404,{"error":"接口不存在"})
+            if required and (sorted(required.split("&")) not in (["require_direction=1"],["require_exit_mode=1"],["require_direction=1","require_exit_mode=1"]) or path not in {"/api/plan-batch","/api/start","/api/start-contract","/api/resume-contract"}):return self.out(404,{"error":"接口不存在"})
             if path not in {"/api/plans","/api/plan-batch","/api/start","/api/pause","/api/terminate","/api/terminate-contract","/api/start-contract","/api/remove-contract","/api/pause-contract","/api/resume-contract","/api/manual-close"}:return self.out(404,{"error":"接口不存在"})
             try:
                 n=int(self.headers.get("Content-Length","0"))
