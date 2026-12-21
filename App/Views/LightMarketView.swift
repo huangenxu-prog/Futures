@@ -164,14 +164,9 @@ struct LightMarketView: View {
     @State private var detailSelection: DetailSelection?
     @AppStorage("qihui.change.basis.v1") private var changeBasis = "settlement"
     @State private var showingSettings = false
+    @State private var showingTradingCenter = false
     @State private var showingCalendar = false
     @State private var showingExternalQuotes = false
-    @State private var showingTradingCenter = false
-    private struct FavoriteReveal {
-        let id: String
-        let leading: Bool
-    }
-    @State private var favoriteReveal: FavoriteReveal?
     @State private var selectedCategory = "全部"
     @State private var sortBy = "默认"
     @State private var homeMorePresented = false
@@ -425,6 +420,9 @@ struct LightMarketView: View {
                     .listRowBackground(backgroundStyle.surface)
                     .listRowSeparatorTint(backgroundStyle.divider)
                     .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        watchlistSwipe(item.id)
+                    }
 
             }
             .onMove(perform: move)
@@ -444,92 +442,6 @@ struct LightMarketView: View {
         .environment(\.editMode, .constant(editing ? .active : .inactive))
     }
 
-    // [项目设计·2026-12-21] 用户明确区分普通左滑翻页与长按后双向横滑。
-    // 原生 DragGesture 同步接收行触摸，单次横滑只触发一种操作；
-    // 普通纵滑仍由 List 滚动；只有长按后的明确纵向位移用于自选排序。
-    private func isHorizontal(_ translation: CGSize) -> Bool {
-        abs(translation.width) > 70 && abs(translation.width) > abs(translation.height) * 2
-    }
-
-    // A single native drag owns the row gesture's timing. The previous
-    // LongPress -> Drag exclusive sequence did not reveal the action
-    // in the native List regression (50752209452, testHomeEntriesAndImmediateSheet).
-    // Keep the existing 0.45s/12pt hold and horizontal 70pt/2:1 criteria.
-    private struct HomeRowSwipe: ViewModifier {
-        let onSwipe: (CGSize, Bool) -> Void
-        @GestureState private var tracking = false
-        @State private var beganAt: Date?
-        @State private var heldAtFirstMovement: Bool?
-
-        func body(content: Content) -> some View {
-            content.simultaneousGesture(
-                DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                    .updating($tracking) { _, active, _ in active = true }
-                    .onChanged { value in
-                        if beganAt == nil { beganAt = value.time }
-                        // Classify at the first movement beyond the original
-                        // long-press tolerance, not by total drag duration.
-                        if heldAtFirstMovement == nil,
-                           hypot(value.translation.width, value.translation.height) > 12,
-                           let beganAt {
-                            heldAtFirstMovement = value.time.timeIntervalSince(beganAt) >= 0.45
-                        }
-                    }
-                    .onEnded { value in
-                        let held = heldAtFirstMovement ?? false
-                        beganAt = nil
-                        heldAtFirstMovement = nil
-                        onSwipe(value.translation, held)
-                    }
-            )
-            .onChange(of: tracking) { _, active in
-                // Native cancellation (e.g. List scroll/reorder) must not
-                // carry a previous touch's hold state into the next touch.
-                if !active {
-                    beganAt = nil
-                    heldAtFirstMovement = nil
-                }
-            }
-        }
-    }
-
-    private func favoriteRowActions<Content: View>(_ id: String, @ViewBuilder content: () -> Content) -> some View {
-        content()
-            .modifier(HomeRowSwipe { translation, held in
-                guard homeVisible, !editing, !homeMorePresented, !homeScopePresented else { return }
-                if held && immersive && abs(translation.height) > abs(translation.width) * 2 {
-                    moveImmersiveFavorite(id, by: translation.height)
-                    return
-                }
-                guard held, isHorizontal(translation) else { return }
-                // Hold + either direction only reveals the existing action.
-                favoriteReveal = FavoriteReveal(id: id, leading: translation.width > 0)
-            })
-            .overlay(alignment: favoriteReveal?.leading == true ? .leading : .trailing) {
-                if favoriteReveal?.id == id {
-                    let saved = favorites.entries.contains(id)
-                    Button(role: saved ? .destructive : nil) {
-                        favorites.toggle(id)
-                        favoriteReveal = nil
-                    } label: {
-                        Text(saved ? "移出自选" : "加入自选")
-                            .font(.system(size: 13, weight: .semibold))
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 44)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(saved ? MarketPalette.up : HomeMarketPalette.accent)
-                    .accessibilityIdentifier("home.favorite.reveal." + id)
-                }
-            }
-            .accessibilityAction(named: Text("自选操作")) {
-                favoriteReveal = FavoriteReveal(id: id, leading: false)
-            }
-            .onDisappear {
-                if favoriteReveal?.id == id { favoriteReveal = nil }
-            }
-    }
-
     private var marketContent: some View {
         VStack(spacing: 0) {
             if immersive {
@@ -539,7 +451,6 @@ struct LightMarketView: View {
             } else {
                 searchField
                 scopeSelector
-                // Exchange selector retains its native horizontal scrolling.
                 if scope != .favorites { categorySelector }
                 columnHeadings
                 classicList
@@ -631,7 +542,6 @@ struct LightMarketView: View {
             homeMorePresented = false
             homeScopePresented = false
             selectedCategory = "全部"
-            favoriteReveal = nil
             editing = false
             immersiveSearching = immersive && !search.isEmpty
         }
@@ -693,7 +603,6 @@ struct LightMarketView: View {
 
     private func selectImmersiveScope(_ option: Scope) {
         scope = option
-        favoriteReveal = nil
         selectedCategory = "全部"
         editing = false
         sortBy = "默认"
@@ -797,6 +706,7 @@ struct LightMarketView: View {
                 }
             } else {
                 ForEach(instruments) { item in immersiveListRow(item) }
+                    .onMove(perform: scope == .favorites && search.isEmpty && sortBy == "默认" ? moveImmersiveFavorites : nil)
             }
             if searchKeyword.isEmpty && instruments.isEmpty {
                 Text(search.isEmpty ? "还没有自选品种，可在全部商品中添加。" : "没有找到匹配的品种")
@@ -825,24 +735,9 @@ struct LightMarketView: View {
         favorites.move(visible[from], to: savedTarget)
     }
 
-    private var immersiveRowHeight: CGFloat { 62 * layout.scale }
-
-    // The held row drag already samples the first movement. Route its
-    // vertical branch to the persisted favorite order instead of installing
-    // a second long-press recognizer on the same List cell.
-    private func moveImmersiveFavorite(_ id: String, by distance: CGFloat) {
-        guard scope == .favorites, searchKeyword.isEmpty, sortBy == "默认",
-              distance.isFinite, abs(distance) >= immersiveRowHeight / 2 else { return }
-        let visible = instruments.map(\.id)
-        guard let from = visible.firstIndex(of: id) else { return }
-        let offset = (distance / immersiveRowHeight).rounded()
-        let target = Int(min(max(CGFloat(from) + offset, 0), CGFloat(visible.count - 1)))
-        guard target != from, let savedTarget = favorites.entries.firstIndex(of: visible[target]) else { return }
-        favoriteReveal = nil
-        favorites.move(id, to: savedTarget)
-    }
-
     private func immersiveListRow(_ item: FuturesInstrument) -> some View {
+        // Native List reorder owns the entire drag. Do not nest a competing
+        // NSItemProvider drop target inside a swipe-enabled List row.
         marketRow(item)
             .onAppear { visibleQuoteIDs.insert(item.id) }
             .onDisappear { visibleQuoteIDs.remove(item.id) }
@@ -850,6 +745,17 @@ struct LightMarketView: View {
             .listRowSeparatorTint(ImmersivePalette.divider)
             .listRowSeparator(appearanceMode == "navy" ? .hidden : .automatic)
             .listRowInsets(EdgeInsets(top: 0, leading: 17, bottom: 0, trailing: 17))
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                watchlistSwipe(item.id)
+            }
+    }
+
+    @ViewBuilder private func watchlistSwipe(_ id: String) -> some View {
+        if favorites.entries.contains(id) {
+            Button("移出自选", role: .destructive) { favorites.toggle(id) }
+        } else {
+            Button("加入自选") { favorites.toggle(id) }.tint(HomeMarketPalette.accent)
+        }
     }
 
     private func watchlistStar(_ id: String, width: CGFloat = 23) -> some View {
@@ -876,7 +782,6 @@ struct LightMarketView: View {
         let sequence = searchKeyword.isEmpty
             ? (immersive ? immersiveSequence : instruments)
             : monthSearchRows.map { deliveryPage($0.instrument, $0.contract) }
-        favoriteReveal = nil
         detailSelection = DetailSelection(instrument: initial, sequence: sequence, contract: exact)
     }
 
@@ -888,9 +793,7 @@ struct LightMarketView: View {
         let movement = quoteAppearance.movement(change, neutral: ImmersivePalette.ink)
         let label = ImmersivePalette.contractLabel(symbol: q?.code ?? item.id, month: q?.month)
         let changeLabel = change.map { ($0 > 0 ? "+" : "") + $0.formatted() } ?? "--"
-        let favoriteID = exact.map { deliveryID(item, $0) } ?? item.id
-        return favoriteRowActions(favoriteID) {
-        Button {
+        return Button {
             openDetail(item, exact: exact)
         } label: {
             HStack(spacing: 14) {
@@ -925,7 +828,7 @@ struct LightMarketView: View {
             }
             .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
         }
-            .frame(height: immersiveRowHeight)
+            .frame(height: 62 * layout.scale)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -938,7 +841,6 @@ struct LightMarketView: View {
             }
         }
         .accessibilityIdentifier("immersive.home." + (exact?.code ?? item.id))
-        }
     }
 
     private var searchField: some View {
@@ -1001,7 +903,6 @@ struct LightMarketView: View {
             ForEach(Scope.allCases, id: \.self) { option in
                 Button {
                     scope = option
-                    favoriteReveal = nil
                     selectedCategory = "全部"
                     editing = false
                 } label: {
@@ -1132,8 +1033,7 @@ struct LightMarketView: View {
         let q = exact.map { searchQuote(item, $0) } ?? quote(for: item.id)
         let isMain = exact != nil && exact?.code == quote(for: item.id)?.code
         let favoriteID = exact.map { deliveryID(item, $0) } ?? item.id
-        return favoriteRowActions(favoriteID) {
-        HStack(spacing: 5) {
+        return HStack(spacing: 5) {
             HStack(spacing: 5) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 3) {
@@ -1177,7 +1077,6 @@ struct LightMarketView: View {
                 watchlistStar(favoriteID)
             }
         }.frame(height: 57)
-        }
     }
     private func dataValue(_ index: Int, _ q: MarketDataService.MainContract?) -> String {
         func number(_ value: Double?) -> String {

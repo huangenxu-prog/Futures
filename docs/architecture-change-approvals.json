@@ -2095,5 +2095,20 @@
         "after": "100644 blob f7774288bbbc55e24dc7cb55a99d11262c7ee255"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-21 21:31–21:32 CST: 自选，恢复原来的手势啊；还有拖动位置。",
+    "scope": "Restore the exact pre-insight homepage source for original native left swipe and List drag reorder. Keep the Settings-only market-insight entry from the preceding change, retain calendar and trade logic. Update UI validation for native swipe and order persistence.",
+    "basis": "Line-by-line difference from locked pre-insight homepage a5315f9d63fe89a339858425909f8cfe3d4c1d70 comprises the added watchlist gesture layer and related layout/route cleanup only. Restore original homepage bytes.",
+    "changes": {
+      "App/Views/LightMarketView.swift": {
+        "before": "100644 blob a4fbc06af68c1b5cdfdc3ccde01607fb6383ef49",
+        "after": "100644 blob a5315f9d63fe89a339858425909f8cfe3d4c1d70"
+      },
+      "Tests/DetailPagerUITests/DetailPagerUITests.swift": {
+        "before": "100644 blob f7774288bbbc55e24dc7cb55a99d11262c7ee255",
+        "after": "100644 blob d275394f544fe3046dd583f77433fd51e4cf1070"
+      }
+    }
   }
 ]
