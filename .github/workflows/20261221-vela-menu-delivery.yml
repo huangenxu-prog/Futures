@@ -13,7 +13,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 180
     env:
-      EXACT_SOURCE: '47769ad12df4087653c977d2cd516107bc357cff'
+      EXACT_SOURCE: '096bfaca3c05643278a008fa0f837e9190863277'
       APPROVED_BASE: '5595d300bae215f949229f2e67b47252a6fb80c8'
     steps:
       - uses: actions/checkout@v4
@@ -28,6 +28,7 @@ jobs:
           git merge-base --is-ancestor "$APPROVED_BASE" "$EXACT_SOURCE"
           git diff --name-only "$APPROVED_BASE" "$EXACT_SOURCE" | LC_ALL=C sort > "$RUNNER_TEMP/actual-scope"
           cat > "$RUNNER_TEMP/approved-scope" <<'SCOPE'
+          .github/workflows/20261221-vela-menu-delivery.yml
           App/Views/ImmersiveInterface.swift
           App/Views/LightMarketView.swift
           App/Views/QihuiSettingsView.swift
@@ -45,9 +46,11 @@ jobs:
           scripts/patch-vela-native-indicator-review.py
           scripts/patch-vela-touch-series-anchor.py
           scripts/prepare-vela.sh
+          scripts/vela-numerical-test.cjs
           SCOPE
           diff -u "$RUNNER_TEMP/approved-scope" "$RUNNER_TEMP/actual-scope"
           git diff --exit-code "$APPROVED_BASE" "$EXACT_SOURCE" -- server App/Views/CloudTradingAccountView.swift App/Views/TradingCenterView.swift App/Views/MarketInsightView.swift App/Views/VelaChartHost.swift ChartAssets
+          test "$(git rev-parse "$EXACT_SOURCE:.github/workflows/20261221-vela-menu-delivery.yml")" = "7dc615313667555ad4ee7352cad3c8855cbf3141"
           git switch --detach "$EXACT_SOURCE"
           test -z "$(git ls-files 'App/*/*Protection*.swift' 'server/protection/*')"
           python3 scripts/check-owner-change-scope.py --self-test
