@@ -172,8 +172,10 @@ const bars=Array.from({length:240},(_,i)=>{
     assert.equal(firstFrame.initialProbe.to,firstFrame.range.to);
     assert.deepEqual(firstFrame.errors,[],'Real Vela bridge errors');
     assert.equal(firstFrame.config.layout.background,'#111111');
-    assert.equal(firstFrame.config.grid.vertLines.color,'#191919');
-    assert.equal(firstFrame.config.grid.horzLines.color,'#191919');
+    // Installed 3.642.1 (5595d300): quietGridColor mixes #111111 with white by 2%.
+    // Keep the exact shipped color, not the older, brighter fixture.
+    assert.equal(firstFrame.config.grid.vertLines.color,'#161616');
+    assert.equal(firstFrame.config.grid.horzLines.color,'#161616');
     assert.equal(firstFrame.config.priceScale.borderColor,'#111111');
     assert.equal(firstFrame.config.grid.vertLines.visible,false);
     assert.equal(firstFrame.config.grid.horzLines.visible,true);
