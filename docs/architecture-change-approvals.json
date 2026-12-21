@@ -1838,5 +1838,20 @@
         "after": "100644 blob fcc095315b5bf607d834e3f4d3c2787fbe81057c"
       }
     }
+  },
+  {
+    "owner_request": "接管 GitHub huangenxu-prog/Futures 的 rebuild/native-chart-dual 最新分支，定位并修复首页非主力合约无法通过右侧价格柱上下滑动切换合约的问题。沿用原有切换顺序和手势机制，不修改UI、行情接口、交易模块或服务器。只做必要专项测试，避免重复全局检查，完成后提交并构建IPA。",
+    "scope": "首页主力和固定交割月按当前可见列表顺序进入原有循环详情分页；固定月份使用已有自选复合身份，实际详情仍传产品及精确交割月。搜索结果按当前展示顺序。",
+    "basis": "LightMarketView 原先 exact != nil 仅传 [item]，普通主力也过滤固定交割月；DetailPager.neighbor 对单页直接返回 nil，手势及循环机制正常。复用 Favorites.Delivery 和现有详情加载路径，不修改手势、行情、交易或服务端。",
+    "changes": {
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob fc8a5c80f5fa61aa6ce6079074146d1c681d6bcc",
+        "after": "100644 blob bdfeb4d830cdad5f813c7847f770c06023405b75"
+      },
+      "App/Views/LightMarketView.swift": {
+        "before": "100644 blob fcc095315b5bf607d834e3f4d3c2787fbe81057c",
+        "after": "100644 blob a5315f9d63fe89a339858425909f8cfe3d4c1d70"
+      }
+    }
   }
 ]

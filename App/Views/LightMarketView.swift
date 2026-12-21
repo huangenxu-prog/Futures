@@ -771,6 +771,20 @@ struct LightMarketView: View {
         .accessibilityIdentifier("home.favorite." + id)
     }
 
+    private func deliveryPage(_ item: FuturesInstrument, _ contract: MarketDataService.ContractQuote) -> FuturesInstrument {
+        FuturesInstrument(id: deliveryID(item, contract), name: item.name, exchange: item.exchange)
+    }
+
+    private func openDetail(_ item: FuturesInstrument, exact: MarketDataService.ContractQuote?) {
+        // Keep the visible order, including fixed months alongside their main product.
+        // A delivery page uses the existing favorite identity, not the shared product ID.
+        let initial = exact.map { deliveryPage(item, $0) } ?? item
+        let sequence = searchKeyword.isEmpty
+            ? (immersive ? immersiveSequence : instruments)
+            : monthSearchRows.map { deliveryPage($0.instrument, $0.contract) }
+        detailSelection = DetailSelection(instrument: initial, sequence: sequence, contract: exact)
+    }
+
     private func immersiveMarketRow(_ item: FuturesInstrument, exact: MarketDataService.ContractQuote? = nil,
                                     savedDelivery: Bool = false) -> some View {
         let q = exact.map { searchQuote(item, $0) } ?? quote(for: item.id)
@@ -780,7 +794,7 @@ struct LightMarketView: View {
         let label = ImmersivePalette.contractLabel(symbol: q?.code ?? item.id, month: q?.month)
         let changeLabel = change.map { ($0 > 0 ? "+" : "") + $0.formatted() } ?? "--"
         return Button {
-            detailSelection = DetailSelection(instrument: item, sequence: exact == nil ? immersiveSequence.filter { Favorites.Delivery(id: $0.id) == nil } : [item], contract: exact)
+            openDetail(item, exact: exact)
         } label: {
             HStack(spacing: 14) {
             ExchangeLetterBadge(instrument: item)
@@ -1052,12 +1066,12 @@ struct LightMarketView: View {
             .contentShape(Rectangle())
             .onTapGesture {
                 guard !editing else { return }
-                detailSelection = DetailSelection(instrument: item, sequence: exact == nil ? instruments.filter { Favorites.Delivery(id: $0.id) == nil } : [item], contract: exact)
+                openDetail(item, exact: exact)
             }
             .accessibilityAddTraits(.isButton)
             .accessibilityAction {
                 guard !editing else { return }
-                detailSelection = DetailSelection(instrument: item, sequence: exact == nil ? instruments.filter { Favorites.Delivery(id: $0.id) == nil } : [item], contract: exact)
+                openDetail(item, exact: exact)
             }
             if showsFavoriteControl {
                 watchlistStar(favoriteID)

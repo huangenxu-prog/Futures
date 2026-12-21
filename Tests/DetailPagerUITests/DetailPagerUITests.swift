@@ -868,7 +868,7 @@ final class DetailPagerUITests: XCTestCase {
         verify(1)
     }
 
-    func testPinnedDeliveryRealtimeQuote() {
+    func testPinnedDeliveryRealtimeQuote() throws {
         app.launchArguments = ["-detail-pager-ui-test","-test-immersive","-pinned-quote-ui-test"]
         app.launch()
         app.buttons["切换行情列表"].tap()
@@ -931,10 +931,39 @@ final class DetailPagerUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(main.waitForExistence(timeout: 8))
         XCTAssertTrue(fixed.waitForExistence(timeout: 8))
+        // The actual saved order determines the two native pager neighbors.
+        let prefix = "immersive.home."
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix))
+            .allElementsBoundByIndex.filter { $0.isHittable }
+            .sorted { $0.frame.minY < $1.frame.minY }.map { String($0.identifier.dropFirst(prefix.count)) }
+        guard let index = rows.firstIndex(of: "CZCE.SR2705"), rows.count > 1 else {
+            XCTFail("Expected a fixed-month row and its neighbors"); return
+        }
+        let next = rows[(index + 1) % rows.count]
+        let previous = rows[(index + rows.count - 1) % rows.count]
         fixed.tap()
         requireDetailTitle("CZCE.SR")
         XCTAssertTrue(app.buttons["detail.contract.CZCE.SR"].label.contains("2705"))
         expectPrice(3126)
+        _ = try visibleRange()
+        func expectMain(_ id: String) throws {
+            requireDetailTitle(id)
+            XCTAssertTrue(app.buttons["detail.contract." + id].label.contains("2701"))
+            _ = try visibleRange()
+        }
+        func expectFixed() throws {
+            requireDetailTitle("CZCE.SR")
+            XCTAssertTrue(app.buttons["detail.contract.CZCE.SR"].label.contains("2705"))
+            _ = try visibleRange()
+        }
+        dragPriceAxis(up: true)
+        try expectMain(next)
+        dragPriceAxis(up: false)
+        try expectFixed()
+        dragPriceAxis(up: false)
+        try expectMain(previous)
+        dragPriceAxis(up: true)
+        try expectFixed()
         app.buttons["detail.back"].tap()
 
         searchMonth()

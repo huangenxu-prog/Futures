@@ -36,8 +36,13 @@ struct InstrumentDetailView: View {
                     revision: .init(period: period, identities: contracts.mapValues(\.identity), catalog: catalog,
                                     phase: phase, immersive: immersive, themeRevision: themeRevision, colorScheme: colorScheme,
                                     covered: showDetailDestination, layout: layout)) { item, active, turnPage in
-            AnyView(InstrumentDetailPage(instrument: item,
-                selectedContract: item.id == instrument.id ? selectedContract : nil,
+            // Page identity distinguishes fixed months; the detail itself still receives
+            // the real product and exact SDK symbol, never the composite favorite ID.
+            let delivery = Favorites.Delivery(id: item.id)
+            let product = delivery.map { FuturesInstrument(id: $0.product, name: item.name, exchange: item.exchange) } ?? item
+            let exact = (item.id == instrument.id ? selectedContract : nil) ?? delivery?.identity
+            return AnyView(InstrumentDetailPage(instrument: product,
+                selectedContract: exact,
                 period: $period, isActive: active, networkActive: active && !showDetailDestination,
                 goBack: { dismiss() }, immersive: immersive,
                 turnPage: turnPage, openPage: { page in
