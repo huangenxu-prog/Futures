@@ -1898,5 +1898,16 @@
         "after": "100644 blob d4fd8cba2cad1c4bad2cbe65030c6a807cd0321e"
       }
     }
+  },
+  {
+    "owner_request": "对   继续；原始授权不改变现有首页布局，长按后左滑或右滑都显示原有加入／移出自选操作。",
+    "scope": "仅排除首页已有交易所筛选条横向滚动区域的洞察翻页手势，保留行情行、顶部范围控件和列头正常左滑及长按横滑操作。",
+    "basis": "LightMarketView.categorySelector 源码为 SwiftUI ScrollView(.horizontal)；同时绑定同方向翻页手势会竞争已有交易所切换操作。移除该处一处手势修饰，不改其滚动、布局或数据。",
+    "changes": {
+      "App/Views/LightMarketView.swift": {
+        "before": "100644 blob c934804658f863fb3591c2e8a74cf5c43eef3bd7",
+        "after": "100644 blob 73778117d3302c7fa35dbe41c7acf95c0e8046f7"
+      }
+    }
   }
 ]

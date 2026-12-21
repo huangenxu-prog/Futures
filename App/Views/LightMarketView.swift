@@ -520,7 +520,8 @@ struct LightMarketView: View {
             } else {
                 searchField
                 scopeSelector.simultaneousGesture(insightSwipe)
-                if scope != .favorites { categorySelector.simultaneousGesture(insightSwipe) }
+                // Exchange selector owns horizontal scrolling; row/header swipes remain available.
+                if scope != .favorites { categorySelector }
                 columnHeadings.simultaneousGesture(insightSwipe)
                 classicList
             }
