@@ -13,7 +13,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 120
     env:
-      EXACT_SOURCE: '14a6bfe791fb03f678802c7561b5ce16fe3ea283'
+      EXACT_SOURCE: 'eae3802dbd79edaaa6dc96f93c3cae26b05f3b46'
       APPROVED_BASE: '13acbaa7cc24b8d5399ac2034d7fbbbc24ca9645'
     steps:
       - uses: actions/checkout@v4
@@ -26,8 +26,8 @@ jobs:
           test "$(git rev-parse HEAD^)" = "$EXACT_SOURCE"
           test "$(git diff --name-only "$EXACT_SOURCE" HEAD)" = '.github/workflows/20261221-protection-free-delivery.yml'
           git merge-base --is-ancestor "$APPROVED_BASE" "$EXACT_SOURCE"
-          test "$(git rev-parse "$EXACT_SOURCE^")" = "d5568cb76c9a691032e4940e0de588d642273cad"
-          test "$(git diff --name-only "$EXACT_SOURCE^" "$EXACT_SOURCE" -- App)" = "App/Views/LightMarketView.swift"
+          test "$(git rev-parse "$EXACT_SOURCE^")" = "b90cfcff14a1bb373e755960a361d46a77eb3956"
+          test "$(git diff --name-only "$EXACT_SOURCE^" "$EXACT_SOURCE" -- App)" = "App/Views/CloudTradingAccountView.swift"
           git diff --exit-code "$APPROVED_BASE" "$EXACT_SOURCE" -- server
           git switch --detach "$EXACT_SOURCE"
           test -z "$(git ls-files 'App/*/*Protection*.swift' 'server/protection/*')"
@@ -54,10 +54,11 @@ jobs:
           args=(-project Futures.xcodeproj -scheme Futures -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO INFOPLIST_KEY_QIHUI_API_BASE_URL=https://127.0.0.1:1)
           xcodebuild build-for-testing "${args[@]}"
           failed=()
-          for method in testImmersiveFullBottomChart testPinnedDeliveryRealtimeQuote testImmersiveSharedEntries testImmersiveNativeVerticalPaging testImmersiveNativeReturnAndBadge testHomeMoreMenuUnderRefresh testImmersiveFavoriteReorder testDrawingScrollUnderRefresh testIndicatorScrollUnderRefresh testTradeFeedbackAnchorAndTimeout testRankingEntryIndependentOfMarketData testImmersiveDrawingPinch testDeliberateVerticalPagingOnly testChartInputAndPaging testHomeEntriesAndImmediateSheet; do
+          for method in testHomeEntriesAndImmediateSheet testImmersiveFullBottomChart testPinnedDeliveryRealtimeQuote testImmersiveSharedEntries testImmersiveNativeVerticalPaging testImmersiveNativeReturnAndBadge testHomeMoreMenuUnderRefresh testImmersiveFavoriteReorder testDrawingScrollUnderRefresh testIndicatorScrollUnderRefresh testTradeFeedbackAnchorAndTimeout testRankingEntryIndependentOfMarketData testImmersiveDrawingPinch testDeliberateVerticalPagingOnly testChartInputAndPaging; do
             if ! xcodebuild test-without-building "${args[@]}" "-only-testing:DetailPagerUITests/DetailPagerUITests/$method" -resultBundlePath "$method.xcresult"; then
               failed+=("$method")
               echo "::error::Detail pager regression failed: $method"
+              if [[ "$method" == testHomeEntriesAndImmediateSheet ]]; then exit 1; fi
             fi
           done
           if ! xcodebuild test-without-building "${args[@]}" '-only-testing:DetailPagerUITests/FinancialCalendarUITests/testCalendarEdgeReturnOnAllTabs' -resultBundlePath 'testCalendarEdgeReturnOnAllTabs.xcresult'; then
@@ -124,7 +125,7 @@ jobs:
               print("UNIVERSAL_DEVICE_PREVIEW", data["UIDeviceFamily"], data["MinimumOSVersion"])
           data["QIHUI_API_BASE_URL"] = origin
           # Distinguish every signed installation, even when filenames were reused.
-          build = "635." + os.environ["GITHUB_RUN_ATTEMPT"]
+          build = "636." + os.environ["GITHUB_RUN_ATTEMPT"]
           data["CFBundleShortVersionString"] = "3." + build
           data["CFBundleVersion"] = build
           data["QIHUI_SOURCE_COMMIT"] = os.environ["EXACT_SOURCE"]
