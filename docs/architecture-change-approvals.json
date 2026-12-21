@@ -1909,5 +1909,28 @@
         "after": "100644 blob 73778117d3302c7fa35dbe41c7acf95c0e8046f7"
       }
     }
+  },
+  {
+    "owner_request": "“另外   我想：市场洞察   原先的首页（行情列表页） 交易页。 可以循坏切换。就是左右滑。”；“对的。字配色 大小。你要和原本的主题统一。别多样化。”；“那你继续研发。 我换dot去聊天”",
+    "scope": "既有自选市场洞察双周期15/60并列展示与BRT结构投影；三页双向循环导航；仅交易页根视图的安全导航区域和返回入口，禁止改交易计算、命令、状态订阅、图表或服务端；现有长按横滑自选手势保留。",
+    "basis": "复用 PineTS 原有 BRT trend/bullProb/structure 输出与真实已确认K线；使用原有主题角色和字号。SwiftUI NavigationStack 与原生 DragGesture 实现已授权页面切换；保留行情与洞察栈，交易离页仍按原入口卸载，避免隐形重复订阅；不干预详情导航和横向委托表滚动。",
+    "changes": {
+      "App/Models/MarketInsight.swift": {
+        "before": "100644 blob 3e658fe6157f7af8a8c82cb476468526009e6372",
+        "after": "100644 blob 120117272580e9b0966983c7f9c82d7887f465c2"
+      },
+      "App/Views/MarketInsightView.swift": {
+        "before": "100644 blob 7bd55601b387fb7840ad740a1a845d7e7e5d7d4d",
+        "after": "100644 blob fa840488f57e0dc410501bbea62a0ecc070a1db2"
+      },
+      "App/Views/LightMarketView.swift": {
+        "before": "100644 blob 73778117d3302c7fa35dbe41c7acf95c0e8046f7",
+        "after": "100644 blob 4f1f0d5b219181bd6c5b8944d166c367fed02340"
+      },
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob 9eaeadfa21e66074acbc16667acdcf197f456461",
+        "after": "100644 blob 6f456346642668f69b12242bb486d1c8a1c0a5ba"
+      }
+    }
   }
 ]

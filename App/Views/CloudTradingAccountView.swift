@@ -682,6 +682,28 @@ struct TradingCenterView: View {
     var mainCodes: [String:String] = [:]
     var initialContract: PaperContract? = nil
     var nativeDetailNavigation = false
+    // Only peer-root entry supplies navigation callbacks. Order, ticket,
+    // snapshot and existing detail-trade routes retain their original code.
+    var onPeerSwipe: ((CGSize) -> Void)? = nil
+    var onPeerHome: (() -> Void)? = nil
+
+    private var peerNavigationAllowed: Bool {
+        pendingAction == nil && cancelID == nil && closingSide == nil &&
+        !showManualReprice && !showReprice && !showAccount && !showSessionReplaced &&
+        !selecting && !selectingOptionChain && !showProfitCalendar && !showHoldingChart &&
+        !showConnectionSettings && !priceInputFocused && !repriceInputFocused
+    }
+
+    // The account summary/login surface has no horizontal record scroller.
+    // Do not attach page dragging to order controls or horizontally scrolling tables.
+    @ViewBuilder private func peerSwipeArea<Content: View>(_ content: Content) -> some View {
+        if let onPeerSwipe {
+            content.simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
+                guard peerNavigationAllowed else { return }
+                onPeerSwipe(drag.translation)
+            })
+        } else { content }
+    }
 
     var body: some View {
         let _ = themeRevision
@@ -722,7 +744,14 @@ struct TradingCenterView: View {
         .navigationTitle(session.signedIn ? "银河期货" : "交易")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if !inPageStack {
+            if let onPeerHome {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(action: onPeerHome) { Image(systemName: "chevron.left") }
+                        .disabled(!peerNavigationAllowed)
+                        .accessibilityLabel("返回行情")
+                        .accessibilityIdentifier("BackButton")
+                }
+            } else if !inPageStack {
                 ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
             }
             if session.signedIn {
@@ -896,6 +925,7 @@ struct TradingCenterView: View {
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(MarketPalette.background)
+        .contentShape(Rectangle())
     }
 
     private var feedbackLayoutProbe: Bool {
@@ -919,7 +949,7 @@ struct TradingCenterView: View {
         if session.signedIn || feedbackLayoutProbe {
             signedInPanel
         } else {
-            loginPanel
+            peerSwipeArea(loginPanel)
         }
     }
     private var signedInPanel: some View {
@@ -930,7 +960,7 @@ struct TradingCenterView: View {
                     .frame(maxWidth: .infinity).frame(height: 25)
                     .background(MarketPalette.background)
             }
-            accountHeader.padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 8)
+            peerSwipeArea(accountHeader).padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 8)
             VStack(spacing: 0) {
                 tradeProductTabs
                 #if DEBUG

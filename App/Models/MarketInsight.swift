@@ -18,6 +18,7 @@ enum MarketInsightTrend: Int, CaseIterable {
 struct MarketInsightSignal: Equatable {
     let trend: MarketInsightTrend
     let bullProbability: Double
+    let structure: Double
     let reversal: Int
     let channelBreak: Int
     let volumeRatio: Double?
@@ -30,6 +31,7 @@ struct MarketInsightSignal: Equatable {
 
     plot(ready ? trend : na, "QIHUI_SCAN_TREND", display=display.none)
     plot(ready ? bullProb : na, "QIHUI_SCAN_BULL", display=display.none)
+    plot(ready ? structure : na, "QIHUI_SCAN_STRUCTURE", display=display.none)
     plot(newLong ? 1 : newShort ? -1 : 0, "QIHUI_SCAN_REVERSAL", display=display.none)
     plot(bearBreak ? 1 : bullBreak ? -1 : 0, "QIHUI_SCAN_BREAK", display=display.none)
     scanVolumeMean = ta.sma(volume[1], 20)
@@ -45,10 +47,27 @@ struct MarketInsightSignal: Equatable {
         guard let raw = value("QIHUI_SCAN_TREND"),
               let integer = Int(exactly: raw), let trend = MarketInsightTrend(rawValue: integer),
               let p = value("QIHUI_SCAN_BULL"), (0...1).contains(p),
+              let structure = value("QIHUI_SCAN_STRUCTURE"), structure.isFinite,
               let r = value("QIHUI_SCAN_REVERSAL"), let reversal = Int(exactly: r), (-1...1).contains(reversal),
               let b = value("QIHUI_SCAN_BREAK"), let channelBreak = Int(exactly: b), (-1...1).contains(channelBreak) else { return nil }
-        return .init(trend: trend, bullProbability: p, reversal: reversal, channelBreak: channelBreak,
+        return .init(trend: trend, bullProbability: p, structure: structure, reversal: reversal, channelBreak: channelBreak,
                      volumeRatio: value("QIHUI_SCAN_VOLUME"), barTime: confirmed.time, historyCount: historyCount)
+    }
+}
+
+/// Descriptive relation of two independently calculated BRT states.
+enum MarketInsightAlignment: String, CaseIterable {
+    case bull = "同向多", bear = "同向空", disagreement = "周期分歧"
+    case neutral = "尚未同向", unavailable = "未分析"
+
+    init(_ short: MarketInsightSignal?, _ long: MarketInsightSignal?) {
+        guard let short, let long else { self = .unavailable; return }
+        switch (short.trend, long.trend) {
+        case (.bull, .bull): self = .bull
+        case (.bear, .bear): self = .bear
+        case (.bull, .bear), (.bear, .bull): self = .disagreement
+        default: self = .neutral
+        }
     }
 }
 

@@ -789,12 +789,10 @@ final class DetailPagerUITests: XCTestCase {
             horizontal(true, hold: 0.02)
             let insight = app.navigationBars["市场洞察"]
             XCTAssertTrue(insight.waitForExistence(timeout: 8))
-            let intervals = app.segmentedControls["insight.period"]
+            let intervals = app.staticTexts["insight.period"]
             if !intervals.isHittable { app.swipeUp() }
             XCTAssertTrue(intervals.waitForExistence(timeout: 5))
-            XCTAssertTrue(intervals.buttons["15分"].isSelected)
-            XCTAssertFalse(intervals.buttons["5分"].exists)
-            XCTAssertFalse(intervals.buttons["30分"].exists)
+            XCTAssertEqual(intervals.label, "15分 · 60分")
             let coverage = app.staticTexts["insight.coverage"]
             let computed = NSPredicate { _, _ in
                 guard coverage.exists else { return false }
@@ -806,16 +804,36 @@ final class DetailPagerUITests: XCTestCase {
             let insightRow = app.buttons["insight.row." + ids[0]]
             for _ in 0..<5 where !insightRow.isHittable { app.swipeUp() }
             XCTAssertTrue(insightRow.waitForExistence(timeout: 5) && insightRow.isHittable)
+            let dualComputed = NSPredicate { _, _ in
+                insightRow.exists && !insightRow.label.contains("未分析") &&
+                insightRow.label.contains("15分") && insightRow.label.contains("60分") &&
+                insightRow.label.components(separatedBy: "结构").count == 3
+            }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: dualComputed, object: nil)], timeout: 35), .completed,
+                           "Both periods must have real PineTS structure outputs")
             insightRow.tap()
             requireDetailTitle(ids[0])
             app.buttons["detail.back"].tap()
             XCTAssertTrue(insight.waitForExistence(timeout: 8))
             for _ in 0..<5 where !intervals.isHittable { app.swipeDown() }
             XCTAssertTrue(intervals.isHittable)
-            intervals.buttons["60分"].tap()
-            XCTAssertTrue(intervals.buttons["60分"].isSelected)
+            XCTAssertEqual(intervals.label, "15分 · 60分")
             // Not an edge-only gesture; the content also accepts a right swipe.
             drag(0.2, 0.45, to: 0.8, 0.45)
+            XCTAssertTrue(header.waitForExistence(timeout: 8))
+            // Both complete cycles; login panel only (no real orders).
+            horizontal(false, hold: 0.02) // market → trade
+            let trade = app.navigationBars["交易"]
+            XCTAssertTrue(trade.waitForExistence(timeout: 8))
+            drag(0.2, 0.45, to: 0.8, 0.45) // trade → insight
+            XCTAssertTrue(insight.waitForExistence(timeout: 8))
+            drag(0.2, 0.45, to: 0.8, 0.45) // insight → market
+            XCTAssertTrue(header.waitForExistence(timeout: 8))
+            horizontal(true, hold: 0.02) // market → insight
+            XCTAssertTrue(insight.waitForExistence(timeout: 8))
+            drag(0.8, 0.45, to: 0.2, 0.45) // insight → trade
+            XCTAssertTrue(trade.waitForExistence(timeout: 8))
+            drag(0.8, 0.45, to: 0.2, 0.45) // trade → market
             XCTAssertTrue(header.waitForExistence(timeout: 8))
             if temporarilyAdded {
                 horizontal(true, hold: 0.7)
