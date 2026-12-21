@@ -13,7 +13,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 120
     env:
-      EXACT_SOURCE: 'eae3802dbd79edaaa6dc96f93c3cae26b05f3b46'
+      EXACT_SOURCE: 'a41b509d39057ded8a043f0759761a3f8b7771b0'
       APPROVED_BASE: '13acbaa7cc24b8d5399ac2034d7fbbbc24ca9645'
     steps:
       - uses: actions/checkout@v4
@@ -23,12 +23,12 @@ jobs:
       - name: Verify scope and frozen source
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = "f77bed4c22ff62d6768819536f94aa56433f65bd"
-          test "$(git rev-parse HEAD^^)" = "$EXACT_SOURCE"
+          test "$(git rev-parse HEAD^)" = "$EXACT_SOURCE"
+          test "$(git rev-parse HEAD^^)" = "b655561da4374ddacc8712f6dc9d6ff0af604ee6"
           test "$(git diff --name-only "$EXACT_SOURCE" HEAD)" = '.github/workflows/20261221-protection-free-delivery.yml'
           git merge-base --is-ancestor "$APPROVED_BASE" "$EXACT_SOURCE"
-          test "$(git rev-parse "$EXACT_SOURCE^")" = "b90cfcff14a1bb373e755960a361d46a77eb3956"
-          test "$(git diff --name-only "$EXACT_SOURCE^" "$EXACT_SOURCE" -- App)" = "App/Views/CloudTradingAccountView.swift"
+          test "$(git rev-parse "$EXACT_SOURCE^")" = "b655561da4374ddacc8712f6dc9d6ff0af604ee6"
+          test "$(git diff --name-only "$EXACT_SOURCE^" "$EXACT_SOURCE" -- App)" = "App/Views/MarketInsightView.swift"
           git diff --exit-code "$APPROVED_BASE" "$EXACT_SOURCE" -- server
           git switch --detach "$EXACT_SOURCE"
           test -z "$(git ls-files 'App/*/*Protection*.swift' 'server/protection/*')"
