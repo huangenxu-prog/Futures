@@ -67,17 +67,17 @@ APPROVED_PATCHES = {
     "scripts/patch-vela-native-indicator-review.py",
     "scripts/patch-vela-detail-touch-zones.py",
 }
-# Owner 2026-12-15: migrate the existing seven authorized Vela patches to 0.11.3.
+# Owner 2026-12-21: migrate the existing seven authorized Vela patches to 0.11.4.
 # Pin every migrated patch's exact Git blob; all other edits still fail closed.
 # Remove the temporary pinch correction when upstream fixes it.
 APPROVED_EXACT_PATCH = {
-    "scripts/patch-vela-directional-candles.py": "ed9f63ee3a92f398708afe3fc003aeb8718150eb",
-    "scripts/patch-vela-adaptive-axis.py": "d36b97442d202b8552e273a73020a6b7a63f653b",
-    "scripts/patch-vela-touch-series-anchor.py": "977e7c2ec0238a8bbd670a2b581a6daa3f1b5422",
-    "scripts/patch-vela-crosshair-readout.py": "9a1a97b45d7a4716cbc4801275d24faa32343f57",
-    "scripts/patch-vela-native-average-style.py": "277bca63f8d09ca6b5b56a398869c65d514d27e6",
-    "scripts/patch-vela-native-indicator-review.py": "07e6eb276107a0df8191bffe3ab131b014d355a3",
-    "scripts/patch-vela-detail-touch-zones.py": "eebee13754781ca8bfa43a6572beed4f7fd6c5c4",
+    "scripts/patch-vela-directional-candles.py": "feea1f86b1f805bc7ca0a8bacb7831e2da56b24f",
+    "scripts/patch-vela-adaptive-axis.py": "d57a9377be59445461196432d8781c0877636bd8",
+    "scripts/patch-vela-touch-series-anchor.py": "571ae4276d5eeab6cf481464c92eadf188ff1a14",
+    "scripts/patch-vela-crosshair-readout.py": "9691a57e32e454478522043e2d7e9dae1213cae8",
+    "scripts/patch-vela-native-average-style.py": "b428573eaf466ee7690dc21aa8b701afffb0a281",
+    "scripts/patch-vela-native-indicator-review.py": "2def61012de68d2fd73181018f6b40915713b4ef",
+    "scripts/patch-vela-detail-touch-zones.py": "c075a1a08629620efae9b9bb21a5d88bdc152eed",
 }
 
 def exact_patch_allowed(path, data):

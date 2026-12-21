@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Qihui compact chart: adaptive shared price gutter on reviewed Vela v0.11.3."""
+"""Qihui compact chart: adaptive shared price gutter on reviewed Vela v0.11.4."""
 import json
 import sys
 from pathlib import Path
 
 root = Path(sys.argv[1])
-if json.loads((root / "package.json").read_text())["version"] != "0.11.3":
+if json.loads((root / "package.json").read_text())["version"] != "0.11.4":
     raise SystemExit("Unexpected Vela package version")
 path = root / "src/renderers/native/NativeRenderer.ts"
 source = path.read_text()

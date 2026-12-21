@@ -11,8 +11,8 @@ fetch_package() {
 }
 # Build the exact reviewed Vela version from its locked upstream source.
 # Preserve existing appearance changes and the owner-approved temporary native pinch anchor correction.
-# Remove the correction once upstream carries it; locked upstream 0.11.3.
-VELA_COMMIT=8368a670215bd1f1f6d3f86c24803d9c5af63456
+# Remove the correction once upstream carries it; locked upstream 0.11.4.
+VELA_COMMIT=7486fe6bc1c99915ac10620d491eab029b211fbc
 mkdir -p "$tmp/vela"
 git -C "$tmp/vela" init -q
 git -C "$tmp/vela" fetch --depth=1 https://github.com/LuxAlgo/Vela.git "$VELA_COMMIT"
@@ -38,14 +38,14 @@ git -C "$tmp/vela" diff --check
   npm run build
   npm run test
 )
-fetch_package '@luxalgo/vela-pinets@0.3.5' "$tmp/addon"
+fetch_package '@luxalgo/vela-pinets@0.3.6' "$tmp/addon"
 dest=ChartAssets/Vela
 mkdir -p "$dest/licenses"
 cp "$tmp/vela/dist/vela.global.min.js" "$dest/"
 cp "$tmp/addon/dist/vela-pinets.global.min.js" "$dest/"
 cp "$tmp/vela/LICENSE" "$dest/licenses/Vela.txt"
 cp "$tmp/vela/NOTICE" "$dest/licenses/Vela-NOTICE.txt"
-printf '%s\n' "Vela source commit $VELA_COMMIT (v0.11.3)" 'Modified by Qihui: directional candle body visibility in Canvas2D/WebGL2 and measured compact price-axis gutter with right-aligned ticks and chips; native active pinch anchor tracks upstream same-series history index shift; unchanged market data.' 'Source and license: https://github.com/LuxAlgo/Vela' 'Patches: scripts/patch-vela-directional-candles.py, scripts/patch-vela-adaptive-axis.py, scripts/patch-vela-touch-series-anchor.py, scripts/patch-vela-crosshair-readout.py, scripts/patch-vela-native-average-style.py, scripts/patch-vela-native-indicator-review.py, scripts/patch-vela-detail-touch-zones.py' 'Qihui cursor-layer visible series markers and selected-bar indicator readout; original price tags preserved.' > "$dest/licenses/Vela-Qihui-modifications.txt"
+printf '%s\n' "Vela source commit $VELA_COMMIT (v0.11.4)" 'Modified by Qihui: directional candle body visibility in Canvas2D/WebGL2 and measured compact price-axis gutter with right-aligned ticks and chips; native active pinch anchor tracks upstream same-series history index shift; unchanged market data.' 'Source and license: https://github.com/LuxAlgo/Vela' 'Patches: scripts/patch-vela-directional-candles.py, scripts/patch-vela-adaptive-axis.py, scripts/patch-vela-touch-series-anchor.py, scripts/patch-vela-crosshair-readout.py, scripts/patch-vela-native-average-style.py, scripts/patch-vela-native-indicator-review.py, scripts/patch-vela-detail-touch-zones.py' 'Qihui cursor-layer visible series markers and selected-bar indicator readout; original price tags preserved.' > "$dest/licenses/Vela-Qihui-modifications.txt"
 cp "$tmp/addon/LICENSE" "$dest/licenses/Vela-PineTS-AGPL.txt"
 cp "$tmp/vela/package.json" "$dest/licenses/Vela-package.json"
 cp "$tmp/addon/package.json" "$dest/licenses/Vela-PineTS-package.json"

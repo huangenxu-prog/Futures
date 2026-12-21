@@ -2057,5 +2057,44 @@
         "after": "100644 blob 606ba5222220d6d098b0ae3d2241148d4c2c1e2b"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-21：Vela可以更新了，刚才的包，我装了。另外，顺滑，流畅上，你有什么优化建议；在明确询问能否基于已装版本独立升级分支迁移七项补丁及精确校验值、保留检查且不改其他模块后，用户回复：刚才的版本行，你可以优化了。",
+    "scope": "Only Vela 0.11.4 / Vela-PineTS 0.3.6 dependency lock and pin migration of the seven existing authorized source patches; update only their exact blob allowlist entries; preserve high-DPI rendering, layout, gestures, market data, PineTS standalone 0.14.0, all gate checks, other App modules, server and trade. No IPA build or deployment.",
+    "basis": "Installed source 5595d300bae215f949229f2e67b47252a6fb80c8; Vela upstream 7486fe6bc1c99915ac10620d491eab029b211fbc and official addon 0.3.6. The 14 affected source/test file snapshots were verified against GitHub blob SHAs; all seven migrated patches applied in existing order with clean diff check; local snapshot's HEAD identity was substituted only in disposable preflight copies, not candidate scripts. Full upstream build, browser parity and simulator require actual CI.",
+    "changes": {
+      "scripts/patch-vela-adaptive-axis.py": {
+        "before": "100644 blob d36b97442d202b8552e273a73020a6b7a63f653b",
+        "after": "100644 blob d57a9377be59445461196432d8781c0877636bd8"
+      },
+      "scripts/patch-vela-crosshair-readout.py": {
+        "before": "100644 blob 9a1a97b45d7a4716cbc4801275d24faa32343f57",
+        "after": "100644 blob 9691a57e32e454478522043e2d7e9dae1213cae8"
+      },
+      "scripts/patch-vela-detail-touch-zones.py": {
+        "before": "100644 blob eebee13754781ca8bfa43a6572beed4f7fd6c5c4",
+        "after": "100644 blob c075a1a08629620efae9b9bb21a5d88bdc152eed"
+      },
+      "scripts/patch-vela-directional-candles.py": {
+        "before": "100644 blob ed9f63ee3a92f398708afe3fc003aeb8718150eb",
+        "after": "100644 blob feea1f86b1f805bc7ca0a8bacb7831e2da56b24f"
+      },
+      "scripts/patch-vela-native-average-style.py": {
+        "before": "100644 blob 277bca63f8d09ca6b5b56a398869c65d514d27e6",
+        "after": "100644 blob b428573eaf466ee7690dc21aa8b701afffb0a281"
+      },
+      "scripts/patch-vela-native-indicator-review.py": {
+        "before": "100644 blob 07e6eb276107a0df8191bffe3ab131b014d355a3",
+        "after": "100644 blob 2def61012de68d2fd73181018f6b40915713b4ef"
+      },
+      "scripts/patch-vela-touch-series-anchor.py": {
+        "before": "100644 blob 977e7c2ec0238a8bbd670a2b581a6daa3f1b5422",
+        "after": "100644 blob 571ae4276d5eeab6cf481464c92eadf188ff1a14"
+      },
+      "scripts/prepare-vela.sh": {
+        "before": "100644 blob cde4aaba89bb156dae48cdf431ea33115ed8c3e4",
+        "after": "100644 blob ff72105cb70dc84b53dd863a3d96d81e10807bf4"
+      }
+    }
   }
 ]

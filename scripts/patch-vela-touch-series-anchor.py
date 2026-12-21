@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Temporary Vela 0.11.3 touch-anchor correction; remove when upstream ships it.
+"""Temporary Vela 0.11.4 touch-anchor correction; remove when upstream ships it.
 
 Only the active native pinch anchor follows the existing renderer's proven
 logical index shift. No gesture replacement, new viewport policy, history
@@ -11,10 +11,10 @@ import sys
 from pathlib import Path
 
 root = Path(sys.argv[1]).resolve()
-locked = "8368a670215bd1f1f6d3f86c24803d9c5af63456"
+locked = "7486fe6bc1c99915ac10620d491eab029b211fbc"
 if subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip() != locked:
     raise SystemExit("Unexpected Vela source commit; reassess/remove temporary pinch correction")
-if json.loads((root / "package.json").read_text())["version"] != "0.11.3":
+if json.loads((root / "package.json").read_text())["version"] != "0.11.4":
     raise SystemExit("Unexpected Vela version")
 
 edits = {
