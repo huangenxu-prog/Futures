@@ -1826,3 +1826,10 @@ App 版本号 / 内部构建号：
 - 仅 LightMarketView 行级原生 SwiftUI 手势改为同步 DragGesture(minimumDistance:0)，初始时间与首次越过12pt移动时的时间差判定0.45秒长按，结束仍用既有70pt及2:1横向判定；取消清理状态。未改自选操作、页面布局、图表、交易或行情接口。保留测试原断言，首个按钮缺失时增加页面可见状态、可访问树及截图诊断。官方 DragGesture 文档：https://developer.apple.com/documentation/swiftui/draggesture/minimumdistance 。实际手势竞争及纵向排序须在新源码 CI 验证，未假定已修复。
 - 验收依本提交触发的架构检查、iOS编译及既有 UI 回归；未真机验收，当前仍未合并止盈止损版本；不启动 IPA、不部署。
 
+## 2026-12-21 — Vela 0.11.4 官方依赖升级（独立候选，尚未交付）
+
+- 接管 ChatGPT；用户确认“刚才的版本行，你可以优化了”，此前明确询问基于已装版本独立迁移七项补丁及精确校验值、保留检查、不改其他模块。已安装 3.642.1 基准/回滚 SHA `5595d300bae215f949229f2e67b47252a6fb80c8`，候选分支 `rebuild/vela-0.11.4-candidate`，实际运行源码提交 `e77c3c0c3596bfcf60acc1fbf0bda19be0445dc5`。此次仅依赖更新，不覆盖原交付分支或旧正式分支。
+- Vela 0.11.3 → 0.11.4，官方 SHA `7486fe6bc1c99915ac10620d491eab029b211fbc`；Vela-PineTS addon 0.3.5 → 0.3.6，独立 PineTS 0.14.0 不变。七项原补丁内容保持，仅锁定版本/源码 SHA 迁移，门禁仅替换七项精确 blob 校验值，全部检查和工作流保持，追加授权记录。App、交易、服务端、界面、手势和画质不变，不设 DPR 限制，不新增历史分页/预热或业务逻辑；官方 suspend/resume 尚未接入 App 生命周期，待单独验证其数据恢复行为。
+- 预检：通过官方 GitHub API 获取 14 个受影响源码/测试文件及 package.json，逐文件 Git blob 校验一致；在独立局部源码快照上按原顺序执行七项补丁，全部适用，git diff --check 通过。仅预检副本以本地快照提交标识代替上游 HEAD 检查，候选脚本仍锁定真正上游 SHA。bash -n、ARCHITECTURE_SELF_TEST_OK、OWNER_CHANGE_SCOPE_SELF_TEST_OK、8 项受保护路径的精确账本增量校验均通过。非完整上游仓库构建、非浏览器及模拟器执行；网络环境无法直接克隆 GitHub，未宣称完整验收。
+- 待完成：官方完整测试、Chromium/WebKit 数值与画面回归、iOS 模拟器详情页回归及真机帧时间 P50/P95/P99 对照。全量 CI 当前不在该独立分支自动触发范围内；需用户批准专属验收入口，现有门禁不绕过。未启动 IPA 构建、未部署，原 3.642.1 仍有效。
+
