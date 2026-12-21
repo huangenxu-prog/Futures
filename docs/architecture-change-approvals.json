@@ -2021,5 +2021,28 @@
         "after": "100644 blob 43b1ea6c998dc061aa1fea69fbfa1a5a8a489e83"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-21 17:00, 17:07, 17:37, 17:38 CST: continue the one-shot stop/target close at user prices, with optional one-tick stop concession.",
+    "scope": "Authenticated protection endpoints default disabled, isolated fake-only owner adapter verification. No production adapter enabled, no endpoints for executing arbitrary trades, no unrelated change.",
+    "basis": "Explicit setting confirmation, verified owner quote eligibility, existing close payload and one-shot evidence; verified 39 targeted Python tests offline.",
+    "changes": {
+      "server/protection/owner_bridge.py": {
+        "before": null,
+        "after": "100644 blob c1917f8f66a0a8f143e27a7bc815253c7ab81a17"
+      },
+      "server/protection/routes.py": {
+        "before": null,
+        "after": "100644 blob 1ca3ac539f1589946ba30cfcc6c69f619a8c825f"
+      },
+      "server/rebuild/live_cutover/production_trade.py": {
+        "before": "100644 blob 41be71e0a724a582d81315da7f50df6970470638",
+        "after": "100644 blob 98a1219812782b516d1befc7dae6358367a62704"
+      },
+      "server/rebuild/test_protection_api.py": {
+        "before": null,
+        "after": "100644 blob e4fa5f1d105388e90c7ebeeec943875c9b9c7e94"
+      }
+    }
   }
 ]

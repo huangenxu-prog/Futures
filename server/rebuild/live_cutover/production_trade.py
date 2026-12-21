@@ -76,7 +76,7 @@ def equal(a, b):
     return hmac.compare_digest(a.encode(), b.encode())
 
 
-def create_app(access, state_path, *, audit_path=None, profit_capture=False):
+def create_app(access, state_path, *, audit_path=None, profit_capture=False, protection_adapter=None):
     if not isinstance(access, str) or len(access) < 32 or not access.isascii():
         raise ValueError("private trade access required")
     if sdk.TRADE_MODE != "live":
@@ -504,6 +504,14 @@ def create_app(access, state_path, *, audit_path=None, profit_capture=False):
             if authenticated(authorization) is not s or sdk.MAINTENANCE.is_set():
                 raise HTTPException(503)
         return result["reply"]
+
+    from server.protection.routes import register_protection_routes
+
+    def protection_session(bearer):
+        with sdk.LOCK:
+            return authenticated(bearer)
+
+    register_protection_routes(app, protection_session, protection_adapter)
 
     @app.get("/v1/trade/health")
     def health():
