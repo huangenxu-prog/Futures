@@ -2157,5 +2157,36 @@
         "after": "100644 blob 2e287faa12f93e12ef0c60f561bfd3df01281619"
       }
     }
+  },
+  {
+    "owner_request": "“中金所（8）……全不要”：“12 棉纱、14 粳稻、17 短纤、20 普麦、23 早稻、34 强麦、35 郑煤，38 胶板、44 纤板、50 原木、56 粳米、81 胶版纸，88 线材。 不要。”；“01 中证500、02 沪深300、03 上证50、04 中证1000。不预热。但是显示。刚才给你的，能不能显示的时候也直接屏蔽？”；对确认行情列表、排行及搜索隐藏且交易持仓记录不受影响的方案，回复“对。 就当这17个不存在 哈哈哈”；“61 钯、63 铂、70 铝合金 也不要。屏蔽”",
+    "scope": "仅个人期汇行情显示和自动K线预热：20个产品从首页收藏/全部/排行/搜索/市场洞察隐藏；4股指仍显示、但同20个隐藏产品合计24个不预热。完整SDK目录、直接按需K线、持仓交易、历史记录、排行榜排序与手势均未修改。同步新增专项测试以及准确客户端基线，不修改检查器、工作流，不构建、部署或交易。",
+    "basis": "2026-12-22 18:37用户提供生产健康接口：89主力、445个预热序列、501组追踪全部ready、errors=0；18:42从真实目录提取89个产品。现有SwiftUI产品浏览与FastAPI自动预热函数仅过滤用户明确指定的品种ID，继续SDK原生产品/精确合约目录与实际访问请求，不新增限制、SDK调用、缓存或网关协议。",
+    "changes": {
+      "App/DetailPagerFixture.swift": {
+        "before": "100644 blob 729aa64ac6b8aa2c43295ab7a61d27e63819ebe2",
+        "after": "100644 blob 739af4637d7f4d240c133f1126b644b9548e6821"
+      },
+      "App/Models/FuturesInstrument.swift": {
+        "before": "100644 blob 0143dd4d50fa338813c298e7b8958ccadc5ff74b",
+        "after": "100644 blob 6628eb2a80de9ad2bd72fe3a89d6f371d0aa7289"
+      },
+      "App/Views/LightMarketView.swift": {
+        "before": "100644 blob c484d428d8023e758f2bcb1a3040b6f4bcec7fd7",
+        "after": "100644 blob 90683ceb6f5028b4d41c9b18695b383d2467b236"
+      },
+      "App/Views/MarketInsightView.swift": {
+        "before": "100644 blob 161d1dae55f0a44b01157f76d33f4647b4966006",
+        "after": "100644 blob 9068ebf5f1b8e16cd02f93bb9bfb39efec0a730f"
+      },
+      "server/rebuild/market.py": {
+        "before": "100644 blob ba78f79937b1cfbf7487ca0c695019a0ede84c14",
+        "after": "100644 blob 1f0d788d7058acbe21155102078645b607dba624"
+      },
+      "server/rebuild/test_market.py": {
+        "before": "100644 blob bcc15c61929d1e517dda51c5d18b69f0efdcd6da",
+        "after": "100644 blob eb4e304ff7410df54b8e5aceeb44a3f1f979aadd"
+      }
+    }
   }
 ]

@@ -4,6 +4,31 @@ struct FuturesInstrument: Identifiable, Hashable, Codable {
     let id: String
     let name: String
     let exchange: String
+    // [项目设计·用户2026-12-22明确授权] Only market browsing/search and
+    // automatic prewarming are filtered. Never filter account/positions/orders.
+    private static let hiddenMarketProducts: Set<String> = [
+        "CFFEX.T", "CFFEX.TF", "CFFEX.TL", "CFFEX.TS",
+        "CZCE.CY", "CZCE.JR", "CZCE.PF", "CZCE.PM", "CZCE.RI", "CZCE.WH", "CZCE.ZC",
+        "DCE.bb", "DCE.fb", "DCE.lg", "DCE.rr",
+        "GFEX.pd", "GFEX.pt", "SHFE.ad", "SHFE.op", "SHFE.wr"
+    ]
+    private static let unprewarmedMarketProducts = hiddenMarketProducts.union([
+        "CFFEX.IC", "CFFEX.IF", "CFFEX.IH", "CFFEX.IM"
+    ])
+
+    private static func marketProductID(_ id: String) -> String {
+        // A favorite can be an exact delivery ID (product|symbol|month).
+        id.split(separator: "|", maxSplits: 1).first.map(String.init) ?? id
+    }
+
+    static func isMarketVisible(_ id: String) -> Bool {
+        !hiddenMarketProducts.contains(marketProductID(id))
+    }
+
+    static func shouldPrewarm(_ id: String) -> Bool {
+        !unprewarmedMarketProducts.contains(marketProductID(id))
+    }
+
     static let catalog: [FuturesInstrument] = [
         .init(id: "SHFE.rb", name: "螺纹钢", exchange: "SHFE"),
         .init(id: "DCE.m", name: "豆粕", exchange: "DCE"),

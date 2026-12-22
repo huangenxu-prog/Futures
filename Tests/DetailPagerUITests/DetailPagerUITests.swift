@@ -107,6 +107,32 @@ final class DetailPagerUITests: XCTestCase {
         start.press(forDuration: 0.02, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
     }
 
+    func testMarketProductVisibility() {
+        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive", "-market-filter-probe"]
+        app.launch()
+        let scope = app.buttons["切换行情列表"]
+        XCTAssertTrue(scope.waitForExistence(timeout: 8))
+        let visible = ["CFFEX.IF", "DCE.m", "CZCE.SR", "SHFE.au"]
+        let hidden = ["CFFEX.T", "CZCE.CY", "GFEX.pd", "SHFE.ad"]
+        for mode in ["全部商品", "行情排行"] {
+            scope.tap()
+            app.buttons[mode].tap()
+            for id in visible {
+                XCTAssertTrue(element("immersive.home." + id).waitForExistence(timeout: 8), id)
+            }
+            for id in hidden {
+                XCTAssertFalse(element("immersive.home." + id).exists, id)
+            }
+        }
+        app.buttons["搜索"].tap()
+        let input = app.textFields["搜索期货品种"]
+        XCTAssertTrue(input.waitForExistence(timeout: 8))
+        input.tap()
+        input.typeText("CZCE.CY")
+        XCTAssertTrue(app.staticTexts["没有找到匹配的合约"].waitForExistence(timeout: 8))
+        XCTAssertFalse(element("immersive.home.CZCE.CY2701").exists)
+    }
+
     func testImmersiveFullBottomChart() {
         app.launchArguments = ["-detail-pager-ui-test", "-test-immersive"]
         app.launch()

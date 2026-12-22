@@ -29,8 +29,11 @@ struct MarketInsightView: View {
     private func openRow(_ item: FuturesInstrument) { selected = item }
 
     private var active: Bool { scene == .active && selected == nil }
+    // [项目设计·用户2026-12-22] Hide the same products in market insight only.
+    private var visibleFavorites: [String] { favorites.entries.filter(FuturesInstrument.isMarketVisible) }
+    private var visibleMainIDs: [String] { favorites.ids.filter(FuturesInstrument.isMarketVisible) }
     private var items: [FuturesInstrument] {
-        favorites.entries.map { id in
+        visibleFavorites.map { id in
             let product = Favorites.Delivery(id: id)?.product ?? id
             let found = catalog.first { $0.id == product }
             return FuturesInstrument(id: id, name: found?.name ?? product,
@@ -319,8 +322,8 @@ struct MarketInsightView: View {
             return
         }
         #endif
-        let products = favorites.ids
-        let deliveries = favorites.entries.compactMap(Favorites.Delivery.init(id:))
+        let products = visibleMainIDs
+        let deliveries = visibleFavorites.compactMap(Favorites.Delivery.init(id:))
         await withTaskGroup(of: Void.self) { group in
             if !products.isEmpty {
                 group.addTask { await followMain(products) }
@@ -333,14 +336,14 @@ struct MarketInsightView: View {
     }
     @MainActor private func followMain(_ products: [String]) async {
         try? await MarketDataService.streamQuotes(products: products) { live in
-            guard !Task.isCancelled, active, favorites.ids == products else { return }
+            guard !Task.isCancelled, active, visibleMainIDs == products else { return }
             main = live
         }
         if !Task.isCancelled, active { main = [:] }
     }
     @MainActor private func followFixed(_ delivery: Favorites.Delivery) async {
         try? await MarketDataService.streamContractQuote(symbol: delivery.code) { quote in
-            guard !Task.isCancelled, active, favorites.entries.contains(delivery.id), quote.month == delivery.month else { return }
+            guard !Task.isCancelled, active, visibleFavorites.contains(delivery.id), quote.month == delivery.month else { return }
             fixed[delivery.id] = quote
         }
         if !Task.isCancelled, active { fixed.removeValue(forKey: delivery.id) }

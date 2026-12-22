@@ -195,6 +195,7 @@ struct LightMarketView: View {
     }
 
     private func favoriteInstrument(_ id: String) -> FuturesInstrument? {
+        guard FuturesInstrument.isMarketVisible(id) else { return nil }
         guard let delivery = Favorites.Delivery(id: id) else {
             return catalog.first { $0.id == id }
         }
@@ -223,8 +224,15 @@ struct LightMarketView: View {
         detailSelection == nil && !showingTradingCenter && !showingSettings && !showingMarketInsight && !showingCalendar && !showingExternalQuotes
     }
 
+    private var visibleMarketCatalog: [FuturesInstrument] {
+        catalog.filter { FuturesInstrument.isMarketVisible($0.id) }
+    }
+
+    // [项目设计·用户2026-12-22] Only approved products prewarm; keep
+    // the original stored watchlist and trading/catalog identities untouched.
+    private var warmFavoriteIDs: [String] { favorites.ids.filter(FuturesInstrument.shouldPrewarm) }
     private var favoriteWarmKey: String {
-        favorites.ids.compactMap { contracts[$0]?.code }.joined(separator: "|")
+        warmFavoriteIDs.compactMap { contracts[$0]?.code }.joined(separator: "|")
     }
 
     private var requestedQuoteProducts: [String] {
@@ -251,7 +259,7 @@ struct LightMarketView: View {
         let keyword = search.trimmingCharacters(in: .whitespacesAndNewlines)
         var base = scope == .favorites && keyword.isEmpty
             ? favorites.entries.compactMap(favoriteInstrument)
-            : catalog
+            : visibleMarketCatalog
         if !keyword.isEmpty {
             base = base.filter { item in
                 item.name.localizedCaseInsensitiveContains(keyword)
@@ -295,7 +303,7 @@ struct LightMarketView: View {
     private var searchProducts: [FuturesInstrument] {
         let prefix = searchKeyword.filter { !$0.isNumber }
         guard !prefix.isEmpty else { return [] }
-        return catalog.filter { item in
+        return visibleMarketCatalog.filter { item in
             if scope != .favorites, let exchange = exchangeCode(for: selectedCategory), item.exchange != exchange { return false }
             if prefix == "PVC" { return item.id == "DCE.v" }
             return item.name.localizedCaseInsensitiveContains(prefix) ||
@@ -592,7 +600,7 @@ struct LightMarketView: View {
         // [用户取消·2026-12-13] 900秒冷却和15分钟定时预热已删除。
         // 现有生命周期/合约身份触发；服务端去重，不恢复16合约分批或新定时限制。
         // 依据 docs/DEVELOPMENT_LOG.md §90。
-        try? await MarketDataService.warmFavoriteHistory(favorites.ids.compactMap { quote(for: $0)?.code })
+        try? await MarketDataService.warmFavoriteHistory(warmFavoriteIDs.compactMap { quote(for: $0)?.code })
     }
 
     var body: some View {

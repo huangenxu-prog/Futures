@@ -1458,6 +1458,8 @@ def test_production_capacity_config_and_interactive_reserve(tmp_path, monkeypatc
     }.items():
         monkeypatch.setenv(key,value)
     cfg = Config.from_env()
+    from market import OWNER_PREWARM_EXCLUDED_PRODUCTS
+    assert cfg.prewarm_excluded_products == OWNER_PREWARM_EXCLUDED_PRODUCTS
     assert cfg.capacity is None and cfg.warm_limit is None
     assert not hasattr(cfg, "history_auth") and cfg.serial_history is True
     assert cfg.auth == tmp_path/"auth"
@@ -2053,3 +2055,62 @@ def test_sdk_kline_ready_wait_cancellation_closes_notification():
         assert not pending
 
     asyncio.run(run())
+
+
+def test_owner_market_prewarm_selection_matches_visibility_and_keeps_direct_request(tmp_path):
+    import re
+    from market import OWNER_PREWARM_EXCLUDED_PRODUCTS, MAIN_WARM_PERIODS, main_warm_batch
+    from quotes import product_for
+    # User's 89-product catalog, 18:42; 20 hidden + four indices display-only.
+    product_codes = """CFFEX.IC CFFEX.IF CFFEX.IH CFFEX.IM CFFEX.T CFFEX.TF CFFEX.TL CFFEX.TS
+    CZCE.AP CZCE.CF CZCE.CJ CZCE.CY CZCE.FG CZCE.JR CZCE.MA CZCE.OI CZCE.PF CZCE.PK CZCE.PL
+    CZCE.PM CZCE.PR CZCE.PX CZCE.RI CZCE.RM CZCE.RS CZCE.SA CZCE.SF CZCE.SH CZCE.SM CZCE.SO
+    CZCE.SR CZCE.TA CZCE.UR CZCE.WH CZCE.ZC
+    DCE.a DCE.b DCE.bb DCE.bz DCE.c DCE.cs DCE.eb DCE.eg DCE.fb DCE.i DCE.j DCE.jd DCE.jm
+    DCE.l DCE.lg DCE.lh DCE.m DCE.p DCE.pg DCE.pp DCE.rr DCE.v DCE.y
+    GFEX.lc GFEX.li GFEX.pd GFEX.ps GFEX.pt GFEX.si
+    INE.bc INE.ec INE.lu INE.nr INE.sc
+    SHFE.ad SHFE.ag SHFE.al SHFE.ao SHFE.au SHFE.br SHFE.bu SHFE.cu SHFE.fu SHFE.hc SHFE.ni
+    SHFE.op SHFE.pb SHFE.rb SHFE.ru SHFE.sn SHFE.sp SHFE.ss SHFE.wr SHFE.zn""".split()
+    hidden = {
+        "CFFEX.T", "CFFEX.TF", "CFFEX.TL", "CFFEX.TS",
+        "CZCE.CY", "CZCE.JR", "CZCE.PF", "CZCE.PM", "CZCE.RI", "CZCE.WH", "CZCE.ZC",
+        "DCE.bb", "DCE.fb", "DCE.lg", "DCE.rr",
+        "GFEX.pd", "GFEX.pt", "SHFE.ad", "SHFE.op", "SHFE.wr",
+    }
+    display_only = {"CFFEX.IC", "CFFEX.IF", "CFFEX.IH", "CFFEX.IM"}
+    assert len(set(product_codes)) == 89
+    assert len(hidden) == 20 and len(set(product_codes) - hidden) == 69
+    assert OWNER_PREWARM_EXCLUDED_PRODUCTS == hidden | display_only
+    swift = (Path(__file__).resolve().parents[2]/"App/Models/FuturesInstrument.swift").read_text()
+    actual_hidden = set(re.findall(r'"([A-Za-z]+\.[A-Za-z]+)"', swift.split("private static let hiddenMarketProducts: Set<String> = [",1)[1].split("]",1)[0]))
+    actual_display_only = set(re.findall(r'"([A-Za-z]+\.[A-Za-z]+)"', swift.split("hiddenMarketProducts.union([",1)[1].split("]",1)[0]))
+    assert actual_hidden == hidden and actual_display_only == display_only
+    codes = [p + ("701" if p.startswith("CZCE.") else "2701") for p in product_codes]
+    tracked, admitted = set(), set()
+    assert main_warm_batch(codes, tracked, admitted, tracked.add, None, None, OWNER_PREWARM_EXCLUDED_PRODUCTS) == 325
+    assert len(admitted) == 325 == len(tracked)
+    assert {product_for(s) for s,p in tracked} == set(product_codes) - OWNER_PREWARM_EXCLUDED_PRODUCTS
+    assert all({p for s,p in tracked if s==code} == set(MAIN_WARM_PERIODS) for code in codes if product_for(code) not in OWNER_PREWARM_EXCLUDED_PRODUCTS)
+    assert main_warm_batch(codes, tracked, admitted, tracked.add, None, None, OWNER_PREWARM_EXCLUDED_PRODUCTS) == 0
+
+    # The user-owned filter must never remove actual catalog records or
+    # prevent explicitly requested K-lines, including non-prewarmed shares.
+    app = create_app(Config((KEY,), ACCESS, Path("unused"), tmp_path/"db",
+                        prewarm_excluded_products=OWNER_PREWARM_EXCLUDED_PRODUCTS),
+                     start_feed=False, live_wait=.01, sdk_authoritative=True)
+    with TestClient(app, headers=HEADERS) as client:
+        rows = {p:{"id":p,"name":p,"exchange":p.split(".")[0]} for p in product_codes}
+        client.portal.call(app.state.catalog.replace, rows, {s:{} for s in codes})
+        assert len(client.get("/v1/catalog").json()) == 89
+        warm = client.get("/v1/cache/warm", params=[("symbol", "CFFEX.IF2701"),("symbol","CZCE.CY701"),("symbol","DCE.m2701")])
+        assert warm.json()["accepted"] == 1
+        assert {(s,p) for s,p in app.state.snapshots.keys if s=="DCE.m2701"} == {("DCE.m2701",p) for p in MAIN_WARM_PERIODS}
+        for code in ["CFFEX.IF2701","CZCE.CY701"]:
+            assert not any(s==code for s,p in app.state.snapshots.keys)
+            url="/v1/klines"
+            params={"symbol":code,"period":900,"count":200}
+            assert client.get(url,params=params).json()["detail"] == "kline_not_ready"
+            assert (code,900) in app.state.snapshots.keys
+            client.portal.call(app.state.snapshots.publish,(code,900),(bar(200),))
+            assert client.get(url,params=params).status_code == 200

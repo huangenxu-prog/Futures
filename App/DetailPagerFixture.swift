@@ -5,7 +5,17 @@ import UIKit
 /// A three-row market with offline chart history for the simulator UI suite.
 struct DetailPagerFixture: View {
     @StateObject private var favorites = Favorites()
-    private static let catalog = FuturesInstrument.catalog.filter { ["DCE.m", "CZCE.SR", "SHFE.au"].contains($0.id) }
+    private static var catalog: [FuturesInstrument] {
+        let base = FuturesInstrument.catalog.filter { ["DCE.m", "CZCE.SR", "SHFE.au"].contains($0.id) }
+        guard ProcessInfo.processInfo.arguments.contains("-market-filter-probe") else { return base }
+        return base + [
+            .init(id: "CFFEX.IF", name: "沪深", exchange: "CFFEX"),
+            .init(id: "CFFEX.T", name: "债十", exchange: "CFFEX"),
+            .init(id: "CZCE.CY", name: "棉纱", exchange: "CZCE"),
+            .init(id: "GFEX.pd", name: "钯", exchange: "GFEX"),
+            .init(id: "SHFE.ad", name: "铝合金", exchange: "SHFE")
+        ]
+    }
     @State private var quotes = Self.marketQuotes(tick: 0)
 
     static func candles(period: Int, count: Int) -> [MarketBar] {

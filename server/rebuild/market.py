@@ -41,6 +41,15 @@ SYMBOL = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+[0-9]{3,4}")
 LIVE_STARTUP_WAIT = 18.0  # within the frozen client's 25s HTTP timeout
 WARM_PERIODS = (1800, 300, 3600, 900, 86400)
 MAIN_WARM_PERIODS = WARM_PERIODS
+# [项目设计·用户2026-12-22明确授权] 24 products omitted ONLY from
+# automatic K-line warming; direct SDK requests, quote board and catalog stay intact.
+OWNER_PREWARM_EXCLUDED_PRODUCTS = frozenset({
+    "CFFEX.IC", "CFFEX.IF", "CFFEX.IH", "CFFEX.IM",
+    "CFFEX.T", "CFFEX.TF", "CFFEX.TL", "CFFEX.TS",
+    "CZCE.CY", "CZCE.JR", "CZCE.PF", "CZCE.PM", "CZCE.RI", "CZCE.WH", "CZCE.ZC",
+    "DCE.bb", "DCE.fb", "DCE.lg", "DCE.rr",
+    "GFEX.pd", "GFEX.pt", "SHFE.ad", "SHFE.op", "SHFE.wr",
+})
 PRODUCT = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+")
 
 def normalize(symbol):
@@ -70,6 +79,7 @@ class Config:
     # [用户截图取消] 不再强制1200常驻；沿用小Q已证实200初始图表需求。
     # 实际更深需求由已有SDK订阅入口扩展，10000原生上限不变。
     live_depth: int = 200
+    prewarm_excluded_products: frozenset[str] = frozenset()
 
     def __post_init__(self):
         if not isinstance(self.live_depth, int) or isinstance(self.live_depth, bool) or not 1 <= self.live_depth <= MAX_DEPTH:
@@ -94,7 +104,7 @@ class Config:
                    # Owner uses the free SDK: no paid historical-series credentials.
                    # Use the existing verified rolling-serial history path in production.
                    serial_history=True,
-                   live_depth=200)
+                   live_depth=200, prewarm_excluded_products=OWNER_PREWARM_EXCLUDED_PRODUCTS)
 
 def sdk_finite(value):
     # Accept Python/numpy real numbers, not strings, booleans, or NA.
@@ -724,9 +734,9 @@ def verified_main_codes(board, catalog):
     return frozenset(row["code"] for row in board.rows.values() if row["code"] in catalog.contracts)
 
 
-def main_warm_batch(codes, tracked, admitted, register, capacity, limit):
+def main_warm_batch(codes, tracked, admitted, register, capacity, limit, excluded_products=frozenset()):
     """Admit the verified main snapshot; prioritize 30m across products."""
-    codes = sorted(codes)
+    codes = sorted(code for code in codes if product_for(code) not in excluded_products)
     added = 0
     for period in MAIN_WARM_PERIODS:
         for code in codes:
@@ -798,7 +808,7 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
             if codes != previous:
                 # Reuse the same verified SDK identity snapshot; no second
                 # traversal of the board or catalog on structural changes.
-                main_warm_batch(codes, store.keys, main_warmed, register, config.capacity, warm_ceiling)
+                main_warm_batch(codes, store.keys, main_warmed, register, config.capacity, warm_ceiling, config.prewarm_excluded_products)
                 previous = codes
             await changed.wait()
     @asynccontextmanager
@@ -898,6 +908,8 @@ def create_app(config, *, start_feed=True, live_wait=LIVE_STARTUP_WAIT, sdk_auth
             return {"accepted": 0, "pending": len(store.keys - store.rows.keys())}
         accepted = 0
         for code in codes:
+            if product_for(code) in config.prewarm_excluded_products:
+                continue
             previous = len(store.keys)
             for period in WARM_PERIODS:
                 if warm_ceiling is not None and len(store.keys) >= warm_ceiling:
