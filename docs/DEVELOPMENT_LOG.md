@@ -1859,3 +1859,11 @@ App 版本号 / 内部构建号：
 - 仅复用 Vela 原生 dataDblClick 的 pane 命中及双击识别，详情页双击轮换启用主图指标或对应副图槽位，可在指标管理选择 1/2 个副图；两副图互斥，VOL 独立原位置与开关保留。使用官方 Pane move/heightWeight API 保存槽位顺序与比例，不改行情/交易、K线布局、右轴上下滑切合约、缩放、十字线、画线与其他页面的双击。原补丁唯一精确 blob 按用户授权更新；架构检查规则、其他哈希、工作流均不改。
 - 本地真实 Vela 0.11.4 全量测试 311 文件、3967 项全通过；Node 桥测试、真实 Chromium 合成 K 线原生主/副图双击、MACD 与 RSI 两槽位、原生与 Pine TSI 替换、VOL 句柄不变、另一副图句柄及高度比例、视野不变、非详情双击最大化均通过。静态 owner scope、architecture boundary、chart engine、client baseline、trade client 检查通过。Swift 自测新增两个槽位互斥、VOL 排除和设置回读断言，当前 Linux 环境未运行 Swift/Xcode 或 iPhone 模拟器，尚无本次 Actions/IPA。未部署、不触及真实交易；需独立授权本次 IPA 构建入口并通过完整门禁后交付。回滚点 e12d3c251eadb4fb6a2d81e02aad1548dca2450e。
 
+
+
+## 2026-12-22 14:46 — 双击指标轮换版 3.644.2 交付完成
+
+- 用户已授权“允许，验收后构建 IPA”，本次专用入口触发提交 5f96b61bbcd71532f62e2a4afbb7b2da742389da，实际打包源码 118a5e5f95d8ff9e8aba8f103597788dcffcf13e（运行代码为 f8760c6c9f21a64784b8133d6080d7a401a9e921）。[Actions 50975995617 第2次运行](https://github.com/huangenxu-prog/Futures/actions/runs/50975995617/attempts/2) 最终成功。第1次仅原有白糖交割月份页左缘滑返失败，原样重跑，无源码或门禁修改；第2次全架构、Vela、Swift、Chromium/WebKit、完整 iPhone 模拟器回归及设备归档上传已成功。
+- 成品 artifact 17518832883，ZIP SHA256 a0f278c782cd578eb958a0ae687519f337319b7c70c56bfbe419a260bf2e2fe8，唯一未签名 IPA 5842116 字节，SHA256 e12432e4273ffd8f23272d303d006ec8a3a74e3557816469e87cbc6a92579d15，Info.plist 查验版本 3.644.2、构建号 644.2、bundle com.huangenxu.futures，内嵌完整源码 SHA 匹配。14:46 原始未签名 IPA 已向用户私人会话提交附件，仍待 iPhone 真机签名安装验收。
+- 本轮仅详情页主/副图双击轮换与1/2副图槽位，VOL独立保留，双副图互斥。服务器、真实交易与自动止盈止损未改、未部署、未真实下单。隔离分支保持独立；回滚为已交付上一版 e12d3c251eadb4fb6a2d81e02aad1548dca2450e。文档提交不冒充已验收打包源码。
+
