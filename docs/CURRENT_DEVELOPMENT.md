@@ -5,6 +5,7 @@
 - 用户在15:00授权“允许，验收后构建”。独立分支 feature/vela-indicator-cycle-20261222，构建入口 bf0fab583ac1e29fc248ba54554dd53bae3536b7；精确打包源码 d9a38b8f6194a793b548421621d6235c0b6c3ad7，运行修复源码 6ddd9f03485be97d6a650cb6f89f8fa8684d857a。[Actions 50996043783](https://github.com/huangenxu-prog/Futures/actions/runs/50996043783) 第一次运行成功，源码冻结/架构门禁、Vela、Swift、Chromium/WebKit数值及逐帧稳定性、16项iPhone模拟器回归、设备归档及打包上传全部通过。
 - Artifact 17524521669，ZIP SHA256 04339b273eaa5edee98e9d1fc92b23103022b253a3843ff8509931b346857b3a；未签名IPA 5843043字节，SHA256 3a20f13ac85f2ff8ae3640a3b3c2ac18adaa0245fe7924ffb5efe2269ce3660e。核对 Info.plist 版本3.645.1/build645.1、bundle com.huangenxu.futures、QIHUI_SOURCE_COMMIT 精确匹配；实际附件15:55已提交用户私人会话。真机闪屏是否消除仍待用户安装确认。
 - 仅修复指标替换帧稳定性，VOL原有独立开关和位置不变。未改交易、服务端、Swift及Vela上游补丁，未部署、未合并、未真实下单。回滚至上一交付精确源码 118a5e5f95d8ff9e8aba8f103597788dcffcf13e。本记录为文档提交，不冒充已验收的打包源码。
+- 15:58 用户安装后真机反馈“完美 哈哈哈”，闪屏修正版获得用户验收；未进行真实交易或生产部署验收。保留原3.645.1成品，不触发新构建。
 
 ## 2026-12-22 14:56 — 真机双击换图闪屏修复（候选）
 
