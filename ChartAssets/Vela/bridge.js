@@ -205,6 +205,9 @@ function removeStaleStudies(list){
     if(!n||studyKey(n)!==old.key){old.handle.remove();studies.delete(id)}
   }
 }
+function afterStudyLayout(owner){
+  if(chart===owner&&current)restorePaneWeights(owner,current.paneWeights);
+}
 function syncStudies(list){
   // The attached-study scale policy belongs to indicator changes, not a
   // complete renderer config re-application. Keep the viewport and handles.
@@ -216,7 +219,7 @@ function syncStudies(list){
   if(!readyPine){
     void loadPineAddon().then(()=>{
       if(chart===owner&&current?.studies.some(s=>!s.nativeType)){
-        syncStudies(current.studies);restorePaneWeights(owner,current.paneWeights);
+        syncStudies(current.studies);afterStudyLayout(owner);
       }
     }).catch(e=>{if(chart===owner)post('error',{message:String(e?.message||e)})});
   }
@@ -364,7 +367,7 @@ function activateMarket(p,restoreDrawings){
     initialStudyOwner=null;
     try{
       syncStudies(current.studies);
-      restorePaneWeights(studyOwner,current.paneWeights);
+      afterStudyLayout(studyOwner);
     }catch(e){post('error',{message:'指标初始化：'+String(e?.message||e)})}
   }));
   // Native Vela owns separator hit-testing, dragging and height distribution.
@@ -504,8 +507,8 @@ function apply(p){
   }
   if(old.dark!==p.dark||old.hollow!==p.hollow||old.downHollow!==p.downHollow||old.up!==p.up||old.down!==p.down||old.background!==p.background||old.appearanceMode!==p.appearanceMode||old.compactDetail!==p.compactDetail)settings(p);
   if(initialStudyOwner!==chart&&!sameStudyList(old.studies,p.studies)){
-    syncStudies(p.studies);restorePaneWeights(chart,p.paneWeights);
-  }else if(initialStudyOwner!==chart&&JSON.stringify(old.paneWeights)!==JSON.stringify(p.paneWeights))restorePaneWeights(chart,p.paneWeights);
+    syncStudies(p.studies);afterStudyLayout(chart);
+  }else if(initialStudyOwner!==chart&&JSON.stringify(old.paneWeights)!==JSON.stringify(p.paneWeights))afterStudyLayout(chart);
 }
 // Only the official ready()/setMarket() transition must finish before
 // using its subscription. No application queue on an established market.

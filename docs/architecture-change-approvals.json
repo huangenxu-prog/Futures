@@ -2276,5 +2276,16 @@
         "after": "100644 blob 909d0824c787c5e87ab8e0b824b894bd2ea4899a"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-22 23:46 恢复原指标交互明确授权，23:51 允许提交并构建。",
+    "scope": "同一恢复操作的架构回归修正，仅保留原有 afterStudyLayout 公共入口，不新增窗格恢复实现，不改实际交互、交易、服务端或检查器。",
+    "basis": "run 51101577788 变更范围和 owner scope 已过，DEBT-01 检测回退使 restorePaneWeights 字面调用次数3→6。保留上一版已有的共享函数，4个调用点经原函数调用，恢复次数3；原保护条件不变。",
+    "changes": {
+      "ChartAssets/Vela/bridge.js": {
+        "before": "100644 blob 7235112091dfc062244ca19536dcd064dc8a50ef",
+        "after": "100644 blob fc947448600920abc82143caeb2e25fd0d03b73b"
+      }
+    }
   }
 ]
