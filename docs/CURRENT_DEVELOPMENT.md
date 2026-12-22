@@ -1,5 +1,13 @@
 # 期汇当前唯一开发基准与全局审计
 
+## 2026-12-22 14:56 — 真机双击换图闪屏修复（候选）
+
+- 3.644.2 真机反馈“ 不行。会闪屏 ”。用户提供18.93秒/30fps录屏；0.667秒、13.100秒、15.100秒等画面清楚显示旧副图先消失，主图临时加高，然后创建空白新副图再恢复，非手机性能结论。仅修复该切换绘制生命周期，不改 Vela 上游补丁、检查器或既有工作流、Swift/行情/交易、服务端及其它页面。
+- 采用 Vela 公共 IndicatorHandle ready/moveTo 与既有 pane 高度 API：保留旧图，新 Pine 指标在官方 price-pane 路由先准备，首次输出 ready 时换入原槽位同一渲染事务再移除旧图；原生指标同一流程，VOL和另一槽位不动，错误保留旧图并报告。无新增手势、指标计算、缓存、行情传输或服务端逻辑。
+- 真实 Chromium 1500根K线复现原版3帧非正常布局，修复后连续9次主图、上下副图、原生与Pine互换及实时 tail 测试共176帧，0异常布局/空白帧，主图高度、右轴宽度和可视范围不变、VOL不动。Node桥测试、静态owner scope、architecture boundary、client baseline、chart engine、trade client全通过。
+- 源码 6ddd9f03485be97d6a650cb6f89f8fa8684d857a，本地验证树 1017fb8e99316422eb04decf9490587a535f36aa 一致；回滚为已交付3.644.2实际打包源码 118a5e5f95d8ff9e8aba8f103597788dcffcf13e。当前独立分支候选，未构建新IPA，WebKit/完整iPhone模拟器和真机视觉回归仍待验证。无实盘调用、未部署。
+
+
 ## 2026-12-22 14:46 — 双击指标轮换版 3.644.2 交付完成
 
 - 用户已授权“允许，验收后构建 IPA”，本次专用入口触发提交 5f96b61bbcd71532f62e2a4afbb7b2da742389da，实际打包源码 118a5e5f95d8ff9e8aba8f103597788dcffcf13e（运行代码为 f8760c6c9f21a64784b8133d6080d7a401a9e921）。[Actions 50975995617 第2次运行](https://github.com/huangenxu-prog/Futures/actions/runs/50975995617/attempts/2) 最终成功。第1次仅原有白糖交割月份页左缘滑返失败，原样重跑，无源码或门禁修改；第2次全架构、Vela、Swift、Chromium/WebKit、完整 iPhone 模拟器回归及设备归档上传已成功。
