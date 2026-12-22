@@ -770,6 +770,74 @@ const bars=Array.from({length:240},(_,i)=>{
       return {events:events.map(e=>e.id),weights:[4,2,1]};
     },{bars,studies});
     console.log('REAL_VELA_INDICATOR_CYCLE_OK',cycleProbe);
+    // User's 30fps iPhone recording showed the old pane being removed for a
+    // painted frame, followed by an empty new pane. Test through the official
+    // browser rendering scheduler, not just the eventual pane list.
+    const frameProbe=await page.evaluate(async()=>{
+      const data=Array.from({length:1500},(_,i)=>{
+        const close=100+i*.05+Math.sin(i/5)*4;
+        return {time:1700000000000+i*900000,open:close-.5,high:close+1,low:close-1,close,volume:100+i%17};
+      });
+      const pine=(id,title,src,placement='pane')=>({id,title,placement,
+        source:'//@version=6\nindicator("'+title+'",overlay='+(placement==='pane'?'false':'true')+')\nplot('+src+')'});
+      const a=pine('flash-a','SQZ fixture','ta.linreg(close-ta.sma(close,20),20,0)'),
+        b=pine('flash-b','TSI fixture','ta.correlation(close,bar_index,14)'),
+        c=pine('flash-c','MACD fixture','ta.ema(close,12)-ta.ema(close,26)'),
+        mainA=pine('flash-main-a','Main A','ta.ema(close,10)','overlay'),
+        mainB=pine('flash-main-b','Main B','ta.ema(close,15)','overlay'),
+        d={id:'flash-rsi',title:'RSI',nativeType:'rsi',placement:'pane',source:''},
+        vol={id:'flash-volume',title:'VOL',nativeType:'volume',placement:'overlay',source:''};
+      const p={symbol:'DCE.v2701',timeframe:'15',bars:data,studies:[mainA,vol,a,c],tick:1,
+        dark:true,up:'#ff0000',down:'#00ff00',background:'#111111',drawingToolbar:true,
+        compactDetail:true,immersiveNavigation:true,indicatorCycleEnabled:true,
+        detailGesturePaging:true,paneWeights:[4,2,1]};
+      await qihuiUpdate({...p,bars:[]});await qihuiUpdate(p);
+      const owner=chart,delay=ms=>new Promise(r=>setTimeout(r,ms));
+      const until=async(fn,label)=>{const limit=Date.now()+10000;while(!fn()){
+        if(Date.now()>limit)throw Error(label);await delay(25)}};
+      const panes=()=>owner.panes.list().slice().sort((a,b)=>a.order-b.order);
+      const weights=()=>panes().map(x=>x.heightWeight);
+      const geometry=()=>['--vela-price-pane-bottom','--vela-scale-gutter']
+        .map(k=>getComputedStyle(document.getElementById('chart')).getPropertyValue(k));
+      const computed=()=>owner.inspect().indicators;
+      const filled=()=>panes().filter(p=>p.kind==='study').every(p=>computed().some(m=>m.paneId===p.id))&&
+        computed().some(i=>i.id===mainA.id||i.id===mainB.id);
+      await until(()=>JSON.stringify(weights())==='[4,2,1]'&&filled()&&studies.size===4,'Initial flash fixture missing');
+      await delay(100);
+      const volume=studies.get(vol.id).handle,range=JSON.stringify(owner.getVisibleRange());
+      const changes=[[mainA,vol,b,c],[mainA,vol,b,a],[mainB,vol,b,a],[mainB,vol,d,a],
+        [mainB,vol,c,a],[mainB,vol,c,b],[mainA,vol,c,b],[mainA,vol,a,b],[mainA,vol,a,c]];
+      let frames=0,bad=0;
+      const errorStart=window.nativeEvents.length;
+      for(const list of changes){
+        let done=false;
+        const initial=JSON.stringify(geometry());
+        let last=panes();
+        // Include an actual live tail replacement while a study is preparing.
+        const sample=()=>{
+          frames++;
+          const actual=panes();last=actual;
+          if(JSON.stringify(actual.map(x=>x.heightWeight))!=='[4,2,1]'||
+             JSON.stringify(geometry())!==initial||!filled())bad++;
+          if(!done)requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+        await qihuiUpdate({...p,studies:list});
+        await qihuiUpdateTail([p.symbol,p.timeframe],{...data.at(-1),volume:data.at(-1).volume+1});
+        await until(()=>list.every(s=>studies.has(s.id))&&studies.size===list.length&&
+          computed().filter(i=>list.some(s=>studies.get(s.id)?.handle.id===i.id)).length>=3&&
+          !pendingStudySwap,'Replacement did not finish');
+        await delay(250);done=true;
+        if(chart!==owner||studies.get(vol.id)?.handle!==volume||
+          JSON.stringify(owner.getVisibleRange())!==range||last.length!==3)
+          throw Error('Flash repair changed chart, volume, viewport, or pane count');
+      }
+      if(!frames||bad||window.nativeEvents.slice(errorStart).some(e=>e.type==='error'))
+        throw Error('Rendered frame flash regression '+JSON.stringify({frames,bad,events:window.nativeEvents.slice(errorStart).filter(e=>e.type==='error')}));
+      return {switches:changes.length,frames,bad};
+    });
+    console.log('REAL_VELA_INDICATOR_CYCLE_FRAME_STABILITY_OK',frameProbe);
+
 
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

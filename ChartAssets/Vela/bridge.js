@@ -5,6 +5,7 @@ const post=(type,extra={})=>window.webkit.messageHandlers.qihuiVela.postMessage(
 let current=null,chart=null,subscribers=new Set(),studies=new Map();
 let lastDrawingCommand=null;
 let initialStudyOwner=null,chartMarket=null,barStore=null,marketFeed=null;
+let pendingStudySwap=null;
 let marketListeners=[];
 function onMarket(owner,event,callback){marketListeners.push(owner.on(event,callback))}
 function detachMarket(){
@@ -208,7 +209,84 @@ function removeStaleStudies(list){
 function afterStudyLayout(owner){
   if(chart===owner&&current)restorePaneWeights(owner,current.paneWeights);
 }
-function syncStudies(list){
+// [用户真机 2026-12-22] The recording showed the pane disappearing
+// for a rendered frame, then an empty replacement pane. Keep the old
+// official indicator alive until the replacement produces its first output.
+// Pine's official price-pane routing lets it prepare without allocating a
+// study pane; the ready event then moves it into the old slot and removes
+// the previous indicator in the same rendering transaction.
+function cancelStudySwap(){
+  const token=pendingStudySwap;
+  if(!token)return;
+  pendingStudySwap=null;
+  if(token.handle&&studies.get(token.next.id)?.handle===token.handle){
+    token.handle.remove();studies.delete(token.next.id);
+  }
+}
+function stageStudySwap(owner,prior,list){
+  if(!current?.indicatorCycleEnabled||!prior||prior.length!==list.length)return false;
+  const changed=list.map((s,i)=>({s,old:prior[i]})).filter(({s,old})=>studyKey(s)!==studyKey(old));
+  if(changed.length!==1)return false;
+  const {s:next,old}=changed[0],entry=studies.get(old.id);
+  if(!entry||next.id===old.id||studies.has(next.id)||next.nativeType==='volume'||old.nativeType==='volume'||
+    (next.placement==='pane')!==(old.placement==='pane'))return false;
+  if(!next.nativeType&&!ensurePine(owner)){
+    const token={owner,next,handle:null};
+    pendingStudySwap=token;
+    void loadPineAddon().then(()=>{
+      if(chart!==owner||pendingStudySwap!==token)return;
+      pendingStudySwap=null;
+      if(sameStudyList(current.studies,list))syncStudies(list,prior);
+    }).catch(e=>{
+      if(pendingStudySwap!==token)return;
+      pendingStudySwap=null;
+      post('error',{message:next.title+'：'+String(e?.message||e)});
+    });
+    return true;
+  }
+  const oldPane=orderedPanes(owner).find(p=>p.indicators?.some(i=>i.id===entry.handle.id));
+  if(!oldPane)return false;
+  let handle;
+  try{
+    const inputs=next.inputJSON?{inputs:JSON.parse(next.inputJSON)}:{};
+    handle=next.nativeType
+      ?owner.addNativeIndicator(next.nativeType,inputs)
+      :owner.addIndicator(next.source,{id:next.id,title:next.title,
+        overlay:next.placement!=='pane',pane:'price',...inputs});
+  }catch(e){
+    post('error',{message:next.title+'：'+String(e?.message||e)});
+    return true;
+  }
+  if(handle===entry.handle)return false;
+  const token={owner,next,handle};
+  pendingStudySwap=token;
+  studies.set(next.id,{key:studyKey(next),handle});
+  handle.on('ready',()=>{
+    if(chart!==owner||pendingStudySwap!==token)return;
+    if(!sameStudyList(current.studies,list)){cancelStudySwap();syncStudies(current.studies);return}
+    // New panes are created in the old slot only once the study has output.
+    // Keep the pane-scale master (no merged/right-axis extra column).
+    try{
+      if(next.placement==='pane'&&!next.nativeType)handle.moveTo({newPane:{before:oldPane.id}});
+      entry.handle.remove();studies.delete(old.id);
+      pendingStudySwap=null;
+      owner.renderer.set('scalePriceOnly',list.some(s=>s.placement==='attached'));
+      afterStudyLayout(owner);
+    }catch(e){
+      if(pendingStudySwap===token)cancelStudySwap();
+      post('error',{message:next.title+'：'+String(e?.message||e)});
+    }
+  });
+  handle.on('error',({error})=>{
+    // Do not leave a half-created pane behind when the script is invalid.
+    if(pendingStudySwap===token)cancelStudySwap();
+    post('error',{message:next.title+'：'+String(error?.message||error)});
+  });
+  return true;
+}
+function syncStudies(list,prior){
+  if(pendingStudySwap)cancelStudySwap();
+  if(stageStudySwap(chart,prior,list))return;
   // The attached-study scale policy belongs to indicator changes, not a
   // complete renderer config re-application. Keep the viewport and handles.
   chart.renderer.set('scalePriceOnly',list.some(s=>s.placement==='attached'));
@@ -326,7 +404,7 @@ function restoreLiveZoom(p){
 async function build(p,restoreRange=null,restoreDrawings=null){
   resetMarketInput();
   detachMarket();
-  subscribers.clear();studies.clear();
+  subscribers.clear();studies.clear();pendingStudySwap=null;
   // Establish the host geometry before Vela mounts, so hiding the time strip
   // does not cause a second resize or viewport jump after initial paint.
   document.body.className=chartBodyClass(p);
@@ -487,7 +565,7 @@ function apply(p){
       const drawings=sameSymbol&&p.drawingPersistence?chart.drawings.toJSON():null;
       // Vela reruns mounted studies as soon as the new market is loaded.
       // Remove the studies excluded by the incoming settings before that pass.
-      removeStaleStudies(p.studies);
+      cancelStudySwap();removeStaleStudies(p.studies);
       return chart.setMarket({symbol,timeframe:p.timeframe,
         bars:p.bars.length,visibleRange:visibleRange(p),force:true})
         .then(()=>activateMarket(p,drawings));
@@ -510,7 +588,7 @@ function apply(p){
   }
   if(old.dark!==p.dark||old.hollow!==p.hollow||old.downHollow!==p.downHollow||old.up!==p.up||old.down!==p.down||old.background!==p.background||old.appearanceMode!==p.appearanceMode||old.compactDetail!==p.compactDetail)settings(p);
   if(initialStudyOwner!==chart&&!sameStudyList(old.studies,p.studies)){
-    syncStudies(p.studies);afterStudyLayout(chart);
+    syncStudies(p.studies,old.studies);afterStudyLayout(chart);
   }else if(initialStudyOwner!==chart&&(old.indicatorCycleEnabled!==p.indicatorCycleEnabled||
     JSON.stringify(old.paneWeights)!==JSON.stringify(p.paneWeights)))afterStudyLayout(chart);
 }
@@ -531,7 +609,7 @@ window.qihuiUpdate=async p=>{
     hideDetailOHLC();
     detachMarket();
     if(chart){chart.destroy();chart=null}
-    chartMarket=null;current=null;subscribers.clear();studies.clear();
+    chartMarket=null;current=null;subscribers.clear();studies.clear();pendingStudySwap=null;
     post('error',{message:'Vela：'+String(e?.message||e)});throw e
   }
 };
@@ -563,10 +641,16 @@ element.addEventListener('qihui:page',e=>{
 // [用户明确授权 2026-12-22] Native renderer routes its existing data double
 // tap to the host's selected study. No gesture recognizer or pointer timer.
 element.addEventListener('qihui:indicator-cycle',e=>{
-  if(!current?.indicatorCycleEnabled||!chart)return;
+  if(!current?.indicatorCycleEnabled||!chart||pendingStudySwap)return;
   const panes=orderedPanes(chart),pane=panes.find(p=>p.id===e.detail);
   if(!pane)return;
-  const entry=current.studies.find(s=>s.nativeType!=='volume'&&pane.indicators?.some(i=>i.id===studies.get(s.id)?.handle.id));
+  let entry=current.studies.find(s=>s.nativeType!=='volume'&&pane.indicators?.some(i=>i.id===studies.get(s.id)?.handle.id));
+  if(!entry){
+    if(pane.kind==='study'){
+      const i=panes.filter(p=>p.kind==='study').findIndex(p=>p.id===pane.id);
+      entry=current.studies.filter(s=>s.placement==='pane')[i];
+    }else if(pane.kind==='price')entry=current.studies.find(s=>s.placement!=='pane'&&s.nativeType!=='volume');
+  }
   if(!entry)return;
   const weights=panes.map(p=>p.heightWeight);
   post('indicatorCycle',{symbol:current.symbol,timeframe:current.timeframe,id:entry.id,
