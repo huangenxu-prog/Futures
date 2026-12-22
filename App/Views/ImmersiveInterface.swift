@@ -147,8 +147,16 @@ struct DetailActionCapsule: View {
             }
             if !leadingAnchor { toggle }
         }
+        // Owner 2026-12-22: keep the 44pt interactive cells and the
+        // anchored center; shrink only the native glass silhouette.
+        .background {
+            Color.clear
+                .frame(width: expanded ? 132 : 30, height: expanded ? 34 : 30)
+                .immersiveGlass()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         .padding(4)
-        .immersiveGlass()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("detail.action.capsule")
         .onChange(of: indicatorsPresented) { _, presented in
@@ -158,7 +166,7 @@ struct DetailActionCapsule: View {
 
     private var toggle: some View {
         action(expanded ? "收起图表操作" : "展开图表操作",
-               icon: expanded ? "xmark" : "square.3.layers.3d", id: "toggle") {
+               icon: "singleRing", id: "toggle") {
             setExpanded(!expanded)
         }
         .accessibilityValue(expanded ? "已展开" : "已收起")
@@ -166,7 +174,7 @@ struct DetailActionCapsule: View {
 
     private var actions: some View {
         HStack(spacing: 0) {
-            action("指标", icon: "indicatorTrend", id: "indicator", width: 66) {
+            action("指标", icon: "indicatorTrend", id: "indicator") {
                 indicatorsPresented = true
             }
             .popover(isPresented: $indicatorsPresented, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
@@ -176,7 +184,7 @@ struct DetailActionCapsule: View {
                 })
                 .presentationCompactAdaptation(.popover)
             }
-            action("交易", icon: "bolt.fill", id: "trade", width: 66) {
+            action("交易", icon: "bolt.fill", id: "trade") {
                 setExpanded(false)
                 openTrade()
             }
@@ -205,7 +213,11 @@ struct DetailActionCapsule: View {
     // Design A silhouettes, rendered in the current theme's monochrome ink.
     // No icon tint, gradient, custom glass, glow, or colored border.
     @ViewBuilder private func glyph(_ icon: String) -> some View {
-        if icon == "indicatorTrend" {
+        if icon == "singleRing" {
+            Circle()
+                .strokeBorder(lineWidth: 1.15)
+                .frame(width: 17, height: 17)
+        } else if icon == "indicatorTrend" {
             ZStack {
                 Path { path in
                     path.addRoundedRect(in: CGRect(x: 1, y: 17, width: 5, height: 6), cornerSize: CGSize(width: 1, height: 1))

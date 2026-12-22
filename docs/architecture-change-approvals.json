@@ -2234,5 +2234,16 @@
         "after": "100644 blob 3dac626bf5c5e32639c6c3a4b0b0f58b617fba9b"
       }
     }
+  },
+  {
+    "owner_request": "“我觉得 指标可以先不移动。但是胶囊可以缩小 你设计下”；“点开 后。你也不不要x. 仍旧是小圈”；“你套了2个圈。套一个 是不是更好看”；明确确认外圈液态玻璃、内圈一个空心细线并回复“那就这么干”“啥都不变 就是改了圈圈”。",
+    "scope": "仅详情悬浮胶囊视觉：折叠30×30pt原生玻璃底，展开132×34pt，收起与展开同一17pt空心圆；三项44pt触控热区维持，原动画、原中心锚点、指标管理与交易功能、原图标、顺序、回调、弹窗、价格轴左滑及其他界面不改，不改工作流/门禁/交易/服务端。",
+    "basis": "用户确认单圈视觉设计稿。当前DetailActionCapsule原收起52×52pt、展开184×52pt，原中心以外部4pt padding及44pt按钮决定；把原native immersiveGlass放入独立背景框保持中心，三个按钮44×44，仍用原SwiftUI玻璃效果和现有snappy动画，背景不可交互且不改图表布局；新增的Circle.strokeBorder仅绘制图标。模拟器现有testImmersiveSharedEntries更新为用户批准的精确44/88/132尺寸，保持原可点击、锚点、图表高度及导航断言，继续待实际iOS验收。",
+    "changes": {
+      "App/Views/ImmersiveInterface.swift": {
+        "before": "100644 blob ca686b2f4b194e84133280d129173b6ebb70674c",
+        "after": "100644 blob 2785cc6b03b9137801a3120c9789d5d10436b9dc"
+      }
+    }
   }
 ]
