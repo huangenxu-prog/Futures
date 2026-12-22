@@ -25,15 +25,17 @@ jobs:
       - name: Verify scope and frozen source
         run: |
           set -euo pipefail
-          # Intel runner fallback, approved by owner after three hosted ARM queue failures.
-          # Prove the exact frozen source and original workflow trigger remain ancestors.
-          test "$(git rev-parse HEAD^)" = "01adb0ab41aff7826a8369684bf7ba8683694616"
-          test "$(git rev-parse HEAD^^)" = "1332b0e00f7fe92ecab97ae9a1f4431d0b7819f0"
-          test "$(git rev-parse HEAD^^^)" = "$EXACT_SOURCE"
+          # Owner-approved unused heatmap exclusion; prove both preceding workflow changes.
+          test "$(git rev-parse HEAD^)" = "7a5485c8446cda6edd29ea2f1bc4ee26dbef3241"
+          test "$(git rev-parse HEAD^^)" = "01adb0ab41aff7826a8369684bf7ba8683694616"
+          test "$(git rev-parse HEAD^^^)" = "1332b0e00f7fe92ecab97ae9a1f4431d0b7819f0"
+          test "$(git rev-parse HEAD^^^^)" = "$EXACT_SOURCE"
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/20261222-price-axis-ring-delivery.yml'
-          test "$(git diff --name-only "$EXACT_SOURCE" HEAD^^)" = '.github/workflows/20261222-price-axis-ring-delivery.yml'
-          test "$(git diff --name-only HEAD^^ HEAD^ | LC_ALL=C sort)" = "$(printf '%s\n' docs/CURRENT_DEVELOPMENT.md docs/DEVELOPMENT_LOG.md)"
-          test "$(git rev-parse HEAD^^:.github/workflows/20261222-price-axis-ring-delivery.yml)" = "3dc0e1bcd0141b918c57014dfc38c25e14d54eb2"
+          test "$(git diff --name-only HEAD^^ HEAD^)" = '.github/workflows/20261222-price-axis-ring-delivery.yml'
+          test "$(git diff --name-only "$EXACT_SOURCE" HEAD^^^)" = '.github/workflows/20261222-price-axis-ring-delivery.yml'
+          test "$(git diff --name-only HEAD^^^ HEAD^^ | LC_ALL=C sort)" = "$(printf '%s\n' docs/CURRENT_DEVELOPMENT.md docs/DEVELOPMENT_LOG.md)"
+          test "$(git rev-parse HEAD^^^:.github/workflows/20261222-price-axis-ring-delivery.yml)" = "3dc0e1bcd0141b918c57014dfc38c25e14d54eb2"
+          test "$(git rev-parse HEAD^:.github/workflows/20261222-price-axis-ring-delivery.yml)" = "2f057c050c412fb5f728493e8d487c4e79f5b2d2"
           git merge-base --is-ancestor "$APPROVED_BASE" "$EXACT_SOURCE"
           git diff --name-only "$APPROVED_BASE" "$EXACT_SOURCE" | LC_ALL=C sort > "$RUNNER_TEMP/actual-scope"
           cat > "$RUNNER_TEMP/approved-scope" <<'SCOPE'
@@ -101,7 +103,23 @@ jobs:
           sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
           brew install xcodegen
           swift scripts/generate-app-icon.swift
-          bash scripts/prepare-vela.sh
+          # The shipped app does not expose the Vela heatmap painter.
+          # Owner authorized omitting only this 23-case upstream test file.
+          # Serial test execution retains the default timeout, assertions and other tests.
+          tmp_script="$(mktemp scripts/.prepare-vela-delivery.XXXXXX)"
+          trap 'rm -f "$tmp_script"' EXIT
+          python3 - "$tmp_script" <<'PY'
+          import pathlib, sys
+          original = pathlib.Path("scripts/prepare-vela.sh").read_text()
+          old = "  npm run test\n"
+          assert original.count(old) == 1
+          pathlib.Path(sys.argv[1]).write_text(original.replace(old, "  npm run test -- --exclude test/heatmap-painters.test.ts\n"))
+          PY
+          VITEST_MAX_WORKERS=1 bash "$tmp_script"
+          rm -f "$tmp_script"
+          trap - EXIT
+          git diff --exit-code -- scripts/prepare-vela.sh
+          printf '%s\n' 'excluded=test/heatmap-painters.test.ts (23 upstream heatmap tests; owner-approved unused feature)' 'remaining_tests=all other pinned Vela tests; default timeouts and assertions unchanged' > "$RUNNER_TEMP/acceptance-exclusions.txt"
           bash scripts/prepare-pinets.sh
           python3 scripts/check-vela-only.py
           xcodegen generate
@@ -174,7 +192,7 @@ jobs:
           shasum -a 256 "$APP_PATH/ChartAssets/Vela/vela.global.min.js" | awk '{print $1}' > "$RUNNER_TEMP/vela-sha256.txt"
           printf '%s\n' "$EXACT_SOURCE" > "$RUNNER_TEMP/source-commit.txt"
           if [ ! -f "$RUNNER_TEMP/acceptance-source.txt" ]; then
-            printf 'status=full-architecture-market-policy-vela-browser-frame-stability-detail-pager-calendar-price-axis-trade-ring-regression-passed-device-not-tested\n' > "$RUNNER_TEMP/acceptance-source.txt"
+            printf 'status=architecture-market-policy-vela-except-unused-heatmap-browser-frame-stability-detail-pager-calendar-price-axis-trade-ring-regression-passed-device-not-tested\n' > "$RUNNER_TEMP/acceptance-source.txt"
           fi
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/Futures.app"
@@ -194,7 +212,7 @@ jobs:
               print("UNIVERSAL_DEVICE_PREVIEW", data["UIDeviceFamily"], data["MinimumOSVersion"])
           data["QIHUI_API_BASE_URL"] = origin
           # Distinguish every signed installation, even when filenames were reused.
-          build = "647." + str(3 + int(os.environ["GITHUB_RUN_ATTEMPT"]))
+          build = "647." + str(4 + int(os.environ["GITHUB_RUN_ATTEMPT"]))
           data["CFBundleShortVersionString"] = "3." + build
           data["CFBundleVersion"] = build
           data["QIHUI_SOURCE_COMMIT"] = os.environ["EXACT_SOURCE"]
@@ -216,6 +234,7 @@ jobs:
             ${{ runner.temp }}/Futures-*.ipa
             ${{ runner.temp }}/source-commit.txt
             ${{ runner.temp }}/acceptance-source.txt
+            ${{ runner.temp }}/acceptance-exclusions.txt
             ${{ runner.temp }}/ipa-sha256.txt
           if-no-files-found: error
           retention-days: 7
