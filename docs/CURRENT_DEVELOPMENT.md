@@ -1,5 +1,12 @@
 # 期汇当前唯一开发基准与全局审计
 
+## 2026-12-22 — 详情页原生双击轮换指标（隔离候选，待 iPhone 验收）
+
+- 用户授权“那就双击吧。你改造   其他不变。”，确认“允许，仅更新本次双击补丁哈希”、VOL 不进入轮换、两个副图互相排除。以已交付 Vela 0.11.4 源码 e12d3c251eadb4fb6a2d81e02aad1548dca2450e 为唯一基准，独立候选分支 feature/vela-indicator-cycle-20261222；远程运行源码 f8760c6c9f21a64784b8133d6080d7a401a9e921，已核对与本地验收源码树 8b178d9ad09dbd676d5c5fc79e32f5d195f659bb 完全一致。未合入包含其他风控研发的正式远程分支。
+- 仅复用 Vela 原生 dataDblClick 的 pane 命中及双击识别，详情页双击轮换启用主图指标或对应副图槽位，可在指标管理选择 1/2 个副图；两副图互斥，VOL 独立原位置与开关保留。使用官方 Pane move/heightWeight API 保存槽位顺序与比例，不改行情/交易、K线布局、右轴上下滑切合约、缩放、十字线、画线与其他页面的双击。原补丁唯一精确 blob 按用户授权更新；架构检查规则、其他哈希、工作流均不改。
+- 本地真实 Vela 0.11.4 全量测试 311 文件、3967 项全通过；Node 桥测试、真实 Chromium 合成 K 线原生主/副图双击、MACD 与 RSI 两槽位、原生与 Pine TSI 替换、VOL 句柄不变、另一副图句柄及高度比例、视野不变、非详情双击最大化均通过。静态 owner scope、architecture boundary、chart engine、client baseline、trade client 检查通过。Swift 自测新增两个槽位互斥、VOL 排除和设置回读断言，当前 Linux 环境未运行 Swift/Xcode 或 iPhone 模拟器，尚无本次 Actions/IPA。未部署、不触及真实交易；需独立授权本次 IPA 构建入口并通过完整门禁后交付。回滚点 e12d3c251eadb4fb6a2d81e02aad1548dca2450e。
+
+
 ## 2026-12-22 — 合并版固定历史窗口验收修复（待 CI）
 
 - 用户反馈“失败了”，继续既有合并交付任务。第二轮 Actions [50835403866](https://github.com/huangenxu-prog/Futures/actions/runs/50835403866)：架构、Vela 全量测试、Chromium 52900 项比较、首帧/网格、价格轴、BRT 实时及主副图稳定性均通过；第489行旧分页测试等待400根失败，WebKit、后续模拟器和IPA未运行。

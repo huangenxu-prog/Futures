@@ -1851,3 +1851,11 @@ App 版本号 / 内部构建号：
 - 已装版本 `5595d300bae215f949229f2e67b47252a6fb80c8` 的 AGENTS.md 2026-12-17 授权、ChartAssets/Vela/bridge.js provider 与 Experiments/VelaDemo/bridge-test.cjs 均明确固定1500根SDK窗口、默认200根可视、无向服务端历史回补；旧测试却模拟已删除的 qihuiHistory 桥，要求扩容至5300。只将该实际失败的浏览器测试替换为同口径真实 Vela 验收：1500根逐字段 Pine worker 输入一致、最后200根可视、往返多个历史区段、渲染器不重建、早于源窗口无数据、不发原生回补事件、无错误。官方 renderer 对逻辑边界 ceil/floor 取整允许至多一根边缘量化误差。其他测试原样保留，node --check通过；真实浏览器结果待 CI，无运行代码改变。
 - 本次测试源码 `6f21594217758a9ab6939e1e887e763e3b91ffd1`；回滚 `096bfaca3c05643278a008fa0f837e9190863277`。复用本次专用验收入口，仅更新精确源码绑定及历史入口 blob；仍须所有架构、Vela、Chromium/WebKit、模拟器门禁成功才出唯一IPA；未部署，无新IPA。
 
+
+
+## 2026-12-22 — 详情页原生双击轮换指标（隔离候选，待 iPhone 验收）
+
+- 用户授权“那就双击吧。你改造   其他不变。”，确认“允许，仅更新本次双击补丁哈希”、VOL 不进入轮换、两个副图互相排除。以已交付 Vela 0.11.4 源码 e12d3c251eadb4fb6a2d81e02aad1548dca2450e 为唯一基准，独立候选分支 feature/vela-indicator-cycle-20261222；远程运行源码 f8760c6c9f21a64784b8133d6080d7a401a9e921，已核对与本地验收源码树 8b178d9ad09dbd676d5c5fc79e32f5d195f659bb 完全一致。未合入包含其他风控研发的正式远程分支。
+- 仅复用 Vela 原生 dataDblClick 的 pane 命中及双击识别，详情页双击轮换启用主图指标或对应副图槽位，可在指标管理选择 1/2 个副图；两副图互斥，VOL 独立原位置与开关保留。使用官方 Pane move/heightWeight API 保存槽位顺序与比例，不改行情/交易、K线布局、右轴上下滑切合约、缩放、十字线、画线与其他页面的双击。原补丁唯一精确 blob 按用户授权更新；架构检查规则、其他哈希、工作流均不改。
+- 本地真实 Vela 0.11.4 全量测试 311 文件、3967 项全通过；Node 桥测试、真实 Chromium 合成 K 线原生主/副图双击、MACD 与 RSI 两槽位、原生与 Pine TSI 替换、VOL 句柄不变、另一副图句柄及高度比例、视野不变、非详情双击最大化均通过。静态 owner scope、architecture boundary、chart engine、client baseline、trade client 检查通过。Swift 自测新增两个槽位互斥、VOL 排除和设置回读断言，当前 Linux 环境未运行 Swift/Xcode 或 iPhone 模拟器，尚无本次 Actions/IPA。未部署、不触及真实交易；需独立授权本次 IPA 构建入口并通过完整门禁后交付。回滚点 e12d3c251eadb4fb6a2d81e02aad1548dca2450e。
+
