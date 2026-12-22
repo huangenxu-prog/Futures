@@ -1,4 +1,4 @@
-name: One-shot price axis and ring capsule delivery
+name: One-shot native indicator selection restoration
 on:
   push:
     branches: ['feature/vela-indicator-cycle-20261222']
@@ -9,14 +9,13 @@ permissions:
 
 jobs:
   verify-then-build:
-    if: github.repository == 'huangenxu-prog/Futures' && github.ref == 'refs/heads/feature/vela-indicator-cycle-20261222' && github.event.head_commit.message == 'Verify and build authorized price axis and ring capsule IPA'
+    if: github.repository == 'huangenxu-prog/Futures' && github.ref == 'refs/heads/feature/vela-indicator-cycle-20261222' && github.event.head_commit.message == 'Verify and build authorized native indicator selection IPA'
     runs-on: macos-26-intel
     timeout-minutes: 180
     env:
-      EXACT_SOURCE: '0080ecab9b07848d51e26468a0593d373d03b57e'
-      APPROVED_BASE: '15e0a7a6f0fa1178aeac3c5cf13cb6c9e6a88b33'
-      PRIOR_SOURCE: '983ff83c2e6e828e1d47794b005de0fefc4a057d'
-      PRIOR_BASE: '0e8d340d4e40405e8b30c095b9f8a118eb5dbd54'
+      EXACT_SOURCE: 'e64ec97bd26fd5cb48fa34fcdd083c1fd91d99f8'
+      APPROVED_BASE: '616302e01e827a7265239a4e3bc0d0880d67e72c'
+      PRIOR_SOURCE: '0080ecab9b07848d51e26468a0593d373d03b57e'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,57 +24,27 @@ jobs:
       - name: Verify scope and frozen source
         run: |
           set -euo pipefail
-          # Owner-approved unused heatmap exclusion; prove both preceding workflow changes.
-          test "$(git rev-parse HEAD^)" = "7a5485c8446cda6edd29ea2f1bc4ee26dbef3241"
-          test "$(git rev-parse HEAD^^)" = "01adb0ab41aff7826a8369684bf7ba8683694616"
-          test "$(git rev-parse HEAD^^^)" = "1332b0e00f7fe92ecab97ae9a1f4431d0b7819f0"
-          test "$(git rev-parse HEAD^^^^)" = "$EXACT_SOURCE"
-          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/20261222-price-axis-ring-delivery.yml'
-          test "$(git diff --name-only HEAD^^ HEAD^)" = '.github/workflows/20261222-price-axis-ring-delivery.yml'
-          test "$(git diff --name-only "$EXACT_SOURCE" HEAD^^^)" = '.github/workflows/20261222-price-axis-ring-delivery.yml'
-          test "$(git diff --name-only HEAD^^^ HEAD^^ | LC_ALL=C sort)" = "$(printf '%s\n' docs/CURRENT_DEVELOPMENT.md docs/DEVELOPMENT_LOG.md)"
-          test "$(git rev-parse HEAD^^^:.github/workflows/20261222-price-axis-ring-delivery.yml)" = "3dc0e1bcd0141b918c57014dfc38c25e14d54eb2"
-          test "$(git rev-parse HEAD^:.github/workflows/20261222-price-axis-ring-delivery.yml)" = "2f057c050c412fb5f728493e8d487c4e79f5b2d2"
-          git merge-base --is-ancestor "$APPROVED_BASE" "$EXACT_SOURCE"
+          test "$(git rev-parse HEAD^)" = "$EXACT_SOURCE"
+          test "$(git rev-parse HEAD^^)" = "$APPROVED_BASE"
+          test "$(git diff --name-only "$EXACT_SOURCE" HEAD)" = '.github/workflows/20261222-price-axis-ring-delivery.yml'
           git diff --name-only "$APPROVED_BASE" "$EXACT_SOURCE" | LC_ALL=C sort > "$RUNNER_TEMP/actual-scope"
           cat > "$RUNNER_TEMP/approved-scope" <<'SCOPE'
-          App/Views/ImmersiveInterface.swift
-          App/Views/InstrumentDetailView.swift
-          App/Views/ProfessionalChartHost.swift
+          App/Models/ChartDisplaySettings.swift
+          App/Models/VelaStudy.swift
+          App/Views/IndicatorSettingsView.swift
           App/Views/VelaChartHost.swift
           ChartAssets/Vela/bridge.js
-          Experiments/VelaDemo/detail-touch-zones.test.ts
-          Tests/DetailPagerUITests/DetailPagerUITests.swift
-          docs/CURRENT_DEVELOPMENT.md
-          docs/DEVELOPMENT_LOG.md
           docs/architecture-change-approvals.json
           docs/client-baseline.json
+          scripts/VelaStudySelfTest.swift
           scripts/check-architecture-boundaries.py
           scripts/patch-vela-detail-touch-zones.py
           scripts/vela-numerical-test.cjs
           SCOPE
           diff -u "$RUNNER_TEMP/approved-scope" "$RUNNER_TEMP/actual-scope"
-          # Only the two owner-approved UI changes and exact Vela touch patch.
-          git diff --exit-code "$APPROVED_BASE" "$EXACT_SOURCE" -- server .github App/Views/CloudTradingAccountView.swift App/Views/TradingCenterView.swift App/Models/TradeWireV1.swift
-          test "$(git rev-parse "$EXACT_SOURCE:scripts/patch-vela-detail-touch-zones.py")" = "3dac626bf5c5e32639c6c3a4b0b0f58b617fba9b"
-          # Historical locked patch hashes must be checked by their own frozen
-          # checker. Preserve the prior complete architecture gate, then
-          # independently check every newly authorized commit with the new pin.
-          git worktree add --detach "$RUNNER_TEMP/prior-source" "$PRIOR_SOURCE"
-          (
-            cd "$RUNNER_TEMP/prior-source"
-            python3 scripts/check-owner-change-scope.py
-            python3 scripts/check-architecture-boundaries.py --before "$PRIOR_BASE"
-            python3 scripts/check-chart-engines.py
-            python3 scripts/check-client-baseline.py
-            python3 scripts/check-trade-client-v1.py
-          )
-          git worktree remove "$RUNNER_TEMP/prior-source"
-          git diff --exit-code "$PRIOR_SOURCE" "$EXACT_SOURCE" -- App/Views/CloudTradingAccountView.swift App/Views/TradingCenterView.swift App/Models/TradeWireV1.swift server/rebuild/live_cutover server/trade_gateway.py
-          test "$(git rev-parse "$EXACT_SOURCE:.github/workflows/20261221-vela-menu-delivery.yml")" = "32dc2f6d74976a66d0a90dee99e9a19268ab1f40"
-          test "$(git rev-parse "$EXACT_SOURCE:.github/workflows/20261222-indicator-cycle-delivery.yml")" = "deb7f9866ec80f9b9d2a6dd278ee436e73f065c4"
-          test "$(git rev-parse "$EXACT_SOURCE:.github/workflows/20261222-indicator-cycle-flash-delivery.yml")" = "e7e235830afba9b1a0c48eb3e26a8ea77cd2f814"
-          test "$(git rev-parse "$EXACT_SOURCE:.github/workflows/20261222-market-product-filter-delivery.yml")" = "1e1ebffe6b0b7f6174396342b61ea665e60380cf"
+          git diff --exit-code "$PRIOR_SOURCE" "$EXACT_SOURCE" -- server App/Views/ImmersiveInterface.swift App/Views/InstrumentDetailView.swift App/Views/ProfessionalChartHost.swift App/Views/CloudTradingAccountView.swift App/Views/TradingCenterView.swift App/Models/TradeWireV1.swift
+          git diff --exit-code "$APPROVED_BASE" "$EXACT_SOURCE" -- .github
+          test "$(git rev-parse "$EXACT_SOURCE:scripts/patch-vela-detail-touch-zones.py")" = "909d0824c787c5e87ab8e0b824b894bd2ea4899a"
           git switch --detach "$EXACT_SOURCE"
           test -z "$(git ls-files 'App/*/*Protection*.swift' 'server/protection/*')"
           python3 scripts/check-owner-change-scope.py --self-test
@@ -86,16 +55,7 @@ jobs:
           python3 scripts/check-chart-engines.py
           python3 scripts/check-client-baseline.py
           python3 scripts/check-trade-client-v1.py
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Verify isolated market policy and SDK regressions
-        run: |
-          set -euo pipefail
-          python3 -m venv "$RUNNER_TEMP/market-validation"
-          source "$RUNNER_TEMP/market-validation/bin/activate"
-          pip install -r server/rebuild/requirements.txt pytest httpx
-          python -m pytest server/rebuild/test_market.py server/rebuild/test_market_kline_recovery.py server/rebuild/test_market_switches.py server/rebuild/test_quote_delta.py server/rebuild/test_serial_history.py -q
+          printf '%s\n' 'Focused acceptance: owner requests restore original direct indicator selection & native double-tap.' 'Unchanged server: 130 regressions passed on run 51088355835; source identity checked. No repeated unrelated server suite.' 'Pinned Vela targeted native input/pane/volume/indicator regressions; no unrelated heatmap or whole upstream suite.' 'Both browser integration suites and focused iPhone detail regressions required; no real-device test.' > "$RUNNER_TEMP/acceptance-exclusions.txt"
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -103,9 +63,8 @@ jobs:
           sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
           brew install xcodegen
           swift scripts/generate-app-icon.swift
-          # The shipped app does not expose the Vela heatmap painter.
-          # Owner authorized omitting only this 23-case upstream test file.
-          # Serial test execution retains the default timeout, assertions and other tests.
+          # Owner requested focused regression on changed chart/indicator interaction.
+          # Serial execution retains each test's own timeout and assertions.
           tmp_script="$(mktemp scripts/.prepare-vela-delivery.XXXXXX)"
           trap 'rm -f "$tmp_script"' EXIT
           python3 - "$tmp_script" <<'PY'
@@ -113,13 +72,12 @@ jobs:
           original = pathlib.Path("scripts/prepare-vela.sh").read_text()
           old = "  npm run test\n"
           assert original.count(old) == 1
-          pathlib.Path(sys.argv[1]).write_text(original.replace(old, "  npm run test -- --exclude test/heatmap-painters.test.ts\n"))
+          pathlib.Path(sys.argv[1]).write_text(original.replace(old, "  npm run test -- test/qihui-detail-touch-zones.test.ts test/input-touch.test.ts test/pane-management.test.ts test/native-pane-collapse-maximize.test.ts test/input-pane-resize.test.ts test/native-pane-resize.test.ts test/native-volume-layers.test.ts test/input-dblclick-drawing.test.ts test/qihui-native-indicator-review.test.ts test/qihui-native-average-style.test.ts test/qihui-touch-prepend.test.ts\n"))
           PY
           VITEST_MAX_WORKERS=1 bash "$tmp_script"
           rm -f "$tmp_script"
           trap - EXIT
           git diff --exit-code -- scripts/prepare-vela.sh
-          printf '%s\n' 'excluded=test/heatmap-painters.test.ts (23 upstream heatmap tests; owner-approved unused feature)' 'remaining_tests=all other pinned Vela tests; default timeouts and assertions unchanged' > "$RUNNER_TEMP/acceptance-exclusions.txt"
           bash scripts/prepare-pinets.sh
           python3 scripts/check-vela-only.py
           xcodegen generate
@@ -142,16 +100,12 @@ jobs:
           args=(-project Futures.xcodeproj -scheme Futures -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO INFOPLIST_KEY_QIHUI_API_BASE_URL=https://127.0.0.1:1)
           xcodebuild build-for-testing "${args[@]}"
           failed=()
-          for method in testImmersiveFullBottomChart testPinnedDeliveryRealtimeQuote testImmersiveSharedEntries testImmersiveNativeVerticalPaging testImmersiveNativeReturnAndBadge testHomeMoreMenuUnderRefresh testImmersiveFavoriteReorder testDrawingScrollUnderRefresh testIndicatorScrollUnderRefresh testTradeFeedbackAnchorAndTimeout testRankingEntryIndependentOfMarketData testImmersiveDrawingPinch testDeliberateVerticalPagingOnly testChartInputAndPaging testHomeEntriesAndImmediateSheet testMarketProductVisibility testPriceAxisLeftSwipeTradeEntry; do
+          for method in testImmersiveFullBottomChart testImmersiveSharedEntries testImmersiveNativeVerticalPaging testDrawingScrollUnderRefresh testIndicatorScrollUnderRefresh testImmersiveDrawingPinch testDeliberateVerticalPagingOnly testChartInputAndPaging testPriceAxisLeftSwipeTradeEntry; do
             if ! xcodebuild test-without-building "${args[@]}" "-only-testing:DetailPagerUITests/DetailPagerUITests/$method" -resultBundlePath "$method.xcresult"; then
               failed+=("$method")
               echo "::error::Detail pager regression failed: $method"
             fi
           done
-          if ! xcodebuild test-without-building "${args[@]}" '-only-testing:DetailPagerUITests/FinancialCalendarUITests/testCalendarEdgeReturnOnAllTabs' -resultBundlePath 'testCalendarEdgeReturnOnAllTabs.xcresult'; then
-            failed+=(testCalendarEdgeReturnOnAllTabs)
-            echo '::error::Financial calendar edge return regression failed'
-          fi
           if (( ${#failed[@]} )); then
             printf 'Failed detail pager tests: %s\n' "${failed[*]}"
             exit 1
@@ -160,7 +114,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: price-axis-ring-simulator-evidence
+          name: native-indicator-restore-simulator-evidence
           path: '*.xcresult'
           retention-days: 7
 
@@ -192,7 +146,7 @@ jobs:
           shasum -a 256 "$APP_PATH/ChartAssets/Vela/vela.global.min.js" | awk '{print $1}' > "$RUNNER_TEMP/vela-sha256.txt"
           printf '%s\n' "$EXACT_SOURCE" > "$RUNNER_TEMP/source-commit.txt"
           if [ ! -f "$RUNNER_TEMP/acceptance-source.txt" ]; then
-            printf 'status=architecture-market-policy-vela-except-unused-heatmap-browser-frame-stability-detail-pager-calendar-price-axis-trade-ring-regression-passed-device-not-tested\n' > "$RUNNER_TEMP/acceptance-source.txt"
+            printf 'status=targeted-architecture-direct-indicator-display-native-maximize-browser-price-axis-capsule-simulator-passed-device-not-tested\n' > "$RUNNER_TEMP/acceptance-source.txt"
           fi
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/Futures.app"
@@ -212,7 +166,7 @@ jobs:
               print("UNIVERSAL_DEVICE_PREVIEW", data["UIDeviceFamily"], data["MinimumOSVersion"])
           data["QIHUI_API_BASE_URL"] = origin
           # Distinguish every signed installation, even when filenames were reused.
-          build = "647." + str(4 + int(os.environ["GITHUB_RUN_ATTEMPT"]))
+          build = "648." + os.environ["GITHUB_RUN_ATTEMPT"]
           data["CFBundleShortVersionString"] = "3." + build
           data["CFBundleVersion"] = build
           data["QIHUI_SOURCE_COMMIT"] = os.environ["EXACT_SOURCE"]
@@ -229,7 +183,7 @@ jobs:
       - name: Upload verified unsigned IPA
         uses: actions/upload-artifact@v4
         with:
-          name: Futures-price-axis-ring-${{ env.IPA_SHORT_SHA }}
+          name: Futures-native-indicator-restore-${{ env.IPA_SHORT_SHA }}
           path: |
             ${{ runner.temp }}/Futures-*.ipa
             ${{ runner.temp }}/source-commit.txt
