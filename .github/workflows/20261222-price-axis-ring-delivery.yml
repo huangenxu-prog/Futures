@@ -13,8 +13,8 @@ jobs:
     runs-on: macos-26-intel
     timeout-minutes: 180
     env:
-      EXACT_SOURCE: 'e64ec97bd26fd5cb48fa34fcdd083c1fd91d99f8'
-      APPROVED_BASE: '616302e01e827a7265239a4e3bc0d0880d67e72c'
+      EXACT_SOURCE: '594fed90f40903d62fc8b63c327973aad807d414'
+      APPROVED_BASE: '9d6933bb21f282f7a6695c363569b9d1312078ef'
       PRIOR_SOURCE: '0080ecab9b07848d51e26468a0593d373d03b57e'
     steps:
       - uses: actions/checkout@v4
@@ -26,20 +26,14 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD^)" = "$EXACT_SOURCE"
           test "$(git rev-parse HEAD^^)" = "$APPROVED_BASE"
+          test "$(git rev-parse HEAD^^^)" = "e64ec97bd26fd5cb48fa34fcdd083c1fd91d99f8"
+          test "$(git rev-parse HEAD^^^^)" = "616302e01e827a7265239a4e3bc0d0880d67e72c"
+          test "$(git rev-parse HEAD^^:.github/workflows/20261222-price-axis-ring-delivery.yml)" = "12848022afde4b109d5453743799298865b2dd3c"
           test "$(git diff --name-only "$EXACT_SOURCE" HEAD)" = '.github/workflows/20261222-price-axis-ring-delivery.yml'
           git diff --name-only "$APPROVED_BASE" "$EXACT_SOURCE" | LC_ALL=C sort > "$RUNNER_TEMP/actual-scope"
           cat > "$RUNNER_TEMP/approved-scope" <<'SCOPE'
-          App/Models/ChartDisplaySettings.swift
-          App/Models/VelaStudy.swift
-          App/Views/IndicatorSettingsView.swift
-          App/Views/VelaChartHost.swift
           ChartAssets/Vela/bridge.js
           docs/architecture-change-approvals.json
-          docs/client-baseline.json
-          scripts/VelaStudySelfTest.swift
-          scripts/check-architecture-boundaries.py
-          scripts/patch-vela-detail-touch-zones.py
-          scripts/vela-numerical-test.cjs
           SCOPE
           diff -u "$RUNNER_TEMP/approved-scope" "$RUNNER_TEMP/actual-scope"
           git diff --exit-code "$PRIOR_SOURCE" "$EXACT_SOURCE" -- server App/Views/ImmersiveInterface.swift App/Views/InstrumentDetailView.swift App/Views/ProfessionalChartHost.swift App/Views/CloudTradingAccountView.swift App/Views/TradingCenterView.swift App/Models/TradeWireV1.swift
@@ -166,7 +160,7 @@ jobs:
               print("UNIVERSAL_DEVICE_PREVIEW", data["UIDeviceFamily"], data["MinimumOSVersion"])
           data["QIHUI_API_BASE_URL"] = origin
           # Distinguish every signed installation, even when filenames were reused.
-          build = "648." + os.environ["GITHUB_RUN_ATTEMPT"]
+          build = "648." + str(1 + int(os.environ["GITHUB_RUN_ATTEMPT"]))
           data["CFBundleShortVersionString"] = "3." + build
           data["CFBundleVersion"] = build
           data["QIHUI_SOURCE_COMMIT"] = os.environ["EXACT_SOURCE"]
