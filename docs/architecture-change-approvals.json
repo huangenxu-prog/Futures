@@ -2188,5 +2188,20 @@
         "after": "100644 blob eb4e304ff7410df54b8e5aceeb44a3f1f979aadd"
       }
     }
+  },
+  {
+    "owner_request": "“那就这样愉快决定。自选不变， 非自选里的。就预热15 30 日。三个周期。”；“嗯 对  自选里的 就要预热”",
+    "scope": "仅行情网关全市场主力自动K线预热由5个周期减至15分钟、30分钟、日线。现有自选入口继续原完整5周期，固定交割月自选、直接按需请求、显式启动配置、原24品种排除、真实目录和交易均不改。无客户端、工作流、检查器变动。",
+    "basis": "现有客户端 LightMarketView.runWarmTask → MarketDataService.warmFavoriteHistory → /v1/cache/warm 使用 WARM_PERIODS；main_warm_batch 使用独立 MAIN_WARM_PERIODS。现有 SDK 会话仅添加，不新增强制退订或缓存状态机。18:59生产已验证上一轮349/349 ready、330主力预热、0错误，实际目录90品种；按3周期预期66×3=198组主力基础，自选再增加缺失周期。",
+    "changes": {
+      "server/rebuild/market.py": {
+        "before": "100644 blob 1f0d788d7058acbe21155102078645b607dba624",
+        "after": "100644 blob b0f491e589be20fb2abe3767b023e7431ecb17d1"
+      },
+      "server/rebuild/test_market.py": {
+        "before": "100644 blob eb4e304ff7410df54b8e5aceeb44a3f1f979aadd",
+        "after": "100644 blob 8536e1e24e8f48b927b7844158446a03e7ed497f"
+      }
+    }
   }
 ]

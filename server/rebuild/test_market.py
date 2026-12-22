@@ -1494,7 +1494,7 @@ def test_production_capacity_config_and_interactive_reserve(tmp_path, monkeypatc
     asyncio.run(run())
 
 
-def test_all_main_warm_five_periods_and_capacity():
+def test_all_main_warm_three_periods_and_capacity():
     from market import main_warm_batch, verified_main_codes, MAIN_WARM_PERIODS
     # 89 distinct product identifiers; no real SDK connection.
     codes = ["DCE."+chr(97+i//26)+chr(97+i%26)+"2701" for i in range(89)]
@@ -1511,13 +1511,14 @@ def test_all_main_warm_five_periods_and_capacity():
         added.append(k)
     verified = verified_main_codes(board, catalog)
     assert verified == frozenset(codes)
-    assert main_warm_batch(verified,tracked,admitted,register,1024,534)==440
+    assert MAIN_WARM_PERIODS == (1800, 900, 86400)
+    assert main_warm_batch(verified,tracked,admitted,register,1024,534)==264
     assert all(p==1800 for _,p in added[:88])
     for _ in range(100):
         main_warm_batch(verified,tracked,admitted,register,1024,534)
     assert admitted == {(s,p) for s in codes for p in MAIN_WARM_PERIODS}
-    assert len(tracked)==446
-    assert len(added)==440
+    assert len(tracked)==268
+    assert len(added)==264
     assert main_warm_batch(verified,tracked,admitted,register,1024,534)==0
     assert len(tracked)<1024
     # Unverified quote must not create a subscription.
@@ -2059,7 +2060,7 @@ def test_sdk_kline_ready_wait_cancellation_closes_notification():
 
 def test_owner_market_prewarm_selection_matches_visibility_and_keeps_direct_request(tmp_path):
     import re
-    from market import OWNER_PREWARM_EXCLUDED_PRODUCTS, MAIN_WARM_PERIODS, main_warm_batch
+    from market import OWNER_PREWARM_EXCLUDED_PRODUCTS, MAIN_WARM_PERIODS, WARM_PERIODS, main_warm_batch
     from quotes import product_for
     # User's 89-product catalog, 18:42; 20 hidden + four indices display-only.
     product_codes = """CFFEX.IC CFFEX.IF CFFEX.IH CFFEX.IM CFFEX.T CFFEX.TF CFFEX.TL CFFEX.TS
@@ -2088,8 +2089,8 @@ def test_owner_market_prewarm_selection_matches_visibility_and_keeps_direct_requ
     assert actual_hidden == hidden and actual_display_only == display_only
     codes = [p + ("701" if p.startswith("CZCE.") else "2701") for p in product_codes]
     tracked, admitted = set(), set()
-    assert main_warm_batch(codes, tracked, admitted, tracked.add, None, None, OWNER_PREWARM_EXCLUDED_PRODUCTS) == 325
-    assert len(admitted) == 325 == len(tracked)
+    assert main_warm_batch(codes, tracked, admitted, tracked.add, None, None, OWNER_PREWARM_EXCLUDED_PRODUCTS) == 195
+    assert len(admitted) == 195 == len(tracked)
     assert {product_for(s) for s,p in tracked} == set(product_codes) - OWNER_PREWARM_EXCLUDED_PRODUCTS
     assert all({p for s,p in tracked if s==code} == set(MAIN_WARM_PERIODS) for code in codes if product_for(code) not in OWNER_PREWARM_EXCLUDED_PRODUCTS)
     assert main_warm_batch(codes, tracked, admitted, tracked.add, None, None, OWNER_PREWARM_EXCLUDED_PRODUCTS) == 0
@@ -2103,9 +2104,26 @@ def test_owner_market_prewarm_selection_matches_visibility_and_keeps_direct_requ
         rows = {p:{"id":p,"name":p,"exchange":p.split(".")[0]} for p in product_codes}
         client.portal.call(app.state.catalog.replace, rows, {s:{} for s in codes})
         assert len(client.get("/v1/catalog").json()) == 89
+        for p in MAIN_WARM_PERIODS:
+            app.state.snapshots.add(("DCE.m2701", p))
+        prior = len(app.state.snapshots.keys)
         warm = client.get("/v1/cache/warm", params=[("symbol", "CFFEX.IF2701"),("symbol","CZCE.CY701"),("symbol","DCE.m2701")])
         assert warm.json()["accepted"] == 1
-        assert {(s,p) for s,p in app.state.snapshots.keys if s=="DCE.m2701"} == {("DCE.m2701",p) for p in MAIN_WARM_PERIODS}
+        assert len(app.state.snapshots.keys) == prior + 2
+        assert client.get("/v1/cache/warm", params={"symbol":"DCE.m2701"}).json()["accepted"] == 0
+        assert WARM_PERIODS == (1800, 300, 3600, 900, 86400)
+        assert {(s,p) for s,p in app.state.snapshots.keys if s=="DCE.m2701"} == {("DCE.m2701",p) for p in WARM_PERIODS}
+        # Fixed-delivery favorites receive all five original periods: no main-only filter.
+        fixed = client.get("/v1/cache/warm", params={"symbol":"DCE.v2705"})
+        assert fixed.json()["accepted"] == 1
+        assert {(s,p) for s,p in app.state.snapshots.keys if s=="DCE.v2705"} == {("DCE.v2705",p) for p in WARM_PERIODS}
+        # Non-favorite main with only base periods can still explicitly request 5m.
+        app.state.snapshots.add(("DCE.p2701", 900))
+        direct = client.get("/v1/klines", params={"symbol":"DCE.p2701","period":300,"count":200})
+        assert direct.json()["detail"] == "kline_not_ready"
+        assert ("DCE.p2701",300) in app.state.snapshots.keys
+        client.portal.call(app.state.snapshots.publish,("DCE.p2701",300),(bar(200),))
+        assert client.get("/v1/klines", params={"symbol":"DCE.p2701","period":300,"count":200}).status_code == 200
         for code in ["CFFEX.IF2701","CZCE.CY701"]:
             assert not any(s==code for s,p in app.state.snapshots.keys)
             url="/v1/klines"

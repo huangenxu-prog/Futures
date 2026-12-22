@@ -40,7 +40,9 @@ SYMBOL = re.compile(r"(?:CFFEX|SHFE|DCE|CZCE|INE|GFEX)\.[A-Za-z]+[0-9]{3,4}")
 
 LIVE_STARTUP_WAIT = 18.0  # within the frozen client's 25s HTTP timeout
 WARM_PERIODS = (1800, 300, 3600, 900, 86400)
-MAIN_WARM_PERIODS = WARM_PERIODS
+# [项目设计·用户2026-12-22明确授权] 非自选主力仅预热15m/30m/日线；
+# 自选继续由原 /v1/cache/warm 使用完整 WARM_PERIODS，按需K线入口不变。
+MAIN_WARM_PERIODS = (1800, 900, 86400)
 # [项目设计·用户2026-12-22明确授权] 24 products omitted ONLY from
 # automatic K-line warming; direct SDK requests, quote board and catalog stay intact.
 OWNER_PREWARM_EXCLUDED_PRODUCTS = frozenset({
