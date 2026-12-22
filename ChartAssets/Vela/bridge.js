@@ -638,6 +638,11 @@ element.addEventListener('qihui:page',e=>{
   if(current?.detailGesturePaging===true&&(e.detail===1||e.detail===-1))
     post('contractPage',{symbol:current.symbol,timeframe:current.timeframe,direction:e.detail});
 });
+// Owner-approved price-axis left swipe: navigation intent, never an order.
+element.addEventListener('qihui:trade-entry',()=>{
+  if(current?.detailGesturePaging===true&&current.sourceKey!=null)
+    post('tradeEntry',{symbol:current.symbol,timeframe:current.timeframe,sourceKey:current.sourceKey});
+});
 // [用户明确授权 2026-12-22] Native renderer routes its existing data double
 // tap to the host's selected study. No gesture recognizer or pointer timer.
 element.addEventListener('qihui:indicator-cycle',e=>{

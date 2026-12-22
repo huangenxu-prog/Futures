@@ -2203,5 +2203,36 @@
         "after": "100644 blob 8536e1e24e8f48b927b7844158446a03e7ed497f"
       }
     }
+  },
+  {
+    "owner_request": "“对 我的意思。可以先加入这个功能。胶囊先不去掉。哈哈哈”；“对。右滑让人返回的感觉”；对“只修改现有价格轴补丁和门禁里对应的精确哈希，保持所有其他检查、交易逻辑和胶囊不变”的授权选项明确选择“允许，按左滑方案”。",
+    "scope": "仅详情现有右价格轴触控分支增加明确左滑松手导航事件，保留上/下翻页、右滑空置、长按、双击、取消/多指、图表主副图、浮动胶囊及所有交易/行情/服务端代码不变；仅更新对应已授权补丁的唯一精确哈希，其他架构检查和工作流不变。客户端仅透传当前图表标识到原openTrade导航，不下单。",
+    "basis": "Vela 0.11.4锁定上游7486fe6bc1c99915ac10620d491eab029b211fbc，原已批准右轴page-pending/page路由明确忽略横滑，无官方应用交易入口事件。复用同一pointerup和原生区域判定；原竖滑>=40像素且dy>=0.8*dx判定优先，新增左滑>=40且横向占优1.6倍，松手只发一个意图；双指和cancel沿用原取消。详情Swift校验同symbol、timeframe、sourceKey及当前active/networkActive，复用浮动胶囊已存在openTrade()。原上游固定补丁从不新增第二套手势。独立真实Chromium、Vela7项手势回归通过；iOS编译/模拟器和真机仍待验收。",
+    "changes": {
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob bdfeb4d830cdad5f813c7847f770c06023405b75",
+        "after": "100644 blob 1b154ad2c3102597a066f41d8e41c7aa705c543e"
+      },
+      "App/Views/ProfessionalChartHost.swift": {
+        "before": "100644 blob f25d8f4c62be1693bcf85ee5ac58ff42ea33cc59",
+        "after": "100644 blob 9dd92a16752fd807fd56ec02c38c89bb2810c3c9"
+      },
+      "App/Views/VelaChartHost.swift": {
+        "before": "100644 blob 5a4b9a15c163817a7f9feeef0b7edf1d13177b81",
+        "after": "100644 blob 6c66058d833ea000b92a6853e11fdb77408be149"
+      },
+      "ChartAssets/Vela/bridge.js": {
+        "before": "100644 blob 2e287faa12f93e12ef0c60f561bfd3df01281619",
+        "after": "100644 blob 336d44bb81e63a8e4785a0bc0bb57fe3dd9862a2"
+      },
+      "Experiments/VelaDemo/detail-touch-zones.test.ts": {
+        "before": "100644 blob b01569d5b7beb1bb7c839842ab73fc40bb098e35",
+        "after": "100644 blob a6ebdd6bd6570b9b941326bdaaad5af3e5771405"
+      },
+      "scripts/patch-vela-detail-touch-zones.py": {
+        "before": "100644 blob 9ba03c667200fd279a84de0c4a92b40a90219f7a",
+        "after": "100644 blob 3dac626bf5c5e32639c6c3a4b0b0f58b617fba9b"
+      }
+    }
   }
 ]

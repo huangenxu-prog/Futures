@@ -17,6 +17,23 @@ edits["src/renderers/native/NativeRenderer.ts"].append([
     "            return;\n        }\n"
     "        this.togglePaneMaximizedByUser(pane.id);\n    }\n\n    /** Re-fit the view"
 ])
+# [用户明确授权 2026-12-22] Extend the already-owned price-axis gesture:
+# keep vertical classification unchanged; deliberate left release opens trade only.
+edits["src/renderers/native/core/InputController.ts"].extend([
+    ["    qihuiPage?(direction: 1 | -1): void;",
+     "    qihuiPage?(direction: 1 | -1): void;\n    qihuiTradeEntry?(): void;"],
+    ["                if (accepted && this.deps.qihuiDetailGestures?.()) this.deps.qihuiPage?.(dy < 0 ? 1 : -1);",
+     "                if (this.deps.qihuiDetailGestures?.()) {\n"
+     "                    if (accepted) this.deps.qihuiPage?.(dy < 0 ? 1 : -1);\n"
+     "                    // Owner 2026-12-22: a deliberate leftward axis swipe opens the existing trade page.\n"
+     "                    else if (dx <= -40 && -dx >= 1.6 * Math.abs(dy)) this.deps.qihuiTradeEntry?.();\n"
+     "                }"],
+])
+edits["src/renderers/native/NativeRenderer.ts"].append([
+    "            qihuiPage: (direction) => container.dispatchEvent(new CustomEvent('qihui:page', { detail: direction, bubbles: true })),",
+    "            qihuiPage: (direction) => container.dispatchEvent(new CustomEvent('qihui:page', { detail: direction, bubbles: true })),\n"
+    "            qihuiTradeEntry: () => container.dispatchEvent(new CustomEvent('qihui:trade-entry', { bubbles: true })),",
+])
 for rel, pairs in edits.items():
     path = root / rel
     source = path.read_text()

@@ -424,6 +424,10 @@ private struct InstrumentDetailPage: View {
                             showingIndicatorSettings: $showChartIndicatorSettings,
                             selectedCandleTime: $selectedCandleTime,
                             onVerticalSwipe: turnPage,
+                            // Same navigation callback as the retained floating capsule.
+                            onTradeSwipe: {
+                                if isActive && networkActive && chartReady { openTrade() }
+                            },
                             isInteractive: isActive,
                             historyActive: networkActive,
                             immersiveControls: immersive ? immersiveControls : nil,

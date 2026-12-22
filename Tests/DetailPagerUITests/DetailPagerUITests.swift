@@ -947,6 +947,36 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(app.cells.element(boundBy: 0).waitForExistence(timeout: 8), "Native edge return must return to the market")
     }
 
+    // Real production chart and navigation, signed-out fixture: never submit orders.
+    func testPriceAxisLeftSwipeTradeEntry() throws {
+        openImmersiveFixture([])
+        _ = try visibleRange()
+        let chart = element("vela.chart.surface")
+        XCTAssertTrue(chart.waitForExistence(timeout: 8) && chart.isHittable)
+        let trade = app.navigationBars["交易"]
+        func swipe(_ x: CGFloat, _ dx: CGFloat, _ dy: CGFloat = 0) {
+            let start = chart.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.45))
+            start.press(forDuration: 0.02, thenDragTo: start.withOffset(CGVector(dx: dx, dy: dy)),
+                        withVelocity: .fast, thenHoldForDuration: 0)
+        }
+        // Plot pan and short axis motion must not open the trading screen.
+        swipe(0.5, -70)
+        XCTAssertFalse(trade.exists)
+        swipe(0.98, -25)
+        XCTAssertFalse(trade.exists)
+        requireDetailTitle("CZCE.SR")
+        swipe(0.98, -70)
+        XCTAssertTrue(trade.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["快捷开仓"].exists)
+        app.swipeFromLeftEdge(y: 0.5)
+        XCTAssertTrue(trade.waitForNonExistence(timeout: 8))
+        requireDetailTitle("CZCE.SR")
+        XCTAssertTrue(element("detail.action.capsule").waitForExistence(timeout: 8))
+        // Existing entry remains available after swipe navigation.
+        openDetailTool("交易")
+        XCTAssertTrue(trade.waitForExistence(timeout: 8))
+    }
+
     func testChartInputAndPaging() throws {
         launch(light: false)
         enter(0)

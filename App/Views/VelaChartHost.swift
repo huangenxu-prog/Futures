@@ -19,6 +19,7 @@ struct VelaChartHost: View {
     var isReplay=false
     var onReplayApplied:((MarketBar,Double)->Void)?
     var onVerticalSwipe:((Int)->Void)?
+    var onTradeSwipe:(()->Void)? = nil
     var isInteractive=true
     var immersiveControls: ImmersiveDetailControls? = nil
     var externalDrawingCommand: VelaDrawingCommand? = nil
@@ -87,7 +88,7 @@ struct VelaChartHost: View {
                     if let newest=window.last,newest.time==bar {
                         if isReplay {onReplayApplied?(newest,ms)}
                     }
-                },onViewport:{from,to in testViewport="\(from),\(to)"},
+                },onTradeEntry:{if isInteractive && !isReplay {onTradeSwipe?()}},onViewport:{from,to in testViewport="\(from),\(to)"},
                 onInputProbe:{testInputProbe=$0},
                 onIndicatorCycle:{id,weights in
                     guard isInteractive, !isReplay, onVerticalSwipe != nil else {return}
@@ -484,6 +485,7 @@ struct VelaSurface:UIViewRepresentable {
     let onError:(String?)->Void
     let onSwipe:(Int)->Void
     let onApplied:(Int64,Double)->Void
+    var onTradeEntry:(()->Void)? = nil
     var onViewport:((Int64,Int64)->Void)? = nil
     var onInputProbe:((String)->Void)? = nil
     var onIndicatorCycle:((String,[Double])->Void)? = nil
@@ -771,6 +773,13 @@ struct VelaSurface:UIViewRepresentable {
                       event["timeframe"] as? String == parent.payload.timeframe,
                       let direction = event["direction"] as? Int, direction == 1 || direction == -1 else { return }
                 parent.onSwipe(direction)
+            case "tradeEntry":
+                guard ready, parent.interactive, parent.contractPaging, parent.payload.detailGesturePaging,
+                      let key=parent.payload.sourceKey, key==sent?.sourceKey,
+                      event["sourceKey"] as? String == key,
+                      event["symbol"] as? String == parent.payload.symbol,
+                      event["timeframe"] as? String == parent.payload.timeframe else { return }
+                parent.onTradeEntry?()
             case "indicatorCycle":
                 guard ready,parent.interactive,parent.payload.indicatorCycleEnabled,
                       event["symbol"] as? String == parent.payload.symbol,

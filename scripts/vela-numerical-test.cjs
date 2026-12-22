@@ -763,8 +763,31 @@ const bars=Array.from({length:240},(_,i)=>{
         &&panes().every((p,i)=>p.heightWeight===[4,2,1][i]),'Pine replacement did not preserve slots');
       if(paneHandle('atr')!==atrHandle||paneHandle('volume')!==volHandle||chart!==owner||
           window.nativeEvents.slice(start).some(e=>e.type==='error'))throw Error('Pine slot replacement disturbed peers or failed');
+      // Price-axis navigation uses the existing Vela pointer controller.
+      await window.qihuiUpdate({...p,studies:[main,vol,atr,custom],sourceKey:'axis-trade-fixture'});
+      const axisBox=surface.getBoundingClientRect();
+      const axisX=axisBox.right-8,axisY=axisBox.top+axisBox.height*.32;
+      const dragAxis=(sx,dx,dy)=>{
+        const emit=(type,x,y)=>surface.dispatchEvent(new PointerEvent(type,{pointerId:1,pointerType:'touch',isPrimary:true,
+          button:0,buttons:type==='pointerup'?0:1,clientX:x,clientY:y,bubbles:true,cancelable:true}));
+        emit('pointerdown',sx,axisY);
+        emit('pointermove',sx+dx/2,axisY+dy/2);
+        emit('pointerup',sx+dx,axisY+dy);
+      };
+      const tradeStart=window.nativeEvents.length;
+      dragAxis(axisX,-70,0);dragAxis(axisX,-25,0);dragAxis(axisX,6,0);
+      dragAxis(axisX,-30,-60);dragAxis(axisBox.left+axisBox.width*.5,-70,0);
+      const tradeEvents=window.nativeEvents.slice(tradeStart).filter(e=>e.type==='tradeEntry');
+      const pageEvents=window.nativeEvents.slice(tradeStart).filter(e=>e.type==='contractPage');
+      if(tradeEvents.length!==1||tradeEvents[0].symbol!==p.symbol||tradeEvents[0].timeframe!==p.timeframe||
+          tradeEvents[0].sourceKey!=='axis-trade-fixture'||pageEvents.length!==1||pageEvents[0].direction!==1)
+        throw Error('Price-axis navigation routed incorrectly '+JSON.stringify({tradeEvents,pageEvents}));
+      await window.qihuiUpdate({...p,studies:[main,vol,atr,custom],sourceKey:'axis-trade-fixture',detailGesturePaging:false});
+      const optOut=window.nativeEvents.length;
+      dragAxis(axisX,-70,0);
+      if(window.nativeEvents.slice(optOut).some(e=>e.type==='tradeEntry'||e.type==='contractPage'))throw Error('Trade entry leaked into non-detail chart');
       // Opt-out restores original renderer maximize, e.g. separate chart preview.
-      await window.qihuiUpdate({...p,studies:[main,vol,atr,custom],indicatorCycleEnabled:false});
+      await window.qihuiUpdate({...p,studies:[main,vol,atr,custom],sourceKey:'axis-trade-fixture',indicatorCycleEnabled:false,detailGesturePaging:false});
       await delay(360);await tap(box.top+box.height*.25);
       if(!panes().some(p=>p.kind==='price'&&p.maximized))throw Error('Non-detail double tap no longer maximizes');
       return {events:events.map(e=>e.id),weights:[4,2,1]};

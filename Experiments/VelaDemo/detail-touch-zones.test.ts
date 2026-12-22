@@ -17,6 +17,7 @@ function harness(enabled = true) {
         resetPaneSize: vi.fn(), resetView: vi.fn(),
         qihuiDetailGestures: () => enabled,
         qihuiPage: vi.fn(),
+        qihuiTradeEntry: vi.fn(),
     } satisfies InputControllerDeps;
     const handlers = new Map<string, (e: unknown) => void>();
     const el = {
@@ -59,7 +60,7 @@ describe('Qihui right-axis touch-zone ownership', () => {
         swipe(100, 80, 0, 70);
         expect(deps.qihuiPage).not.toHaveBeenCalled();
     });
-    it('axis accepts diagonal swipes, rejects short and horizontal swipes, works across divider', () => {
+    it('axis accepts diagonal swipes, rejects short and horizontal paging, works across divider', () => {
         const {deps, swipe} = harness();
         swipe(320, 180, -50, -40);
         swipe(320, 180, -50, 40);
@@ -69,6 +70,31 @@ describe('Qihui right-axis touch-zone ownership', () => {
         expect(deps.qihuiPage.mock.calls).toEqual([[1], [-1]]);
         expect(deps.beginPaneResize).not.toHaveBeenCalled();
         expect(deps.priceScaleBy).not.toHaveBeenCalled();
+    });
+    it('only deliberate leftward touch beginning on the right axis opens trade', () => {
+        const {deps, swipe, fire} = harness();
+        swipe(320, 80, -60, 0);
+        swipe(320, 250, -60, 8);
+        expect(deps.qihuiTradeEntry).toHaveBeenCalledTimes(2);
+        swipe(320, 80, 60, 0);
+        swipe(320, 80, -39, 0);
+        swipe(320, 80, -60, 39);
+        swipe(100, 80, -60, 0);
+        swipe(100, 250, -60, 0);
+        swipe(320, 80, -45, -50);
+        expect(deps.qihuiPage.mock.calls).toEqual([[1]]);
+        fire('pointerdown', 320, 80, 1000);
+        fire('pointermove', 260, 80, 1020);
+        fire('pointercancel', 260, 80, 1040);
+        fire('pointerdown', 320, 80, 1100);
+        fire('pointermove', 260, 80, 1120);
+        fire('pointerdown', 280, 80, 1130, 2);
+        fire('pointerup', 280, 80, 1140, 2);
+        fire('pointerup', 260, 80, 1160);
+        expect(deps.qihuiTradeEntry).toHaveBeenCalledTimes(2);
+        const disabled = harness(false);
+        disabled.swipe(320, 80, -60, 0);
+        expect(disabled.deps.qihuiTradeEntry).not.toHaveBeenCalled();
     });
     it('divider drags immediately within 12px, without paging or long hold', () => {
         const {deps, fire} = harness();
