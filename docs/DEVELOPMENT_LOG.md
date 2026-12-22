@@ -1123,3 +1123,12 @@ App 版本号 / 内部构建号：
 - 本地原生Vela补丁完整复现、构建、17项相关回归、真实Chromium 390px/48px价轴导航事件、桥接专项、owner scope、architecture、client baseline、chart engines和trade client校验均通过。全Vela 3967/3968通过，唯一旧drawing settings panel测试5s超时，完全相同未修改基准的独立测试亦18/19、同项超时；不降低阈值，不宣称全量通过。Linux缺WebKit系统依赖且无iOS Xcode，已添加真实iPhone模拟器专项测试，WebKit/模拟器/真机待验收。
 - 构建/部署：未发起新IPA、未动生产。此前独立冻结源码983ff83c2e6e828e1d47794b005de0fefc4a057d的Actions 51039557220与本候选分开。用户后续还提出缩小胶囊的视觉设计，当前仅方案讨论，未改变胶囊布局或指标位置。
 
+
+
+## 2026-12-22 20:46 — 单圈小胶囊与左滑交易合并验收
+
+- 用户定稿：“那就这么干”“啥都不变 就是改了圈圈”，以及“前面的ipa的基础上。就新增： 价格签左滑 进入交易。 然后 胶囊变了圈圈”；明确选择“允许，直接验收构建新版”。指标位置不挪，保留原点击功能与展开/收起动画、中心锚点，收起30pt原生Liquid Glass、展开132×34pt，三个44×44pt热区；同一17pt空心细线圆始终不换x；原指标与交易图标、弹窗及回调不改。仅ImmersiveInterface.swift、相关尺寸断言及两份授权/客户端基线变更，不改行情服务、交易执行或其他页面。
+- 本轮源码0080ecab9b07848d51e26468a0593d373d03b57e，树b5b294ff04e9af34659e1dfb9c92765003c6d4e2，本地已核验d28a8931fbd37652dcae7e27191d012a67db0d29的树相同；回滚到774a9054f9fd22a8fa27dc58d263c0b096a7a3c3保留左滑但恢复原胶囊。owner scope、architecture、chart engine、client baseline、trade client本地通过，iOS编译、WebKit、模拟器和真机仍待验收。
+- 原品种精简Actions 51039557220第二轮原全屏测试通过、首页菜单testHomeMoreMenuUnderRefresh和原首页交易入口testHomeEntriesAndImmediateSheet失败，未归档、未出IPA。旧候选停止重复构建，不降低断言，不擅改这两个非本次交互模块。
+- 用户明确批准新增固定版本的一次性验收入口：触发1332b0e00f7fe92ecab97ae9a1f4431d0b7819f0，Actions 51060934380已排队，拟打包3.647.1。保留旧精简版原验收项目及其冻结架构检查，在新批准的补丁固定哈希边界之后逐提交审查；全服务端、真实浏览器及原全量模拟器测试，新增testPriceAxisLeftSwipeTradeEntry。只有全部通过才构建原始未签名IPA，实际文件SHA、版本及真机另验。无服务器部署。此文档不冒充冻结运行源码。
+
