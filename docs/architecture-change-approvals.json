@@ -2115,5 +2115,36 @@
         "after": "100644 blob 84ee9bbbcf0169ad0f6c2d8ed6af8cc9fd36c37a"
       }
     }
+  },
+  {
+    "owner_request": "“那就双击吧。你改造   其他不变。”；“允许，仅更新本次双击补丁哈希”；“成交量vol 不在切换之内啊”；“假如2个副图。 副图1已经显示的。双击副图2。不会显示副图1的”；“双击副图1。也一样”",
+    "scope": "仅期汇详情页原生双击轮换启用主/副图指标，允许1至2个副图且互不重复；VOL独立保留；既有右轴上下滑、缩放十字线、画线、行情、交易及其他页面不变。精确替换原双击所在已授权 Vela 补丁的唯一哈希；检查逻辑不改。独立交付基准分支，不部署、不构建 IPA。",
+    "basis": "锁定 Vela v0.11.4（7486fe6bc1c99915ac10620d491eab029b211fbc）InputController 原生双击识别及 NativeRenderer.dataDblClick 命中 pane，原动作为最大化，无独立双击回调；最小 opt-in 事件将当前槽位交给已有指标选择与官方 pane move/weight API，不新增手势识别器、指标计算或行情路径。",
+    "changes": {
+      "App/Models/ChartDisplaySettings.swift": {
+        "before": "100644 blob 3bfa1f451a8b9db40cde09db37b41805512b59fb",
+        "after": "100644 blob a4dfe0a8254312f33056bb57e5d9aeafefa720c2"
+      },
+      "App/Models/VelaStudy.swift": {
+        "before": "100644 blob c869c93a995febac58406290ff1d2132152b96dc",
+        "after": "100644 blob 9fce13320726c36994db705cf3f9b802ad6e1717"
+      },
+      "App/Views/IndicatorSettingsView.swift": {
+        "before": "100644 blob 567d1c099300a36f1701860e363ad7d6a421a184",
+        "after": "100644 blob 73834bc3fc10942eadff50a2889a8523e7d45b1e"
+      },
+      "App/Views/VelaChartHost.swift": {
+        "before": "100644 blob ebd8a15910c19bb50f72000d10ae8371288add4d",
+        "after": "100644 blob 5a4b9a15c163817a7f9feeef0b7edf1d13177b81"
+      },
+      "ChartAssets/Vela/bridge.js": {
+        "before": "100644 blob 0c536a776b259ca5e579d9a0e0e739fea251e5c8",
+        "after": "100644 blob 2614786bef32897d767dbedf541b78922eb84483"
+      },
+      "scripts/patch-vela-detail-touch-zones.py": {
+        "before": "100644 blob c075a1a08629620efae9b9bb21a5d88bdc152eed",
+        "after": "100644 blob 9ba03c667200fd279a84de0c4a92b40a90219f7a"
+      }
+    }
   }
 ]

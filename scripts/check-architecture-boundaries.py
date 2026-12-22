@@ -77,7 +77,7 @@ APPROVED_EXACT_PATCH = {
     "scripts/patch-vela-crosshair-readout.py": "9691a57e32e454478522043e2d7e9dae1213cae8",
     "scripts/patch-vela-native-average-style.py": "b428573eaf466ee7690dc21aa8b701afffb0a281",
     "scripts/patch-vela-native-indicator-review.py": "2def61012de68d2fd73181018f6b40915713b4ef",
-    "scripts/patch-vela-detail-touch-zones.py": "c075a1a08629620efae9b9bb21a5d88bdc152eed",
+    "scripts/patch-vela-detail-touch-zones.py": "9ba03c667200fd279a84de0c4a92b40a90219f7a",
 }
 
 def exact_patch_allowed(path, data):

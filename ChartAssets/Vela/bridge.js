@@ -205,6 +205,9 @@ function removeStaleStudies(list){
     if(!n||studyKey(n)!==old.key){old.handle.remove();studies.delete(id)}
   }
 }
+function afterStudyLayout(owner){
+  if(chart===owner&&current)restorePaneWeights(owner,current.paneWeights);
+}
 function syncStudies(list){
   // The attached-study scale policy belongs to indicator changes, not a
   // complete renderer config re-application. Keep the viewport and handles.
@@ -216,7 +219,7 @@ function syncStudies(list){
   if(!readyPine){
     void loadPineAddon().then(()=>{
       if(chart===owner&&current?.studies.some(s=>!s.nativeType)){
-        syncStudies(current.studies);restorePaneWeights(owner,current.paneWeights);
+        syncStudies(current.studies);afterStudyLayout(owner);
       }
     }).catch(e=>{if(chart===owner)post('error',{message:String(e?.message||e)})});
   }
@@ -229,6 +232,8 @@ function syncStudies(list){
           ...(s.placement==='pane'?{pane:'new'}:{}),...(s.inputJSON?{inputs:JSON.parse(s.inputJSON)}:{})});
       studies.set(s.id,{key:studyKey(s),handle});
       handle.on('error',({error})=>post('error',{message:s.title+'：'+String(error?.message||error)}));
+      // Only the opted-in detail view maintains a fixed slot order.
+      if(current?.indicatorCycleEnabled)handle.on('ready',()=>afterStudyLayout(owner));
     }catch(e){post('error',{message:s.title+'：'+String(e)})}
   }
 }
@@ -364,7 +369,7 @@ function activateMarket(p,restoreDrawings){
     initialStudyOwner=null;
     try{
       syncStudies(current.studies);
-      restorePaneWeights(studyOwner,current.paneWeights);
+      afterStudyLayout(studyOwner);
     }catch(e){post('error',{message:'指标初始化：'+String(e?.message||e)})}
   }));
   // Native Vela owns separator hit-testing, dragging and height distribution.
@@ -451,6 +456,7 @@ function apply(p){
   const metadataChanged=sameSymbol&&(p.tick!==mounted.tick||p.multiplier!==mounted.multiplier);
   current=p;
   element.setAttribute?.('data-qihui-detail-gestures',p.detailGesturePaging===true?'true':'false');
+  element.setAttribute?.('data-qihui-indicator-cycle',p.indicatorCycleEnabled===true?'true':'false');
   if(!p.bars.length)return;
   if(!chart)return build(p);
   // An authoritative older full frame is a source reset, not a rejected
@@ -504,8 +510,9 @@ function apply(p){
   }
   if(old.dark!==p.dark||old.hollow!==p.hollow||old.downHollow!==p.downHollow||old.up!==p.up||old.down!==p.down||old.background!==p.background||old.appearanceMode!==p.appearanceMode||old.compactDetail!==p.compactDetail)settings(p);
   if(initialStudyOwner!==chart&&!sameStudyList(old.studies,p.studies)){
-    syncStudies(p.studies);restorePaneWeights(chart,p.paneWeights);
-  }else if(initialStudyOwner!==chart&&JSON.stringify(old.paneWeights)!==JSON.stringify(p.paneWeights))restorePaneWeights(chart,p.paneWeights);
+    syncStudies(p.studies);afterStudyLayout(chart);
+  }else if(initialStudyOwner!==chart&&(old.indicatorCycleEnabled!==p.indicatorCycleEnabled||
+    JSON.stringify(old.paneWeights)!==JSON.stringify(p.paneWeights)))afterStudyLayout(chart);
 }
 // Only the official ready()/setMarket() transition must finish before
 // using its subscription. No application queue on an established market.
@@ -553,6 +560,18 @@ element.addEventListener('qihui:page',e=>{
   if(current?.detailGesturePaging===true&&(e.detail===1||e.detail===-1))
     post('contractPage',{symbol:current.symbol,timeframe:current.timeframe,direction:e.detail});
 });
+// [用户明确授权 2026-12-22] Native renderer routes its existing data double
+// tap to the host's selected study. No gesture recognizer or pointer timer.
+element.addEventListener('qihui:indicator-cycle',e=>{
+  if(!current?.indicatorCycleEnabled||!chart)return;
+  const panes=orderedPanes(chart),pane=panes.find(p=>p.id===e.detail);
+  if(!pane)return;
+  const entry=current.studies.find(s=>s.nativeType!=='volume'&&pane.indicators?.some(i=>i.id===studies.get(s.id)?.handle.id));
+  if(!entry)return;
+  const weights=panes.map(p=>p.heightWeight);
+  post('indicatorCycle',{symbol:current.symbol,timeframe:current.timeframe,id:entry.id,
+    weights:weights.every(w=>Number.isFinite(w)&&w>0)?weights:[]});
+});
 // Capture coordinates before Vela handles the same gesture. No interception.
 for(const type of ['pointerdown','pointermove'])element.addEventListener(type,e=>{detailPointerX=e.clientX},{passive:true,capture:true});
 for(const type of ['touchstart','touchmove'])element.addEventListener(type,e=>{if(e.touches.length===1)detailPointerX=e.touches[0].clientX},{passive:true,capture:true});
@@ -565,8 +584,29 @@ window.addEventListener('blur',resetZoomObservation);
 let restoringPaneWeights=false;
 function orderedPanes(owner){return owner?.panes?.supported?owner.panes.list().slice().sort((a,b)=>a.order-b.order):[]}
 function restorePaneWeights(owner,weights,remaining=3){
-  if(chart!==owner||!Array.isArray(weights)||weights.length<2||weights.some(x=>!Number.isFinite(x)||x<=0))return;
-  const panes=orderedPanes(owner);
+  if(chart!==owner)return;
+  let panes=orderedPanes(owner);
+  if(current?.indicatorCycleEnabled){
+    const expected=current.studies.filter(s=>s.placement==='pane');
+    const target=expected.map(s=>panes.find(p=>p.kind==='study'&&p.indicators?.some(i=>i.id===studies.get(s.id)?.handle.id))?.id);
+    if(target.every(Boolean)&&panes.length===target.length+1){
+      restoringPaneWeights=true;
+      try{
+        // Vela owns pane ordering. A newly mounted study is appended; move
+        // it into the selected slot without changing the other pane's handle.
+        for(let i=0;i<target.length;i++){
+          let at=panes.findIndex(p=>p.id===target[i]);
+          while(at>i+1){
+            owner.panes.move(target[i],'up');
+            const next=orderedPanes(owner),nextAt=next.findIndex(p=>p.id===target[i]);
+            if(nextAt>=at)break;
+            panes=next;at=nextAt;
+          }
+        }
+      }finally{restoringPaneWeights=false}
+    }
+  }
+  if(!Array.isArray(weights)||weights.length<2||weights.some(x=>!Number.isFinite(x)||x<=0))return;
   if(panes.length===weights.length&&panes.every(p=>!p.collapsed&&!p.maximized)){
     restoringPaneWeights=true;
     try{panes.forEach((p,i)=>owner.panes.setHeightWeight(p.id,weights[i]))}

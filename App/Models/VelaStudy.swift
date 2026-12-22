@@ -46,6 +46,48 @@ extension ChartDisplaySettings {
         }
         return FormulaLineColor(hex:mode == "light" ? "414141" : "FDD835")!
     }
+    // Detail-only selection: preview, option and external chart callers keep the
+    // existing complete list. Preserve the current slot index on every cycle.
+    func cycleVisibleStudies(_ pool: [VelaStudy]) -> [VelaStudy] {
+        let main = pool.filter { $0.placement != "pane" && $0.nativeType != "volume" }
+        let sub = pool.filter { $0.placement == "pane" }
+        var visible = [VelaStudy]()
+        if let chosen = main.first(where: { $0.id == cycleMainStudy }) ?? main.first {
+            visible.append(chosen)
+        }
+        // [用户明确授权 2026-12-22] VOL remains independently enabled,
+        // always in its original placement, excluded from indicator cycling.
+        visible += pool.filter { $0.nativeType == "volume" }
+        let count = min(cyclePaneCount == 1 ? 1 : 2, sub.count)
+        var chosen = [VelaStudy]()
+        for id in cyclePaneStudies {
+            if let study = sub.first(where: { $0.id == id }), !chosen.contains(where: { $0.id == id }) {
+                chosen.append(study)
+            }
+        }
+        // Keep still-enabled selections and fill only vacant slots.
+        for study in sub where chosen.count < count && !chosen.contains(where: { $0.id == study.id }) {
+            chosen.append(study)
+        }
+        visible += chosen.prefix(count)
+        return visible
+    }
+    mutating func cycleStudy(in pool: [VelaStudy], currentID: String) {
+        let visible = cycleVisibleStudies(pool)
+        guard let current = visible.first(where: { $0.id == currentID && $0.nativeType != "volume" }) else { return }
+        let isSub = current.placement == "pane"
+        let group = pool.filter { ($0.placement == "pane") == isSub && $0.nativeType != "volume" }
+        guard let index = group.firstIndex(where: { $0.id == currentID }), group.count > 1 else { return }
+        let otherIDs = Set(visible.filter { $0.id != currentID }.map(\.id))
+        let next = (1..<group.count).map { group[(index + $0) % group.count] }
+            .first { !otherIDs.contains($0.id) }
+        guard let next else { return }
+        if isSub {
+            cyclePaneStudies = visible.filter { $0.placement == "pane" }.map { $0.id == currentID ? next.id : $0.id }
+        } else {
+            cycleMainStudy = next.id
+        }
+    }
     var velaStudies:[VelaStudy] { velaStudies(for:"dark") }
     func velaStudies(for mode:String,defaults:UserDefaults = .standard)->[VelaStudy] {
         var output=[VelaStudy]()

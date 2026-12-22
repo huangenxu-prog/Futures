@@ -699,5 +699,77 @@ const bars=Array.from({length:240},(_,i)=>{
     },{bars,studies});
     assert.equal(nativeProbe.count,studies.length);
     console.log('REAL_VELA_NATIVE_INTEGRATION_OK',nativeProbe);
+    // Native double-tap intent and real study replacement: no data reload,
+    // no maximization, no change to the other pane or its height.
+    const cycleProbe=await page.evaluate(async({bars,studies:fixtures})=>{
+      const main=fixtures.find(s=>s.id==='boll'),macd=fixtures.find(s=>s.id==='macd'),
+        rsi=fixtures.find(s=>s.id==='rsi'),atr=fixtures.find(s=>s.id==='atr'),vol=fixtures.find(s=>s.id==='volume');
+      if(!main||!macd||!rsi||!atr||!vol)throw Error('Cycle fixture missing');
+      const p={symbol:'DCE.p2703',timeframe:'15',bars,studies:[main,vol,macd,rsi],tick:2,
+        dark:true,up:'#ff0000',down:'#00ff00',background:'#111111',drawingToolbar:false,
+        compactDetail:true,immersiveNavigation:true,indicatorCycleEnabled:true,
+        detailGesturePaging:true,paneWeights:[4,2,1]};
+      await window.qihuiUpdate(p);
+      const owner=chart,delay=ms=>new Promise(r=>setTimeout(r,ms));
+      const waitFor=async(predicate,label)=>{
+        const deadline=Date.now()+10000;
+        while(!predicate()){if(Date.now()>deadline)throw Error(label);await delay(25)}
+      };
+      const panes=()=>owner.panes.list().slice().sort((a,b)=>a.order-b.order);
+      const paneHandle=(id)=>studies.get(id)?.handle;
+      const holder=(id)=>panes().find(p=>p.indicators.some(i=>i.id===paneHandle(id)?.id));
+      await waitFor(()=>panes().length===3&&holder('macd')&&holder('rsi')&&holder('boll'), 'Initial cycle panes missing');
+      await waitFor(()=>panes().every((p,i)=>p.heightWeight===[4,2,1][i]),'Initial cycle weights missing');
+      const range=JSON.stringify(owner.getVisibleRange()),rsiHandle=paneHandle('rsi'),volHandle=paneHandle('volume');
+      const surface=[...document.querySelectorAll('#chart canvas')].find(c=>c.style.touchAction==='none');
+      if(!surface)throw Error('Native input canvas missing');
+      const box=surface.getBoundingClientRect(),x=box.left+box.width*.4;
+      const tap=async(y)=>{
+        const send=type=>surface.dispatchEvent(new PointerEvent(type,{pointerId:1,pointerType:'touch',isPrimary:true,
+          button:0,buttons:type==='pointerup'?0:1,clientX:x,clientY:y,bubbles:true,cancelable:true}));
+        send('pointerdown');send('pointerup');await delay(30);
+        send('pointerdown');send('pointerup');await delay(30);
+      };
+      const start=window.nativeEvents.length;
+      await tap(box.top+box.height*.25);
+      let events=window.nativeEvents.slice(start).filter(e=>e.type==='indicatorCycle');
+      if(events.length!==1||events[0].id!=='boll')throw Error('Main double tap routed incorrectly '+JSON.stringify(events));
+      await delay(360);
+      const lowerInset=parseFloat(getComputedStyle(document.getElementById('chart')).getPropertyValue('--vela-price-pane-bottom'));
+      const div=box.bottom-lowerInset;
+      const y=div+(box.bottom-div)*.35;
+      await tap(y);
+      events=window.nativeEvents.slice(start).filter(e=>e.type==='indicatorCycle');
+      if(events.length!==2||events[1].id!=='macd')throw Error('Sub double tap routed incorrectly '+JSON.stringify(events));
+      if(panes().some(p=>p.maximized)||window.nativeEvents.slice(start).some(e=>e.type==='contractPage'))throw Error('Cycle maximized or paged contract');
+      // Mirror the Swift-approved visible slot replacement using real bridge.
+      await window.qihuiUpdate({...p,studies:[main,vol,atr,rsi]});
+      await waitFor(()=>panes().length===3&&holder('atr')?.order===1&&holder('rsi')?.order===2
+        &&panes().every((p,i)=>p.heightWeight===[4,2,1][i]),'Replacement did not preserve order and weights');
+      if(chart!==owner||paneHandle('rsi')!==rsiHandle||paneHandle('volume')!==volHandle||studies.has('macd')||JSON.stringify(owner.getVisibleRange())!==range)
+        throw Error('Replacement rebuilt chart, disturbed peer pane, or moved viewport');
+      // The second slot must send its own ID, independently of the first.
+      await delay(360);
+      const latestBox=surface.getBoundingClientRect(),latestDiv=latestBox.bottom-
+        parseFloat(getComputedStyle(document.getElementById('chart')).getPropertyValue('--vela-price-pane-bottom'));
+      await tap(latestDiv+(latestBox.bottom-latestDiv)*.82);
+      events=window.nativeEvents.slice(start).filter(e=>e.type==='indicatorCycle');
+      if(events.length!==3||events[2].id!=='rsi')throw Error('Second sub pane routed incorrectly '+JSON.stringify(events));
+      const atrHandle=paneHandle('atr');
+      const custom={id:'cycle-tsi',title:'TSI',placement:'pane',
+        source:'//@version=6\nindicator("TSI",overlay=false)\nplot(ta.correlation(close,bar_index,14))'};
+      await window.qihuiUpdate({...p,studies:[main,vol,atr,custom]});
+      await waitFor(()=>panes().length===3&&holder('cycle-tsi')?.order===2&&holder('atr')?.order===1
+        &&panes().every((p,i)=>p.heightWeight===[4,2,1][i]),'Pine replacement did not preserve slots');
+      if(paneHandle('atr')!==atrHandle||paneHandle('volume')!==volHandle||chart!==owner||
+          window.nativeEvents.slice(start).some(e=>e.type==='error'))throw Error('Pine slot replacement disturbed peers or failed');
+      // Opt-out restores original renderer maximize, e.g. separate chart preview.
+      await window.qihuiUpdate({...p,studies:[main,vol,atr,custom],indicatorCycleEnabled:false});
+      await delay(360);await tap(box.top+box.height*.25);
+      if(!panes().some(p=>p.kind==='price'&&p.maximized))throw Error('Non-detail double tap no longer maximizes');
+      return {events:events.map(e=>e.id),weights:[4,2,1]};
+    },{bars,studies});
+    console.log('REAL_VELA_INDICATOR_CYCLE_OK',cycleProbe);
+
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

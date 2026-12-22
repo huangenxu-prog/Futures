@@ -57,6 +57,46 @@ struct VelaStudySelfTest {
         precondition(colors.macdPineColor(.diff)=="color.white")
         precondition(ChartIndicatorKind(rawValue:"intraday")==nil)
         precondition(!ChartDisplaySettings.subKinds.map(\.rawValue).contains("intraday"))
+        // Selected indicators rotate independently of the user's enabled pool.
+        let cyclePool = [
+            VelaStudy(id:"brt",title:"BRT",source:"",placement:"overlay"),
+            VelaStudy(id:"st",title:"ST",source:"",placement:"overlay"),
+            VelaStudy(id:"macd",title:"MACD",source:"",placement:"pane"),
+            VelaStudy(id:"sqz",title:"SQZMOM",source:"",placement:"pane"),
+            VelaStudy(id:"tsi",title:"TSI",source:"",placement:"pane")
+        ]
+        var cycle = upgraded
+        precondition(cycle.cycleVisibleStudies(cyclePool).map(\.id) == ["brt","macd","sqz"])
+        cycle.cycleStudy(in:cyclePool,currentID:"brt")
+        precondition(cycle.cycleVisibleStudies(cyclePool).map(\.id) == ["st","macd","sqz"])
+        cycle.cycleStudy(in:cyclePool,currentID:"macd")
+        precondition(cycle.cycleVisibleStudies(cyclePool).map(\.id) == ["st","tsi","sqz"])
+        cycle.cycleStudy(in:cyclePool,currentID:"sqz")
+        precondition(cycle.cycleVisibleStudies(cyclePool).map(\.id) == ["st","tsi","macd"])
+        // Only two enabled substudies: cycling either is a no-op, not a duplicate.
+        let onlyTwo = cyclePool.filter{$0.id != "sqz"}
+        let twoBefore = cycle.cycleVisibleStudies(onlyTwo)
+        cycle.cycleStudy(in:onlyTwo,currentID:"tsi")
+        precondition(cycle.cycleVisibleStudies(onlyTwo)==twoBefore)
+        cycle.cycleStudy(in:onlyTwo,currentID:"macd")
+        precondition(cycle.cycleVisibleStudies(onlyTwo)==twoBefore)
+        cycle.cyclePaneCount=1
+        precondition(cycle.cycleVisibleStudies(cyclePool).map(\.id) == ["st","tsi"])
+        cycle.cycleStudy(in:cyclePool,currentID:"tsi")
+        precondition(cycle.cycleVisibleStudies(cyclePool).map(\.id) == ["st","macd"])
+        let savedCycle=try JSONDecoder().decode(ChartDisplaySettings.self,from:JSONEncoder().encode(cycle))
+        precondition(savedCycle.cycleVisibleStudies(cyclePool)==cycle.cycleVisibleStudies(cyclePool))
+        precondition(savedCycle.enabled==upgraded.enabled)
+        precondition(savedCycle.cycleVisibleStudies(cyclePool.filter{$0.id != "macd"}).map(\.id)==["st","sqz"])
+        let vol = VelaStudy(id:"volume",title:"VOL",source:"",placement:"overlay",nativeType:"volume")
+        let withVolume = cyclePool + [vol]
+        cycle.cycleMainStudy="brt"
+        cycle.cycleStudy(in:withVolume,currentID:"brt")
+        precondition(cycle.cycleVisibleStudies(withVolume).map(\.id)==["st","volume","macd"])
+        cycle.cycleStudy(in:withVolume,currentID:"st")
+        precondition(cycle.cycleVisibleStudies(withVolume).map(\.id)==["brt","volume","macd"])
+        cycle.cycleStudy(in:withVolume,currentID:"volume")
+        precondition(cycle.cycleVisibleStudies(withVolume).map(\.id)==["brt","volume","macd"])
         let cleanedData=try JSONEncoder().encode(upgraded)
         precondition(!String(decoding:cleanedData,as:UTF8.self).contains("intraday"))
         // New native indicators are opt-in and never replace existing formulas.
