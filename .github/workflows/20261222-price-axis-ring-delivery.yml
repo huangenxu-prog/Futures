@@ -10,7 +10,7 @@ permissions:
 jobs:
   verify-then-build:
     if: github.repository == 'huangenxu-prog/Futures' && github.ref == 'refs/heads/feature/vela-indicator-cycle-20261222' && github.event.head_commit.message == 'Verify and build authorized price axis and ring capsule IPA'
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 180
     env:
       EXACT_SOURCE: '0080ecab9b07848d51e26468a0593d373d03b57e'
@@ -25,8 +25,15 @@ jobs:
       - name: Verify scope and frozen source
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = "$EXACT_SOURCE"
-          test "$(git diff --name-only "$EXACT_SOURCE" HEAD)" = '.github/workflows/20261222-price-axis-ring-delivery.yml'
+          # Intel runner fallback, approved by owner after three hosted ARM queue failures.
+          # Prove the exact frozen source and original workflow trigger remain ancestors.
+          test "$(git rev-parse HEAD^)" = "01adb0ab41aff7826a8369684bf7ba8683694616"
+          test "$(git rev-parse HEAD^^)" = "1332b0e00f7fe92ecab97ae9a1f4431d0b7819f0"
+          test "$(git rev-parse HEAD^^^)" = "$EXACT_SOURCE"
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/20261222-price-axis-ring-delivery.yml'
+          test "$(git diff --name-only "$EXACT_SOURCE" HEAD^^)" = '.github/workflows/20261222-price-axis-ring-delivery.yml'
+          test "$(git diff --name-only HEAD^^ HEAD^ | LC_ALL=C sort)" = "$(printf '%s\n' docs/CURRENT_DEVELOPMENT.md docs/DEVELOPMENT_LOG.md)"
+          test "$(git rev-parse HEAD^^:.github/workflows/20261222-price-axis-ring-delivery.yml)" = "3dc0e1bcd0141b918c57014dfc38c25e14d54eb2"
           git merge-base --is-ancestor "$APPROVED_BASE" "$EXACT_SOURCE"
           git diff --name-only "$APPROVED_BASE" "$EXACT_SOURCE" | LC_ALL=C sort > "$RUNNER_TEMP/actual-scope"
           cat > "$RUNNER_TEMP/approved-scope" <<'SCOPE'
@@ -187,7 +194,7 @@ jobs:
               print("UNIVERSAL_DEVICE_PREVIEW", data["UIDeviceFamily"], data["MinimumOSVersion"])
           data["QIHUI_API_BASE_URL"] = origin
           # Distinguish every signed installation, even when filenames were reused.
-          build = "647." + os.environ["GITHUB_RUN_ATTEMPT"]
+          build = "647." + str(3 + int(os.environ["GITHUB_RUN_ATTEMPT"]))
           data["CFBundleShortVersionString"] = "3." + build
           data["CFBundleVersion"] = build
           data["QIHUI_SOURCE_COMMIT"] = os.environ["EXACT_SOURCE"]
