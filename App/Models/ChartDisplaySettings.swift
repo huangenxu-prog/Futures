@@ -61,11 +61,6 @@ enum MACDColorRole: String, CaseIterable {
 struct ChartDisplaySettings: Codable, Equatable {
     // Toolbar availability and chart drawing are independent.
     var paneResizeEnabled: Bool = true
-    // [用户明确授权 2026-12-22] Enabled studies are the cycle pool; visible
-    // selections do not toggle enablement or modify the formulas themselves.
-    var cyclePaneCount: Int = 2
-    var cycleMainStudy: String? = nil
-    var cyclePaneStudies: [String] = []
     var enabled: Set<ChartIndicatorKind> = [.macd]
     var toolbarKinds: Set<ChartIndicatorKind> = [.boll,.macd,.volume]
     var toolbarAverages: Set<MovingAverageType> = [.sma,.ema,.wma]
@@ -115,9 +110,6 @@ struct ChartDisplaySettings: Codable, Equatable {
         self.init()
         let c = try decoder.container(keyedBy: CodingKeys.self)
         paneResizeEnabled = try c.decodeIfPresent(Bool.self, forKey: .paneResizeEnabled) ?? true
-        cyclePaneCount = (try c.decodeIfPresent(Int.self, forKey: .cyclePaneCount)) == 1 ? 1 : 2
-        cycleMainStudy = try c.decodeIfPresent(String.self, forKey: .cycleMainStudy)
-        cyclePaneStudies = try c.decodeIfPresent([String].self, forKey: .cyclePaneStudies) ?? []
         enabled = try c.decodeIfPresent(Set<String>.self, forKey: .enabled).map { Set($0.compactMap(ChartIndicatorKind.init(rawValue:))) } ?? enabled
         toolbarKinds = try c.decodeIfPresent(Set<String>.self, forKey: .toolbarKinds).map { Set($0.compactMap(ChartIndicatorKind.init(rawValue:))) } ?? toolbarKinds
         toolbarAverages = try c.decodeIfPresent(Set<MovingAverageType>.self,forKey:.toolbarAverages) ?? toolbarAverages

@@ -69,14 +69,12 @@ struct VelaChartHost: View {
     private var payload:VelaPayload {
         let dark=scheme == .dark
         let mode=ThemeAppearancePreferences.resolve(ThemePalette.storedMode,light:!dark)
-        let pool=settings.velaStudies(for:mode)
-        let cycle = !isReplay && onVerticalSwipe != nil
-        let studies=cycle ? settings.cycleVisibleStudies(pool) : pool
+        let studies=settings.velaStudies(for:mode)
         return .init(symbol:symbol,timeframe:timeframe,bars:directLive ? bars : (sourceKey==feedKey ? window : []),studies:studies,
             tick:priceTick,multiplier:contractMultiplier,dark:dark,hollow:candleAppearance.hollow,
             up:VelaColor.css(candleAppearance.up,dark:dark),
             down:VelaColor.css(candleAppearance.down,dark:dark),
-            background:VelaColor.css(chartBackground,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay && renderer == "vela",drawingDocument:isReplay || renderer != "vela" ? nil : VelaDrawingStore.load(symbol),viewportProbe:viewportProbe,initialVisibleBars:isReplay ? 100 : 200,rememberLiveZoom:!isReplay,zoomActive:!isReplay && isInteractive,hostAttribution:true,drawingCommand:externalDrawingCommand ?? drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode,immersiveNavigation:immersiveControls != nil, paneWeights: cycle || immersiveControls != nil ? VelaPanePreferences.load(studies, cycle:cycle) : nil, sourceRevision: isReplay ? nil : sourceRevision, sourceKey:feedKey, paneResizeEnabled:settings.paneResizeEnabled, detailGesturePaging:isInteractive && !isReplay && onVerticalSwipe != nil, indicatorCycleEnabled:cycle && isInteractive)
+            background:VelaColor.css(chartBackground,dark:dark),drawingToolbar:false,drawingPersistence:!isReplay && renderer == "vela",drawingDocument:isReplay || renderer != "vela" ? nil : VelaDrawingStore.load(symbol),viewportProbe:viewportProbe,initialVisibleBars:isReplay ? 100 : 200,rememberLiveZoom:!isReplay,zoomActive:!isReplay && isInteractive,hostAttribution:true,drawingCommand:externalDrawingCommand ?? drawingCommand,compactDetail:!isReplay,downHollow:candleAppearance.downHollow,appearanceMode:mode,immersiveNavigation:immersiveControls != nil, paneWeights: immersiveControls == nil ? nil : VelaPanePreferences.load(studies), sourceRevision: isReplay ? nil : sourceRevision, sourceKey:feedKey, paneResizeEnabled:settings.paneResizeEnabled, detailGesturePaging:isInteractive && !isReplay && onVerticalSwipe != nil)
     }
     var body:some View {
         VStack(spacing:0) {
@@ -89,19 +87,7 @@ struct VelaChartHost: View {
                         if isReplay {onReplayApplied?(newest,ms)}
                     }
                 },onTradeEntry:{if isInteractive && !isReplay {onTradeSwipe?()}},onViewport:{from,to in testViewport="\(from),\(to)"},
-                onInputProbe:{testInputProbe=$0},
-                onIndicatorCycle:{id,weights in
-                    guard isInteractive, !isReplay, onVerticalSwipe != nil else {return}
-                    let mode=ThemeAppearancePreferences.resolve(ThemePalette.storedMode,light:scheme != .dark)
-                    var updated=settings
-                    let pool=updated.velaStudies(for:mode)
-                    let visible=updated.cycleVisibleStudies(pool)
-                    updated.cycleStudy(in:pool,currentID:id)
-                    guard updated.cycleVisibleStudies(pool) != visible else {return}
-                    VelaPanePreferences.save(weights,studies:visible,cycle:true)
-                    settings=updated
-                    updated.save()
-                },contractPaging:onVerticalSwipe != nil && !isReplay,
+                onInputProbe:{testInputProbe=$0},contractPaging:onVerticalSwipe != nil && !isReplay,
                 sourceFeed:directLive ? feed : nil, sourceActive:directLive && isInteractive && scene == .active, renderer:renderer)
                 .frame(maxHeight:.infinity)
                 .opacity(appliedKey==feedKey ? 1 : 0)
@@ -431,7 +417,6 @@ struct VelaPayload:Encodable,Equatable {
     var sourceKey:String? = nil
     var paneResizeEnabled:Bool = true
     var detailGesturePaging:Bool = false
-    var indicatorCycleEnabled:Bool = false
     var linkedSelection:Bool = false
 
     private func sameSettings(as other: VelaPayload) -> Bool {
@@ -488,7 +473,6 @@ struct VelaSurface:UIViewRepresentable {
     var onTradeEntry:(()->Void)? = nil
     var onViewport:((Int64,Int64)->Void)? = nil
     var onInputProbe:((String)->Void)? = nil
-    var onIndicatorCycle:((String,[Double])->Void)? = nil
     var externalCrosshairTime:Int64? = nil
     var contractPaging:Bool = false
     var sourceFeed:DirectChartFeed<[MarketBar]>? = nil
@@ -780,13 +764,6 @@ struct VelaSurface:UIViewRepresentable {
                       event["symbol"] as? String == parent.payload.symbol,
                       event["timeframe"] as? String == parent.payload.timeframe else { return }
                 parent.onTradeEntry?()
-            case "indicatorCycle":
-                guard ready,parent.interactive,parent.payload.indicatorCycleEnabled,
-                      event["symbol"] as? String == parent.payload.symbol,
-                      event["timeframe"] as? String == parent.payload.timeframe,
-                      let id=event["id"] as? String,parent.payload.studies.contains(where:{$0.id==id}),
-                      let weights=event["weights"] as? [Double] else{return}
-                parent.onIndicatorCycle?(id,weights)
             case "liveZoom":
                 guard ready,parent.interactive,parent.payload.rememberLiveZoom,parent.payload.zoomActive,
                       let key=parent.payload.sourceKey,key==sent?.sourceKey,
@@ -799,7 +776,7 @@ struct VelaSurface:UIViewRepresentable {
                 if parent.interactive, parent.payload.immersiveNavigation,
                    event["symbol"] as? String == parent.payload.symbol,
                    let weights = event["weights"] as? [Double] {
-                    VelaPanePreferences.save(weights, studies: parent.payload.studies, cycle:parent.payload.indicatorCycleEnabled)
+                    VelaPanePreferences.save(weights, studies: parent.payload.studies)
                 }
             case "drawings":
                 guard parent.interactive,parent.payload.drawingPersistence,
@@ -898,18 +875,11 @@ private enum VelaPanePreferences {
     private static func key(_ studies: [VelaStudy]) -> String {
         "qihui.vela.pane.weights.v1." + studies.filter { $0.placement == "pane" }.map(\.id).joined(separator: "|")
     }
-    // Slot counts, not formula IDs, own the user's divider proportions when cycling.
-    private static func cycleKey(_ studies: [VelaStudy]) -> String {
-        "qihui.vela.pane.weights.cycle." + String(studies.filter { $0.placement == "pane" }.count)
+    static func load(_ studies: [VelaStudy]) -> [Double]? {
+        UserDefaults.standard.array(forKey: key(studies)) as? [Double]
     }
-    static func load(_ studies: [VelaStudy], cycle: Bool = false) -> [Double]? {
-        let d=UserDefaults.standard
-        return (cycle ? d.array(forKey:cycleKey(studies)) as? [Double] : nil)
-            ?? d.array(forKey:key(studies)) as? [Double]
-    }
-    static func save(_ weights: [Double], studies: [VelaStudy], cycle: Bool = false) {
-        guard (!cycle || weights.count == studies.filter({ $0.placement == "pane" }).count + 1),
-              weights.count > 1, weights.allSatisfy({ $0.isFinite && $0 > 0 }) else { return }
-        UserDefaults.standard.set(weights, forKey: cycle ? cycleKey(studies) : key(studies))
+    static func save(_ weights: [Double], studies: [VelaStudy]) {
+        guard weights.count > 1, weights.allSatisfy({ $0.isFinite && $0 > 0 }) else { return }
+        UserDefaults.standard.set(weights, forKey: key(studies))
     }
 }

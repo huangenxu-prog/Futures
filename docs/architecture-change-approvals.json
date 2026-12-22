@@ -2245,5 +2245,36 @@
         "after": "100644 blob 2785cc6b03b9137801a3120c9789d5d10436b9dc"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-22 23:22 “取消主图副图，双击切换指标，你也不要限制我副图数量了。就是恢复到原来。双击放大。”；23:46 明确回复原范围“还是改回去吧！”",
+    "scope": "取消主副图双击轮换、恢复Vela原生双击放大；恢复勾选即显示、主图自由叠加及副图不限制数量；移除仅为轮换添加的副图数设置、路由和过渡逻辑。保留价格轴左滑交易、上下翻页、单圈胶囊、行情、交易SDK、其他页面。只更新原触控补丁对应的精确哈希。",
+    "basis": "f8760c6及6ddd9f0仅为指标轮换引入的逻辑按原历史回退，保留随后60920da价格轴交易事件；恢复原设置键与全部勾选列表，旧轮换字段在解码时忽略。新增Swift选择迁移、真实Vela两主图三副图、原生双击最大化恢复和价格轴路由回归。",
+    "changes": {
+      "App/Models/ChartDisplaySettings.swift": {
+        "before": "100644 blob a4dfe0a8254312f33056bb57e5d9aeafefa720c2",
+        "after": "100644 blob 3bfa1f451a8b9db40cde09db37b41805512b59fb"
+      },
+      "App/Models/VelaStudy.swift": {
+        "before": "100644 blob 9fce13320726c36994db705cf3f9b802ad6e1717",
+        "after": "100644 blob c869c93a995febac58406290ff1d2132152b96dc"
+      },
+      "App/Views/IndicatorSettingsView.swift": {
+        "before": "100644 blob 73834bc3fc10942eadff50a2889a8523e7d45b1e",
+        "after": "100644 blob 567d1c099300a36f1701860e363ad7d6a421a184"
+      },
+      "App/Views/VelaChartHost.swift": {
+        "before": "100644 blob 6c66058d833ea000b92a6853e11fdb77408be149",
+        "after": "100644 blob a8fd89cbd323453c9d16949f451b90bc8a4cce76"
+      },
+      "ChartAssets/Vela/bridge.js": {
+        "before": "100644 blob 336d44bb81e63a8e4785a0bc0bb57fe3dd9862a2",
+        "after": "100644 blob 7235112091dfc062244ca19536dcd064dc8a50ef"
+      },
+      "scripts/patch-vela-detail-touch-zones.py": {
+        "before": "100644 blob 3dac626bf5c5e32639c6c3a4b0b0f58b617fba9b",
+        "after": "100644 blob 909d0824c787c5e87ab8e0b824b894bd2ea4899a"
+      }
+    }
   }
 ]

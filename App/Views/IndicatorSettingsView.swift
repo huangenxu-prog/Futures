@@ -36,14 +36,6 @@ struct IndicatorSettingsView: View {
                 if !nativeOnly {
                     Section {
                         Toggle("允许调整副图高度", isOn: $draft.paneResizeEnabled)
-                        HStack {
-                            Text("副图显示数量")
-                            Picker("副图显示数量", selection: $draft.cyclePaneCount) {
-                                Text("1 个").tag(1)
-                                Text("2 个").tag(2)
-                            }
-                            .pickerStyle(.segmented)
-                        }
                     } footer: {
                         Text("关闭后锁定副图高度，不重置当前比例。")
                     }
