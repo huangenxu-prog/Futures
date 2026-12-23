@@ -1,5 +1,12 @@
 # 期汇当前唯一开发基准与全局审计
 
+## 2026-12-23 21:05 — 详情页原生跟手返回专项（候选）
+
+- 以 3.650.3 已交付记录 `4b40dde5fe0551b56515cca2a4e074b6e7b6e858` 为正式开发基准与回滚点；用户明确要求直接改正式版，并授权仅当前详情页使用系统前缘交互式返回局部例外。非全屏返回，不接管 UINavigationController.delegate，不修改其他页面或 Vela。
+- 现有20pt左缘 DragGesture 在 onEnded 才 dismiss，不是真正交互式返回。沿用原 UIPageViewController、SwiftUI NavigationStack，保留系统转场动画；仅在详情当前为栈顶且未被子页面覆盖时临时启用 interactivePopGestureRecognizer，单指横向右滑且无进行中转场/弹窗；离页恢复先前代理，不覆盖新页面UIKit状态。无系统边缘手势时保留原局部 fallback，不并行拦截图表。保留原点击返回、价签、原生图表手势、分页及订阅。
+- NAV-01 新增精确授权块 blob `a26537924d4d54a270e8566133f383de55dfec07`；自测保证篡改、移动、重复及块外引用仍失败。只新增 iPhone testDetailInteractiveEdgeReturn，短慢拖动要求 UIKit 实际交互进度且取消、原合约和几何保持，近边缘内部平移不返回，完整侧滑及原点击返回；不跑其它不相关测试。编译、模拟器、真机尚待验证；未部署、未改交易。
+
+
 ## 2026-12-23 12:45 — 3.650.3 底部指标面板真机验收候选包已交付
 
 - 11:08 用户授权仅修弹出位置；12:16 明确要求“你直接出”，不再等待模拟器。冻结源码 `5ae3f274a2af593e04bc8c924afe40f587230c39`（tree `09bc935fea0993ea864dcc3e8f2a1958c5869cf4`），回滚基准为 3.649.1 交付记录 `a14afceb51f4ac04071887bacd42adf6cc0f92c5`。

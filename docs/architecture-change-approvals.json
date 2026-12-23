@@ -2344,5 +2344,16 @@
         "after": "100644 blob bf14026990423967d9d260dda232c7416fccc623"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-23 20:57–21:05 浅笑：「为啥我们的返回，不能做成那种翻书一样的顺滑」「要做就直接改正式版」「同意，仅详情页局部例外」。",
+    "scope": "仅详情页的系统前缘交互式 pop，活跃详情页临时启用系统手势并限定当前栈顶部、单指右滑，离开恢复先前代理；系统手势不可用时保留原20pt手势，不并行竞争。保持旧共享页边返回桥、UI、Vela、价格签、其他导航和交易服务。NAV-01只允许本次精确源码块，不改其他门禁。",
+    "basis": "现有20pt DragGesture.onEnded 调用 dismiss 不跟手。Apple UIKit 官方 interactivePopGestureRecognizer 和 transitionCoordinator；此前隐藏目标导航栏原生失败，需证实原生进度、取消、恢复原布局及完成返回，不宣称真机已验。仅专项 iPhone 测试及 Release archive。",
+    "changes": {
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob 006e1cd627e25b25ab84baeaa16828c6b02e1572",
+        "after": "100644 blob 5215ed0350ba012331fd50270865de1edc6812a1"
+      }
+    }
   }
 ]

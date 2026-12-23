@@ -1174,3 +1174,9 @@ App 版本号 / 内部构建号：
 - 触发提交 `6ec4f7e7a1d8a282997b14a330a83c45d3fd6306`（tree `b50d3fb58a9ba000cbb2bd65ce8c0077a799fa6e`），分支 feature/vela-indicator-cycle-20261222；[Actions 51245423157](https://github.com/huangenxu-prog/Futures/actions/runs/51245423157) / job 158291722834 全部成功：精确授权和架构检查、复用经哈希验证的上一版图表资产、Release archive、未签名原始 IPA 核验及上传。此工作流不启动模拟器、不重复不相关的测试。
 - Artifact 17626433758 `Futures-bottom-device-candidate-5ae3f274`，外ZIP SHA256 `a856c599474d359b7741310d3f3e2d28ce0ecbf2c8ff22c6c4f405d80c436e14`；原始 IPA 5,826,668 bytes，SHA256 `4619ff5bbe04c439b9b48f7538ea52ba14ff3d941b3c2b923a4c8c4811a28e67`。两层 ZIP 完整，Info.plist bundle com.huangenxu.futures、版本 3.650.3/构建 650.3、QIHUI_SOURCE_COMMIT 与冻结源码相符，未签名，acceptance-source 为 owner-authorized-device-candidate-ui-position-not-verified-unchanged-assets-verified。
 - 12:45 在用户聊天交付单一 IPA；真机只需核实双击价签时面板从底部弹出，用户自行签名。其余 UI、手势、指标、交易、服务器不变；未部署、未合并正式分支、未执行交易。此处仅记录实际交付，不触发新构建。
+
+## 2026-12-23 21:05 — 详情页原生跟手返回专项（候选）
+
+- 以 3.650.3 已交付记录 `4b40dde5fe0551b56515cca2a4e074b6e7b6e858` 为正式开发基准与回滚点；用户明确要求直接改正式版，并授权仅当前详情页使用系统前缘交互式返回局部例外。非全屏返回，不接管 UINavigationController.delegate，不修改其他页面或 Vela。
+- 现有20pt左缘 DragGesture 在 onEnded 才 dismiss，不是真正交互式返回。沿用原 UIPageViewController、SwiftUI NavigationStack，保留系统转场动画；仅在详情当前为栈顶且未被子页面覆盖时临时启用 interactivePopGestureRecognizer，单指横向右滑且无进行中转场/弹窗；离页恢复先前代理，不覆盖新页面UIKit状态。无系统边缘手势时保留原局部 fallback，不并行拦截图表。保留原点击返回、价签、原生图表手势、分页及订阅。
+- NAV-01 新增精确授权块 blob `a26537924d4d54a270e8566133f383de55dfec07`；自测保证篡改、移动、重复及块外引用仍失败。只新增 iPhone testDetailInteractiveEdgeReturn，短慢拖动要求 UIKit 实际交互进度且取消、原合约和几何保持，近边缘内部平移不返回，完整侧滑及原点击返回；不跑其它不相关测试。编译、模拟器、真机尚待验证；未部署、未改交易。

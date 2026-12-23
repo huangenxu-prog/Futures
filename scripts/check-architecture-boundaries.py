@@ -80,6 +80,25 @@ APPROVED_EXACT_PATCH = {
     "scripts/patch-vela-detail-touch-zones.py": "b687e60549fe11159331411f367fd0f2b2f1b446",
 }
 
+# Owner 2026-12-23 21:05: only the exact detail-local native edge policy below.
+# No other native-gesture reference or navigation delegate manipulation permitted.
+DETAIL_NATIVE_RETURN_PATH = "App/Views/InstrumentDetailView.swift"
+DETAIL_NATIVE_RETURN_BEGIN = "// BEGIN OWNER-APPROVED DETAIL NATIVE RETURN 2026-12-23"
+DETAIL_NATIVE_RETURN_END = "// END OWNER-APPROVED DETAIL NATIVE RETURN 2026-12-23"
+DETAIL_NATIVE_RETURN_BLOB = "a26537924d4d54a270e8566133f383de55dfec07"
+
+def detail_native_return_block(text):
+    if text.count(DETAIL_NATIVE_RETURN_BEGIN) != 1 or text.count(DETAIL_NATIVE_RETURN_END) != 1:
+        return None
+    start = text.index(DETAIL_NATIVE_RETURN_BEGIN)
+    end = text.index(DETAIL_NATIVE_RETURN_END) + len(DETAIL_NATIVE_RETURN_END)
+    if end <= start:
+        return None
+    block = text[start:end]
+    data = block.encode("utf-8")
+    digest = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+    return block if digest == DETAIL_NATIVE_RETURN_BLOB else None
+
 def exact_patch_allowed(path, data):
     digest = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
     return APPROVED_EXACT_PATCH.get(path) == digest
@@ -119,7 +138,10 @@ def inspect_files(files):
             # Owner explicitly restored left-edge return for detail/profit pages.
             # Permit only the three exact native recognizer declarations in the
             # shared page-scoped bridge, never navigation delegate manipulation.
-            if rule == "NAV-01" and path == "App/Views/InstrumentDetailView.swift":
+            if rule == "NAV-01" and path == DETAIL_NATIVE_RETURN_PATH:
+                block = detail_native_return_block(scanned)
+                if block is not None:
+                    scanned = scanned.replace(block, "", 1)
                 for line in (
                     "    func makeUIGestureRecognizer(context: Context) -> UIScreenEdgePanGestureRecognizer {",
                     "        let recognizer = UIScreenEdgePanGestureRecognizer()",
@@ -176,6 +198,14 @@ def self_test():
     assert compare(inspect_files({"App/New.swift": approved_edge}), clean, "edge API outside approved bridge")
     assert compare(inspect_files({detail_path: approved_edge + b"\n" + approved_edge}), clean, "duplicate edge API")
     assert compare(inspect_files({detail_path: approved_edge + b"\nnav.interactivePopGestureRecognizer"}), clean, "native delegate remains forbidden")
+    approved_block = detail_native_return_block((ROOT / detail_path).read_text())
+    assert approved_block is not None, "authorized detail-local block hash mismatch"
+    block_bytes = approved_block.encode()
+    assert not compare(inspect_files({detail_path: block_bytes}), clean, "exact detail native edge")
+    assert compare(inspect_files({"App/New.swift": block_bytes}), clean, "native edge outside detail")
+    assert compare(inspect_files({detail_path: block_bytes.replace(b"previousEnabled = false", b"previousEnabled = true")}), clean, "tampered local edge")
+    assert compare(inspect_files({detail_path: block_bytes + b"\n" + block_bytes}), clean, "duplicate local edge")
+    assert compare(inspect_files({detail_path: block_bytes + b"\nnav.interactivePopGestureRecognizer"}), clean, "native override outside exact block")
     assert compare(inspect_files({"ChartAssets/Vela/bridge.js": b"window.qihuiNativeSwipe = true"}), base, "web arbitration")
     assert compare(inspect_files({"scripts/patch-vela-new.py": b"x"}), base, "new patch")
     assert compare(inspect_files({"scripts/patch-candlekit-new.py": b"x"}), base, "new CandleKit patch")

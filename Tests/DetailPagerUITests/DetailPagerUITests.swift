@@ -353,6 +353,47 @@ final class DetailPagerUITests: XCTestCase {
         _ = try visibleRange()
     }
 
+    // A real partial native edge pop must cancel without changing the selected
+    // page or geometry, followed by a real completed pop. No unrelated suite.
+    func testDetailInteractiveEdgeReturn() throws {
+        openImmersiveFixture(["-native-return-probe"])
+        let viewport = element("detail.viewport")
+        let row = element("immersive.home.CZCE.SR")
+        let chart = element("vela.chart.surface")
+        XCTAssertTrue(chart.waitForExistence(timeout: 10) && chart.isHittable)
+        let ready = NSPredicate { _, _ in
+            (viewport.value as? String ?? "").contains("native-return:ready")
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 8), .completed,
+                       "System interactive edge must be attached before testing")
+        let original = viewport.frame
+        let chartFrame = chart.frame
+        let contract = app.buttons["detail.contract.CZCE.SR"].label
+        // Slow short movement then hold: release velocity is not a fling.
+        point(0.002, 0.45).press(forDuration: 0.02, thenDragTo: point(0.20, 0.45),
+                                withVelocity: .slow, thenHoldForDuration: 0.55)
+        requireDetailTitle("CZCE.SR")
+        let cancelled = NSPredicate { _, _ in
+            (viewport.value as? String ?? "").contains("native-return:cancelled;progress=true")
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: cancelled, object: nil)], timeout: 8), .completed,
+                       "A real native interactive animation must progress and cancel")
+        XCTAssertEqual(app.buttons["detail.contract.CZCE.SR"].label, contract)
+        XCTAssertEqual(viewport.frame.width, original.width, accuracy: 1)
+        XCTAssertEqual(viewport.frame.height, original.height, accuracy: 1)
+        XCTAssertEqual(chart.frame.height, chartFrame.height, accuracy: 1)
+        XCTAssertFalse(row.isHittable)
+        // Interior pan must not return (including immediately beside edge).
+        drag(0.08, 0.45, to: 0.65, 0.45)
+        requireDetailTitle("CZCE.SR")
+        app.swipeFromLeftEdge(y: 0.45)
+        XCTAssertTrue(row.waitForExistence(timeout: 8) && row.isHittable, "Completed native edge returns to existing list")
+        row.tap()
+        requireDetailTitle("CZCE.SR")
+        app.buttons["detail.contract.CZCE.SR"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 8) && row.isHittable, "Existing tap return remains available")
+    }
+
     func testImmersiveNativeReturnAndBadge() throws {
         app.launchArguments = ["-detail-pager-ui-test", "-test-immersive", "-vela-input-diagnostics"]
         app.launch()

@@ -12,6 +12,7 @@ struct InstrumentDetailView: View {
     private let pages: [FuturesInstrument]
     @State private var detailDestination: AnyView?
     @State private var showDetailDestination = false
+    @State private var nativeEdgeBackReady = false
     @State private var period = "15分"
     @AppStorage(QihuiInterfaceStyle.key) private var interfaceStyle = QihuiInterfaceStyle.defaultValue
     private var immersive: Bool { QihuiInterfaceStyle.isImmersive(interfaceStyle) }
@@ -35,7 +36,8 @@ struct InstrumentDetailView: View {
         DetailPager(pages: pages, initial: instrument,
                     revision: .init(period: period, identities: contracts.mapValues(\.identity), catalog: catalog,
                                     phase: phase, immersive: immersive, themeRevision: themeRevision, colorScheme: colorScheme,
-                                    covered: showDetailDestination, layout: layout)) { item, active, turnPage in
+                                    covered: showDetailDestination, layout: layout),
+                    reportNativeReturn: { nativeEdgeBackReady = $0 }) { item, active, turnPage in
             // Page identity distinguishes fixed months; the detail itself still receives
             // the real product and exact SDK symbol, never the composite favorite ID.
             let delivery = Favorites.Delivery(id: item.id)
@@ -62,10 +64,10 @@ struct InstrumentDetailView: View {
         .padding(.top, immersive ? layout.detailTop : 0)
         .ignoresSafeArea(.container, edges: immersive && layout.detailExtendsBottom ? .bottom : [])
         .background((immersive ? ImmersivePalette.chart : (ThemePalette.storedMode == "light" ? backgroundStyle.raised : backgroundStyle.surface)).ignoresSafeArea())
-        // Reserve a narrow full-height left edge for explicit swipe-back.
-        // All chart gestures starting outside this strip remain unchanged.
+        // Keep the existing narrow fallback only when the system interactive
+        // edge is unavailable. Never install a competing gesture alongside it.
         .overlay(alignment: .leading) {
-            if !showDetailDestination {
+            if !showDetailDestination && !nativeEdgeBackReady {
                 Color.clear
                     .frame(width: 20)
                     .frame(maxHeight: .infinity)
@@ -121,6 +123,180 @@ struct QihuiPageEdgeBack: UIGestureRecognizerRepresentable {
     }
 }
 
+// BEGIN OWNER-APPROVED DETAIL NATIVE RETURN 2026-12-23
+// The existing pager remains the content controller. UIKit owns the interactive
+// pop animator and its finish/cancel decision; no navigation-controller delegate
+// or full-content gesture is changed. Only this visible detail borrows the
+// system edge recognizer, and restores the previous policy on departure.
+@MainActor
+private final class DetailNativeReturnPager: UIPageViewController, UIGestureRecognizerDelegate {
+    var reportAvailability: ((Bool) -> Void)?
+    private var availability = false
+    private var policyEnabled = true
+    private var visible = false
+    private weak var owner: UIViewController?
+    private weak var navigation: UINavigationController?
+    private weak var edge: UIGestureRecognizer?
+    private weak var previousDelegate: (any UIGestureRecognizerDelegate)?
+    private var previousEnabled = false
+
+    func configureReturn(enabled: Bool, report: @escaping (Bool) -> Void) {
+        reportAvailability = report
+        policyEnabled = enabled
+        if visible && enabled { installIfPossible() }
+        else if !enabled { restore() }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        visible = true
+        installIfPossible()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        // An interactive pop is still reversible. Do not change the recognizer
+        // or cancel the active transition during the swipe.
+        if edge?.state != .began && edge?.state != .changed &&
+            transitionCoordinator?.isInteractive != true {
+            restore()
+        }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        visible = false
+        restore()
+    }
+
+    func detachReturnPolicy() {
+        visible = false
+        restore(notify: false)
+        reportAvailability = nil
+    }
+
+    private func containingTop(_ nav: UINavigationController) -> UIViewController? {
+        guard let top = nav.topViewController else { return nil }
+        var current: UIViewController? = self
+        while let candidate = current {
+            if candidate === top { return top }
+            current = candidate.parent
+        }
+        return nil
+    }
+
+    private func installIfPossible() {
+        // A SwiftUI update while the native pop is interactive must never
+        // dismantle the recognizer or mutate its delegate mid-transition.
+        if edge?.state == .began || edge?.state == .changed ||
+            navigation?.transitionCoordinator?.isInteractive == true { return }
+        guard visible, policyEnabled, let nav = navigationController,
+              nav.viewControllers.count > 1, let top = containingTop(nav),
+              let gesture = nav.interactivePopGestureRecognizer else {
+            restore()
+            return
+        }
+        if edge === gesture && gesture.delegate === self {
+            // SwiftUI may update the hidden bar policy. Re-enable only while
+            // the current detail still owns the idle system edge recognizer.
+            if gesture.state == .possible && !gesture.isEnabled { gesture.isEnabled = true }
+            publishAvailability(gesture.isEnabled)
+            return
+        }
+        restore()
+        owner = top
+        navigation = nav
+        edge = gesture
+        previousDelegate = gesture.delegate
+        previousEnabled = gesture.isEnabled
+        gesture.delegate = self
+        gesture.isEnabled = true
+        #if DEBUG
+        if diagnosticsEnabled {
+            gesture.addTarget(self, action: #selector(observeNativeReturn(_:)))
+            if !((view.accessibilityValue ?? "").contains("cancelled")) {
+                view.accessibilityValue = "native-return:ready"
+            }
+        }
+        #endif
+        publishAvailability(true)
+    }
+
+    private func restore(notify: Bool = true) {
+        if let gesture = edge {
+            #if DEBUG
+            gesture.removeTarget(self, action: #selector(observeNativeReturn(_:)))
+            #endif
+            if gesture.delegate === self {
+                gesture.delegate = previousDelegate
+                // The previous value belongs to this detail. Do not overwrite
+                // a newly revealed/pushed controller's current UIKit policy.
+                if navigation?.topViewController === owner || navigation?.viewControllers.count == 1 {
+                    gesture.isEnabled = previousEnabled
+                }
+            }
+        }
+        edge = nil
+        owner = nil
+        navigation = nil
+        previousDelegate = nil
+        if notify { publishAvailability(false) } else { availability = false }
+    }
+
+    private func publishAvailability(_ value: Bool) {
+        guard availability != value else { return }
+        availability = value
+        // updateUIViewController can be called while SwiftUI is rendering.
+        // Defer only this tiny availability state, not gesture/animation updates.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.availability == value else { return }
+            self.reportAvailability?(value)
+        }
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === edge, visible, policyEnabled,
+              let nav = navigation, let owner, nav.topViewController === owner,
+              nav.viewControllers.count > 1, nav.transitionCoordinator == nil,
+              nav.presentedViewController == nil, owner.presentedViewController == nil,
+              let pan = gestureRecognizer as? UIPanGestureRecognizer,
+              pan.numberOfTouches == 1 else { return false }
+        let velocity = pan.velocity(in: nav.view)
+        return velocity.x > 0 && velocity.x >= 1.6 * abs(velocity.y)
+    }
+
+    #if DEBUG
+    private var observedTransition = false
+    private var sawInteractiveProgress = false
+    private var diagnosticsEnabled: Bool {
+        ProcessInfo.processInfo.arguments.contains("-native-return-probe")
+    }
+
+    @objc private func observeNativeReturn(_ gesture: UIGestureRecognizer) {
+        guard diagnosticsEnabled else { return }
+        if gesture.state == .began {
+            observedTransition = false
+            sawInteractiveProgress = false
+        }
+        guard let context = navigation?.transitionCoordinator, context.isInteractive else { return }
+        if context.percentComplete > 0.01 && context.percentComplete < 0.95 {
+            sawInteractiveProgress = true
+        }
+        if !observedTransition {
+            observedTransition = true
+            context.animate(alongsideTransition: nil) { [weak self] result in
+                guard let self else { return }
+                let outcome = result.isCancelled ? "cancelled" : "finished"
+                let progress = self.sawInteractiveProgress
+                self.view.accessibilityValue = "native-return:\(outcome);progress=\(progress)"
+                print("DETAIL_NATIVE_RETURN \(outcome) progress=\(progress)")
+            }
+        }
+    }
+    #endif
+}
+// END OWNER-APPROVED DETAIL NATIVE RETURN 2026-12-23
+
 private struct DetailPager: UIViewControllerRepresentable {
     // Root controllers depend on structure and contract identities, not every market tick.
     // Quotes continue through the existing native Combine notification publisher.
@@ -138,12 +314,14 @@ private struct DetailPager: UIViewControllerRepresentable {
     let pages: [FuturesInstrument]
     let initial: FuturesInstrument
     let revision: Revision
+    let reportNativeReturn: (Bool) -> Void
     let content: (FuturesInstrument, Bool, @escaping (Int) -> Void) -> AnyView
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeUIViewController(context: Context) -> UIPageViewController {
-        let pager = UIPageViewController(transitionStyle: .scroll, navigationOrientation: .vertical)
+    func makeUIViewController(context: Context) -> DetailNativeReturnPager {
+        let pager = DetailNativeReturnPager(transitionStyle: .scroll, navigationOrientation: .vertical)
+        pager.configureReturn(enabled: !revision.covered, report: reportNativeReturn)
         pager.view.clipsToBounds = true
         pager.view.accessibilityIdentifier = "detail.viewport"
         for scroll in pager.view.subviews.compactMap({ $0 as? UIScrollView }) {
@@ -164,7 +342,8 @@ private struct DetailPager: UIViewControllerRepresentable {
         return pager
     }
 
-    func updateUIViewController(_ pager: UIPageViewController, context: Context) {
+    func updateUIViewController(_ pager: DetailNativeReturnPager, context: Context) {
+        pager.configureReturn(enabled: !revision.covered, report: reportNativeReturn)
         let previous = context.coordinator.parent.revision
         context.coordinator.parent = self
         // Retain the latest closure for a page transition, but avoid resetting
@@ -172,6 +351,10 @@ private struct DetailPager: UIViewControllerRepresentable {
         if previous != revision {
             context.coordinator.refresh()
         }
+    }
+
+    static func dismantleUIViewController(_ pager: DetailNativeReturnPager, coordinator: Coordinator) {
+        pager.detachReturnPolicy()
     }
 
     @MainActor final class Coordinator: NSObject, UIPageViewControllerDelegate {
