@@ -361,6 +361,9 @@ final class DetailPagerUITests: XCTestCase {
         let row = element("immersive.home.CZCE.SR")
         let chart = element("vela.chart.surface")
         XCTAssertTrue(chart.waitForExistence(timeout: 10) && chart.isHittable)
+        // WebView existence is not render readiness. The first run's screen
+        // recording showed its initial bars appearing during the physical drag.
+        _ = try visibleRange()
         let ready = NSPredicate { _, _ in
             (viewport.value as? String ?? "").contains("native-return:ready")
         }
@@ -377,7 +380,7 @@ final class DetailPagerUITests: XCTestCase {
             (viewport.value as? String ?? "").contains("native-return:cancelled;progress=true")
         }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: cancelled, object: nil)], timeout: 8), .completed,
-                       "A real native interactive animation must progress and cancel")
+                       "A real native interactive animation must progress and cancel; probe=\(String(describing: viewport.value))")
         XCTAssertEqual(app.buttons["detail.contract.CZCE.SR"].label, contract)
         XCTAssertEqual(viewport.frame.width, original.width, accuracy: 1)
         XCTAssertEqual(viewport.frame.height, original.height, accuracy: 1)
