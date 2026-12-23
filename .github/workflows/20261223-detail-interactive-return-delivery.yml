@@ -1,4 +1,4 @@
-name: Detail interactive return focused delivery
+name: Detail edge touch isolation focused delivery
 on:
   push:
     branches: ['feature/vela-indicator-cycle-20261222']
@@ -10,14 +10,12 @@ permissions:
 
 jobs:
   verify-then-build:
-    if: github.repository == 'huangenxu-prog/Futures' && github.ref == 'refs/heads/feature/vela-indicator-cycle-20261222' && github.event.head_commit.message == 'Build owner-approved detail interactive return'
+    if: github.repository == 'huangenxu-prog/Futures' && github.ref == 'refs/heads/feature/vela-indicator-cycle-20261222' && github.event.head_commit.message == 'Build owner-approved detail edge touch isolation'
     runs-on: macos-26-intel
     timeout-minutes: 120
     env:
-      EXACT_SOURCE: 'c2f976be56e114567301c806ab873ecc35ad902b'
-      ORIGINAL_SOURCE: 'dfabe8703f72577c6c8c9abb6f3b222b60dbfc2a'
-      FIRST_TRIGGER: '4a1c28e47c56cab8e29ea98d1806eb24b23ccf1f'
-      APPROVED_BASE: '4b40dde5fe0551b56515cca2a4e074b6e7b6e858'
+      EXACT_SOURCE: '1f306a5cd846a6f31187d84395f9609c613e6801'
+      APPROVED_BASE: '431efe7f091286ddf45814fdab5220c163250b23'
       PRIOR_SOURCE: 'fc7ea1647c141a01e07525934dee123406814703'
     steps:
       - uses: actions/checkout@v4
@@ -28,13 +26,11 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD^)" = "$EXACT_SOURCE"
-          test "$(git rev-parse "$EXACT_SOURCE^")" = "$FIRST_TRIGGER"
-          test "$(git rev-parse "$ORIGINAL_SOURCE^")" = "$APPROVED_BASE"
-          test "$(git diff --name-only "$FIRST_TRIGGER" "$EXACT_SOURCE")" = 'Tests/DetailPagerUITests/DetailPagerUITests.swift'
-          test "$(git rev-parse "$EXACT_SOURCE:Tests/DetailPagerUITests/DetailPagerUITests.swift")" = '47eda09196b012b02971e75819940bc6635538e7'
-          test "$(git rev-parse "$EXACT_SOURCE:App/Views/InstrumentDetailView.swift")" = '5215ed0350ba012331fd50270865de1edc6812a1'
+          test "$(git rev-parse "$EXACT_SOURCE^")" = "$APPROVED_BASE"
           test "$(git diff --name-only "$EXACT_SOURCE" HEAD)" = '.github/workflows/20261223-detail-interactive-return-delivery.yml'
-          git diff --name-only "$APPROVED_BASE" "$ORIGINAL_SOURCE" | LC_ALL=C sort > "$RUNNER_TEMP/actual-scope"
+          test "$(git rev-parse "$EXACT_SOURCE:App/Views/InstrumentDetailView.swift")" = 'a21876e0f57b2224d6d370eb53f03687b2798e4d'
+          test "$(git rev-parse "$EXACT_SOURCE:Tests/DetailPagerUITests/DetailPagerUITests.swift")" = '31a199ef6b64114d8a15a2988e34824f5dff6c43'
+          git diff --name-only "$APPROVED_BASE" "$EXACT_SOURCE" | LC_ALL=C sort > "$RUNNER_TEMP/actual-scope"
           cat > "$RUNNER_TEMP/approved-scope" <<'SCOPE'
           App/Views/InstrumentDetailView.swift
           Tests/DetailPagerUITests/DetailPagerUITests.swift
@@ -45,9 +41,9 @@ jobs:
           scripts/check-architecture-boundaries.py
           SCOPE
           diff -u "$RUNNER_TEMP/approved-scope" "$RUNNER_TEMP/actual-scope"
-          git diff --exit-code "$APPROVED_BASE" "$ORIGINAL_SOURCE" -- server App/Models App/Views/CloudTradingAccountView.swift App/Views/TradingCenterView.swift App/Views/ImmersiveInterface.swift ChartAssets Experiments scripts .github ':(exclude)scripts/check-architecture-boundaries.py'
-          git diff --exit-code "$PRIOR_SOURCE" "$ORIGINAL_SOURCE" -- ChartAssets Experiments scripts App/Models project.yml Vendor ':(exclude)scripts/check-architecture-boundaries.py'
-          git switch --detach "$ORIGINAL_SOURCE"
+          git diff --exit-code "$APPROVED_BASE" "$EXACT_SOURCE" -- server App/Models App/Views/CloudTradingAccountView.swift App/Views/TradingCenterView.swift App/Views/ImmersiveInterface.swift App/Views/VelaChartHost.swift ChartAssets Experiments scripts .github ':(exclude)scripts/check-architecture-boundaries.py'
+          git diff --exit-code "$PRIOR_SOURCE" "$EXACT_SOURCE" -- ChartAssets Experiments scripts App/Models project.yml Vendor ':(exclude)scripts/check-architecture-boundaries.py'
+          git switch --detach "$EXACT_SOURCE"
           python3 scripts/check-owner-change-scope.py --self-test
           python3 scripts/check-owner-change-scope.py
           python3 scripts/check-architecture-boundaries.py --self-test
@@ -56,9 +52,7 @@ jobs:
           python3 scripts/check-chart-engines.py
           python3 scripts/check-client-baseline.py
           python3 scripts/check-trade-client-v1.py
-          git switch --detach "$EXACT_SOURCE"
-          git diff --exit-code "$ORIGINAL_SOURCE" "$EXACT_SOURCE" -- App ChartAssets server Experiments scripts project.yml Vendor docs
-          printf '%s\n' 'Owner 2026-12-23 21:05 authorizes only active detail-local native interactive edge return. Targeted test requires actual UIKit interaction progress, cancellation retaining layout/contract, interior pan staying in detail and completed native return. Unchanged Vela/PineTS assets reused byte-for-byte from previously verified IPA 3.649.1, run 51226641946; unchanged indicator, server and trading tests not repeated.' 'First simulator recording showed initial chart drawing during the edge drag; retry waits for actual visible plot range, retains every original gesture assertion, and changes no app code.' 'Real-device verification pending after unsigned IPA delivery.' > "$RUNNER_TEMP/acceptance-exclusions.txt"
+          printf '%s\n' 'Owner 2026-12-24 00:08 authorizes fixing chart jitter during native edge return and building IPA. Real device clip showed extra chart displacement relative to header. Only restore the existing 20pt edge hit area with a native transparent view; no new recognizer, no Vela or chart engine changes. Targeted test verifies real native interactive cancel and isolated touch target, zero WebKit input and unchanged visible range, normal adjacent chart pan still reaches WebKit and shifts range, full return and existing tap. Unchanged Vela/PineTS assets reused byte-for-byte from previously verified IPA 3.649.1; unchanged indicator, trade and server tests not repeated. Real-device retest pending.' > "$RUNNER_TEMP/acceptance-exclusions.txt"
       - name: Reuse verified unchanged chart assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -111,12 +105,12 @@ jobs:
           args=(-project Futures.xcodeproj -scheme Futures -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO INFOPLIST_KEY_QIHUI_API_BASE_URL=https://127.0.0.1:1)
           xcodebuild build-for-testing "${args[@]}"
           xcodebuild test-without-building "${args[@]}" '-only-testing:DetailPagerUITests/DetailPagerUITests/testDetailInteractiveEdgeReturn' -resultBundlePath 'testDetailInteractiveEdgeReturn.xcresult'
-          printf 'status=owner-scope-detail-interactive-return-only-passed-unchanged-assets-verified-device-not-tested\n' > "$RUNNER_TEMP/acceptance-source.txt"
+          printf 'status=owner-scope-detail-edge-isolation-only-passed-unchanged-assets-verified-device-not-tested\n' > "$RUNNER_TEMP/acceptance-source.txt"
       - name: Upload focused simulator evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: detail-interactive-return-simulator-evidence-render-ready
+          name: detail-edge-isolation-simulator-evidence
           path: '*.xcresult'
           retention-days: 7
       - name: Build device archive without signing
@@ -165,7 +159,7 @@ jobs:
               print("UNIVERSAL_DEVICE_PREVIEW", data["UIDeviceFamily"], data["MinimumOSVersion"])
           data["QIHUI_API_BASE_URL"] = origin
           # Distinguish every signed installation, even when filenames were reused.
-          build = "651." + str(1 + int(os.environ["GITHUB_RUN_ATTEMPT"]))
+          build = "652." + str(int(os.environ["GITHUB_RUN_ATTEMPT"]))
           data["CFBundleShortVersionString"] = "3." + build
           data["CFBundleVersion"] = build
           data["QIHUI_SOURCE_COMMIT"] = os.environ["EXACT_SOURCE"]
@@ -182,7 +176,7 @@ jobs:
       - name: Upload verified unsigned IPA
         uses: actions/upload-artifact@v4
         with:
-          name: Futures-detail-interactive-${{ env.IPA_SHORT_SHA }}
+          name: Futures-detail-edge-isolation-${{ env.IPA_SHORT_SHA }}
           path: |
             ${{ runner.temp }}/Futures-*.ipa
             ${{ runner.temp }}/source-commit.txt
