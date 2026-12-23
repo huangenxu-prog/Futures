@@ -1180,3 +1180,12 @@ App 版本号 / 内部构建号：
 - 以 3.650.3 已交付记录 `4b40dde5fe0551b56515cca2a4e074b6e7b6e858` 为正式开发基准与回滚点；用户明确要求直接改正式版，并授权仅当前详情页使用系统前缘交互式返回局部例外。非全屏返回，不接管 UINavigationController.delegate，不修改其他页面或 Vela。
 - 现有20pt左缘 DragGesture 在 onEnded 才 dismiss，不是真正交互式返回。沿用原 UIPageViewController、SwiftUI NavigationStack，保留系统转场动画；仅在详情当前为栈顶且未被子页面覆盖时临时启用 interactivePopGestureRecognizer，单指横向右滑且无进行中转场/弹窗；离页恢复先前代理，不覆盖新页面UIKit状态。无系统边缘手势时保留原局部 fallback，不并行拦截图表。保留原点击返回、价签、原生图表手势、分页及订阅。
 - NAV-01 新增精确授权块 blob `a26537924d4d54a270e8566133f383de55dfec07`；自测保证篡改、移动、重复及块外引用仍失败。只新增 iPhone testDetailInteractiveEdgeReturn，短慢拖动要求 UIKit 实际交互进度且取消、原合约和几何保持，近边缘内部平移不返回，完整侧滑及原点击返回；不跑其它不相关测试。编译、模拟器、真机尚待验证；未部署、未改交易。
+
+
+## 2026-12-23 23:07 — 3.651.2 详情页原生跟手返回已交付（真机待验）
+
+- 交付 `Qihui-3.651.2-unsigned.ipa`（Build 651.2；5,830,223 bytes；未签名）。SHA256：`19a0c25ab8c82c5e08feb9b693552e1f91121db359d8978b175c43f2e230f3e0`。已核对 ZIP 完整性、IPA 内部完整性、Bundle ID、版本及源码身份，并上传给用户。
+- 交付源码 `c2f976be56e114567301c806ab873ecc35ad902b`，tree `ee30447c815f7f0cee7d2f5004e9b8e13dcc66b7`；构建触发 `3ebc1d26883ff908c10b18756bf3e1b3acddbccc`，tree `745faf9097bb1a7232bb050d4a7ca5f1972b7d16`。[Actions 51352184882](https://github.com/huangenxu-prog/Futures/actions/runs/51352184882)，job 158650397990，IPA artifact 17674156346，模拟器证据 artifact 17671739174，ZIP SHA256 `f012ba1a9281c41304b3695e1e44033bb8a2253f57b033dcb2ee7baf185a7c46`。
+- 首轮 51340312602 在实际滑返进度/取消断言失败；录像发现首屏实际绘制与输入重叠。复测仅等待真正的可见图表数据并输出失败探针，原断言不降低；生产 InstrumentDetailView blob `5215ed0350ba012331fd50270865de1edc6812a1` 与首轮完全一致。复测 `testDetailInteractiveEdgeReturn` 1 项 0 失败：真实 UIKit 交互进度、短滑取消保留原合约和几何、图表近边缘内部拖动不返回、完整侧滑返回及原点击返回均通过。所有范围/架构检查及未改图表资产复用检查通过，未重复测试无关功能。
+- 仅详情页局部导航例外，保留原 Vela、指标、价签、分页与订阅；服务器、交易未改动及未部署。用户真机体验尚待验证。上一交付回滚点 `4b40dde5fe0551b56515cca2a4e074b6e7b6e858`（3.650.3）。交付记录为文档更新，不触发新构建。
+
