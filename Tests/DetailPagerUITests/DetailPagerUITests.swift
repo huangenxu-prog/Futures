@@ -164,10 +164,9 @@ final class DetailPagerUITests: XCTestCase {
         // The first real range must not move the diagnostic-only footer or plot.
         XCTAssertEqual(before.maxY, initial.maxY, accuracy: 2)
         XCTAssertEqual(before.height, initial.height, accuracy: 2)
-        let toggle = app.buttons["detail.action.toggle"]
-        XCTAssertTrue(toggle.isHittable)
-        toggle.tap()
-        XCTAssertTrue(app.buttons["detail.action.indicator"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["detail.action.toggle"].exists)
+        openDetailTool("指标")
+        XCTAssertTrue(app.scrollViews["indicator.menu.scroll"].waitForExistence(timeout: 5))
         XCTAssertEqual(chart.frame.maxY, before.maxY, accuracy: 2)
         XCTAssertEqual(chart.frame.height, before.height, accuracy: 2)
         print("BOTTOM_MENU before=\(before) after=\(chart.frame)")
@@ -224,13 +223,8 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertEqual(headerPeriod.frame.midY, favorite.frame.midY, accuracy: 4)
         XCTAssertTrue(toolsButton.isHittable)
         XCTAssertEqual(toolsButton.frame.midY, headerPeriod.frame.midY, accuracy: 24)
-        let capsule = element("detail.action.capsule")
-        XCTAssertTrue(capsule.waitForExistence(timeout: 5))
+        XCTAssertFalse(element("detail.action.capsule").exists)
         XCTAssertFalse(element("detail.page.strip").exists)
-        let entries = ["indicator", "trade"].map { app.buttons["detail.action." + $0] }
-        let toggle = app.buttons["detail.action.toggle"]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5) && toggle.isHittable)
-        for entry in entries { XCTAssertFalse(entry.exists, "Actions start collapsed") }
         let chart = element("vela.chart.surface")
         XCTAssertTrue(chart.waitForExistence(timeout: 8))
         let chartFrame = chart.frame
@@ -239,34 +233,6 @@ final class DetailPagerUITests: XCTestCase {
                        "Immersive pager must extend through the bottom safe area")
         XCTAssertLessThanOrEqual(viewportFrame.maxY - chartFrame.maxY, 24,
                                  "Only the debug viewport probe may occupy bottom chart space")
-        let toggleFrame = toggle.frame
-        XCTAssertEqual(toggleFrame.minX - chartFrame.minX, 16, accuracy: 3,
-                       "Portrait capsule keeps its left anchor and original inner padding")
-        toggle.tap()
-        for entry in entries {
-            XCTAssertTrue(entry.waitForExistence(timeout: 5) && entry.isHittable)
-            XCTAssertGreaterThanOrEqual(entry.frame.width, 44)
-            XCTAssertGreaterThanOrEqual(entry.frame.height, 44)
-        }
-        XCTAssertLessThan(entries[0].frame.midX, entries[1].frame.midX)
-        XCTAssertLessThan(toggle.frame.midX, entries[0].frame.midX)
-        // Owner-approved compact glass: three 44pt touch cells; no loss of accessibility.
-        XCTAssertEqual(toggle.frame.width, 44, accuracy: 1)
-        XCTAssertEqual(toggle.frame.height, 44, accuracy: 1)
-        XCTAssertEqual(entries[0].frame.width, 44, accuracy: 1)
-        XCTAssertEqual(entries[1].frame.width, 44, accuracy: 1)
-        XCTAssertEqual(entries[1].frame.maxX - entries[0].frame.minX, 88, accuracy: 2)
-        XCTAssertFalse(app.buttons["detail.action.option"].exists)
-        XCTAssertGreaterThan(entries[1].frame.midY, headerPeriod.frame.midY)
-        XCTAssertEqual(toggle.frame.midX, toggleFrame.midX, accuracy: 2)
-        XCTAssertEqual(toggle.frame.midY, toggleFrame.midY, accuracy: 2)
-        XCTAssertEqual(entries[1].frame.maxX - toggle.frame.minX, 132, accuracy: 2)
-        XCTAssertEqual(chart.frame.height, chartFrame.height, accuracy: 2)
-        XCTAssertGreaterThan(entries[1].frame.midY, chartFrame.minY)
-        XCTAssertLessThan(entries[1].frame.midY, chartFrame.maxY)
-        toggle.tap()
-        XCTAssertTrue(entries[0].waitForNonExistence(timeout: 5))
-        XCTAssertEqual(chart.frame.height, chartFrame.height, accuracy: 2)
         toolsButton.tap()
         let overviewEntry = app.buttons["行情概览"]
         XCTAssertTrue(overviewEntry.waitForExistence(timeout: 5))
@@ -531,15 +497,18 @@ final class DetailPagerUITests: XCTestCase {
     }
 
     private func openDetailTool(_ name: String) {
-        if let id = ["指标": "indicator", "交易": "trade"][name] {
-            let entry = app.buttons["detail.action." + id]
-            if !entry.exists {
-                let toggle = app.buttons["detail.action.toggle"]
-                XCTAssertTrue(toggle.waitForExistence(timeout: 10) && toggle.isHittable)
-                toggle.tap()
-            }
-            XCTAssertTrue(entry.waitForExistence(timeout: 10) && entry.isHittable)
-            entry.tap()
+        if name == "指标" {
+            let chart = element("vela.chart.surface")
+            XCTAssertTrue(chart.waitForExistence(timeout: 10))
+            chart.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.45)).doubleTap()
+            return
+        }
+        if name == "交易" {
+            let chart = element("vela.chart.surface")
+            XCTAssertTrue(chart.waitForExistence(timeout: 10))
+            let start = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.45))
+            start.press(forDuration: 0.02, thenDragTo: start.withOffset(CGVector(dx: -70, dy: 0)),
+                        withVelocity: .fast, thenHoldForDuration: 0)
             return
         }
         let tools = app.buttons["图表工具"]
@@ -569,6 +538,53 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(redo.isHittable)
         XCTAssertEqual(redo.frame.midY, y, accuracy: 4)
         redo.tap()
+    }
+
+    func testCompactDetailTools() {
+        openImmersiveFixture([])
+        XCTAssertFalse(element("detail.action.capsule").exists)
+        let tools = app.buttons["图表工具"]
+        XCTAssertTrue(tools.waitForExistence(timeout: 5) && tools.isHittable)
+        tools.tap()
+        let entries = ["期权", "行情概览", "期限结构", "龙虎榜", "画线", "合约切换"].map { app.buttons[$0] }
+        for entry in entries {
+            XCTAssertTrue(entry.waitForExistence(timeout: 5) && entry.isHittable)
+            XCTAssertLessThanOrEqual(entry.frame.width, 210)
+            XCTAssertGreaterThanOrEqual(entry.frame.height, 44)
+        }
+        for index in 1..<entries.count {
+            XCTAssertLessThan(entries[index-1].frame.midY, entries[index].frame.midY)
+        }
+        XCTAssertFalse(app.buttons["指标设置"].exists, "No duplicate header indicator entry")
+    }
+
+    func testPriceAxisIndicatorMenu() {
+        openImmersiveFixture(["-menu-scroll-probe"])
+        let chart = element("vela.chart.surface")
+        XCTAssertTrue(chart.waitForExistence(timeout: 10))
+        XCTAssertFalse(element("detail.action.capsule").exists)
+        let panel = app.scrollViews["indicator.menu.scroll"]
+        let axis = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.45))
+        axis.tap()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        XCTAssertFalse(panel.exists, "A single clean tap must not open settings")
+        axis.doubleTap()
+        XCTAssertTrue(panel.waitForExistence(timeout: 5))
+        for title in ["EMA", "MACD"] {
+            let row = app.buttons[title]
+            for _ in 0..<5 { if !row.isHittable { panel.swipeUp() } }
+            XCTAssertTrue(row.isHittable && row.isSelected)
+            row.tap()
+            XCTAssertTrue(panel.exists)
+            XCTAssertFalse(row.isSelected)
+        }
+        chart.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.75)).tap()
+        XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
+        // The identical native double tap remains available with all indicators off.
+        axis.doubleTap()
+        XCTAssertTrue(panel.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["MACD"].isHittable)
+        XCTAssertTrue(app.buttons["设置"].isHittable)
     }
 
     func testIndicatorScrollUnderRefresh() {
@@ -974,8 +990,8 @@ final class DetailPagerUITests: XCTestCase {
         app.swipeFromLeftEdge(y: 0.5)
         XCTAssertTrue(trade.waitForNonExistence(timeout: 8))
         requireDetailTitle("CZCE.SR")
-        XCTAssertTrue(element("detail.action.capsule").waitForExistence(timeout: 8))
-        // Existing entry remains available after swipe navigation.
+        XCTAssertFalse(element("detail.action.capsule").exists)
+        // Price-axis entry remains available after returning from trading.
         openDetailTool("交易")
         XCTAssertTrue(trade.waitForExistence(timeout: 8))
     }

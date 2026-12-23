@@ -86,7 +86,8 @@ struct VelaChartHost: View {
                     if let newest=window.last,newest.time==bar {
                         if isReplay {onReplayApplied?(newest,ms)}
                     }
-                },onTradeEntry:{if isInteractive && !isReplay {onTradeSwipe?()}},onViewport:{from,to in testViewport="\(from),\(to)"},
+                },onTradeEntry:{if isInteractive && !isReplay {onTradeSwipe?()}},
+                onIndicatorMenu:{if isInteractive && !isReplay {immersiveControls?.onIndicators?()}},onViewport:{from,to in testViewport="\(from),\(to)"},
                 onInputProbe:{testInputProbe=$0},contractPaging:onVerticalSwipe != nil && !isReplay,
                 sourceFeed:directLive ? feed : nil, sourceActive:directLive && isInteractive && scene == .active, renderer:renderer)
                 .frame(maxHeight:.infinity)
@@ -249,6 +250,9 @@ struct VelaDrawingPopover: View {
     var controls: ImmersiveDetailControls? = nil
     var drawingEnabled = true
     var nativeDrawing = false
+    var indicatorSettings: Binding<ChartDisplaySettings>? = nil
+    var indicatorMenuRequest: Binding<Bool>? = nil
+    var openIndicatorEditor: (() -> Void)? = nil
 
     static let nativeTools: [String: DrawingKind] = [
         "hline": .horizontalLine, "trendline": .trendLine, "ray": .ray,
@@ -258,6 +262,7 @@ struct VelaDrawingPopover: View {
 
     @State private var presented = false
     @State private var drawingPage = false
+    @State private var indicatorPage = false
     private let tools: [(String, String, String)] = [
         ("水平线","minus","hline"), ("趋势线","chart.line.uptrend.xyaxis","trendline"),
         ("折线","point.topleft.down.to.point.bottomright.curvepath","polyline"),
@@ -268,7 +273,7 @@ struct VelaDrawingPopover: View {
     ]
 
     var body: some View {
-        Button { drawingPage = false; presented = true } label: {
+        Button { drawingPage = false; indicatorPage = false; presented = true } label: {
             if immersive {
                 Image(systemName: controls == nil ? "pencil" : "ellipsis").font(.system(size: 19, weight: .regular))
                     .foregroundStyle(ImmersivePalette.ink)
@@ -278,8 +283,22 @@ struct VelaDrawingPopover: View {
                     .foregroundStyle(MarketPalette.ink).frame(width:30,height:32).contentShape(Rectangle())
             }
         }.buttonStyle(.plain).accessibilityLabel(controls == nil ? "图表画线工具" : "图表工具")
+        .onChange(of: indicatorMenuRequest?.wrappedValue ?? false) { _, requested in
+            if requested {
+                indicatorMenuRequest?.wrappedValue = false
+                drawingPage = false
+                indicatorPage = true
+                presented = true
+            }
+        }
         .popover(isPresented: $presented, arrowEdge: controls == nil ? .bottom : .top) {
-            if let controls, !drawingPage {
+            if indicatorPage, let indicatorSettings {
+                ImmersiveIndicatorMenu(settings: indicatorSettings, openSettings: {
+                    presented = false
+                    openIndicatorEditor?()
+                })
+                .presentationCompactAdaptation(.popover)
+            } else if let controls, !drawingPage {
                 VStack(spacing: 0) {
                     toolEntry("期权", "square.2.layers.3d") { presented = false; controls.onOptions() }
                         .disabled(!controls.contractReady)
@@ -290,8 +309,8 @@ struct VelaDrawingPopover: View {
                         .disabled(!drawingEnabled)
                     toolEntry("合约切换", "calendar") { presented = false; controls.onContracts() }
                 }
-                .padding(.vertical, 8)
-                .frame(width: 265)
+                .padding(.vertical, 6)
+                .frame(width: 190)
                 .presentationCompactAdaptation(.popover)
             } else {
             VStack(alignment: .leading, spacing: 0) {
@@ -342,9 +361,10 @@ struct VelaDrawingPopover: View {
     private func toolEntry(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: icon)
+                .font(.system(size: 15))
                 .foregroundStyle(ImmersivePalette.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16).frame(minHeight: 48)
+                .padding(.horizontal, 12).frame(minHeight: 44)
                 .contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
@@ -471,6 +491,7 @@ struct VelaSurface:UIViewRepresentable {
     let onSwipe:(Int)->Void
     let onApplied:(Int64,Double)->Void
     var onTradeEntry:(()->Void)? = nil
+    var onIndicatorMenu:(()->Void)? = nil
     var onViewport:((Int64,Int64)->Void)? = nil
     var onInputProbe:((String)->Void)? = nil
     var externalCrosshairTime:Int64? = nil
@@ -764,6 +785,13 @@ struct VelaSurface:UIViewRepresentable {
                       event["symbol"] as? String == parent.payload.symbol,
                       event["timeframe"] as? String == parent.payload.timeframe else { return }
                 parent.onTradeEntry?()
+            case "indicatorMenu":
+                guard ready, parent.interactive, parent.payload.immersiveNavigation,
+                      let key=parent.payload.sourceKey, key==sent?.sourceKey,
+                      event["sourceKey"] as? String == key,
+                      event["symbol"] as? String == parent.payload.symbol,
+                      event["timeframe"] as? String == parent.payload.timeframe else { return }
+                parent.onIndicatorMenu?()
             case "liveZoom":
                 guard ready,parent.interactive,parent.payload.rememberLiveZoom,parent.payload.zoomActive,
                       let key=parent.payload.sourceKey,key==sent?.sourceKey,

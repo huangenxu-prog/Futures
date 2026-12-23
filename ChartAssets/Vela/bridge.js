@@ -454,6 +454,7 @@ function apply(p){
   const metadataChanged=sameSymbol&&(p.tick!==mounted.tick||p.multiplier!==mounted.multiplier);
   current=p;
   element.setAttribute?.('data-qihui-detail-gestures',p.detailGesturePaging===true?'true':'false');
+  element.setAttribute?.('data-qihui-indicator-entry',p.immersiveNavigation&&p.detailGesturePaging?'true':'false');
   if(!p.bars.length)return;
   if(!chart)return build(p);
   // An authoritative older full frame is a source reset, not a rejected
@@ -551,6 +552,11 @@ window.qihuiUpdateTail=async(identity,bar)=>{
 };
 
 const element=document.getElementById('chart');
+// Owner 2026-12-23: Vela owns the native price-axis double-tap pairing.
+element.addEventListener('qihui:indicator-menu',()=>{
+  if(current?.immersiveNavigation&&current.detailGesturePaging&&current.sourceKey!=null)
+    post('indicatorMenu',{symbol:current.symbol,timeframe:current.timeframe,sourceKey:current.sourceKey});
+});
 // Receive only a completed, opt-in intent from Vela's native input controller.
 element.addEventListener('qihui:page',e=>{
   if(current?.detailGesturePaging===true&&(e.detail===1||e.detail===-1))

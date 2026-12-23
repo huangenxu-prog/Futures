@@ -25,6 +25,24 @@ edits["src/renderers/native/NativeRenderer.ts"].append([
     "            qihuiPage: (direction) => container.dispatchEvent(new CustomEvent('qihui:page', { detail: direction, bubbles: true })),\n"
     "            qihuiTradeEntry: () => container.dispatchEvent(new CustomEvent('qihui:trade-entry', { bubbles: true })),",
 ])
+# Owner 2026-12-23: Vela retains its own double-tap pairing and price-axis
+# hit test. The immersive right-axis double tap opens the app indicator panel.
+edits["src/renderers/native/core/InputController.ts"].extend([
+    ["    qihuiTradeEntry?(): void;", "    qihuiTradeEntry?(): void;\n    qihuiIndicatorMenu?(x: number, y: number): boolean;"],
+    ["        if (region === 'price') this.deps.resetPriceScale(x, y);",
+     "        if (region === 'price') {\n"
+     "            if (!this.deps.qihuiIndicatorMenu?.(x, y)) this.deps.resetPriceScale(x, y);\n"
+     "        }"],
+])
+edits["src/renderers/native/NativeRenderer.ts"].append([
+    "            qihuiTradeEntry: () => container.dispatchEvent(new CustomEvent('qihui:trade-entry', { bubbles: true })),",
+    "            qihuiTradeEntry: () => container.dispatchEvent(new CustomEvent('qihui:trade-entry', { bubbles: true })),\n"
+    "            qihuiIndicatorMenu: (x, y) => {\n"
+    "                if (x <= this.coords.width || y < 0 || y > this.coords.height || !container.closest('[data-qihui-indicator-entry=\\\"true\\\"]')) return false;\n"
+    "                container.dispatchEvent(new CustomEvent('qihui:indicator-menu', { bubbles: true }));\n"
+    "                return true;\n"
+    "            },",
+])
 for rel, pairs in edits.items():
     path = root / rel
     source = path.read_text()

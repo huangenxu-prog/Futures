@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { InputController, type InputControllerDeps } from '../src/renderers/native/core/InputController';
 import { CoordinateSystem } from '../src/renderers/native/core/CoordinateSystem';
 
-function harness(enabled = true) {
+function harness(enabled = true, immersiveIndicators = false) {
     const cs = new CoordinateSystem();
     cs.setSize(300, 300, 1);
     cs.setBars([1000, 2000, 3000, 4000, 5000]);
@@ -18,6 +18,7 @@ function harness(enabled = true) {
         qihuiDetailGestures: () => enabled,
         qihuiPage: vi.fn(),
         qihuiTradeEntry: vi.fn(),
+        qihuiIndicatorMenu: vi.fn((x: number, y: number) => enabled && immersiveIndicators && x > cs.width && y >= 0 && y <= cs.height),
     } satisfies InputControllerDeps;
     const handlers = new Map<string, (e: unknown) => void>();
     const el = {
@@ -95,6 +96,26 @@ describe('Qihui right-axis touch-zone ownership', () => {
         const disabled = harness(false);
         disabled.swipe(320, 80, -60, 0);
         expect(disabled.deps.qihuiTradeEntry).not.toHaveBeenCalled();
+    });
+    it('native clean axis double tap opens settings only in immersive detail', () => {
+        for (const immersive of [false, true]) {
+            const {deps, fire} = harness(true, immersive);
+            const tap = (x: number, stamp: number) => {
+                fire('pointerdown', x, 80, stamp);
+                fire('pointerup', x, 80, stamp + 20);
+            };
+            tap(320, 1000);
+            expect(deps.qihuiIndicatorMenu).not.toHaveBeenCalled();
+            tap(320, 1180);
+            expect(deps.qihuiIndicatorMenu).toHaveBeenCalledTimes(1);
+            expect(deps.resetPriceScale).toHaveBeenCalledTimes(immersive ? 0 : 1);
+            expect(deps.qihuiTradeEntry).not.toHaveBeenCalled();
+            expect(deps.qihuiPage).not.toHaveBeenCalled();
+            tap(100, 2000);
+            tap(100, 2180);
+            expect(deps.dataDblClick).toHaveBeenCalledTimes(1);
+            expect(deps.qihuiIndicatorMenu).toHaveBeenCalledTimes(1);
+        }
     });
     it('divider drags immediately within 12px, without paging or long hold', () => {
         const {deps, fire} = harness();

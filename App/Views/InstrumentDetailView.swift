@@ -299,6 +299,7 @@ private struct InstrumentDetailPage: View {
     @State private var confirmHeaderClear = false
     @AppStorage(ChartEnginePreference.key) private var chartEngine = ChartEnginePreference.defaultValue
     @State private var showNoChartIndicators = false
+    @State private var showQuickIndicators = false
     @State private var idleIndicatorSettings = ChartDisplaySettings.load()
     private let immersive: Bool
     @State private var showChartIndicatorSettings = false
@@ -424,7 +425,7 @@ private struct InstrumentDetailPage: View {
                             showingIndicatorSettings: $showChartIndicatorSettings,
                             selectedCandleTime: $selectedCandleTime,
                             onVerticalSwipe: turnPage,
-                            // Same navigation callback as the retained floating capsule.
+                            // Existing navigation callback; the price-axis swipe is the detail trade entry.
                             onTradeSwipe: {
                                 if isActive && networkActive && chartReady { openTrade() }
                             },
@@ -447,15 +448,17 @@ private struct InstrumentDetailPage: View {
                     }
                 }
                 .frame(maxHeight: .infinity)
+                // Owner 2026-12-23: hide the floating capsule, retaining the
+                // previous implementation for an easy rollback if requested.
+                /*
                 .overlay(alignment: .bottomLeading) {
                     if immersive && !layout.isLandscape {
                         detailActions
                             .padding(.leading, 12)
-                        // The chart extends below the home indicator; only the
-                        // interactive capsule stays above the system gesture strip.
-                        .padding(.bottom, 36)
+                            .padding(.bottom, 36)
                     }
                 }
+                */
         }
         .padding(.horizontal, immersive ? 0 : 3)
         .background(immersive ? ImmersivePalette.chart : (ThemePalette.storedMode == "light" ? backgroundStyle.raised : backgroundStyle.surface))
@@ -684,7 +687,8 @@ private struct InstrumentDetailPage: View {
             onContracts: { openContracts() },
             onOptions: { openOptions() },
             onTrade: { openTrade() },
-            onBack: { goBack() })
+            onBack: { goBack() },
+            onIndicators: { if isActive && networkActive { showQuickIndicators = true } })
     }
 
     private func immersivePeriodLabel(_ item: String) -> String {
@@ -697,14 +701,19 @@ private struct InstrumentDetailPage: View {
         }
     }
 
+    // Former capsule entry retained in comments; restore its two call sites
+    // only upon owner request. No live overlay or hit-testing remains.
+    /*
     private var detailActions: some View {
         DetailActionCapsule(settings: $idleIndicatorSettings,
             contractReady: immersiveControls.contractReady,
-            openIndicatorSettings: {
-                if !rawBars.isEmpty && displayedKey == chartKey { showChartIndicatorSettings = true }
-                else { showNoChartIndicators = true }
-            },
+            openIndicatorSettings: openIndicatorEditor,
             openTrade: openTrade, leadingAnchor: !layout.isLandscape)
+    }
+    */
+    private func openIndicatorEditor() {
+        if !rawBars.isEmpty && displayedKey == chartKey { showChartIndicatorSettings = true }
+        else { showNoChartIndicators = true }
     }
 
     private var immersiveHeader: some View {
@@ -750,11 +759,13 @@ private struct InstrumentDetailPage: View {
                     .lineLimit(1).minimumScaleFactor(0.65)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if layout.isLandscape { detailActions }
+            // if layout.isLandscape { detailActions } // owner disabled capsule
             VelaDrawingPopover(immersive: true, chooseDrawing: chooseHeaderDrawing,
                 confirmClear: { confirmHeaderClear = true }, controls: immersiveControls,
                 drawingEnabled: !rawBars.isEmpty && displayedKey == chartKey,
-                nativeDrawing: ChartEnginePreference.usesNative(chartEngine))
+                nativeDrawing: ChartEnginePreference.usesNative(chartEngine),
+                indicatorSettings: $idleIndicatorSettings, indicatorMenuRequest: $showQuickIndicators,
+                openIndicatorEditor: openIndicatorEditor)
                 .frame(width: 42, height: 42)
                 .immersiveGlass()
         }

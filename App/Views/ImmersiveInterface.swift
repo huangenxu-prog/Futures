@@ -119,6 +119,7 @@ struct ImmersiveDetailControls {
     let onOptions: () -> Void
     let onTrade: () -> Void
     let onBack: () -> Void
+    var onIndicators: (() -> Void)? = nil
 
 }
 
