@@ -1166,3 +1166,11 @@ App 版本号 / 内部构建号：
 - 3.649.1 真机截图证明指标快捷面板错误从右上角工具按钮弹出，用户明确要求放下面，11:08 同意只验弹出位置并构建。基准 `a14afceb51f4ac04071887bacd42adf6cc0f92c5`，回滚点为同一已交付版本。
 - 原胶囊仍注释停用；原快捷指标面板用 SwiftUI 原生 popover 锚定到原指标按钮下方区域的透明、不可交互锚点。去除页头工具菜单误挂的指标状态，原右上角六项工具与布局保持不变，主副图与价签手势、图表算法和服务器全部不变。
 - 只增加底部锚定几何的单项 UI 验收，其他已通过测试不重复。复用 3.649.1 已验收 IPA 中完全相同的图表资源，校验源与包身份后归档新版，未部署服务器。构建结果、源码 SHA 和 IPA 校验值交付后补充。
+
+## 2026-12-23 12:45 — 3.650.3 底部指标面板真机验收候选包已交付
+
+- 11:08 用户授权仅修弹出位置；12:16 明确要求“你直接出”，不再等待模拟器。冻结源码 `5ae3f274a2af593e04bc8c924afe40f587230c39`（tree `09bc935fea0993ea864dcc3e8f2a1958c5869cf4`），回滚基准为 3.649.1 交付记录 `a14afceb51f4ac04071887bacd42adf6cc0f92c5`。
+- 原专项 run 51234945098 attempt 1 源码范围/图表资源复用/模拟器编译成功，WebView 无法获取辅助功能层级，面板未检测到（testIndicatorPopoverBottomAnchor 第569行，未到位置断言）；attempt 2 不再作为交付依据。不能宣称模拟器或真机位置验收通过。仅按本次授权另设一次性真机候选包工作流，原正式门禁未变。
+- 触发提交 `6ec4f7e7a1d8a282997b14a330a83c45d3fd6306`（tree `b50d3fb58a9ba000cbb2bd65ce8c0077a799fa6e`），分支 feature/vela-indicator-cycle-20261222；[Actions 51245423157](https://github.com/huangenxu-prog/Futures/actions/runs/51245423157) / job 158291722834 全部成功：精确授权和架构检查、复用经哈希验证的上一版图表资产、Release archive、未签名原始 IPA 核验及上传。此工作流不启动模拟器、不重复不相关的测试。
+- Artifact 17626433758 `Futures-bottom-device-candidate-5ae3f274`，外ZIP SHA256 `a856c599474d359b7741310d3f3e2d28ce0ecbf2c8ff22c6c4f405d80c436e14`；原始 IPA 5,826,668 bytes，SHA256 `4619ff5bbe04c439b9b48f7538ea52ba14ff3d941b3c2b923a4c8c4811a28e67`。两层 ZIP 完整，Info.plist bundle com.huangenxu.futures、版本 3.650.3/构建 650.3、QIHUI_SOURCE_COMMIT 与冻结源码相符，未签名，acceptance-source 为 owner-authorized-device-candidate-ui-position-not-verified-unchanged-assets-verified。
+- 12:45 在用户聊天交付单一 IPA；真机只需核实双击价签时面板从底部弹出，用户自行签名。其余 UI、手势、指标、交易、服务器不变；未部署、未合并正式分支、未执行交易。此处仅记录实际交付，不触发新构建。
