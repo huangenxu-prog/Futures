@@ -1160,3 +1160,9 @@ App 版本号 / 内部构建号：
 - Actions [51226641946](https://github.com/huangenxu-prog/Futures/actions/runs/51226641946) / job 158229567435 全部成功：精确授权/架构检查、锁定Vela构建与原生双击定向单测、仅两项iPhone UI（testPriceAxisIndicatorMenu/testCompactDetailTools，包含主副图分组、全关恢复、重新勾选、隐藏胶囊及工具宽度和顺序），归档、包内容核验及上传。未复验未改且不受影响模块；真实设备待验。模拟器证据 Artifact 17620950429。
 - IPA Artifact 17620814869 `Futures-price-axis-indicator-fc7ea164`；外ZIP SHA256 `54e6b6ed9adffa33f6867dabb45b49c1017bc0020531b41ea608c5887ebd46cd`。原始IPA 5,828,897 bytes，SHA256 `e6915a238aff2af8761f4841381e6a393573ccbf597f50205b27391320a03843`；两层ZIP完整，核对 Info.plist bundle `com.huangenxu.futures`、版本 `3.649.1`、构建 `649.1`、QIHUI_SOURCE_COMMIT 与冻结源码完全相符，未签名。
 - 11:04 用户聊天交付单个原始 IPA，用户自行签名和真机验收。未改服务器、未合并正式分支、未执行真实交易。此处仅记录交付，文档提交不触发新构建。
+
+## 2026-12-23 11:08 — 仅修复指标弹出位置（候选）
+
+- 3.649.1 真机截图证明指标快捷面板错误从右上角工具按钮弹出，用户明确要求放下面，11:08 同意只验弹出位置并构建。基准 `a14afceb51f4ac04071887bacd42adf6cc0f92c5`，回滚点为同一已交付版本。
+- 原胶囊仍注释停用；原快捷指标面板用 SwiftUI 原生 popover 锚定到原指标按钮下方区域的透明、不可交互锚点。去除页头工具菜单误挂的指标状态，原右上角六项工具与布局保持不变，主副图与价签手势、图表算法和服务器全部不变。
+- 只增加底部锚定几何的单项 UI 验收，其他已通过测试不重复。复用 3.649.1 已验收 IPA 中完全相同的图表资源，校验源与包身份后归档新版，未部署服务器。构建结果、源码 SHA 和 IPA 校验值交付后补充。

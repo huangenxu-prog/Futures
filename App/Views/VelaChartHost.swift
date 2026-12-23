@@ -250,9 +250,6 @@ struct VelaDrawingPopover: View {
     var controls: ImmersiveDetailControls? = nil
     var drawingEnabled = true
     var nativeDrawing = false
-    var indicatorSettings: Binding<ChartDisplaySettings>? = nil
-    var indicatorMenuRequest: Binding<Bool>? = nil
-    var openIndicatorEditor: (() -> Void)? = nil
 
     static let nativeTools: [String: DrawingKind] = [
         "hline": .horizontalLine, "trendline": .trendLine, "ray": .ray,
@@ -262,7 +259,6 @@ struct VelaDrawingPopover: View {
 
     @State private var presented = false
     @State private var drawingPage = false
-    @State private var indicatorPage = false
     private let tools: [(String, String, String)] = [
         ("水平线","minus","hline"), ("趋势线","chart.line.uptrend.xyaxis","trendline"),
         ("折线","point.topleft.down.to.point.bottomright.curvepath","polyline"),
@@ -273,7 +269,7 @@ struct VelaDrawingPopover: View {
     ]
 
     var body: some View {
-        Button { drawingPage = false; indicatorPage = false; presented = true } label: {
+        Button { drawingPage = false; presented = true } label: {
             if immersive {
                 Image(systemName: controls == nil ? "pencil" : "ellipsis").font(.system(size: 19, weight: .regular))
                     .foregroundStyle(ImmersivePalette.ink)
@@ -283,22 +279,8 @@ struct VelaDrawingPopover: View {
                     .foregroundStyle(MarketPalette.ink).frame(width:30,height:32).contentShape(Rectangle())
             }
         }.buttonStyle(.plain).accessibilityLabel(controls == nil ? "图表画线工具" : "图表工具")
-        .onChange(of: indicatorMenuRequest?.wrappedValue ?? false) { _, requested in
-            if requested {
-                indicatorMenuRequest?.wrappedValue = false
-                drawingPage = false
-                indicatorPage = true
-                presented = true
-            }
-        }
         .popover(isPresented: $presented, arrowEdge: controls == nil ? .bottom : .top) {
-            if indicatorPage, let indicatorSettings {
-                ImmersiveIndicatorMenu(settings: indicatorSettings, openSettings: {
-                    presented = false
-                    openIndicatorEditor?()
-                })
-                .presentationCompactAdaptation(.popover)
-            } else if let controls, !drawingPage {
+            if let controls, !drawingPage {
                 VStack(spacing: 0) {
                     toolEntry("期权", "square.2.layers.3d") { presented = false; controls.onOptions() }
                         .disabled(!controls.contractReady)

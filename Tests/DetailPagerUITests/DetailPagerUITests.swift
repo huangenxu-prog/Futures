@@ -558,6 +558,21 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertFalse(app.buttons["指标设置"].exists, "No duplicate header indicator entry")
     }
 
+    func testIndicatorPopoverBottomAnchor() {
+        openImmersiveFixture(["-menu-scroll-probe"])
+        let chart = element("vela.chart.surface")
+        XCTAssertTrue(chart.waitForExistence(timeout: 10))
+        XCTAssertFalse(element("detail.action.capsule").exists)
+        let axis = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.45))
+        axis.doubleTap()
+        let panel = app.scrollViews["indicator.menu.scroll"]
+        XCTAssertTrue(panel.waitForExistence(timeout: 5))
+        let settings = app.buttons["设置"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5) && settings.isHittable)
+        XCTAssertGreaterThan(settings.frame.midY, chart.frame.minY + chart.frame.height * 0.65,
+                             "Indicator panel must be anchored at the bottom of the chart")
+    }
+
     func testPriceAxisIndicatorMenu() {
         openImmersiveFixture(["-menu-scroll-probe"])
         let chart = element("vela.chart.surface")
@@ -571,6 +586,10 @@ final class DetailPagerUITests: XCTestCase {
         axis.doubleTap()
         XCTAssertTrue(panel.waitForExistence(timeout: 5))
         XCTAssertTrue(element("indicator.group.main").exists)
+        let settings = app.buttons["设置"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(settings.frame.midY, chart.frame.minY + chart.frame.height * 0.65,
+                             "The indicator popover must open above the lower chart anchor, not from the header")
         for title in ["EMA", "MACD"] {
             let row = app.buttons[title]
             for _ in 0..<5 { if !row.isHittable { panel.swipeUp() } }
@@ -580,7 +599,7 @@ final class DetailPagerUITests: XCTestCase {
             XCTAssertFalse(row.isSelected)
         }
         XCTAssertTrue(element("indicator.group.sub").exists)
-        chart.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.75)).tap()
+        chart.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.15)).tap()
         XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
         // The identical native double tap remains available with all indicators off.
         axis.doubleTap()

@@ -2329,5 +2329,20 @@
         "after": "100644 blob ec13e098957f5b80bdf6c5498013b79482d78402"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-23 11:07 浅笑真机截图：「为啥放右上角啊！！！！！放下面啊」；11:08 选择「允许，只验弹出位置并构建」。",
+    "scope": "仅将原快捷指标面板从错误的右上角工具按钮弹出锚点恢复至原胶囊附近左下方，透明非交互锚点，无可见胶囊；右上角工具菜单、价格签双击/左滑交易、主副图布局及原生手势、业务、服务器全部不变。单项位置验收。",
+    "basis": "3.649.1 真机 screenshot IMG_5709 证明指标面板误出于页头；复用既有 SwiftUI popover 原生呈现、原胶囊指标按钮锚点几何，去除 header 指标呈现状态；不改Vela资产或指标逻辑，复用 3.649.1已校验资源。",
+    "changes": {
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob 009f59d1adff6367f020c67db40d1db1ee549118",
+        "after": "100644 blob 006e1cd627e25b25ab84baeaa16828c6b02e1572"
+      },
+      "App/Views/VelaChartHost.swift": {
+        "before": "100644 blob 96099115bea88794fbcfae8651b95da585a4e187",
+        "after": "100644 blob bf14026990423967d9d260dda232c7416fccc623"
+      }
+    }
   }
 ]

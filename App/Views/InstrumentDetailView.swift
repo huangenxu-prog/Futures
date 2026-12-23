@@ -459,6 +459,25 @@ private struct InstrumentDetailPage: View {
                     }
                 }
                 */
+                // The price-axis intent presents from the former lower indicator
+                // button position, not the unrelated top-right tools popover.
+                // Transparent anchor is not a button and cannot consume touches.
+                .overlay(alignment: .bottomLeading) {
+                    if immersive {
+                        Color.clear
+                            .frame(width: 44, height: 44)
+                            .allowsHitTesting(false)
+                            .popover(isPresented: $showQuickIndicators, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
+                                ImmersiveIndicatorMenu(settings: $idleIndicatorSettings, openSettings: {
+                                    showQuickIndicators = false
+                                    openIndicatorEditor()
+                                })
+                                .presentationCompactAdaptation(.popover)
+                            }
+                            .padding(.leading, 60)
+                            .padding(.bottom, 36)
+                    }
+                }
         }
         .padding(.horizontal, immersive ? 0 : 3)
         .background(immersive ? ImmersivePalette.chart : (ThemePalette.storedMode == "light" ? backgroundStyle.raised : backgroundStyle.surface))
@@ -763,9 +782,7 @@ private struct InstrumentDetailPage: View {
             VelaDrawingPopover(immersive: true, chooseDrawing: chooseHeaderDrawing,
                 confirmClear: { confirmHeaderClear = true }, controls: immersiveControls,
                 drawingEnabled: !rawBars.isEmpty && displayedKey == chartKey,
-                nativeDrawing: ChartEnginePreference.usesNative(chartEngine),
-                indicatorSettings: $idleIndicatorSettings, indicatorMenuRequest: $showQuickIndicators,
-                openIndicatorEditor: openIndicatorEditor)
+                nativeDrawing: ChartEnginePreference.usesNative(chartEngine))
                 .frame(width: 42, height: 42)
                 .immersiveGlass()
         }
