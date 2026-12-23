@@ -139,6 +139,37 @@ private final class DetailNativeReturnPager: UIPageViewController, UIGestureReco
     private weak var edge: UIGestureRecognizer?
     private weak var previousDelegate: (any UIGestureRecognizerDelegate)?
     private var previousEnabled = false
+    // When the former 20pt fallback was hidden, WKWebView could receive
+    // the same physical edge contact as UIKit's ancestor pop recognizer.
+    // Reserve exactly that existing strip with a transparent native sibling,
+    // not another gesture recognizer. Interior chart touches keep their owner.
+    private let returnEdgeShield = UIView(frame: .zero)
+    private let returnEdgeWidth: CGFloat = 20
+
+    private func layoutReturnEdgeShield() {
+        guard returnEdgeShield.superview === view else { return }
+        returnEdgeShield.frame = CGRect(x: view.bounds.minX, y: view.bounds.minY,
+                                        width: min(returnEdgeWidth, view.bounds.width),
+                                        height: view.bounds.height)
+        if view.subviews.last !== returnEdgeShield { view.bringSubviewToFront(returnEdgeShield) }
+    }
+
+    private func installReturnEdgeShield() {
+        if returnEdgeShield.superview !== view {
+            returnEdgeShield.backgroundColor = .clear
+            returnEdgeShield.isOpaque = false
+            returnEdgeShield.isUserInteractionEnabled = true
+            returnEdgeShield.isAccessibilityElement = false
+            returnEdgeShield.accessibilityElementsHidden = true
+            view.addSubview(returnEdgeShield)
+        }
+        layoutReturnEdgeShield()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        layoutReturnEdgeShield()
+    }
 
     func configureReturn(enabled: Bool, report: @escaping (Bool) -> Void) {
         reportAvailability = report
@@ -200,6 +231,8 @@ private final class DetailNativeReturnPager: UIPageViewController, UIGestureReco
             // SwiftUI may update the hidden bar policy. Re-enable only while
             // the current detail still owns the idle system edge recognizer.
             if gesture.state == .possible && !gesture.isEnabled { gesture.isEnabled = true }
+            if gesture.isEnabled { installReturnEdgeShield() }
+            else { returnEdgeShield.removeFromSuperview() }
             publishAvailability(gesture.isEnabled)
             return
         }
@@ -211,6 +244,7 @@ private final class DetailNativeReturnPager: UIPageViewController, UIGestureReco
         previousEnabled = gesture.isEnabled
         gesture.delegate = self
         gesture.isEnabled = true
+        installReturnEdgeShield()
         #if DEBUG
         if diagnosticsEnabled {
             gesture.addTarget(self, action: #selector(observeNativeReturn(_:)))
@@ -223,6 +257,7 @@ private final class DetailNativeReturnPager: UIPageViewController, UIGestureReco
     }
 
     private func restore(notify: Bool = true) {
+        returnEdgeShield.removeFromSuperview()
         if let gesture = edge {
             #if DEBUG
             gesture.removeTarget(self, action: #selector(observeNativeReturn(_:)))
@@ -254,6 +289,18 @@ private final class DetailNativeReturnPager: UIPageViewController, UIGestureReco
         }
     }
 
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard gestureRecognizer === edge, visible, policyEnabled else { return false }
+        // Accept the native return only from the isolated strip within the
+        // pager. A chart-interior touch must never trigger this recognizer.
+        let inPager = view.bounds.contains(touch.location(in: view))
+        let isolated = touch.view === returnEdgeShield
+        #if DEBUG
+        if diagnosticsEnabled { lastEdgeTouchIsolated = isolated }
+        #endif
+        return !inPager || isolated
+    }
+
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard gestureRecognizer === edge, visible, policyEnabled,
               let nav = navigation, let owner, nav.topViewController === owner,
@@ -268,6 +315,7 @@ private final class DetailNativeReturnPager: UIPageViewController, UIGestureReco
     #if DEBUG
     private var observedTransition = false
     private var sawInteractiveProgress = false
+    private var lastEdgeTouchIsolated = false
     private var diagnosticsEnabled: Bool {
         ProcessInfo.processInfo.arguments.contains("-native-return-probe")
     }
@@ -288,8 +336,9 @@ private final class DetailNativeReturnPager: UIPageViewController, UIGestureReco
                 guard let self else { return }
                 let outcome = result.isCancelled ? "cancelled" : "finished"
                 let progress = self.sawInteractiveProgress
-                self.view.accessibilityValue = "native-return:\(outcome);progress=\(progress)"
-                print("DETAIL_NATIVE_RETURN \(outcome) progress=\(progress)")
+                let isolated = self.lastEdgeTouchIsolated
+                self.view.accessibilityValue = "native-return:\(outcome);progress=\(progress);isolated=\(isolated)"
+                print("DETAIL_NATIVE_RETURN \(outcome) progress=\(progress) isolated=\(isolated)")
             }
         }
     }

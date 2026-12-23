@@ -2355,5 +2355,16 @@
         "after": "100644 blob 5215ed0350ba012331fd50270865de1edc6812a1"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-24 00:08 浅笑：「那你核实，查明原因，你就修复并构建，我睡觉啦」「睡醒等你的ipa」。",
+    "scope": "仅修复原生侧滑返回时 Vela 图表额外位移；恢复原有 20pt 左边缘独占触点范围，在活跃详情页使用透明原生 UIView 作为边缘命中目标，不加手势、不修改图表/渲染器、不动交易及服务器；仅验收滑返及正常图表平移。",
+    "basis": "用户真机录像逐帧匹配焦煤和PVC中图表相对标题额外水平位移（PVC最大约51录像像素、稳定后44），原生手势启用后旧20pt SwiftUI fallback 消失，图表 WebView 仍可收到同一边缘触点；Vela原生 pan 动画启用。UIKit命中测试保证透明可交互 sibling 隔离原始触点，祖先系统手势仍接收；原 debug WebKit touch/指针记录和真实可见范围作为端到端证据。NAV-01 只替换该精确局部块哈希，不放宽门禁。",
+    "changes": {
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob 5215ed0350ba012331fd50270865de1edc6812a1",
+        "after": "100644 blob a21876e0f57b2224d6d370eb53f03687b2798e4d"
+      }
+    }
   }
 ]
