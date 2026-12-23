@@ -570,6 +570,7 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertFalse(panel.exists, "A single clean tap must not open settings")
         axis.doubleTap()
         XCTAssertTrue(panel.waitForExistence(timeout: 5))
+        XCTAssertTrue(element("indicator.group.main").exists)
         for title in ["EMA", "MACD"] {
             let row = app.buttons[title]
             for _ in 0..<5 { if !row.isHittable { panel.swipeUp() } }
@@ -578,12 +579,18 @@ final class DetailPagerUITests: XCTestCase {
             XCTAssertTrue(panel.exists)
             XCTAssertFalse(row.isSelected)
         }
+        XCTAssertTrue(element("indicator.group.sub").exists)
         chart.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.75)).tap()
         XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
         // The identical native double tap remains available with all indicators off.
         axis.doubleTap()
         XCTAssertTrue(panel.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["MACD"].isHittable)
+        let macd = app.buttons["MACD"]
+        for _ in 0..<5 { if !macd.isHittable { panel.swipeUp() } }
+        XCTAssertTrue(macd.isHittable)
+        XCTAssertFalse(macd.isSelected)
+        macd.tap()
+        XCTAssertTrue(macd.isSelected)
         XCTAssertTrue(app.buttons["设置"].isHittable)
     }
 

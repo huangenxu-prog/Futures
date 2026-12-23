@@ -2318,5 +2318,16 @@
         "after": "100644 blob 69f5011fd7077bbc74a43bb3cb4db6cf1cb6a2ca"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-23 10:16 浅笑：「如果是双击价格标签，弹出的。你是不是可以重新排版一下这个？主图标签放一起，副图标签放一起。设置一个入口」",
+    "scope": "仅既有快捷指标选择面板分主图、副图两组、长名称换行、单一设置入口；VOL展示归副图组，实际原生位置与计算不变。保留勾选、指标叠加、无数量限制、既有设置和所有手势。",
+    "basis": "按既有 ChartDisplaySettings.mainKinds/subKinds、MovingAverageType 及 FormulaDefinition.resolvedPlacement 进行视图分组；不改变模型、参数、绘制及指标开关。",
+    "changes": {
+      "App/Views/ImmersiveInterface.swift": {
+        "before": "100644 blob a48f91bd8b2ad5ea559655d6f155f3dffa3d8196",
+        "after": "100644 blob ec13e098957f5b80bdf6c5498013b79482d78402"
+      }
+    }
   }
 ]

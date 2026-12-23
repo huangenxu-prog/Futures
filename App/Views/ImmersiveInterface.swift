@@ -254,38 +254,55 @@ struct ImmersiveIndicatorMenu: View {
     let openSettings: () -> Void
 
     var body: some View {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("指标选择").font(.caption).foregroundStyle(MarketPalette.muted).padding(12)
-                    ScrollView {
-                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)], spacing: 0) {
-                            ForEach(MovingAverageType.allCases.filter { settings.toolbarAverages.contains($0) && (!nativeOnly || TradingChartNativeStudies.supports($0)) }) { type in
-                                selection(type.title, enabled: settings.activeAverages.contains(type)) {
-                                    settings.toggleAverageGroup(type)
-                                }
-                            }
-                            ForEach((ChartDisplaySettings.mainKinds + ChartDisplaySettings.subKinds).filter { settings.toolbarKinds.contains($0) && (!nativeOnly || TradingChartNativeStudies.supports($0)) }) { kind in
-                                selection(kind.title, enabled: settings.enabled.contains(kind)) {
-                                    settings = settings.toggle(kind)
-                                }
-                            }
-                            ForEach(settings.formulas.filter { settings.toolbarFormulas.contains($0.id) }) { formula in
-                                selection(formula.name, enabled: formula.enabled) {
-                                    guard let index = settings.formulas.firstIndex(where: { $0.id == formula.id }) else { return }
-                                    settings.formulas[index].enabled.toggle()
-                                }
-                            }
-                        }
-                    }.frame(maxHeight: 280)
-                        .accessibilityIdentifier("indicator.menu.scroll")
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    indicatorGroup("主图", kinds: ChartDisplaySettings.mainKinds.filter { $0 != .volume }, main: true)
                     Divider()
-                    Button {
-                        openSettings()
-                    } label: {
-                        Label("设置", systemImage: "slider.horizontal.3")
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                    }.buttonStyle(.plain)
+                    indicatorGroup("副图", kinds: [.volume] + ChartDisplaySettings.subKinds, main: false)
                 }
-                .frame(width: 265)
+            }
+            .frame(maxHeight: 280)
+            .accessibilityIdentifier("indicator.menu.scroll")
+            Divider()
+            Button {
+                openSettings()
+            } label: {
+                Label("设置", systemImage: "slider.horizontal.3")
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+            }.buttonStyle(.plain)
+        }
+        .frame(width: 265)
+    }
+
+    // Visual grouping only. The existing toolbar and formula placement still
+    // own visibility; VOL is listed with lower-chart studies for discoverability.
+    private func indicatorGroup(_ title: String, kinds: [ChartIndicatorKind], main: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption).foregroundStyle(MarketPalette.muted)
+                .padding(.horizontal, 12).padding(.top, 8)
+                .accessibilityIdentifier(main ? "indicator.group.main" : "indicator.group.sub")
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)], spacing: 0) {
+                if main {
+                    ForEach(MovingAverageType.allCases.filter { settings.toolbarAverages.contains($0) && (!nativeOnly || TradingChartNativeStudies.supports($0)) }) { type in
+                        selection(type.title, enabled: settings.activeAverages.contains(type)) {
+                            settings.toggleAverageGroup(type)
+                        }
+                    }
+                }
+                ForEach(kinds.filter { settings.toolbarKinds.contains($0) && (!nativeOnly || TradingChartNativeStudies.supports($0)) }) { kind in
+                    selection(kind.title, enabled: settings.enabled.contains(kind)) {
+                        settings = settings.toggle(kind)
+                    }
+                }
+                ForEach(settings.formulas.filter { settings.toolbarFormulas.contains($0.id) && ($0.resolvedPlacement != .pane) == main }) { formula in
+                    selection(formula.name, enabled: formula.enabled) {
+                        guard let index = settings.formulas.firstIndex(where: { $0.id == formula.id }) else { return }
+                        settings.formulas[index].enabled.toggle()
+                    }
+                }
+            }
+        }
     }
 
     private func selection(_ title: String, enabled: Bool, action: @escaping () -> Void) -> some View {
@@ -293,8 +310,8 @@ struct ImmersiveIndicatorMenu: View {
             HStack(spacing: 6) {
                 Image(systemName: "checkmark").foregroundStyle(MarketPalette.accent)
                     .opacity(enabled ? 1 : 0).frame(width: 14)
-                Text(title).font(.system(size: 15)).foregroundStyle(MarketPalette.ink)
-                    .lineLimit(1).minimumScaleFactor(0.65)
+                Text(title).font(.system(size: 14)).foregroundStyle(MarketPalette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }.padding(.horizontal, 8).frame(minHeight: 44).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityAddTraits(enabled ? .isSelected : [])
