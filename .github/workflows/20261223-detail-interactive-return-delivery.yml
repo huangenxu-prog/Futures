@@ -14,7 +14,9 @@ jobs:
     runs-on: macos-26-intel
     timeout-minutes: 120
     env:
-      EXACT_SOURCE: 'dfabe8703f72577c6c8c9abb6f3b222b60dbfc2a'
+      EXACT_SOURCE: 'c2f976be56e114567301c806ab873ecc35ad902b'
+      ORIGINAL_SOURCE: 'dfabe8703f72577c6c8c9abb6f3b222b60dbfc2a'
+      FIRST_TRIGGER: '4a1c28e47c56cab8e29ea98d1806eb24b23ccf1f'
       APPROVED_BASE: '4b40dde5fe0551b56515cca2a4e074b6e7b6e858'
       PRIOR_SOURCE: 'fc7ea1647c141a01e07525934dee123406814703'
     steps:
@@ -26,9 +28,13 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD^)" = "$EXACT_SOURCE"
-          test "$(git rev-parse "$EXACT_SOURCE^")" = "$APPROVED_BASE"
+          test "$(git rev-parse "$EXACT_SOURCE^")" = "$FIRST_TRIGGER"
+          test "$(git rev-parse "$ORIGINAL_SOURCE^")" = "$APPROVED_BASE"
+          test "$(git diff --name-only "$FIRST_TRIGGER" "$EXACT_SOURCE")" = 'Tests/DetailPagerUITests/DetailPagerUITests.swift'
+          test "$(git rev-parse "$EXACT_SOURCE:Tests/DetailPagerUITests/DetailPagerUITests.swift")" = '47eda09196b012b02971e75819940bc6635538e7'
+          test "$(git rev-parse "$EXACT_SOURCE:App/Views/InstrumentDetailView.swift")" = '5215ed0350ba012331fd50270865de1edc6812a1'
           test "$(git diff --name-only "$EXACT_SOURCE" HEAD)" = '.github/workflows/20261223-detail-interactive-return-delivery.yml'
-          git diff --name-only "$APPROVED_BASE" "$EXACT_SOURCE" | LC_ALL=C sort > "$RUNNER_TEMP/actual-scope"
+          git diff --name-only "$APPROVED_BASE" "$ORIGINAL_SOURCE" | LC_ALL=C sort > "$RUNNER_TEMP/actual-scope"
           cat > "$RUNNER_TEMP/approved-scope" <<'SCOPE'
           App/Views/InstrumentDetailView.swift
           Tests/DetailPagerUITests/DetailPagerUITests.swift
@@ -39,9 +45,9 @@ jobs:
           scripts/check-architecture-boundaries.py
           SCOPE
           diff -u "$RUNNER_TEMP/approved-scope" "$RUNNER_TEMP/actual-scope"
-          git diff --exit-code "$APPROVED_BASE" "$EXACT_SOURCE" -- server App/Models App/Views/CloudTradingAccountView.swift App/Views/TradingCenterView.swift App/Views/ImmersiveInterface.swift ChartAssets Experiments scripts .github ':(exclude)scripts/check-architecture-boundaries.py'
-          git diff --exit-code "$PRIOR_SOURCE" "$EXACT_SOURCE" -- ChartAssets Experiments scripts App/Models project.yml Vendor ':(exclude)scripts/check-architecture-boundaries.py'
-          git switch --detach "$EXACT_SOURCE"
+          git diff --exit-code "$APPROVED_BASE" "$ORIGINAL_SOURCE" -- server App/Models App/Views/CloudTradingAccountView.swift App/Views/TradingCenterView.swift App/Views/ImmersiveInterface.swift ChartAssets Experiments scripts .github ':(exclude)scripts/check-architecture-boundaries.py'
+          git diff --exit-code "$PRIOR_SOURCE" "$ORIGINAL_SOURCE" -- ChartAssets Experiments scripts App/Models project.yml Vendor ':(exclude)scripts/check-architecture-boundaries.py'
+          git switch --detach "$ORIGINAL_SOURCE"
           python3 scripts/check-owner-change-scope.py --self-test
           python3 scripts/check-owner-change-scope.py
           python3 scripts/check-architecture-boundaries.py --self-test
@@ -50,7 +56,9 @@ jobs:
           python3 scripts/check-chart-engines.py
           python3 scripts/check-client-baseline.py
           python3 scripts/check-trade-client-v1.py
-          printf '%s\n' 'Owner 2026-12-23 21:05 authorizes only active detail-local native interactive edge return. Targeted test requires actual UIKit interaction progress, cancellation retaining layout/contract, interior pan staying in detail and completed native return. Unchanged Vela/PineTS assets reused byte-for-byte from previously verified IPA 3.649.1, run 51226641946; unchanged indicator, server and trading tests not repeated.' 'Real-device verification pending after unsigned IPA delivery.' > "$RUNNER_TEMP/acceptance-exclusions.txt"
+          git switch --detach "$EXACT_SOURCE"
+          git diff --exit-code "$ORIGINAL_SOURCE" "$EXACT_SOURCE" -- App ChartAssets server Experiments scripts project.yml Vendor docs
+          printf '%s\n' 'Owner 2026-12-23 21:05 authorizes only active detail-local native interactive edge return. Targeted test requires actual UIKit interaction progress, cancellation retaining layout/contract, interior pan staying in detail and completed native return. Unchanged Vela/PineTS assets reused byte-for-byte from previously verified IPA 3.649.1, run 51226641946; unchanged indicator, server and trading tests not repeated.' 'First simulator recording showed initial chart drawing during the edge drag; retry waits for actual visible plot range, retains every original gesture assertion, and changes no app code.' 'Real-device verification pending after unsigned IPA delivery.' > "$RUNNER_TEMP/acceptance-exclusions.txt"
       - name: Reuse verified unchanged chart assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -108,7 +116,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: detail-interactive-return-simulator-evidence
+          name: detail-interactive-return-simulator-evidence-render-ready
           path: '*.xcresult'
           retention-days: 7
       - name: Build device archive without signing
@@ -157,7 +165,7 @@ jobs:
               print("UNIVERSAL_DEVICE_PREVIEW", data["UIDeviceFamily"], data["MinimumOSVersion"])
           data["QIHUI_API_BASE_URL"] = origin
           # Distinguish every signed installation, even when filenames were reused.
-          build = "651." + str(int(os.environ["GITHUB_RUN_ATTEMPT"]))
+          build = "651." + str(1 + int(os.environ["GITHUB_RUN_ATTEMPT"]))
           data["CFBundleShortVersionString"] = "3." + build
           data["CFBundleVersion"] = build
           data["QIHUI_SOURCE_COMMIT"] = os.environ["EXACT_SOURCE"]
