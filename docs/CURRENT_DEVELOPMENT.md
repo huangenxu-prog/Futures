@@ -1,5 +1,13 @@
 # 期汇当前唯一开发基准与全局审计
 
+## 2026-12-23 11:04 — 价格签双击指标版 3.649.1 已交付
+
+- 用户确认沉浸详情价签双击打开原快捷指标面板，价签左滑交易与上下翻页、主副图双击放大、Vela原生菜单、计算和行情/交易服务不变；注释停用胶囊保留原实现，右上角六项工具190pt宽、44pt触控，原快捷指标主图/副图分组与唯一设置入口，VOL只调整菜单归类。10:18 设计预览已获认可。
+- 冻结源码 `fc7ea1647c141a01e07525934dee123406814703`（tree `98633f7dd2424c0b8e7b28e7d6c4da5a06c442ad`），构建触发 `237cb6087f4fd3dc99bd602b46e8a227882eb0a0`，分支 feature/vela-indicator-cycle-20261222；前一改动提交 `6740186a043ca8eec94b9dc99a3765dfab5d475f`，回滚基准 `9e45e71681b90e0a7a35e4a6d32a4271ad783cfa`。一次性打包工作流不改变冻结源码。
+- Actions [51226641946](https://github.com/huangenxu-prog/Futures/actions/runs/51226641946) / job 158229567435 全部成功：精确授权/架构检查、锁定Vela构建与原生双击定向单测、仅两项iPhone UI（testPriceAxisIndicatorMenu/testCompactDetailTools，包含主副图分组、全关恢复、重新勾选、隐藏胶囊及工具宽度和顺序），归档、包内容核验及上传。未复验未改且不受影响模块；真实设备待验。模拟器证据 Artifact 17620950429。
+- IPA Artifact 17620814869 `Futures-price-axis-indicator-fc7ea164`；外ZIP SHA256 `54e6b6ed9adffa33f6867dabb45b49c1017bc0020531b41ea608c5887ebd46cd`。原始IPA 5,828,897 bytes，SHA256 `e6915a238aff2af8761f4841381e6a393573ccbf597f50205b27391320a03843`；两层ZIP完整，核对 Info.plist bundle `com.huangenxu.futures`、版本 `3.649.1`、构建 `649.1`、QIHUI_SOURCE_COMMIT 与冻结源码完全相符，未签名。
+- 11:04 用户聊天交付单个原始 IPA，用户自行签名和真机验收。未改服务器、未合并正式分支、未执行真实交易。此处仅记录交付，文档提交不触发新构建。
+
 ## 2026-12-23 10:14 — 价签双击指标面板与工具面板精简（候选）
 
 - 基准：已交付 3.648.4 的记录提交 `9e45e71681b90e0a7a35e4a6d32a4271ad783cfa`，分支 feature/vela-indicator-cycle-20261222。原 IPA 保留，回滚点为上述基准。
