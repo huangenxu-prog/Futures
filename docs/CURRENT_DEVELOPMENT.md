@@ -1,5 +1,12 @@
 # 期汇当前唯一开发基准与全局审计
 
+## 2026-12-24 09:07 — 3.652.2 详情页边缘触点隔离修复已交付（真机待验）
+
+- 交付 `Qihui-3.652.2-unsigned.ipa`（Build 652.2，5,831,401 bytes，未签名）。IPA SHA256 `5f0d4cb408e9b25100229ad485d6961048e09e6c46421dfc36d644f10f0fb5fd`；独立核对外ZIP、内IPA完整性、Bundle ID `com.huangenxu.futures`、版本、源码身份、未签名状态并交付用户。
+- 冻结源码 `1f306a5cd846a6f31187d84395f9609c613e6801`，tree `6d6b58c351cb94bb64464725e14d827987d51054`；触发 `367ba682ad690cb0d1f7f4dab551e55b4a1edaaa`，tree `d4934c50d075583dd8f933ee9d01f5c99bb8dfa9`。[Actions 51378386744](https://github.com/huangenxu-prog/Futures/actions/runs/51378386744)，首次 job 158741358152 在执行步骤前取消，获用户授权后同源重试 job 159050434000 全部成功；IPA artifact 17722453684，模拟器证据 17720593652，ZIP SHA256 `55e216bea6dc160240384cbade32a18b070f47b36804e4800fcd95d4e4a0b9a7`。
+- 专项 `testDetailInteractiveEdgeReturn` 1项0失败（101.845s），真实交互返回/取消、边缘命中隔离、取消后可见范围和WebKit原始输入记录不变，20pt外图表实际可平移及输入控制、原点击返回均通过；原生转场不变。精确范围检查、未修改图表资源复用验证通过；未重复测试无关模块。验收状态 `owner-scope-detail-edge-isolation-only-passed-unchanged-assets-verified-device-not-tested`。
+- 仅详情页原授权的边缘触点隔离，Vela、其他界面、交易和服务器不改、不部署。已交付但真机视觉效果须用户确认；上版回滚点 `431efe7f091286ddf45814fdab5220c163250b23`（3.651.2）。本次交付记录仅文档更新，不再触发构建。
+
 ## 2026-12-24 00:08 — 详情页跟手返回边缘触点隔离专项（候选）
 - 用户真机录屏逐帧匹配：PVC 滑返启动约 3.53–3.70 秒，整页标题平移约25录像像素时，图表平移约69像素（相对44像素）；焦煤同样出现小幅额外位移。源代码确认 3.651.2 隐藏原20pt fallback 时没有独立命中层，祖先系统 pop recognizer 与底层 WKWebView 可观察同次触点，且 Vela 原生 pan 启用。证据支持手势竞争，而非布局宽度变化；以专项真实输入记录验证修复。
 - 用户明确授权查明并修复、构建。以 `431efe7f091286ddf45814fdab5220c163250b23` (3.651.2交付记录) 为基准及回滚点。只在现有 DetailNativeReturnPager 原授权块内恢复20pt透明原生命中层，祖先原生系统手势接收，图表区域内部不接管，离页移除；不新增手势或修改Vela。原生完成、取消、价格轴、图表面积、主副图、订阅和交易、服务器不变。
