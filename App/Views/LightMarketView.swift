@@ -824,7 +824,10 @@ struct LightMarketView: View {
                     }
                 }
                 HStack(spacing: 3) {
-                    if scope == .favorites && searchKeyword.isEmpty && exact == nil && !savedDelivery {
+                    if scope == .favorites && searchKeyword.isEmpty && ContractDeliveryWarning.isNear(q?.code) {
+                        Text("*").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.red)
+                            .accessibilityLabel("临近交割月")
+                    } else if scope == .favorites && searchKeyword.isEmpty && savedDelivery {
                         Circle().strokeBorder(ImmersivePalette.muted, lineWidth: 1)
                             .frame(width: 6, height: 6).accessibilityHidden(true)
                     }
@@ -1081,7 +1084,10 @@ struct LightMarketView: View {
                         }
                     }
                     HStack(spacing: 3) {
-                        if scope == .favorites && searchKeyword.isEmpty && exact == nil && !savedDelivery {
+                        if scope == .favorites && searchKeyword.isEmpty && ContractDeliveryWarning.isNear(q?.code) {
+                            Text("*").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.red)
+                                .accessibilityLabel("临近交割月")
+                        } else if scope == .favorites && searchKeyword.isEmpty && savedDelivery {
                             Circle().strokeBorder(HomeMarketPalette.muted, lineWidth: 1)
                                 .frame(width: 6, height: 6).accessibilityHidden(true)
                         }

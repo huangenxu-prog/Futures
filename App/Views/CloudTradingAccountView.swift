@@ -1737,11 +1737,18 @@ struct TradingCenterView: View {
         let average = long ? p.open_price_long : p.open_price_short
         let profit = long ? p.profit_long_display : p.profit_short_display
         let selectedRow = expandedHolding == p.symbol + (long ? "/long" : "/short")
+        let nearDelivery = sdkOption(p.symbol) != true && ContractDeliveryWarning.isNear(p.symbol)
         return recordBand(height: recordRowHeight, selected: selectedRow) {
             Button { selectPosition(p, long: long) } label: {
                 HStack(spacing: layout.gap) {
-                    Text(tradeContractName(p.symbol)).font(.system(size: 13, weight: .medium))
-                        .lineLimit(1).minimumScaleFactor(0.72).frame(width: layout.widths[0], alignment: .leading)
+                    HStack(spacing: 3) {
+                        if nearDelivery {
+                            Text("*").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.red)
+                                .accessibilityHidden(true)
+                        }
+                        Text(tradeContractName(p.symbol)).font(.system(size: 13, weight: .medium))
+                            .lineLimit(1).minimumScaleFactor(0.72)
+                    }.frame(width: layout.widths[0], alignment: .leading)
                     Text(long ? "多" : "空").foregroundStyle(long ? MarketPalette.up : MarketPalette.down)
                         .frame(width: layout.widths[1])
                     Text((closable.map { String($0) } ?? "--") + "/" + String(qty))
@@ -1752,7 +1759,7 @@ struct TradingCenterView: View {
                         .frame(width: layout.widths[4])
                 }.font(.system(size: 13)).monospacedDigit().lineLimit(1)
                     .foregroundStyle(MarketPalette.ink).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel(contractName(p.symbol) + (long ? " 多" : " 空"))
+            }.buttonStyle(.plain).accessibilityLabel(contractName(p.symbol) + (long ? " 多" : " 空") + (nearDelivery ? " 临近交割月" : ""))
         }
     }
     private func compactPositionTotal(_ positions: [CloudSnapshot.Position], layout: RecordLayout) -> some View {

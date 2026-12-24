@@ -2366,5 +2366,24 @@
         "after": "100644 blob a21876e0f57b2224d6d370eb53f03687b2798e4d"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-25 浅笑：「我还想过，主力合约，圆圈去掉，更干净。非主力合约，加一个圆圈。临近合约，加一个*」「*用红色，以警示」「然后，再交易页，如果持仓是临近的，也一样红*号表示」「对！哈哈哈！那你修改代码提交，但是，别构建。我们等一起，这是第一条。」「这个圆圈，就是现在主力合约的圆圈，你别新的。」选择「当前月＋下个月」。",
+    "scope": "仅自选经典/沉浸行反转现有灰圈显示至固定月份；当前月及下个月红*优先、交易页持仓同样红*。仅展示，期权/组合等非普通期货不标，保留所有交易/行情/图表/服务器逻辑。不构建、不部署。",
+    "basis": "现有主力与固定月自选身份和真实合约代码可用；当前 futures wire 无精确到期日；用户明确选择北京时间自然月当前月及下一月预警，非最迟平仓日。复用现有 SwiftUI 圆圈原样，仅添加共享显示判断。",
+    "changes": {
+      "App/Models/FuturesInstrument.swift": {
+        "before": "100644 blob 6628eb2a80de9ad2bd72fe3a89d6f371d0aa7289",
+        "after": "100644 blob 9450ec44bcb391e7aa2c828d6acce75b3af6b4db"
+      },
+      "App/Views/LightMarketView.swift": {
+        "before": "100644 blob 90683ceb6f5028b4d41c9b18695b383d2467b236",
+        "after": "100644 blob 41bdaa84d8761ec5a828f43a2f38df582ac8e3fd"
+      },
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob a925c6a5f978621a38ce63e45efb070310c4b7e6",
+        "after": "100644 blob ab5d4160a7038af6249151e6e79328a3f062d90b"
+      }
+    }
   }
 ]

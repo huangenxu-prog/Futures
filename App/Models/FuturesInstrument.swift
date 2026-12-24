@@ -48,3 +48,29 @@ struct FuturesInstrument: Identifiable, Hashable, Codable {
         .init(id: "CZCE.CF", name: "棉花", exchange: "CZCE")
     ]
 }
+
+// [项目设计·用户2026-12-25明确授权] 当前月及下个月的普通期货合约显示红星。
+// 仅按北京时间自然月提示，不代表精确到期/最迟平仓日，不参与交易权限、委托或风控。
+enum ContractDeliveryWarning {
+    static func isNear(_ symbol: String?, now: Date = Date()) -> Bool {
+        guard let symbol else { return false }
+        let parts = symbol.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 2,
+              ["SHFE", "INE", "DCE", "CZCE", "GFEX", "CFFEX"].contains(String(parts[0])) else { return false }
+        let code = parts[1]
+        let product = code.prefix(while: { $0.isASCII && $0.isLetter })
+        let month = code.dropFirst(product.count)
+        guard !product.isEmpty, month.allSatisfy({ $0.isASCII && $0.isNumber }),
+              month.count == 4 || (parts[0] == "CZCE" && month.count == 3) else { return false }
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        guard let next = calendar.date(byAdding: .month, value: 1, to: now) else { return false }
+        return [now, next].contains { date in
+            let values = calendar.dateComponents([.year, .month], from: date)
+            guard let year = values.year, let number = values.month else { return false }
+            let yearPart = month.count == 3 ? String(year % 10) : String(format: "%02d", year % 100)
+            return String(month) == yearPart + String(format: "%02d", number)
+        }
+    }
+}
