@@ -12,6 +12,9 @@ struct InstrumentDetailView: View {
     private let pages: [FuturesInstrument]
     @State private var detailDestination: AnyView?
     @State private var showDetailDestination = false
+    #if DEBUG
+    @State private var leftExperimentResult = "left:ready"
+    #endif
     @State private var nativeEdgeBackReady = false
     @State private var period = "15分"
     @AppStorage(QihuiInterfaceStyle.key) private var interfaceStyle = QihuiInterfaceStyle.defaultValue
@@ -91,11 +94,34 @@ struct InstrumentDetailView: View {
                     .environment(\.mainContracts, contracts)
                     .environment(\.futuresCatalog, catalog)
                     .environmentObject(favorites)
+                    #if DEBUG
+                    .overlay(alignment: .bottomLeading) { leftExperimentProbe }
+                    #endif
             }
         }
+        #if DEBUG
+        .overlay(alignment: .bottomLeading) { leftExperimentProbe }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("qihui.priceAxisLeftExperiment"))) { note in
+            guard ProcessInfo.processInfo.arguments.contains("-price-axis-left-experiment") else { return }
+            if let result = note.userInfo?["result"] as? String { leftExperimentResult = result }
+            if note.userInfo?["cancelled"] as? Bool == true {
+                showDetailDestination = false
+                detailDestination = nil
+            }
+        }
+        #endif
         .onAppear { NotificationCenter.default.post(name: .qihuiDetailVisibility, object: true) }
         .onDisappear { NotificationCenter.default.post(name: .qihuiDetailVisibility, object: false) }
     }
+    #if DEBUG
+    @ViewBuilder private var leftExperimentProbe: some View {
+        if ProcessInfo.processInfo.arguments.contains("-price-axis-left-experiment") {
+            Text(leftExperimentResult).font(.system(size: 2))
+                .accessibilityIdentifier("left.experiment.result")
+                .allowsHitTesting(false)
+        }
+    }
+    #endif
 }
 
 

@@ -465,6 +465,162 @@ struct VelaPayload:Encodable,Equatable {
     }
 }
 
+
+#if DEBUG
+// Isolated experiment: public UIKit push animator, scoped to one actual
+// SwiftUI navigationDestination. No changes to Vela's scripts or data.
+@MainActor
+private final class PriceAxisLeftExperiment: NSObject, UIGestureRecognizerDelegate,
+    UINavigationControllerDelegate, UIViewControllerAnimatedTransitioning {
+    weak var web: WKWebView?
+    weak var nav: UINavigationController?
+    weak var owner: UIViewController?
+    var previous: (any UINavigationControllerDelegate)?
+    var driver: UIPercentDrivenInteractiveTransition?
+    var allowed: () -> Bool = { false }
+    var open: () -> Void = {}
+    var claimedAt: TimeInterval = 0
+    var duplicates = 0
+    var requests = 0
+    var progress: CGFloat = 0
+    var moved = false
+    var ended: Bool?
+    var attached = false
+    var report = ""
+    weak var destinationView: UIView?
+    weak var gesture: UIPanGestureRecognizer?
+
+    init(web: WKWebView) {
+        self.web = web
+        super.init()
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(handle(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.cancelsTouchesInView = true
+        pan.delegate = self
+        web.addGestureRecognizer(pan)
+        gesture = pan
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard allowed(), driver == nil, let web else { return false }
+        let p = touch.location(in: web)
+        return p.x >= web.bounds.width - 24 && p.y >= 0 && p.y < web.bounds.height - 30
+    }
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = gestureRecognizer as? UIPanGestureRecognizer,
+              let web, allowed() else { return false }
+        let v = pan.velocity(in: web)
+        return v.x < 0 && -v.x > 1.6 * abs(v.y)
+    }
+
+    func navigation() -> UINavigationController? {
+        var responder: UIResponder? = web
+        while let r = responder {
+            if let c = r as? UIViewController, let n = c.navigationController { return n }
+            responder = r.next
+        }
+        return nil
+    }
+
+    func duplicateBridge() -> Bool {
+        guard driver != nil || CACurrentMediaTime() - claimedAt < 1 else { return false }
+        duplicates += 1
+        print("LEFT_DUPLICATE_BRIDGE count=\(duplicates)")
+        return true
+    }
+
+    @objc func handle(_ pan: UIPanGestureRecognizer) {
+        guard let web else { return }
+        switch pan.state {
+        case .began:
+            guard let n = navigation(), n.transitionCoordinator == nil, let top = n.topViewController, allowed() else { return }
+            nav = n; owner = top; previous = n.delegate
+            progress = 0; duplicates = 0; moved = false; ended = nil; attached = false
+            requests += 1; claimedAt = CACurrentMediaTime()
+            driver = UIPercentDrivenInteractiveTransition()
+            n.delegate = self
+            open()
+            print("LEFT_BEGIN actual SwiftUI route requests=\(requests)")
+            DispatchQueue.main.asyncAfter(deadline: .now()+1.5) { [weak self] in
+                guard let self, self.driver != nil, !self.attached else { return }
+                self.complete(cancelled: true, reason: "route-not-interactive")
+            }
+        case .changed:
+            guard let driver else { return }
+            if let v = destinationView?.layer.presentation(),
+               attached, v.frame.minX > 2, v.frame.minX < web.bounds.width - 2,
+               driver.percentComplete > 0 && driver.percentComplete < 0.99 { moved = true }
+            progress = min(0.99, max(0, -pan.translation(in: web).x / max(1, web.bounds.width)))
+            if attached { driver.update(progress) }
+        case .ended, .cancelled, .failed:
+            guard let driver else { return }
+            let finish = pan.state == .ended && progress > 0.42
+            ended = finish
+            if attached { if finish { driver.finish() } else { driver.cancel() } }
+        default: break
+        }
+    }
+
+    func navigationController(_ navigationController: UINavigationController,
+        animationControllerFor operation: UINavigationController.Operation,
+        from fromVC: UIViewController, to toVC: UIViewController) -> (any UIViewControllerAnimatedTransitioning)? {
+        if operation == .push && fromVC === owner && driver != nil { return self }
+        return previous?.navigationController?(navigationController, animationControllerFor: operation, from: fromVC, to: toVC)
+    }
+    func navigationController(_ navigationController: UINavigationController,
+        interactionControllerFor animationController: any UIViewControllerAnimatedTransitioning) -> (any UIViewControllerInteractiveTransitioning)? {
+        if animationController === self { return driver }
+        return previous?.navigationController?(navigationController, interactionControllerFor: animationController)
+    }
+    func navigationController(_ navigationController: UINavigationController, willShow viewController: UIViewController, animated: Bool) {
+        previous?.navigationController?(navigationController, willShow: viewController, animated: animated)
+    }
+    func navigationController(_ navigationController: UINavigationController, didShow viewController: UIViewController, animated: Bool) {
+        previous?.navigationController?(navigationController, didShow: viewController, animated: animated)
+    }
+    func transitionDuration(using transitionContext: (any UIViewControllerContextTransitioning)?) -> TimeInterval { 0.30 }
+    func animateTransition(using context: any UIViewControllerContextTransitioning) {
+        guard let to = context.view(forKey: .to), let from = context.view(forKey: .from),
+              let toVC = context.viewController(forKey: .to) else {
+            context.completeTransition(false); complete(cancelled: true, reason: "missing-view"); return
+        }
+        let frame = context.finalFrame(for: toVC)
+        let width = context.containerView.bounds.width
+        to.frame = frame.offsetBy(dx: width, dy: 0)
+        destinationView = to
+        context.containerView.addSubview(to)
+        attached = context.isInteractive
+        UIView.animate(withDuration: transitionDuration(using: context), animations: {
+            to.frame = frame
+            from.transform = CGAffineTransform(translationX: -width * 0.22, y: 0)
+        }, completion: { _ in
+            let cancelled = context.transitionWasCancelled
+            from.transform = .identity
+            if cancelled { to.removeFromSuperview() }
+            context.completeTransition(!cancelled)
+            self.complete(cancelled: cancelled, reason: self.attached ? "native" : "noninteractive")
+        })
+        // Defer until UIKit has installed the percentage driver.
+        if attached {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let driver = self.driver else { return }
+                driver.update(self.progress)
+                if let finish = self.ended { if finish { driver.finish() } else { driver.cancel() } }
+            }
+        }
+    }
+    func complete(cancelled: Bool, reason: String) {
+        let value = "left:\(cancelled ? "cancelled" : "finished");interactive=\(attached);progress=\(moved);requests=\(requests);duplicates=\(duplicates);reason=\(reason)"
+        print("LEFT_RESULT \(value)")
+        if let n = nav, n.delegate === self { n.delegate = previous }
+        previous = nil; driver = nil; destinationView = nil
+        claimedAt = CACurrentMediaTime()
+        NotificationCenter.default.post(name: Notification.Name("qihui.priceAxisLeftExperiment"), object: nil,
+            userInfo: ["result": value, "cancelled": cancelled])
+    }
+}
+#endif
+
 struct VelaSurface:UIViewRepresentable {
     let payload:VelaPayload
     let interactive:Bool
@@ -584,6 +740,11 @@ struct VelaSurface:UIViewRepresentable {
         view.isOpaque=false
         view.backgroundColor = .clear
         context.coordinator.web=view
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-price-axis-left-experiment") {
+            context.coordinator.installLeftExperiment(view)
+        }
+        #endif
         context.coordinator.updateSource()
         DevicePerformanceCapture.shared.endTiming("vela_webview_create",creationStarted,detail:"symbol=\(payload.symbol) timeframe=\(payload.timeframe) interactive=\(interactive)")
         if let page=Bundle.main.url(forResource:"index",withExtension:"html",subdirectory:"ChartAssets/Vela"){
@@ -606,6 +767,19 @@ struct VelaSurface:UIViewRepresentable {
     }
     final class Coordinator:NSObject,WKNavigationDelegate,WKScriptMessageHandler {
         var parent:VelaSurface
+        #if DEBUG
+        private var leftExperiment: PriceAxisLeftExperiment?
+        func installLeftExperiment(_ web: WKWebView) {
+            let exp = PriceAxisLeftExperiment(web: web)
+            exp.allowed = { [weak self] in
+                guard let self, ready, parent.interactive, parent.contractPaging, parent.payload.detailGesturePaging,
+                      parent.payload.sourceKey != nil, parent.payload.sourceKey == sent?.sourceKey else { return false }
+                return parent.onTradeEntry != nil
+            }
+            exp.open = { [weak self] in self?.parent.onTradeEntry?() }
+            leftExperiment = exp
+        }
+        #endif
         weak var web:WKWebView?
         var ready=false,closed=false
         // Opt-in capture of the initial local document load; never gates readiness.
@@ -761,6 +935,9 @@ struct VelaSurface:UIViewRepresentable {
                       let direction = event["direction"] as? Int, direction == 1 || direction == -1 else { return }
                 parent.onSwipe(direction)
             case "tradeEntry":
+                #if DEBUG
+                if leftExperiment?.duplicateBridge() == true { return }
+                #endif
                 guard ready, parent.interactive, parent.contractPaging, parent.payload.detailGesturePaging,
                       let key=parent.payload.sourceKey, key==sent?.sourceKey,
                       event["sourceKey"] as? String == key,

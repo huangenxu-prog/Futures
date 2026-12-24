@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 final class DetailPagerUITests: XCTestCase {
     private let app = XCUIApplication()
@@ -352,6 +353,138 @@ final class DetailPagerUITests: XCTestCase {
         requireDetailTitle("CZCE.SR")
         _ = try visibleRange()
     }
+
+    // Isolated debug-only experiment; this never runs in the formal release workflow.
+    // The runner's recording showed the first bars arriving only after the
+    // 10s viewport wait had expired. Wait for a real visible range AND painted
+    // chart interior (colorful fixture bars); no gesture outcome is relaxed.
+    private func experimentViewportReady() throws {
+        let chart = element("vela.chart.surface")
+        let tag = app.staticTexts["vela.viewport"]
+        let ready = NSPredicate { _, _ in
+            guard tag.exists, chart.exists, chart.isHittable else { return false }
+            let parts = tag.label.split(separator: ",").compactMap { Double($0) }
+            guard parts.count == 2, parts[1] > parts[0],
+                  let pixels = chart.screenshot().image.cgImage else { return false }
+            let w = 80, h = 100
+            var buffer = [UInt8](repeating: 0, count: w*h*4)
+            return buffer.withUnsafeMutableBytes { bytes in
+                guard let ctx = CGContext(data: bytes.baseAddress, width: w, height: h,
+                    bitsPerComponent: 8, bytesPerRow: w*4,
+                    space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue)
+                else { return false }
+                ctx.draw(pixels, in: CGRect(x: 0, y: 0, width: w, height: h))
+                var colored = 0
+                for y in 15..<85 {
+                    for x in 5..<65 {
+                        let i = (y*w+x)*4
+                        let r = Int(bytes[i]), g = Int(bytes[i+1]), b = Int(bytes[i+2])
+                        if max(r,g,b) > 55 && max(r,g,b)-min(r,g,b) > 28 { colored += 1 }
+                    }
+                }
+                return colored >= 30
+            }
+        }
+        let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 55)
+        XCTAssertEqual(result, .completed, "Real candle viewport and painted chart must exist before touching the price axis")
+    }
+
+    private func enterLeftExperiment() throws {
+        openImmersiveFixture(["-price-axis-left-experiment", "-vela-input-diagnostics"])
+        try experimentViewportReady()
+        _ = try visibleRange()
+        XCTAssertTrue(element("left.experiment.result").waitForExistence(timeout: 8))
+    }
+    private func expectLeft(_ result: String) {
+        let value = "left:\(result);interactive=true;progress=true;requests=1;duplicates=0;reason=native"
+        let matched = NSPredicate { _, _ in
+            self.app.staticTexts.matching(identifier: "left.experiment.result").allElementsBoundByIndex.contains { $0.label == value }
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: matched, object: nil)], timeout: 12), .completed, "Actual destination movement before release is required: \(value)")
+    }
+    func testPriceAxisLeftExperimentCancel() throws {
+        try enterLeftExperiment()
+        let before = try visibleRange()
+        let start = element("vela.chart.surface").coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.55))
+        start.press(forDuration: 0.02, thenDragTo: start.withOffset(CGVector(dx: -90, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.65)
+        requireDetailTitle("CZCE.SR")
+        expectLeft("cancelled")
+        XCTAssertFalse(app.navigationBars["交易"].exists)
+        try experimentViewportReady()
+        let after = try visibleRange()
+        XCTAssertEqual(after.0,before.0,accuracy:1)
+        XCTAssertEqual(after.1,before.1,accuracy:1)
+    }
+    func testPriceAxisLeftExperimentFinishAndReturn() throws {
+        try enterLeftExperiment()
+        let chart = element("vela.chart.surface")
+        let start = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.55))
+        let end = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.23, dy: 0.55))
+        start.press(forDuration: 0.02, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.5)
+        XCTAssertTrue(app.navigationBars["交易"].waitForExistence(timeout: 15))
+        expectLeft("finished")
+        app.swipeFromLeftEdge(y: 0.45)
+        requireDetailTitle("CZCE.SR")
+        app.swipeFromLeftEdge(y: 0.45)
+        XCTAssertTrue(element("immersive.home.CZCE.SR").waitForExistence(timeout: 8))
+    }
+    func testPriceAxisLeftExperimentKeepsAxisActions() throws {
+        try enterLeftExperiment()
+        let chart = element("vela.chart.surface")
+        let axis = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.45))
+        axis.doubleTap()
+        let panel = app.scrollViews["indicator.menu.scroll"]
+        XCTAssertTrue(panel.waitForExistence(timeout: 5))
+        chart.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.15)).tap()
+        XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
+        let right = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.944, dy: 0.44))
+        right.press(forDuration: 0.02, thenDragTo: chart.coordinate(withNormalizedOffset: CGVector(dx: 0.998, dy: 0.44)), withVelocity: .slow, thenHoldForDuration: 0.1)
+        requireDetailTitle("CZCE.SR")
+        XCTAssertEqual(element("left.experiment.result").label, "left:ready")
+        dragPriceAxis(up: true)
+        requireDetailTitle("DCE.m")
+        try experimentViewportReady()
+        dragPriceAxis(up: false)
+        requireDetailTitle("CZCE.SR")
+        XCTAssertEqual(element("left.experiment.result").label, "left:ready")
+    }
+    func testPriceAxisLeftExperimentPreservesPlotGestures() throws {
+        try enterLeftExperiment()
+        let chart = element("vela.chart.surface")
+        let viewport = app.staticTexts["vela.viewport"]
+        let before = try visibleRange()
+        let oldInput = viewport.value as? String ?? ""
+        drag(0.22, 0.45, to: 0.70, 0.46)
+        requireDetailTitle("CZCE.SR")
+        let moved = NSPredicate { _, _ in
+            let range = viewport.label.split(separator: ",").compactMap { Double($0) }
+            return range.count == 2 && range[1] < before.1 && (viewport.value as? String ?? "") != oldInput
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: moved, object: nil)], timeout: 8), .completed, "Horizontal chart pan still moves actual bars")
+        let beforeZoom = try visibleMinutes()
+        let plot = element("vela.pinch.interior")
+        XCTAssertTrue(plot.waitForExistence(timeout: 5))
+        plot.pinch(withScale: 2, velocity: 1)
+        requireDetailTitle("CZCE.SR")
+        let zoomed = NSPredicate { _, _ in
+            let range = viewport.label.split(separator: ",").compactMap { Double($0) }
+            return range.count == 2 && (range[1] - range[0]) / 60000 < beforeZoom
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: zoomed, object: nil)], timeout: 8), .completed, "Two fingers still zoom actual bars")
+        let trace = try JSONSerialization.jsonObject(with: Data((viewport.value as? String ?? "").utf8)) as? [String: Any]
+        let history = trace?["pointerHistory"] as? [[String: Any]]
+        XCTAssertEqual(history?.last?["maxContacts"] as? Int, 2, "Two touches must reach Vela")
+        let preHold = try visibleRange()
+        let start = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.50))
+        start.press(forDuration: 0.75, thenDragTo: start.withOffset(CGVector(dx: 10, dy: -100)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        requireDetailTitle("CZCE.SR")
+        let postHold = try visibleRange()
+        XCTAssertEqual(preHold.0, postHold.0, accuracy: 1, "Long-press chart inspection must not flip pages or pan history")
+        XCTAssertEqual(preHold.1, postHold.1, accuracy: 1)
+        XCTAssertEqual(element("left.experiment.result").label, "left:ready")
+    }
+
 
     // A real partial native edge pop must cancel without changing the selected
     // page or geometry, followed by a real completed pop. No unrelated suite.

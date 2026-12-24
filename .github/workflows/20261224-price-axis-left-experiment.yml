@@ -1,0 +1,116 @@
+name: Price axis left trading simulator experiment
+on:
+  push:
+    branches: ['experiment/price-axis-left-20261224']
+    paths: ['.github/workflows/20261224-price-axis-left-experiment.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  isolated-native-paging:
+    if: >-
+      github.repository == 'huangenxu-prog/Futures' &&
+      github.ref == 'refs/heads/experiment/price-axis-left-20261224' &&
+      github.event.head_commit.message == 'Experiment: test price axis left trading only'
+    runs-on: macos-26-intel
+    timeout-minutes: 120
+    env:
+      EXACT_BASE: '1a26238ecb4b53253046720cc9d5055cff3069b3'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify isolated scope without release
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$EXACT_BASE" HEAD
+          git diff --name-only "$EXACT_BASE" HEAD | LC_ALL=C sort > "$RUNNER_TEMP/actual-scope"
+          cat > "$RUNNER_TEMP/allowed-scope" <<'SCOPE'
+          .github/workflows/20261224-price-axis-left-experiment.yml
+          App/Views/InstrumentDetailView.swift
+          App/Views/VelaChartHost.swift
+          Tests/DetailPagerUITests/DetailPagerUITests.swift
+          SCOPE
+          diff -u "$RUNNER_TEMP/allowed-scope" "$RUNNER_TEMP/actual-scope"
+          git diff --exit-code "$EXACT_BASE" HEAD -- ChartAssets Experiments scripts App/Models Vendor project.yml server
+          grep -q -- '-price-axis-left-experiment' App/Views/VelaChartHost.swift
+          echo 'Isolated DEBUG-only launch flag; no release packaging; no production branch/server/trading modification.'
+      - name: Reuse verified unchanged chart assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          # Pin the same XcodeGen version as the failed Homebrew source build.
+          # Verified upstream release asset, no dependency compilation.
+          curl -fLsS --retry 2 --max-time 120 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o "$RUNNER_TEMP/xcodegen.zip"
+          echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  '"$RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c
+          mkdir -p "$RUNNER_TEMP/xcodegen-release"
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen-release"
+          tool=$(find "$RUNNER_TEMP/xcodegen-release" -type f -name xcodegen | head -1)
+          test -x "$tool"
+          file "$tool"
+          export PATH="$(dirname "$tool"):$PATH"
+          xcodegen --version
+          swift scripts/generate-app-icon.swift
+          mkdir -p "$RUNNER_TEMP/prior"
+          gh api repos/huangenxu-prog/Futures/actions/runs/51226641946 > "$RUNNER_TEMP/prior/run.json"
+          gh run download 51226641946 --repo huangenxu-prog/Futures --name Futures-price-axis-indicator-fc7ea164 --dir "$RUNNER_TEMP/prior"
+          python3 - "$RUNNER_TEMP/prior" <<'PY'
+          import hashlib, json, pathlib, plistlib, sys, zipfile
+          root=pathlib.Path(sys.argv[1])
+          r=json.loads((root/'run.json').read_text())
+          assert r['conclusion']=='success' and r['head_sha']=='237cb6087f4fd3dc99bd602b46e8a227882eb0a0'
+          assert (root/'source-commit.txt').read_text().strip()=='fc7ea1647c141a01e07525934dee123406814703'
+          ipa,=root.glob('*.ipa')
+          assert hashlib.sha256(ipa.read_bytes()).hexdigest()=='e6915a238aff2af8761f4841381e6a393573ccbf597f50205b27391320a03843'
+          with zipfile.ZipFile(ipa) as z:
+              assert z.testzip() is None
+              i=plistlib.loads(z.read('Payload/Futures.app/Info.plist'))
+              assert i['CFBundleIdentifier']=='com.huangenxu.futures' and i['CFBundleShortVersionString']=='3.649.1'
+              assert i['QIHUI_SOURCE_COMMIT']=='fc7ea1647c141a01e07525934dee123406814703'
+              prefix='Payload/Futures.app/'
+              for name in z.namelist():
+                  if name.endswith('/') or not name.startswith((prefix+'ChartAssets/Vela/',prefix+'ChartAssets/PineRuntime/')):
+                      continue
+                  rel=pathlib.PurePosixPath(name[len(prefix):])
+                  assert not rel.is_absolute() and '..' not in rel.parts
+                  out=pathlib.Path(rel)
+                  data=z.read(name)
+                  if out.exists():
+                      assert out.read_bytes()==data, str(out)
+                  out.parent.mkdir(parents=True,exist_ok=True)
+                  out.write_bytes(data)
+          assert hashlib.sha256(pathlib.Path('ChartAssets/PineRuntime/pinets.js').read_bytes()).hexdigest()=='0566f4af419ec9cbed3f7dbcd8957d051c85948ea388cd6c528fa9af6e517259'
+          assert pathlib.Path('ChartAssets/Vela/vela.global.min.js').stat().st_size>0
+          print('UNCHANGED_CHART_ASSETS_VERIFIED')
+          PY
+          git diff --exit-code -- ChartAssets Experiments scripts
+          python3 scripts/check-vela-only.py
+          xcodegen generate
+
+      # Retry with screenshot-verified initial chart readiness on the slow runner.
+      - name: Run only native left experiment cases
+        run: |
+          set -euo pipefail
+          udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for key, devices in sorted(json.load(sys.stdin)["devices"].items(), reverse=True) if "iOS" in key for d in devices if "iPhone" in d["name"]))')
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          args=(-project Futures.xcodeproj -scheme Futures -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO INFOPLIST_KEY_QIHUI_API_BASE_URL=https://127.0.0.1:1)
+          xcodebuild build-for-testing "${args[@]}"
+          xcodebuild test-without-building "${args[@]}" \
+            '-only-testing:DetailPagerUITests/DetailPagerUITests/testPriceAxisLeftExperimentCancel' \
+            '-only-testing:DetailPagerUITests/DetailPagerUITests/testPriceAxisLeftExperimentFinishAndReturn' \
+            '-only-testing:DetailPagerUITests/DetailPagerUITests/testPriceAxisLeftExperimentPreservesPlotGestures' \
+            '-only-testing:DetailPagerUITests/DetailPagerUITests/testPriceAxisLeftExperimentKeepsAxisActions' \
+            -resultBundlePath PriceAxisLeftExperiment.xcresult
+      - name: Upload experiment only evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: price-axis-left-experiment-evidence
+          path: '*.xcresult'
+          retention-days: 7
