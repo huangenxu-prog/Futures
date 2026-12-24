@@ -353,6 +353,116 @@ final class DetailPagerUITests: XCTestCase {
         _ = try visibleRange()
     }
 
+    // Isolated debug-only experiment; this never runs in the formal release workflow.
+    private func enterVerticalExperiment() throws {
+        openImmersiveFixture(["-native-vertical-experiment", "-vela-input-diagnostics"])
+        _ = try visibleRange()
+        let viewport = element("detail.viewport")
+        let ready = NSPredicate { _, _ in (viewport.value as? String ?? "").contains("vertical:ready") }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 8), .completed,
+                       "Native page scroll probe must be installed: \(String(describing: viewport.value))")
+    }
+
+    private func expectVerticalNative(_ outcome: String, count: Int) {
+        let viewport = element("detail.viewport")
+        let token = "vertical:\(outcome);progress=true;native=\(count);programmatic=0"
+        let match = NSPredicate { _, _ in (viewport.value as? String ?? "").contains(token) }
+        let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: match, object: nil)], timeout: 8)
+        if result != .completed {
+            print("VERTICAL_PROBE_ASSERT expected=\(token) actual=\(String(describing: viewport.value))")
+            let a = XCTAttachment(screenshot: app.screenshot())
+            a.name = "Vertical native outcome"
+            a.lifetime = .keepAlways
+            add(a)
+        }
+        XCTAssertEqual(result, .completed, "Must be actual native scroll travel before release, not programmatic page turn")
+    }
+
+    func testVerticalExperimentCancelWithoutChartPan() throws {
+        try enterVerticalExperiment()
+        let before = try visibleRange()
+        let chart = element("vela.chart.surface")
+        let start = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.55))
+        let end = start.withOffset(CGVector(dx: 12, dy: -90))
+        start.press(forDuration: 0.02, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.65)
+        requireDetailTitle("CZCE.SR")
+        expectVerticalNative("cancelled", count: 1)
+        let after = try visibleRange()
+        print("VERTICAL_CANCEL_RANGE before=\(before) after=\(after) input=\(String(describing: app.staticTexts["vela.viewport"].value))")
+        XCTAssertEqual(after.0, before.0, accuracy: 1, "A cancelled vertical swipe must not move chart history")
+        XCTAssertEqual(after.1, before.1, accuracy: 1)
+    }
+
+    func testVerticalExperimentCompleteInPlotBothDirections() throws {
+        try enterVerticalExperiment()
+        let chart = element("vela.chart.surface")
+        let start = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.73))
+        let end = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.47, dy: 0.20))
+        start.press(forDuration: 0.02, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+        requireDetailTitle("DCE.m")
+        expectVerticalNative("finished", count: 1)
+        _ = try visibleRange()
+        let secondChart = element("vela.chart.surface")
+        let next = secondChart.coordinate(withNormalizedOffset: CGVector(dx: 0.47, dy: 0.23))
+        next.press(forDuration: 0.02, thenDragTo: secondChart.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.77)), withVelocity: .fast, thenHoldForDuration: 0)
+        requireDetailTitle("CZCE.SR")
+        expectVerticalNative("finished", count: 2)
+        _ = try visibleRange()
+    }
+
+    func testVerticalExperimentPreservesPlotGestures() throws {
+        try enterVerticalExperiment()
+        let chart = element("vela.chart.surface")
+        let viewport = app.staticTexts["vela.viewport"]
+        let before = try visibleRange()
+        let oldInput = viewport.value as? String ?? ""
+        drag(0.22, 0.45, to: 0.70, 0.46)
+        requireDetailTitle("CZCE.SR")
+        let moved = NSPredicate { _, _ in
+            let range = viewport.label.split(separator: ",").compactMap { Double($0) }
+            return range.count == 2 && range[1] < before.1 && (viewport.value as? String ?? "") != oldInput
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: moved, object: nil)], timeout: 8), .completed, "Horizontal chart pan still moves actual bars")
+        let beforeZoom = try visibleMinutes()
+        let plot = element("vela.pinch.interior")
+        XCTAssertTrue(plot.waitForExistence(timeout: 5))
+        plot.pinch(withScale: 2, velocity: 1)
+        requireDetailTitle("CZCE.SR")
+        let zoomed = NSPredicate { _, _ in
+            let range = viewport.label.split(separator: ",").compactMap { Double($0) }
+            return range.count == 2 && (range[1] - range[0]) / 60000 < beforeZoom
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: zoomed, object: nil)], timeout: 8), .completed, "Two fingers still zoom actual bars")
+        let trace = try JSONSerialization.jsonObject(with: Data((viewport.value as? String ?? "").utf8)) as? [String: Any]
+        let history = trace?["pointerHistory"] as? [[String: Any]]
+        XCTAssertEqual(history?.last?["maxContacts"] as? Int, 2, "Two touches must reach Vela")
+        let preHold = try visibleRange()
+        let start = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.50))
+        start.press(forDuration: 0.75, thenDragTo: start.withOffset(CGVector(dx: 10, dy: -100)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        requireDetailTitle("CZCE.SR")
+        let postHold = try visibleRange()
+        XCTAssertEqual(preHold.0, postHold.0, accuracy: 1, "Long-press chart inspection must not flip pages or pan history")
+        XCTAssertEqual(preHold.1, postHold.1, accuracy: 1)
+        XCTAssertEqual(element("detail.viewport").value as? String, "vertical:ready", "Chart gestures must not start native page transitions")
+    }
+
+    func testVerticalExperimentPreservesAxisAndEdge() throws {
+        try enterVerticalExperiment()
+        let chart = element("vela.chart.surface")
+        let axis = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.45))
+        axis.doubleTap()
+        let panel = app.scrollViews["indicator.menu.scroll"]
+        XCTAssertTrue(panel.waitForExistence(timeout: 5), "Axis double-tap opens panel")
+        chart.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.15)).tap()
+        XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
+        axis.press(forDuration: 0.02, thenDragTo: axis.withOffset(CGVector(dx: -70, dy: 0)), withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(app.navigationBars["交易"].waitForExistence(timeout: 8), "Price-axis left swipe still enters existing trade screen (offline fixture; no order)")
+        app.swipeFromLeftEdge(y: 0.45)
+        requireDetailTitle("CZCE.SR")
+        app.swipeFromLeftEdge(y: 0.45)
+        XCTAssertTrue(element("immersive.home.CZCE.SR").waitForExistence(timeout: 8), "Existing edge return remains available")
+    }
+
     // A real partial native edge pop must cancel without changing the selected
     // page or geometry, followed by a real completed pop. No unrelated suite.
     func testDetailInteractiveEdgeReturn() throws {

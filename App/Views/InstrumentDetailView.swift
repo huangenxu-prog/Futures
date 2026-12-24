@@ -387,6 +387,11 @@ private struct DetailPager: UIViewControllerRepresentable {
         coordinator.keepNeighbors()
         #if DEBUG
         pager.view.accessibilityValue = "pages=" + String(pages.count)
+        // Isolated simulator experiment: opt-in only; no production or Vela change.
+        if coordinator.verticalExperiment, pages.count > 1 {
+            pager.dataSource = coordinator
+            coordinator.installVerticalProbe()
+        }
         #endif
         return pager
     }
@@ -406,13 +411,48 @@ private struct DetailPager: UIViewControllerRepresentable {
         pager.detachReturnPolicy()
     }
 
-    @MainActor final class Coordinator: NSObject, UIPageViewControllerDelegate {
+    @MainActor final class Coordinator: NSObject, UIPageViewControllerDelegate, UIPageViewControllerDataSource {
         var parent: DetailPager
         weak var pager: UIPageViewController?
         private var transitioning = false
         private let diagnosticTransition = UUID()
         var activeID: String
         private var hosts: [String: UIHostingController<AnyView>] = [:]
+
+        #if DEBUG
+        var verticalExperiment: Bool { ProcessInfo.processInfo.arguments.contains("-native-vertical-experiment") }
+        private weak var observedPageScroll: UIScrollView?
+        private var scrollStartY: CGFloat = 0
+        private var maximumNativeTravel: CGFloat = 0
+        private var nativeProbeCount = 0
+        private var programmaticProbeCount = 0
+        private var nativeProbeTransition = false
+
+        func installVerticalProbe() {
+            guard let pager, let scroll = pager.view.subviews.compactMap({ $0 as? UIScrollView }).first else {
+                pager?.view.accessibilityValue = "vertical:missing-scroll"
+                return
+            }
+            observedPageScroll = scroll
+            scrollStartY = scroll.contentOffset.y
+            scroll.panGestureRecognizer.addTarget(self, action: #selector(observeVerticalPan(_:)))
+            pager.view.accessibilityValue = "vertical:ready"
+            print("VERTICAL_PROBE scroll=\(scroll.frame) offset=\(scroll.contentOffset) enabled=\(scroll.isScrollEnabled) pan=\(scroll.panGestureRecognizer.isEnabled)")
+        }
+
+        @objc private func observeVerticalPan(_ gesture: UIPanGestureRecognizer) {
+            guard verticalExperiment, let scroll = observedPageScroll else { return }
+            if gesture.state == .began {
+                scrollStartY = scroll.contentOffset.y
+                maximumNativeTravel = 0
+            }
+            if gesture.state == .changed {
+                maximumNativeTravel = max(maximumNativeTravel, abs(scroll.contentOffset.y - scrollStartY))
+            } else if gesture.state == .ended {
+                print("VERTICAL_PAN ended distance=\(maximumNativeTravel) translation=\(gesture.translation(in: scroll))")
+            }
+        }
+        #endif
 
         init(_ parent: DetailPager) {
             self.parent = parent
@@ -439,6 +479,12 @@ private struct DetailPager: UIViewControllerRepresentable {
 
         // UIKit recognizes vertical swipes; the coordinator only changes contracts.
         private func turnPage(from id: String, offset: Int) {
+            #if DEBUG
+            if verticalExperiment {
+                programmaticProbeCount += 1
+                print("VERTICAL_PROGRAMMATIC_REQUEST from=\(id) offset=\(offset) count=\(programmaticProbeCount)")
+            }
+            #endif
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-detail-pager-ui-test") {
                 print("PAGE_TURN_REQUEST from=\(id) active=\(activeID) offset=\(offset) transitioning=\(transitioning)")
@@ -509,7 +555,22 @@ private struct DetailPager: UIViewControllerRepresentable {
             return host(for: parent.pages[wrappedIndex(index, offset: offset)])
         }
 
+        func pageViewController(_ pager: UIPageViewController, viewControllerBefore viewController: UIViewController) -> UIViewController? {
+            neighbor(of: viewController, offset: -1)
+        }
+
+        func pageViewController(_ pager: UIPageViewController, viewControllerAfter viewController: UIViewController) -> UIViewController? {
+            neighbor(of: viewController, offset: 1)
+        }
+
         func pageViewController(_ pager: UIPageViewController, willTransitionTo pendingViewControllers: [UIViewController]) {
+            #if DEBUG
+            if verticalExperiment {
+                nativeProbeTransition = true
+                nativeProbeCount += 1
+                print("VERTICAL_NATIVE_BEGIN count=\(nativeProbeCount)")
+            }
+            #endif
             transitioning = true
             DevicePerformanceCapture.shared.beginSwipe(diagnosticTransition, kind: "native")
         }
@@ -517,6 +578,16 @@ private struct DetailPager: UIViewControllerRepresentable {
         func pageViewController(_ pager: UIPageViewController, didFinishAnimating finished: Bool,
                                 previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
             finishTransition()
+            #if DEBUG
+            if verticalExperiment && nativeProbeTransition {
+                nativeProbeTransition = false
+                let outcome = completed ? "finished" : "cancelled"
+                let progress = maximumNativeTravel > 8
+                let probe = "vertical:\(outcome);progress=\(progress);native=\(nativeProbeCount);programmatic=\(programmaticProbeCount)"
+                pager.view.accessibilityValue = probe
+                print("VERTICAL_RESULT \(probe) travel=\(maximumNativeTravel) active=\(activeID)")
+            }
+            #endif
         }
     }
 }
