@@ -12,7 +12,9 @@ jobs:
     runs-on: macos-26-intel
     timeout-minutes: 120
     env:
-      EXACT_SOURCE: '2694e1b6502af13a160dcd8e0b1327e9f758abe8'
+      EXACT_SOURCE: '05563386644d18684fc4992ba5c6c56fc76c7ab3'
+      VERIFIED_SOURCE: '2694e1b6502af13a160dcd8e0b1327e9f758abe8'
+      VERIFIED_TRIGGER: '88305286d8824a454dac539d5032069243053b11'
       APPROVED_BASE: '1a26238ecb4b53253046720cc9d5055cff3069b3'
       PRIOR_SOURCE: '1f306a5cd846a6f31187d84395f9609c613e6801'
     steps:
@@ -27,6 +29,7 @@ jobs:
           test "$(git diff --name-only "$EXACT_SOURCE" HEAD)" = '.github/workflows/20261225-six-refinements-delivery.yml'
           git diff --name-only "$APPROVED_BASE" "$EXACT_SOURCE" | LC_ALL=C sort > "$RUNNER_TEMP/actual-scope"
           cat > "$RUNNER_TEMP/approved-scope" <<'SCOPE'
+          .github/workflows/20261225-six-refinements-delivery.yml
           App/Models/FuturesInstrument.swift
           App/Models/MarketDataService.swift
           App/Views/CloudTradingAccountView.swift
@@ -43,7 +46,9 @@ jobs:
           scripts/vela-detail-legend-test.cjs
           SCOPE
           diff -u "$RUNNER_TEMP/approved-scope" "$RUNNER_TEMP/actual-scope"
-          git diff --exit-code "$APPROVED_BASE" "$EXACT_SOURCE" -- server Vendor Experiments project.yml ChartAssets/Vela/bridge.js ChartAssets/PineRuntime .github/workflows
+          git diff --exit-code "$APPROVED_BASE" "$EXACT_SOURCE" -- server Vendor Experiments project.yml ChartAssets/Vela/bridge.js ChartAssets/PineRuntime
+          test "$(git diff --name-only "$VERIFIED_TRIGGER" "$EXACT_SOURCE")" = 'Tests/DetailPagerUITests/DetailPagerUITests.swift'
+          test "$(git diff --name-only "$VERIFIED_SOURCE" "$EXACT_SOURCE" | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/20261225-six-refinements-delivery.yml' 'Tests/DetailPagerUITests/DetailPagerUITests.swift')"
           git switch --detach "$EXACT_SOURCE"
           python3 scripts/check-owner-change-scope.py --self-test
           python3 scripts/check-owner-change-scope.py
@@ -118,13 +123,35 @@ jobs:
           git diff --exit-code -- ChartAssets Experiments scripts
           python3 scripts/check-vela-only.py
           xcodegen generate
-      - name: Test only approved read-only Vela legend in WebKit
+      - name: Verify previous unchanged WebKit and simulator evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          npm install --prefix "$RUNNER_TEMP/vela-browser" --no-audit --no-fund playwright-core@1.51.1
-          node "$RUNNER_TEMP/vela-browser/node_modules/playwright-core/cli.js" install webkit
-          VELA_BROWSER=webkit PLAYWRIGHT_CORE="$RUNNER_TEMP/vela-browser/node_modules/playwright-core" node scripts/vela-detail-legend-test.cjs
-      - name: Test only option visibility, reconnect and holding long press
+          gh api repos/huangenxu-prog/Futures/actions/runs/51636513031 > "$RUNNER_TEMP/verified-run.json"
+          gh api repos/huangenxu-prog/Futures/actions/jobs/159608433309 > "$RUNNER_TEMP/verified-job.json"
+          gh run view 51636513031 --repo huangenxu-prog/Futures --job 159608433309 --log > "$RUNNER_TEMP/verified-job.log"
+          python3 - <<'PYTHON'
+          import json,os,pathlib,re,subprocess
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])
+          r=json.loads((p/"verified-run.json").read_text())
+          j=json.loads((p/"verified-job.json").read_text())
+          assert r["head_sha"]==os.environ["VERIFIED_TRIGGER"] and j["run_id"]==r["id"]==51636513031
+          assert r["conclusion"]=="failure"
+          for name in ("Verify exact approved scope and existing gates","Reuse verified prior chart assets, keep approved CSS","Test only approved read-only Vela legend in WebKit"):
+              assert next(x["conclusion"] for x in j["steps"] if x["name"]==name)=="success"
+          log=(p/"verified-job.log").read_text()
+          for case in ("testHoldingNameLongPressOpensExactChartWithoutSelecting","testPinnedQuoteReconnectNotice"):
+              assert re.search(r"Test Case '-\[DetailPagerUITests\.DetailPagerUITests "+case+r"\]' passed",log),case
+          def test_file(sha):
+              return subprocess.check_output(["git","show",sha+":Tests/DetailPagerUITests/DetailPagerUITests.swift"],text=True)
+          def unchanged_outside_option(s):
+              before,rest=s.split("    func testTradeOptionEntryVisibilityPreference() {",1)
+              return before+rest[rest.index("    func testHoldingNameLongPressOpensExactChartWithoutSelecting() {"):]
+          assert unchanged_outside_option(test_file(os.environ["VERIFIED_SOURCE"]))==unchanged_outside_option(test_file(os.environ["EXACT_SOURCE"]))
+          print("PREVIOUS_UNCHANGED_WEBKIT_AND_TWO_UI_TESTS_VERIFIED")
+          PYTHON
+      - name: Retest only option visibility preference
         run: |
           set -euo pipefail
           udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for key, devices in sorted(json.load(sys.stdin)["devices"].items(), reverse=True) if "iOS" in key for d in devices if "iPhone" in d["name"]))')
@@ -132,8 +159,8 @@ jobs:
           xcrun simctl bootstatus "$udid" -b
           args=(-project Futures.xcodeproj -scheme Futures -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO INFOPLIST_KEY_QIHUI_API_BASE_URL=https://127.0.0.1:1)
           xcodebuild build-for-testing "${args[@]}"
-          xcodebuild test-without-building "${args[@]}" '-only-testing:DetailPagerUITests/DetailPagerUITests/testTradeOptionEntryVisibilityPreference' '-only-testing:DetailPagerUITests/DetailPagerUITests/testPinnedQuoteReconnectNotice' '-only-testing:DetailPagerUITests/DetailPagerUITests/testHoldingNameLongPressOpensExactChartWithoutSelecting' -resultBundlePath 'six-refinements.xcresult'
-          printf 'status=owner-scope-six-refinements-only-passed-unchanged-vendor-assets-verified-device-not-tested\n' > "$RUNNER_TEMP/acceptance-source.txt"
+          xcodebuild test-without-building "${args[@]}" '-only-testing:DetailPagerUITests/DetailPagerUITests/testTradeOptionEntryVisibilityPreference' -resultBundlePath 'six-refinements.xcresult'
+          printf 'status=owner-scope-six-refinements-only-passed-unchanged-vendor-assets-verified-device-not-tested\nprevious_passed_run=51636513031\noption_visibility_retested=true\n' > "$RUNNER_TEMP/acceptance-source.txt"
       - name: Upload focused simulator evidence
         if: always()
         uses: actions/upload-artifact@v4
