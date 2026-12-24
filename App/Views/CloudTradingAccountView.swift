@@ -146,6 +146,29 @@ private final class CloudTradeSession: ObservableObject {
         }
     }
     #if DEBUG
+    // Explicit simulator-only SDK-shaped presentation fixture. No endpoint,
+    // credentials, token, order capability, or production account is installed.
+    private var holdingAcceptanceProbe: Bool {
+        let arguments = ProcessInfo.processInfo.arguments
+        return arguments.contains("-holding-chart-acceptance-test")
+            && arguments.contains("-detail-pager-ui-test")
+            && arguments.contains("-pinned-quote-ui-test")
+    }
+
+    private init() {
+        guard holdingAcceptanceProbe else { return }
+        let fixture = """
+        {"account":{"risk_text":"--"},"protocol_version":1,"snapshot_ready":true,
+         "position_totals":{"lots":5},"working_orders":[],"held_symbols":["DCE.m2705","CZCE.SR2705"],
+         "instrument_metadata":{"DCE.m2705":{"ins_class":"FUTURE"},"CZCE.SR2705":{"ins_class":"FUTURE"}},
+         "positions":[{"symbol":"DCE.m2705","long":2,"short":0,"default_quantity_long":2,"default_quantity_short":0,"closable_long":2},
+                      {"symbol":"CZCE.SR2705","long":0,"short":3,"default_quantity_long":0,"default_quantity_short":3,"closable_short":3}]}
+        """
+        snapshot = try! JSONDecoder().decode(CloudSnapshot.self, from: Data(fixture.utf8))
+        signedIn = true
+        precondition(!canTrade)
+    }
+
     func showLayoutProbeFeedback() { showFeedback("布局测试 · 非真实委托") }
     #endif
     private func reconcile(_ data: CloudSnapshot) {
@@ -431,6 +454,9 @@ private final class CloudTradeSession: ObservableObject {
         error = reason.localizedDescription
     }
     func followSnapshots() async {
+        #if DEBUG
+        if holdingAcceptanceProbe { return }
+        #endif
         let current = generation
         let run = UUID()
         snapshotStreamRun = run
@@ -511,6 +537,9 @@ private final class CloudTradeSession: ObservableObject {
         }
     }
     func followTicket(_ fields: [String:String], onTicket: (CloudTicket?) -> Void) async {
+        #if DEBUG
+        if holdingAcceptanceProbe { return }
+        #endif
         let current = generation
         var retry = TradeReconnectBackoff()
         while !Task.isCancelled && signedIn && generation == current {

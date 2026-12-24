@@ -2440,5 +2440,20 @@
         "after": "100644 blob 848863daa7d140eebcd116d72f4ba8b543456fc5"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-25 浅笑：「那你调整这6项目，构建吧！我授权你改！其他非授权的，不准改。这6项的调整，直接同意，直到你交付ipa。测试验收，非相关的，不要测试验收了。」",
+    "scope": "仅第3/4/5项专项离线模拟器测试准备。DEBUG-only 显式启动参数 fixture 提供 SDK 形状期货持仓、无endpoint/token/账户/订单能力，短按及长按走真实客户端导航与选择；复用精确月份离线行情。仅重连提示测试延长既有DEBUG HTTP fallback，使瞬态提示可观测；正式release路径完全不变。",
+    "basis": "原 simulator trade layout probe 不含持仓，无法真实触发已签入的持仓路径；已有 pinned quote fixture 可复用真实重连入口。验收只运行三项新增测试及第1/2/6项专项，不访问生产网关。",
+    "changes": {
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob 6a98b734ec3e7b6863ad66f598779f487fc3329f",
+        "after": "100644 blob 7e3a6c65aa8217c8f02e32516a77a44c82b99c76"
+      },
+      "App/Models/MarketDataService.swift": {
+        "before": "100644 blob d4fd8cba2cad1c4bad2cbe65030c6a807cd0321e",
+        "after": "100644 blob 4f2b84580d0876d7740a251ae555755c61d51fd6"
+      }
+    }
   }
 ]

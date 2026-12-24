@@ -697,6 +697,116 @@ final class DetailPagerUITests: XCTestCase {
         app.buttons["关闭"].tap()
     }
 
+    func testTradeOptionEntryVisibilityPreference() {
+        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive", "-trade-feedback-layout-test"]
+        app.launch()
+        let more = app.buttons["更多"]
+        func menu(_ choice: String) {
+            XCTAssertTrue(more.waitForExistence(timeout: 8) && more.isHittable)
+            more.tap()
+            let entry = app.buttons[choice]
+            XCTAssertTrue(entry.waitForExistence(timeout: 5) && entry.isHittable)
+            entry.tap()
+        }
+        func setVisibility(_ visible: Bool) {
+            menu("设置")
+            let connection = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "交易连接")).firstMatch
+            XCTAssertTrue(connection.waitForExistence(timeout: 5))
+            connection.tap()
+            let toggle = app.switches["显示期权入口"]
+            XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+            let expected = visible ? "1" : "0"
+            if toggle.value as? String != expected { toggle.tap() }
+            XCTAssertEqual(toggle.value as? String, expected)
+            // Settings are two actual pushed pages.
+            app.swipeFromLeftEdge(y: 0.5)
+            XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 8))
+            app.swipeFromLeftEdge(y: 0.5)
+            XCTAssertTrue(more.waitForExistence(timeout: 8))
+        }
+        func verifyTrade(_ visible: Bool) {
+            menu("交易")
+            let future = app.buttons["trade.product.future"]
+            let option = app.buttons["trade.product.option"]
+            XCTAssertTrue(future.waitForExistence(timeout: 8) && future.isHittable)
+            if visible {
+                XCTAssertTrue(option.waitForExistence(timeout: 5) && option.isHittable)
+            } else {
+                XCTAssertTrue(option.waitForNonExistence(timeout: 5))
+            }
+            app.swipeFromLeftEdge(y: 0.5)
+            XCTAssertTrue(more.waitForExistence(timeout: 8))
+        }
+        setVisibility(false)
+        verifyTrade(false)
+        app.terminate()
+        app.launch()
+        verifyTrade(false) // stored preference survives app restart
+        setVisibility(true)
+        verifyTrade(true)
+    }
+
+    func testHoldingNameLongPressOpensExactChartWithoutSelecting() {
+        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive",
+                               "-pinned-quote-ui-test", "-holding-chart-acceptance-test"]
+        app.launch()
+        let more = app.buttons["更多"]
+        XCTAssertTrue(more.waitForExistence(timeout: 8))
+        more.tap()
+        app.buttons["交易"].tap()
+        let future = app.buttons["trade.product.future"]
+        XCTAssertTrue(future.waitForExistence(timeout: 8))
+        let soy = app.buttons["豆粕2705 多"]
+        let sugar = app.buttons["白糖2705 空"]
+        XCTAssertTrue(soy.waitForExistence(timeout: 8) && soy.isHittable)
+        XCTAssertTrue(sugar.waitForExistence(timeout: 8) && sugar.isHittable)
+        // Use physical name-cell coordinates, not accessibility actions, to
+        // verify the exclusive production tap/long-press gesture.
+        soy.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
+        let selectedSoy = app.buttons["豆粕2705"]
+        XCTAssertTrue(selectedSoy.waitForExistence(timeout: 5))
+        let quantity = app.textFields["手数"]
+        XCTAssertEqual(quantity.value as? String, "2")
+        XCTAssertFalse(app.buttons["detail.contract.DCE.m"].exists)
+        sugar.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).press(forDuration: 1.0)
+        requireDetailTitle("CZCE.SR")
+        let title = app.buttons["detail.contract.CZCE.SR"]
+        XCTAssertTrue(title.label.contains("白糖2705"), "Must display exact holding delivery, not main 2701")
+        let chart = element("vela.chart.surface")
+        XCTAssertTrue(chart.waitForExistence(timeout: 10))
+        let price = app.staticTexts["detail.last"]
+        XCTAssertTrue(price.waitForExistence(timeout: 5))
+        let ready = NSPredicate { _, _ in price.exists && price.label == Double(3126).formatted() }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 8), .completed)
+        app.swipeFromLeftEdge(y: 0.5)
+        XCTAssertTrue(future.waitForExistence(timeout: 8))
+        XCTAssertTrue(selectedSoy.exists && selectedSoy.isHittable, "Long press must not select the held contract")
+        XCTAssertEqual(quantity.value as? String, "2")
+        sugar.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["白糖2705"].waitForExistence(timeout: 5))
+        XCTAssertEqual(quantity.value as? String, "3", "Short tap must retain immediate selection behavior")
+        XCTAssertFalse(title.exists, "Short tap must not navigate")
+    }
+
+    func testPinnedQuoteReconnectNotice() {
+        openImmersiveFixture(["-pinned-quote-ui-test", "-reconnect-notice-acceptance-test"])
+        let notice = app.staticTexts["detail.reconnecting"]
+        XCTAssertFalse(notice.exists, "Healthy initial product page must not show reconnecting")
+        openDetailTool("合约切换")
+        XCTAssertTrue(app.navigationBars["白糖 · 交割月份"].waitForExistence(timeout: 8))
+        let target = app.staticTexts["白糖2705"]
+        XCTAssertTrue(target.waitForExistence(timeout: 8))
+        target.tap()
+        // Fixture emits an initial SSE frame, fails once, does a delayed
+        // HTTP fallback, then emits a newer full quote on the reconnected SSE.
+        XCTAssertTrue(notice.waitForExistence(timeout: 8), "Must show reconnecting during an actual fixture stream failure")
+        XCTAssertEqual(notice.label, "重连中")
+        XCTAssertTrue(notice.waitForNonExistence(timeout: 8), "Must clear only when the stream reconnects")
+        let price = app.staticTexts["detail.last"]
+        let ready = NSPredicate { _, _ in price.exists && price.label == Double(3126).formatted() }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 8), .completed)
+    }
+
     func testTradeFeedbackAnchorAndTimeout() {
         openImmersiveFixture(["-trade-feedback-layout-test"])
         openDetailTool("交易")

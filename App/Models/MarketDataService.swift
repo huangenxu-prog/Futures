@@ -310,7 +310,9 @@ enum MarketDataService {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-pinned-quote-ui-test") {
             // Simulate a delayed HTTP response older than the first SSE quote.
-            try await Task.sleep(for: .milliseconds(650))
+            // Only the status-indicator UI acceptance keeps the actual retry observable.
+            let noticeProbe = ProcessInfo.processInfo.arguments.contains("-reconnect-notice-acceptance-test")
+            try await Task.sleep(for: .milliseconds(noticeProbe ? 1800 : 650))
             return DetailPagerFixture.delivery(product: String(symbol.dropLast(4)),
                 month: String(symbol.suffix(4)), price: 3100)
         }
