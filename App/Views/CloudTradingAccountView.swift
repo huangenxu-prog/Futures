@@ -649,6 +649,7 @@ struct TradingCenterView: View {
     @State private var chartQuote: MarketDataService.ContractQuote?
     @State private var chartProduct: FuturesInstrument?
     @State private var showHoldingChart = false
+    @State private var holdingChartRequest: String?
     @AppStorage("qihui.change.basis.v1") private var changeBasis = "settlement"
     @State private var selectionRequest = UUID()
     private enum PriceMode: String, CaseIterable {
@@ -806,6 +807,11 @@ struct TradingCenterView: View {
 
     private var tradePageLifecycle: some View {
         tradePagePresentation
+        .task(id: holdingChartRequest) {
+            guard let symbol = holdingChartRequest else { return }
+            await openHoldingChart(symbol)
+        }
+        .onDisappear { holdingChartRequest = nil }
         .task(id: "\(selectionRequest)-\(scenePhase)-\(session.signedIn)") {
             guard scenePhase == .active, session.signedIn, let c = selected else { return }
             let request = selectionRequest
@@ -1748,27 +1754,51 @@ struct TradingCenterView: View {
         let selectedRow = expandedHolding == p.symbol + (long ? "/long" : "/short")
         let nearDelivery = sdkOption(p.symbol) != true && ContractDeliveryWarning.isNear(p.symbol)
         return recordBand(height: recordRowHeight, selected: selectedRow) {
-            Button { selectPosition(p, long: long) } label: {
-                HStack(spacing: layout.gap) {
-                    HStack(spacing: 3) {
-                        if nearDelivery {
-                            Text("*").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.red)
-                                .accessibilityHidden(true)
+            HStack(spacing: 0) {
+                HStack(spacing: 3) {
+                    if nearDelivery {
+                        Text("*").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.red)
+                            .accessibilityHidden(true)
+                    }
+                    Text(tradeContractName(p.symbol)).font(.system(size: 13, weight: .medium))
+                        .lineLimit(1).minimumScaleFactor(0.72)
+                }
+                .frame(width: layout.widths[0], alignment: .leading)
+                .padding(.trailing, layout.gap)
+                .frame(height: recordRowHeight)
+                .contentShape(Rectangle())
+                // Long press and tap are mutually exclusive on the name cell.
+                // A released short tap continues to select immediately; a completed
+                // 0.8s press only navigates. Moving >10pt cancels the long press.
+                .gesture(LongPressGesture(minimumDuration: 0.8, maximumDistance: 10)
+                    .exclusively(before: TapGesture())
+                    .onEnded { value in
+                        guard positionRowActionsAvailable else { return }
+                        switch value {
+                        case .first(true): requestHoldingChart(p.symbol)
+                        case .second: selectPosition(p, long: long)
+                        default: break
                         }
-                        Text(tradeContractName(p.symbol)).font(.system(size: 13, weight: .medium))
-                            .lineLimit(1).minimumScaleFactor(0.72)
-                    }.frame(width: layout.widths[0], alignment: .leading)
-                    Text(long ? "多" : "空").foregroundStyle(long ? MarketPalette.up : MarketPalette.down)
-                        .frame(width: layout.widths[1])
-                    Text((closable.map { String($0) } ?? "--") + "/" + String(qty))
-                        .frame(width: layout.widths[2])
-                    Text(average.map { $0.formatted(.number.grouping(.never).precision(.fractionLength(2))) } ?? "--")
-                        .frame(width: layout.widths[3])
-                    Text(money(profit, suffix: false)).foregroundStyle(MarketPalette.movement(profit))
-                        .frame(width: layout.widths[4])
-                }.font(.system(size: 13)).monospacedDigit().lineLimit(1)
-                    .foregroundStyle(MarketPalette.ink).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel(contractName(p.symbol) + (long ? " 多" : " 空") + (nearDelivery ? " 临近交割月" : ""))
+                    })
+                Button { selectPosition(p, long: long) } label: {
+                    HStack(spacing: layout.gap) {
+                        Text(long ? "多" : "空").foregroundStyle(long ? MarketPalette.up : MarketPalette.down)
+                            .frame(width: layout.widths[1])
+                        Text((closable.map { String($0) } ?? "--") + "/" + String(qty))
+                            .frame(width: layout.widths[2])
+                        Text(average.map { $0.formatted(.number.grouping(.never).precision(.fractionLength(2))) } ?? "--")
+                            .frame(width: layout.widths[3])
+                        Text(money(profit, suffix: false)).foregroundStyle(MarketPalette.movement(profit))
+                            .frame(width: layout.widths[4])
+                    }.frame(height: recordRowHeight).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }.font(.system(size: 13)).monospacedDigit().lineLimit(1)
+                .foregroundStyle(MarketPalette.ink)
+                .accessibilityElement(children: .ignore)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel(contractName(p.symbol) + (long ? " 多" : " 空") + (nearDelivery ? " 临近交割月" : ""))
+                .accessibilityAction { if positionRowActionsAvailable { selectPosition(p, long: long) } }
+                .accessibilityAction(named: "查看行情") { requestHoldingChart(p.symbol) }
         }
     }
     private func compactPositionTotal(_ positions: [CloudSnapshot.Position], layout: RecordLayout) -> some View {
@@ -2178,6 +2208,36 @@ struct TradingCenterView: View {
                 pendingAction = nil; openingIntent = nil
                 Task { await session.submitOpen(intent) }
             }
+        }
+    }
+    // [项目设计·用户2026-12-25明确授权] 只由合约名称的独立长按动作触发行情跳转。
+    // 不调用选仓/改价/下单，不改变交易页已选合约、手数或价格模式。
+    private var positionRowActionsAvailable: Bool {
+        pendingAction == nil && cancelID == nil && closingSide == nil && !showManualReprice
+    }
+    private func requestHoldingChart(_ symbol: String) {
+        guard positionRowActionsAvailable, session.signedIn,
+              !showHoldingChart, holdingChartRequest == nil else { return }
+        let contract = holdingContract(symbol)
+        guard sdkOption(symbol) != true, contract.isConcreteFuture,
+              let item = product(symbol), contract.productCode == item.id else { return }
+        holdingChartRequest = symbol
+    }
+    @MainActor private func openHoldingChart(_ symbol: String) async {
+        defer {
+            if !Task.isCancelled, holdingChartRequest == symbol { holdingChartRequest = nil }
+        }
+        guard let item = product(symbol) else { return }
+        do {
+            let quote = try await MarketDataService.contractQuote(symbol: symbol)
+            guard !Task.isCancelled, holdingChartRequest == symbol, session.signedIn,
+                  positionRowActionsAvailable, quote.code == symbol, !showHoldingChart else { return }
+            chartProduct = item
+            chartQuote = quote
+            showHoldingChart = true
+        } catch {
+            guard !Task.isCancelled, holdingChartRequest == symbol else { return }
+            session.reportReprice("对应合约行情暂不可用，请稍后重试")
         }
     }
     private func selectPosition(_ p: CloudSnapshot.Position, long: Bool) {

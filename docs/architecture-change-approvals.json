@@ -2418,5 +2418,16 @@
         "after": "100644 blob 65b85d3f5cc4207e98d4d172fa305247f72e4b53"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-25 浅笑：「持仓的合约，其实你应该允许跳转到对应详情。但是，不能直接点一下去详情」「长按可以」「要够长，不要影响选中」「可」。确认0.8秒长按名称跳行情、短按选仓、逐项提交不构建。",
+    "scope": "第5项仅交易页持仓行名称长按0.8秒打开对应真实普通期货详情；短按仍选仓、其余行区域保持原按钮，无新增可见控件，使用原先已存在的行情导航目标和精确报价API，不改变交易选中、手数、价格、委托、图表引擎、其他页面、服务器。不构建。",
+    "basis": "已有 showHoldingChart / chartProduct / chartQuote 导航目的地及 MarketDataService.contractQuote(symbol:) 强校验精确标识；SwiftUI LongPressGesture.exclusively(before:TapGesture()) 区分同一名称区域长按与短按，原交易选中函数不变，避免长按后触发选仓。",
+    "changes": {
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob 32534eb83e9b15789c40b52086775fc82edff7d2",
+        "after": "100644 blob 6a98b734ec3e7b6863ad66f598779f487fc3329f"
+      }
+    }
   }
 ]
