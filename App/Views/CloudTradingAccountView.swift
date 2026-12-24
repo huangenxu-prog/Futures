@@ -626,6 +626,7 @@ struct TradingCenterView: View {
     @State private var showSessionReplaced = false
     @State private var cancelID: String?
     @AppStorage("qihui.trade.quick-order.v2") private var quickOrder = false
+    @AppStorage("qihui.trade.show-options.v1") private var showOptions = true
     @State private var expandedOrderID: String?
     @State private var repriceOrder: CloudSnapshot.Order?
     @State private var repricePrice = ""
@@ -956,9 +957,17 @@ struct TradingCenterView: View {
             if let message = session.error { Text(message).font(.caption).foregroundStyle(.red) }
         }
     }
+    // [项目设计·用户2026-12-25明确授权] 个性化显示入口；不修改下单能力和记录。
+    // 如果正在浏览期权，或SDK明确报告仍有期权持仓/挂单，保留入口以便管理。
+    private var showOptionProductTab: Bool {
+        if showOptions || optionsMode { return true }
+        guard let snapshot = session.snapshot else { return false }
+        return snapshot.positions.contains { ($0.long > 0 || $0.short > 0) && sdkOption($0.symbol) == true }
+            || snapshot.working_orders.contains { sdkOption($0.symbol) == true }
+    }
     private var tradeProductTabs: some View {
         HStack(spacing: 24) {
-            ForEach([false, true], id: \.self) { option in
+            ForEach(showOptionProductTab ? [false, true] : [false], id: \.self) { option in
                 Button { switchTradeProduct(option) } label: {
                     VStack(spacing: 5) {
                         Text(option ? "期权" : "期货").font(.system(size: 17, weight: optionsMode == option ? .semibold : .regular))
@@ -2199,6 +2208,7 @@ struct TradeConnectionSettingsView: View {
 
 struct TradeConnectionFields: View {
     @ObservedObject private var session = CloudTradeSession.shared
+    @AppStorage("qihui.trade.show-options.v1") private var showOptions = true
     @AppStorage("qihui.trade.endpoint.v1") private var address = "https://43.143.5.184"
     @State private var draftAddress = ""
     @State private var username = ""
@@ -2209,6 +2219,11 @@ struct TradeConnectionFields: View {
     @State private var message: String?
     var body: some View {
         Group {
+                Section("界面显示") {
+                    Toggle("显示期权入口", isOn: $showOptions)
+                    Text("关闭后隐藏期权入口；有期权持仓或挂单时仍可管理。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Section("账户状态") {
                     LabeledContent("期货公司", value: "银河期货")
                     LabeledContent("登录状态", value: session.signedIn ? "已登录" : "未登录")

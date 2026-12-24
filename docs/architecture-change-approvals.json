@@ -2396,5 +2396,16 @@
         "after": "100644 blob 872b9d2e8780c1db8367bc3d86da05ee69453825"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-25 浅笑：「我打勾的，你作为第2点，第3点，修改提交，别构建。我圈出来的，你给个设计图。」图中第3项勾选个人化隐藏期权入口，不删除底层能力或改变下单逻辑。",
+    "scope": "设置的本机期权分类展示开关，默认显示；有持仓挂单保留管理入口；不改交易或服务端。不构建。",
+    "basis": "既有SwiftUI tradeProductTabs和TradeConnectionFields以及SDK已返回的持仓、挂单元数据。",
+    "changes": {
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob ab5d4160a7038af6249151e6e79328a3f062d90b",
+        "after": "100644 blob 32534eb83e9b15789c40b52086775fc82edff7d2"
+      }
+    }
   }
 ]
