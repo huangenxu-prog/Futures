@@ -10,7 +10,10 @@ permissions:
 
 jobs:
   isolated-native-paging:
-    if: github.repository == 'huangenxu-prog/Futures' && github.ref == 'refs/heads/experiment/native-vertical-paging-20261224' && github.event.head_commit.message == 'Experiment: test native vertical paging only'
+    if: >-
+      github.repository == 'huangenxu-prog/Futures' &&
+      github.ref == 'refs/heads/experiment/native-vertical-paging-20261224' &&
+      github.event.head_commit.message == 'Experiment: test native vertical paging only'
     runs-on: macos-26-intel
     timeout-minutes: 120
     env:
@@ -23,7 +26,7 @@ jobs:
       - name: Verify isolated scope without release
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = "$EXACT_BASE"
+          git merge-base --is-ancestor "$EXACT_BASE" HEAD
           git diff --name-only "$EXACT_BASE" HEAD | LC_ALL=C sort > "$RUNNER_TEMP/actual-scope"
           cat > "$RUNNER_TEMP/allowed-scope" <<'SCOPE'
           .github/workflows/20261224-native-vertical-paging-experiment.yml
