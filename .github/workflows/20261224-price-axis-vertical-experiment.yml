@@ -91,6 +91,7 @@ jobs:
           python3 scripts/check-vela-only.py
           xcodegen generate
 
+      # Retry with screenshot-verified initial chart readiness on the slow runner.
       - name: Run only native vertical experiment cases
         run: |
           set -euo pipefail

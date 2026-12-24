@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 final class DetailPagerUITests: XCTestCase {
     private let app = XCUIApplication()
@@ -354,8 +355,44 @@ final class DetailPagerUITests: XCTestCase {
     }
 
     // Isolated debug-only experiment; this never runs in the formal release workflow.
+    // The runner's recording showed the first bars arriving only after the
+    // 10s viewport wait had expired. Wait for a real visible range AND painted
+    // chart interior (colorful fixture bars); no gesture outcome is relaxed.
+    private func experimentViewportReady() throws {
+        let chart = element("vela.chart.surface")
+        let tag = app.staticTexts["vela.viewport"]
+        let ready = NSPredicate { _, _ in
+            guard tag.exists, chart.exists, chart.isHittable else { return false }
+            let parts = tag.label.split(separator: ",").compactMap { Double($0) }
+            guard parts.count == 2, parts[1] > parts[0],
+                  let pixels = chart.screenshot().image.cgImage else { return false }
+            let w = 80, h = 100
+            var buffer = [UInt8](repeating: 0, count: w*h*4)
+            return buffer.withUnsafeMutableBytes { bytes in
+                guard let ctx = CGContext(data: bytes.baseAddress, width: w, height: h,
+                    bitsPerComponent: 8, bytesPerRow: w*4,
+                    space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue)
+                else { return false }
+                ctx.draw(pixels, in: CGRect(x: 0, y: 0, width: w, height: h))
+                var colored = 0
+                for y in 15..<85 {
+                    for x in 5..<65 {
+                        let i = (y*w+x)*4
+                        let r = Int(bytes[i]), g = Int(bytes[i+1]), b = Int(bytes[i+2])
+                        if max(r,g,b) > 55 && max(r,g,b)-min(r,g,b) > 28 { colored += 1 }
+                    }
+                }
+                return colored >= 30
+            }
+        }
+        let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 55)
+        XCTAssertEqual(result, .completed, "Real candle viewport and painted chart must exist before touching the price axis")
+    }
+
     private func enterVerticalExperiment() throws {
         openImmersiveFixture(["-price-axis-vertical-experiment", "-vela-input-diagnostics"])
+        try experimentViewportReady()
         _ = try visibleRange()
         let viewport = element("detail.viewport")
         let ready = NSPredicate { _, _ in (viewport.value as? String ?? "").contains("vertical:ready") }
@@ -401,12 +438,14 @@ final class DetailPagerUITests: XCTestCase {
         start.press(forDuration: 0.02, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
         requireDetailTitle("DCE.m")
         expectVerticalNative("finished", count: 1)
+        try experimentViewportReady()
         _ = try visibleRange()
         let secondChart = element("vela.chart.surface")
         let next = secondChart.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.23))
         next.press(forDuration: 0.02, thenDragTo: secondChart.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.77)), withVelocity: .fast, thenHoldForDuration: 0)
         requireDetailTitle("CZCE.SR")
         expectVerticalNative("finished", count: 2)
+        try experimentViewportReady()
         _ = try visibleRange()
     }
 
