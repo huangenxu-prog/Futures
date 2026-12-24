@@ -562,6 +562,18 @@ private struct InstrumentDetailPage: View {
     @AppStorage("qihui.chart.period-order.v1") private var storedPeriodOrder = ""
     @State private var showPeriodOrder = false
     @State private var liveKlineReady = false
+    // [项目设计·用户2026-12-25明确授权] 仅显示现有行情流的重连状态；不改变重试或行情路径。
+    @State private var quoteReconnecting = false
+    @State private var klineReconnecting = false
+    private var showReconnectNotice: Bool {
+        isActive && networkActive && scenePhase == .active && (quoteReconnecting || klineReconnecting)
+    }
+    private var reconnectNotice: some View {
+        Text("重连中").font(.system(size: 11, weight: .medium))
+            .foregroundStyle(Color.orange)
+            .lineLimit(1)
+            .accessibilityIdentifier("detail.reconnecting")
+    }
     @State private var chartFeed = DirectChartFeed<[MarketBar]>()
     private var rawBars: [MarketBar] { chartFeed.current(key: chartKey)?.snapshot ?? [] }
     @State private var hasMountedChart = false
@@ -753,6 +765,8 @@ private struct InstrumentDetailPage: View {
             } while !Task.isCancelled
         }
         .task(id: "\(instrument.id)/\(selectedContract?.code ?? "")/\(selectedContract?.month ?? "")/\(scenePhase)/\(networkActive)") {
+            guard !Task.isCancelled else { return }
+            quoteReconnecting = false
             guard networkActive, scenePhase == .active else { return }
             if let pinned = selectedContract {
                 await followPinnedQuote(symbol: pinned.code, delivery: pinned.month)
@@ -774,6 +788,7 @@ private struct InstrumentDetailPage: View {
             // contract/delivery/period may invalidate this page's snapshot.
             let run = UUID()
             streamRun = run
+            klineReconnecting = false
             displayedKey = chartKey
             liveKlineReady = false
             chartFeed.prepare(key: chartKey, empty: [])
@@ -796,7 +811,10 @@ private struct InstrumentDetailPage: View {
                     try await MarketDataService.streamCandles(symbol: symbol, period: seconds, count: ChartEnginePreference.usesNative(chartEngine) ? KlineStartupMerge.initialCount : 1500) { event in
                         guard !Task.isCancelled, streamRun == run,
                               chartKey == key, chartSymbol == symbol, periodSeconds == seconds else { return }
-                        if applyLiveCandle(event) { retryDelay = 1 }
+                        if applyLiveCandle(event) {
+                            retryDelay = 1
+                            if klineReconnecting { klineReconnecting = false }
+                        }
                     }
                 } catch is CancellationError {
                     return
@@ -810,6 +828,7 @@ private struct InstrumentDetailPage: View {
                 }
                 guard !Task.isCancelled, streamRun == run, chartKey == key else { return }
                 liveKlineReady = false
+                if !klineReconnecting { klineReconnecting = true }
                 do { try await Task.sleep(for: .seconds(retryDelay + Double.random(in: 0...0.5))) } catch { return }
                 retryDelay = min(30, retryDelay * 2)
             }
@@ -851,9 +870,11 @@ private struct InstrumentDetailPage: View {
                     guard !Task.isCancelled, selectedContract == nil else { return }
                     retry.delivered()
                     apply(board)
+                    if quoteReconnecting, board[product] != nil { quoteReconnecting = false }
                 }
             } catch {
                 guard !Task.isCancelled, selectedContract == nil else { return }
+                if !quoteReconnecting { quoteReconnecting = true }
                 if let board = try? await MarketDataService.selectedProductQuotes([product]) {
                     apply(board)
                 }
@@ -872,9 +893,11 @@ private struct InstrumentDetailPage: View {
                     guard !Task.isCancelled, selectedContract?.code == symbol, selectedContract?.month == delivery else { return }
                     retry.delivered()
                     applyExactQuote(contract, symbol: symbol, delivery: delivery)
+                    if quoteReconnecting, contract.code == symbol, contract.month == delivery { quoteReconnecting = false }
                 }
             } catch {
                 guard !Task.isCancelled, selectedContract?.code == symbol, selectedContract?.month == delivery else { return }
+                if !quoteReconnecting { quoteReconnecting = true }
                 // Retain the existing exact HTTP path as a recovery snapshot.
                 if let contract = try? await MarketDataService.contractQuote(symbol: symbol) {
                     applyExactQuote(contract, symbol: symbol, delivery: delivery)
@@ -1006,6 +1029,10 @@ private struct InstrumentDetailPage: View {
                     Text(displayedChange.map { ($0 > 0 ? "+" : "") + $0.formatted() } ?? "--")
                         .font(.system(size: 14, weight: .regular))
                     Text("(" + changeText + ")").font(.system(size: 14, weight: .regular))
+                    if showReconnectNotice {
+                        Spacer(minLength: 0)
+                        reconnectNotice
+                    }
                 }.foregroundStyle(changeColor).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.65)
             }
@@ -1142,6 +1169,7 @@ private struct InstrumentDetailPage: View {
                     .contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("期限结构")
             Spacer(minLength: 0)
+            if showReconnectNotice { reconnectNotice }
             VStack(spacing: 4) {
                 bookQuote("卖1", price: contractQuote(quote?.ask, selectedContract?.ask),
                           quantity: selectedContract == nil ? quote?.askVolume : selectedContract?.askVolume)
