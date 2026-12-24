@@ -1222,3 +1222,19 @@ App 版本号 / 内部构建号：
 - 专项测试准备 `adc92f5`：独立 Swift 交割年月自测（含跨年）；盈亏日历单句和圆圈样式静态检查；三个离线 iOS 专项（期权入口持久化、真实断线重连提示、持仓长按精确详情与短按互斥/返回状态），DEBUG fixture 无真实账户、token、endpoint或下单能力；仅重连专项观察窗口使用DEBUG参数。第6项真实 WebKit 图例可见性及原生拖动专项。Linux 工作区浏览器下载403，未宣称浏览器/模拟器通过。授权、架构、冻结基准、交易路径与图表引擎静态门禁已通过，待统一CI。
 - 以已验收源码基准 `1a26238ecb4b53253046720cc9d5055cff3069b3` 为回滚点，复用3.652.2已核对Vela/PineTS资源字节，仅新详情CSS不同。新一次性入口绑定精准源码、白名单、原门禁，仅六项验收成功后构建一个未签名 IPA。保留3.652.2，未部署。
 
+
+### Remote commit identity
+
+The approved local changes were published through the authenticated GitHub Git-object API after CLI authentication was unavailable. All runtime and test file blob hashes and each original commit tree were verified byte-identical. Local development IDs in the notes above map to remote commits as follows:
+
+- `bad854aef037f19c42ce728d68b1c511b5117032` → `7fa0cdcaa506764302986d83b1a5bb8ffe7ef74c`
+- `26c7514062ef67901ca178f48076080234ce3c95` → `e220d31a6ade919723856878e9dced183aecede7`
+- `a53039005ccab8c8d92af592baaf0c91d6c5b154` → `2181a3d86c50dd42ac3cf2a738b93c66708c95d0`
+- `605c09335c167ef272841838b67d77ddbba03bf7` → `1b997dc7f6036d262e3cb53a631b427a534b85c6`
+- `a7367052d9c29655d2355d76dce0a24cff0eb03e` → `2cd02f0aaf4031b039ad46b79a964a9da4834926`
+- `75fa065b0c2286d29bfff7a4be3ef2ec935973b1` → `79dbd9800c4333e474d078bf1cd9999e23533cae`
+- `552f06f8729c34e4658c1c270159a39901806fa3` → `fa02d8ff4094371ff9affeeeec4e873f70b6d64e`
+- `adc92f5f5783e5faf424556401c33862074a1c3d` → `a01a921dccc4522c22a426800b3026b34448ca81`
+- `dad8008f9026f6984077ca2fad12ddc59e018d03` → `15bf95ec9666f210cc4f9e9de00264f6a3440786`
+- `6882d2c3235293e49cdae4a16f4e1a00e65dd0f3` → `8dd4fbbc06681a4789e96367712822d553e5d14e`
+
