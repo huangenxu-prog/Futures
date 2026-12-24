@@ -716,12 +716,23 @@ final class DetailPagerUITests: XCTestCase {
             let toggle = app.switches["显示期权入口"]
             XCTAssertTrue(toggle.waitForExistence(timeout: 5))
             let expected = visible ? "1" : "0"
-            if toggle.value as? String != expected { toggle.tap() }
+            XCTAssertTrue(toggle.isHittable)
+            if toggle.value as? String != expected {
+                // SwiftUI exposes the entire labelled form row as the Switch.
+                // Hit the trailing native switch control, not the row's midpoint.
+                print("OPTION_SWITCH_FRAME", toggle.frame)
+                toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+            }
+            let changed = NSPredicate { _, _ in toggle.value as? String == expected }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: changed, object: nil)], timeout: 5), .completed)
             XCTAssertEqual(toggle.value as? String, expected)
-            // Settings are two actual pushed pages.
-            app.swipeFromLeftEdge(y: 0.5)
-            XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 8))
-            app.swipeFromLeftEdge(y: 0.5)
+            // Use native Back buttons; edge-return gestures are not under test here.
+            let connectionBack = app.navigationBars["交易连接"].buttons.firstMatch
+            XCTAssertTrue(connectionBack.waitForExistence(timeout: 5) && connectionBack.isHittable)
+            connectionBack.tap()
+            let settingsBack = app.navigationBars["设置"].buttons.firstMatch
+            XCTAssertTrue(settingsBack.waitForExistence(timeout: 8) && settingsBack.isHittable)
+            settingsBack.tap()
             XCTAssertTrue(more.waitForExistence(timeout: 8))
         }
         func verifyTrade(_ visible: Bool) {
