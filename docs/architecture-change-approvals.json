@@ -2385,5 +2385,16 @@
         "after": "100644 blob ab5d4160a7038af6249151e6e79328a3f062d90b"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-25 浅笑：「我打勾的，你作为第2点，第3点，修改提交，别构建。我圈出来的，你给个设计图。」截图勾选盈亏日历口径文案纠正和个人化隐藏期权入口。第2点为盈亏日历文案。",
+    "scope": "仅修正盈亏日历底部口径说明，其他不变，不构建。",
+    "basis": "ProfitCalendarResponse.closeBasis=futures_close_fill_open_cost_v1，月度标题为平仓成交。",
+    "changes": {
+      "App/Views/ProfitCalendarView.swift": {
+        "before": "100644 blob 6c1ee748cebc126dfb9e3f4020caf14f1e32139d",
+        "after": "100644 blob 872b9d2e8780c1db8367bc3d86da05ee69453825"
+      }
+    }
   }
 ]

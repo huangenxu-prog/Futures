@@ -304,7 +304,7 @@ struct ProfitCalendarView: View {
                     .foregroundStyle(Color.orange)
                 Text("紫点为暂记，尚未与正式结算单核对")
             }
-            Text("仅汇总已记录日期 · 期货盯市扣费口径")
+            Text("仅汇总已记录日期 · 按实际平仓成交计盈亏")
             Text("不含完整期权权益变化 · — 表示未记录")
         }.font(.system(size: 11)).foregroundStyle(MarketPalette.muted).multilineTextAlignment(.center)
     }
