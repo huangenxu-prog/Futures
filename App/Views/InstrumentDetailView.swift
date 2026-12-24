@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 import WebKit
 import Combine
 import Charts
@@ -346,6 +347,98 @@ private final class DetailNativeReturnPager: UIPageViewController, UIGestureReco
 }
 // END OWNER-APPROVED DETAIL NATIVE RETURN 2026-12-23
 
+
+#if DEBUG
+// Experimental exclusion gate only. The UIScrollView still owns its pan and
+// its transition. This recognizer never cancels or prevents chart touches.
+// It blocks that one pager pan through an explicit failure dependency.
+@MainActor
+private final class PriceAxisPagerGate: UIGestureRecognizer, UIGestureRecognizerDelegate {
+    private var first: UITouch?
+    private var start: CGPoint = .zero
+    private var startedAt: TimeInterval = 0
+    private weak var pagePan: UIGestureRecognizer?
+
+    init(pagePan: UIGestureRecognizer) {
+        self.pagePan = pagePan
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+        delegate = self
+    }
+
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        otherGestureRecognizer !== pagePan
+    }
+
+    private func block(_ reason: String) {
+        guard state == .possible else { return }
+        state = .began
+        print("AXIS_GATE deny \(reason)")
+    }
+
+    private func axisCandidate(_ touch: UITouch) -> Bool {
+        var current = touch.view
+        while let v = current {
+            if let web = v as? WKWebView {
+                let p = touch.location(in: web)
+                // This first experiment only uses a conservative rightmost
+                // 24pt strip inside the actual chart view (not all axis pixels).
+                // Exclude the bottom time axis; no renderer geometry guess is
+                // being proposed for production.
+                return p.x >= web.bounds.maxX - 24 && p.x <= web.bounds.maxX &&
+                    p.y >= web.bounds.minY && p.y < web.bounds.maxY - 30
+            }
+            current = v.superview
+        }
+        return false
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard state == .possible else { return }
+        guard first == nil, touches.count == 1, let touch = touches.first,
+              axisCandidate(touch), let view else { block("outside-axis-or-multiple"); return }
+        first = touch
+        start = touch.location(in: view)
+        startedAt = touch.timestamp
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard state == .possible, let first, let view else { return }
+        let p = first.location(in: view)
+        if first.timestamp - startedAt > 0.28 { block("hold"); return }
+        let dx = abs(p.x - start.x), dy = abs(p.y - start.y)
+        guard max(dx, dy) >= 9 else { return }
+        if dy >= 1.5 * dx {
+            print("AXIS_GATE permit vertical dx=\(dx) dy=\(dy)")
+            state = .failed
+        } else {
+            block("nonvertical")
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        if state == .possible { state = .failed }
+        else if state == .began || state == .changed { state = .ended }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        if state == .possible { state = .failed }
+        else if state == .began || state == .changed { state = .cancelled }
+    }
+
+    override func reset() {
+        first = nil
+        super.reset()
+    }
+}
+#endif
+
 private struct DetailPager: UIViewControllerRepresentable {
     // Root controllers depend on structure and contract identities, not every market tick.
     // Quotes continue through the existing native Combine notification publisher.
@@ -387,6 +480,11 @@ private struct DetailPager: UIViewControllerRepresentable {
         coordinator.keepNeighbors()
         #if DEBUG
         pager.view.accessibilityValue = "pages=" + String(pages.count)
+        // Isolated simulator experiment: opt-in only; no production or Vela change.
+        if coordinator.verticalExperiment, pages.count > 1 {
+            pager.dataSource = coordinator
+            coordinator.installVerticalProbe()
+        }
         #endif
         return pager
     }
@@ -406,13 +504,53 @@ private struct DetailPager: UIViewControllerRepresentable {
         pager.detachReturnPolicy()
     }
 
-    @MainActor final class Coordinator: NSObject, UIPageViewControllerDelegate {
+    @MainActor final class Coordinator: NSObject, UIPageViewControllerDelegate, UIPageViewControllerDataSource {
         var parent: DetailPager
         weak var pager: UIPageViewController?
         private var transitioning = false
         private let diagnosticTransition = UUID()
         var activeID: String
         private var hosts: [String: UIHostingController<AnyView>] = [:]
+
+        #if DEBUG
+        var verticalExperiment: Bool { ProcessInfo.processInfo.arguments.contains("-price-axis-vertical-experiment") }
+        private weak var observedPageScroll: UIScrollView?
+        private var axisGate: PriceAxisPagerGate?
+        private var scrollStartY: CGFloat = 0
+        private var maximumNativeTravel: CGFloat = 0
+        private var nativeProbeCount = 0
+        private var programmaticProbeCount = 0
+        private var nativeProbeTransition = false
+
+        func installVerticalProbe() {
+            guard let pager, let scroll = pager.view.subviews.compactMap({ $0 as? UIScrollView }).first else {
+                pager?.view.accessibilityValue = "vertical:missing-scroll"
+                return
+            }
+            observedPageScroll = scroll
+            let gate = PriceAxisPagerGate(pagePan: scroll.panGestureRecognizer)
+            pager.view.addGestureRecognizer(gate)
+            scroll.panGestureRecognizer.require(toFail: gate)
+            axisGate = gate
+            scrollStartY = scroll.contentOffset.y
+            scroll.panGestureRecognizer.addTarget(self, action: #selector(observeVerticalPan(_:)))
+            pager.view.accessibilityValue = "vertical:ready"
+            print("VERTICAL_PROBE scroll=\(scroll.frame) offset=\(scroll.contentOffset) enabled=\(scroll.isScrollEnabled) pan=\(scroll.panGestureRecognizer.isEnabled)")
+        }
+
+        @objc private func observeVerticalPan(_ gesture: UIPanGestureRecognizer) {
+            guard verticalExperiment, let scroll = observedPageScroll else { return }
+            if gesture.state == .began {
+                scrollStartY = scroll.contentOffset.y
+                maximumNativeTravel = 0
+            }
+            if gesture.state == .changed {
+                maximumNativeTravel = max(maximumNativeTravel, abs(scroll.contentOffset.y - scrollStartY))
+            } else if gesture.state == .ended {
+                print("VERTICAL_PAN ended distance=\(maximumNativeTravel) translation=\(gesture.translation(in: scroll))")
+            }
+        }
+        #endif
 
         init(_ parent: DetailPager) {
             self.parent = parent
@@ -439,6 +577,12 @@ private struct DetailPager: UIViewControllerRepresentable {
 
         // UIKit recognizes vertical swipes; the coordinator only changes contracts.
         private func turnPage(from id: String, offset: Int) {
+            #if DEBUG
+            if verticalExperiment {
+                programmaticProbeCount += 1
+                print("VERTICAL_PROGRAMMATIC_REQUEST from=\(id) offset=\(offset) count=\(programmaticProbeCount)")
+            }
+            #endif
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-detail-pager-ui-test") {
                 print("PAGE_TURN_REQUEST from=\(id) active=\(activeID) offset=\(offset) transitioning=\(transitioning)")
@@ -509,7 +653,22 @@ private struct DetailPager: UIViewControllerRepresentable {
             return host(for: parent.pages[wrappedIndex(index, offset: offset)])
         }
 
+        func pageViewController(_ pager: UIPageViewController, viewControllerBefore viewController: UIViewController) -> UIViewController? {
+            neighbor(of: viewController, offset: -1)
+        }
+
+        func pageViewController(_ pager: UIPageViewController, viewControllerAfter viewController: UIViewController) -> UIViewController? {
+            neighbor(of: viewController, offset: 1)
+        }
+
         func pageViewController(_ pager: UIPageViewController, willTransitionTo pendingViewControllers: [UIViewController]) {
+            #if DEBUG
+            if verticalExperiment {
+                nativeProbeTransition = true
+                nativeProbeCount += 1
+                print("VERTICAL_NATIVE_BEGIN count=\(nativeProbeCount)")
+            }
+            #endif
             transitioning = true
             DevicePerformanceCapture.shared.beginSwipe(diagnosticTransition, kind: "native")
         }
@@ -517,6 +676,16 @@ private struct DetailPager: UIViewControllerRepresentable {
         func pageViewController(_ pager: UIPageViewController, didFinishAnimating finished: Bool,
                                 previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
             finishTransition()
+            #if DEBUG
+            if verticalExperiment && nativeProbeTransition {
+                nativeProbeTransition = false
+                let outcome = completed ? "finished" : "cancelled"
+                let progress = maximumNativeTravel > 8
+                let probe = "vertical:\(outcome);progress=\(progress);native=\(nativeProbeCount);programmatic=\(programmaticProbeCount)"
+                pager.view.accessibilityValue = probe
+                print("VERTICAL_RESULT \(probe) travel=\(maximumNativeTravel) active=\(activeID)")
+            }
+            #endif
         }
     }
 }
