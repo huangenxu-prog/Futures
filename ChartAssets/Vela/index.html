@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover"><meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; connect-src 'none'; img-src 'self' data: blob:;"><style>html,body,#chart{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;touch-action:none}
-/* Scoped to the approved live detail screen. Vela retains all native legend controls.
+/* Scoped to the approved live detail screen. Indicator legends are read-only here.
    The pinned 0.10.20 renderer reserves TIME_AXIS_H=22 CSS px. Move ONLY that
    strip below the non-scrollable host viewport; the plot gains those 22 px.
    Keep the full right axis and all plot hit-testing; OHLC shows cursor time. */
@@ -9,7 +9,14 @@ body.qihui-detail{position:relative;overflow:hidden}
 .qihui-detail [data-vela-pane]>div{flex:0 1 auto;min-width:0;max-width:100%!important;margin-left:0!important;padding:2px 3px!important}
 .qihui-detail [data-vela-pane]>div>div{flex-basis:auto}
 .qihui-detail [data-vela-pane]>div>span:first-child>span:first-child{font-weight:400!important}
-.qihui-detail .vela-ind-fold{position:absolute;right:0;top:0;margin-top:0!important;border-color:transparent!important}
+/* [项目设计·用户2026-12-25明确授权] 只隐藏原生图例折叠/操作入口；
+   保留 Vela 原生图例标题和数值。禁止图例被选中（否则上游会清空数值），
+   不接管图表、价轴或 Vela 的其他原生手势，CSS 仅作用于详情宿主。 */
+.qihui-detail #chart .vela-ind-fold,
+.qihui-detail #chart [data-vela-pane] button.vela-ind-ctl,
+.qihui-detail #chart [data-vela-pane] button.vela-ind-close{display:none!important;pointer-events:none!important}
+.qihui-detail #chart [data-vela-pane]>div,
+.qihui-detail #chart [data-vela-pane]>div *{pointer-events:none!important}
 .qihui-detail [data-vela-pane-at-top]{top:0!important}
 /* Hide only Vela's native pane hover toolbar, in every theme.
    Selected collapse/maximize chips remain available to restore an existing pane state.

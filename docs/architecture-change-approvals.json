@@ -2429,5 +2429,16 @@
         "after": "100644 blob 6a98b734ec3e7b6863ad66f598779f487fc3329f"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-25 浅笑：「其实，我真的不想显示这2个功能。」附图圈出图例折叠箭头与眼睛/设置/移动/删除按钮；「那你调整这6项目，构建吧！我授权你改！其他非授权的，不准改。这6项的调整，直接同意，直到你交付ipa。测试验收，非相关的，不要测试验收了。」",
+    "scope": "第6项：仅详情宿主样式隐藏Vela图例折叠与操作按钮并禁用图例选择；保持图例标题、数值、绘图、价格轴、原生图表手势及指标面板，不改Vela/PineTS源码/资源或服务器。",
+    "basis": "Vela v0.11.4 src/renderers/shared/InputsUI.ts：折叠按钮为 vela-ind-fold，行控件为 vela-ind-ctl / vela-ind-close，data-vela-pane 宿主标签；上游选中行会清空数值，故宿主内图例作为只读展示，使用CSS既有宿主范围、不安装事件代理。",
+    "changes": {
+      "ChartAssets/Vela/index.html": {
+        "before": "100644 blob 4e2345adc5b44f5f09198db08a6a1306cbb80a6d",
+        "after": "100644 blob 848863daa7d140eebcd116d72f4ba8b543456fc5"
+      }
+    }
   }
 ]
