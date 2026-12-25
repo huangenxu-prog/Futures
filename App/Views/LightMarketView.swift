@@ -451,6 +451,12 @@ struct LightMarketView: View {
         .environment(\.editMode, .constant(editing ? .active : .inactive))
     }
 
+    // Keep classic charcoal’s original raised header, but dark now uses the
+    // same actual black surface as the immersive layout.
+    private var classicHeaderBackground: Color {
+        appearanceMode == "dark" ? ImmersivePalette.surface : backgroundStyle.raised
+    }
+
     private var marketContent: some View {
         VStack(spacing: 0) {
             if immersive {
@@ -467,7 +473,7 @@ struct LightMarketView: View {
         }
         .allowsHitTesting(!homeMorePresented && !homeScopePresented)
         .accessibilityHidden(homeMorePresented || homeScopePresented)
-        .background((immersive ? ImmersivePalette.surface : backgroundStyle.raised).ignoresSafeArea())
+        .background((immersive ? ImmersivePalette.surface : classicHeaderBackground).ignoresSafeArea())
         .overlay(alignment: .topLeading) {
             if immersive && homeMorePresented {
                 // The panel is a sibling of the live list, never a popover
@@ -1030,7 +1036,7 @@ struct LightMarketView: View {
         .font(.system(size: 10, weight: .medium))
         .foregroundStyle(HomeMarketPalette.muted)
         .padding(.horizontal, 12).frame(height: 33)
-        .background(appearanceMode == "light" ? backgroundStyle.control : backgroundStyle.raised)
+        .background(appearanceMode == "light" ? backgroundStyle.control : classicHeaderBackground)
         .overlay(alignment: .bottom) { Rectangle().fill(backgroundStyle.divider).frame(height: 1) }
     }
     @ViewBuilder private func reorderableRow(_ item: FuturesInstrument) -> some View {

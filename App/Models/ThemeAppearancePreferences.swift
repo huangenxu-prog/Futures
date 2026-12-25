@@ -167,8 +167,9 @@ enum ThemeColorRole: String, CaseIterable, Identifiable {
         case .muted: colors=(0x8994A6,0x7D7D7D,0xAAAAAA)
         case .divider: colors=(0x292F39,0xDCDCDC,0x2B2B2B)
         case .accent: colors=(0x508FFF,0xC65325,0xE96300)
-        case .contractName: colors=(0xE6EAF0,0x414141,0xF0C010)
-        case .detailContractName: colors=(0xE6EAF0,0xD1981C,0xF0C010)
+        // Owner: use the immersive palette’s normal ink for contract names.
+        case .contractName: colors=(0xE6EAF0,0x414141,0xF0F0F0)
+        case .detailContractName: colors=(0xE6EAF0,0xD1981C,0xF0F0F0)
         case .periodFill: colors=(0x508FFF,0xFC7F4D,0xE96300)
         case .periodInk: colors=(0xFFFFFF,0xFFFFFF,0xFFFFFF)
         }

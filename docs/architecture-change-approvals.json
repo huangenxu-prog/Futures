@@ -2512,5 +2512,20 @@
         "after": "100644 blob 180aec6c649b578b0b77b59596afe4548ee6550f"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-25 19:54–19:56 浅笑：「我想统一，沉浸版的配色，挺好的。沉浸版，只要把经典版的配色搬过来，替换浅色版。就完美了！经典版的深色版，要改成和沉浸版一致」「经典版的4个主题，就和沉浸版一致。」结合文华经典金色合约名截图，确认以沉浸版为母本。",
+    "scope": "仅经典布局原文华合约名称和详情名称色改为现有沉浸版普通文字色；深色首页顶和列头采用沉浸版纯黑面色。保留经典版新主题色值、其原始K线默认、其他主题、布局、全部行为和服务端。",
+    "basis": "原 ImmersivePalette.surface、MarketPalette.ink 等共享色角色；消除经典布局独立金色合同角色及深色 raised 首页背景差异，不新增渲染功能。",
+    "changes": {
+      "App/Models/ThemeAppearancePreferences.swift": {
+        "before": "100644 blob 630659749cdb209a304a6c40598342312b8c6659",
+        "after": "100644 blob 484e13b14659cf019103c27a1a8b4201768a0919"
+      },
+      "App/Views/LightMarketView.swift": {
+        "before": "100644 blob 41bdaa84d8761ec5a828f43a2f38df582ac8e3fd",
+        "after": "100644 blob d7db431309e975da21ab8f811d3db1d3517a00b9"
+      }
+    }
   }
 ]

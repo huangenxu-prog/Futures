@@ -646,6 +646,21 @@ final class DetailPagerUITests: XCTestCase {
         chartCapture.name = "Immersive chart with classic palette"
         chartCapture.lifetime = .keepAlways
         add(chartCapture)
+        // Actual classic layout screenshots for the same two pre-existing
+        // themes, with offline fixture data and no trading or network action.
+        for mode in ["dark", "wenhua"] {
+            app.terminate()
+            app.launchArguments = ["-detail-pager-ui-test", "-qihui.appearance.mode.v1", mode]
+            app.launch()
+            let all = app.buttons["全部品种"]
+            XCTAssertTrue(all.waitForExistence(timeout: 8) && all.isHittable)
+            all.tap()
+            XCTAssertTrue(app.cells.element(boundBy: 0).waitForExistence(timeout: 8))
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            attachment.name = "Classic layout - " + mode + " palette"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
     }
 
     func testRetiredOverviewAndTermEntries() {
