@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 final class DetailPagerUITests: XCTestCase {
     private let app = XCUIApplication()
@@ -635,17 +636,58 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 8))
         row.tap()
         requireDetailTitle("CZCE.SR")
-        let chart = app.staticTexts["vela.viewport"]
-        let ready = NSPredicate { _, _ in
-            guard chart.exists else { return false }
-            let values = chart.label.split(separator: ",").compactMap { Double($0) }
-            return values.count == 2 && values[1] > values[0]
+        // A WebKit remote AX snapshot was interrupted while resolving the
+        // debug viewport label in CI run 51782148956. Verify the actual rendered
+        // pixels instead of depending on the remote accessibility server.
+        // The offline fixture's candles are all rising, so red outlines in the
+        // plot plus the original charcoal background prove a real painted chart.
+        func classicChartPixels(_ screenshot: XCUIScreenshot) -> (background: Int, rising: Int, total: Int) {
+            guard let image = screenshot.image.cgImage,
+                  let space = CGColorSpace(name: CGColorSpace.sRGB) else { return (0, 0, 0) }
+            let width = image.width, height = image.height
+            guard let context = CGContext(data: nil, width: width, height: height,
+                                          bitsPerComponent: 8, bytesPerRow: width * 4, space: space,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue),
+                  let data = context.data?.assumingMemoryBound(to: UInt8.self) else { return (0, 0, 0) }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)))
+            var background = 0, rising = 0, total = 0
+            // Exclude the app chrome, status bar, right axis and bottom edge.
+            for y in stride(from: height / 4, to: height * 3 / 4, by: 2) {
+                for x in stride(from: width / 10, to: width * 4 / 5, by: 2) {
+                    let offset = y * context.bytesPerRow + x * 4
+                    let r = Int(data[offset]), g = Int(data[offset + 1]), b = Int(data[offset + 2])
+                    total += 1
+                    if abs(r - 0x11) <= 5 && abs(g - 0x13) <= 5 && abs(b - 0x18) <= 5 { background += 1 }
+                    if abs(r - 0xFF) <= 20 && abs(g - 0x5B) <= 20 && abs(b - 0x5B) <= 20 { rising += 1 }
+                }
+            }
+            return (background, rising, total)
         }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 10), .completed)
-        let chartCapture = XCTAttachment(screenshot: app.screenshot())
-        chartCapture.name = "Immersive chart with classic palette"
-        chartCapture.lifetime = .keepAlways
-        add(chartCapture)
+        let deadline = Date().addingTimeInterval(30)
+        var rendered = false
+        repeat {
+            rendered = autoreleasepool {
+                let snapshot = XCUIScreen.main.screenshot()
+                let counts = classicChartPixels(snapshot)
+                let painted = counts.total > 0 && counts.background * 2 > counts.total && counts.rising >= 20
+                if painted {
+                    let chartCapture = XCTAttachment(screenshot: snapshot)
+                    chartCapture.name = "Immersive chart with classic palette"
+                    chartCapture.lifetime = .keepAlways
+                    add(chartCapture)
+                    print("CLASSIC_CHART_PIXELS background=\(counts.background) rising=\(counts.rising) total=\(counts.total)")
+                }
+                return painted
+            }
+            if !rendered { Thread.sleep(forTimeInterval: 0.5) }
+        } while !rendered && Date() < deadline
+        if !rendered {
+            let failed = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            failed.name = "Classic chart pixel evidence failure"
+            failed.lifetime = .keepAlways
+            add(failed)
+        }
+        XCTAssertTrue(rendered, "Vela must actually paint the classic charcoal background and red rising candles")
         // Actual classic layout screenshots for the same two pre-existing
         // themes, with offline fixture data and no trading or network action.
         for mode in ["dark", "wenhua"] {

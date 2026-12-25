@@ -1263,3 +1263,8 @@ The approved local changes were published through the authenticated GitHub Git-o
 - 用户明确要求删除市场洞察。基准/回滚 `57d2e8e9ba8e321ae8637c212e137d5403e5a259`，已授权合并配色与两个详情入口的构建 51781578900 已触发。
 - 经典、沉浸首页更多菜单删除市场洞察；移除唯一导航、状态与回调，保留底层页面及模型便于回滚，正式客户端不再挂载该页面启动额外分析。财经日历、设置、交易、行情排行及其他功能保留。服务器未动。
 - 仅更新退役入口原测试预期与新增两布局入口缺失且财经日历仍可用专项。静态调用路径及门禁核对；iOS专项未执行，新范围构建待用户确认。
+
+## 2026-12-25 20:42 — 最终合并版专项取证修正（测试代码）
+- Actions 51782148956 / job 160083831260 / runtime source ebafb4438c96364597510495b94b0ab50308e62a：THEME_APPEARANCE_TEST_OK；testRetiredMarketInsightEntry、testRetiredOverviewAndTermEntries 均通过。testClassicPaletteReplacesLight 的主题选择及默认色设置截图已生成；详情测试在第641行 WKWebView 远端 AX 元素读取中断（kAXErrorServerNotFound / Interrupted by waiter），不是颜色模型断言失败。证据 artifact 17848288134，摘要 sha256:51f3a9b0c42bd4e2181e6b4cfcda38ef4be570e8e8d06bbea953d4e84399fc3b。
+- 仅在该失败测试中，将 Vela viewport AX 读取改为真实模拟器屏幕像素验收：中央图表区域必须出现经典炭灰 #111318 和离线上涨K线红 #FF5B5B，限定 30 秒，成功/失败均保留截图；原四主题选择及经典深色、文华截图仍保留。两个已经通过的入口专项方法逐字节不变。产品源码、图表、行情、交易、服务端无改动。
+- 基准/回滚 abb5b514cbd9ed646204b666815489bf1c0bcfbf。保留既有门禁，下一次仅重测失败主题专项及纯Swift默认值；另严格核验同一运行源码、原两入口专项通过的证据，不重复验收已通过模块。候选实际 SHA 见 Git。未构建 IPA、未验真机。
