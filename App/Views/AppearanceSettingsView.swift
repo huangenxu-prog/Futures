@@ -3,9 +3,9 @@ import UIKit
 
 /// User-selected appearance. Default is dark, with an explicit system option.
 enum AppAppearanceMode: String, CaseIterable, Identifiable {
-    case system, dark, light, black, gray, wenhua, navy
+    case system, dark, light, classic, black, gray, wenhua, navy
 
-    static var allCases: [Self] { [.dark,.light,.wenhua,.navy] }
+    static var allCases: [Self] { [.dark,.classic,.wenhua,.navy] }
 
     var id: String { rawValue }
     var title: String {
@@ -15,6 +15,7 @@ enum AppAppearanceMode: String, CaseIterable, Identifiable {
         case .black: return "纯黑"
         case .gray: return "灰蓝"
         case .light: return "浅色"
+        case .classic: return "经典版"
         case .wenhua: return "文华经典"
         case .navy: return "深海蓝"
         }
@@ -26,6 +27,7 @@ enum AppAppearanceMode: String, CaseIterable, Identifiable {
         case .black: return "circle.fill"
         case .gray: return "circle.lefthalf.filled"
         case .light: return "sun.max.fill"
+        case .classic: return "moon.circle.fill"
         case .wenhua: return "chart.xyaxis.line"
         case .navy: return "moon.stars.fill"
         }
@@ -33,7 +35,7 @@ enum AppAppearanceMode: String, CaseIterable, Identifiable {
     var colorScheme: ColorScheme? {
         switch self {
         case .system: return nil
-        case .dark, .black, .gray, .wenhua, .navy: return .dark
+        case .dark, .classic, .black, .gray, .wenhua, .navy: return .dark
         case .light: return .light
         }
     }
@@ -102,7 +104,7 @@ private struct ThemeColorRow: View {
     private var selectedMode: String { ThemeAppearancePreferences.resolve(mode,light:scheme == .light) }
     // Keep the existing three swatch slots. In navy, the dark slot becomes the current theme's default.
     private var displayedSuggestions: [Int] { selectedMode == "navy" ? [suggestions[0],suggestions[1],fallback] : suggestions }
-    private var suggestionTitles: [String] { ["浅色","文华",selectedMode == "navy" ? "深海蓝" : "深色"] }
+    private var suggestionTitles: [String] { ["浅色","文华",selectedMode == "navy" ? "深海蓝" : selectedMode == "classic" ? "经典版" : "深色"] }
     private var selectedIndex: Int? { ThemeAppearancePreferences.suggestedIndex(current:current,suggestions:displayedSuggestions,mode:selectedMode) }
     private var parsedHex: Int? {
         let value=hexDraft.trimmingCharacters(in:.whitespacesAndNewlines).uppercased()
@@ -198,9 +200,10 @@ struct UnifiedAppearanceFields: View {
             }.frame(maxWidth: .infinity, minHeight: 68)
                 .padding(.vertical, 5)
                 .background(bg,in:RoundedRectangle(cornerRadius:10))
-                .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(active ? (candidate == .navy ? CandleAppearance.color(ThemePalette.effectiveRGB(.accent,candidate),fallback:.blue) : Color.blue) : ink.opacity(0.25),lineWidth:active ? 1.5 : 0.5))
+                .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(active ? ((candidate == .navy || candidate == .classic || candidate == .dark) ? CandleAppearance.color(ThemePalette.effectiveRGB(.accent,candidate),fallback:.blue) : Color.blue) : ink.opacity(0.25),lineWidth:active ? 1.5 : 0.5))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+            .accessibilityIdentifier("appearance.theme." + candidate.rawValue)
     }
     var body: some View {
         Section {

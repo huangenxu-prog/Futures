@@ -598,6 +598,56 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertFalse(app.buttons["指标设置"].exists, "No duplicate header indicator entry")
     }
 
+    func testClassicPaletteReplacesLight() {
+        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive"]
+        app.launch()
+        let more = app.buttons["更多"]
+        XCTAssertTrue(more.waitForExistence(timeout: 8) && more.isHittable)
+        more.tap()
+        let settings = app.buttons["设置"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5) && settings.isHittable)
+        settings.tap()
+        let appearance = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "外观与配色")).firstMatch
+        XCTAssertTrue(appearance.waitForExistence(timeout: 5) && appearance.isHittable)
+        appearance.tap()
+        let preset = app.buttons["appearance.theme.classic"]
+        XCTAssertTrue(preset.waitForExistence(timeout: 5) && preset.isHittable)
+        XCTAssertFalse(app.buttons["appearance.theme.light"].exists)
+        for id in ["dark", "wenhua", "navy"] {
+            XCTAssertTrue(app.buttons["appearance.theme." + id].exists)
+        }
+        preset.tap()
+        XCTAssertTrue(preset.isSelected)
+        let capture = XCTAttachment(screenshot: app.screenshot())
+        capture.name = "Classic palette selection"
+        capture.lifetime = .keepAlways
+        add(capture)
+        let back = app.navigationBars["外观与配色"].buttons.firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 5) && back.isHittable)
+        back.tap()
+        let settingsBack = app.navigationBars["设置"].buttons.firstMatch
+        XCTAssertTrue(settingsBack.waitForExistence(timeout: 5) && settingsBack.isHittable)
+        settingsBack.tap()
+        XCTAssertTrue(more.waitForExistence(timeout: 8))
+        app.buttons["切换行情列表"].tap()
+        app.buttons["全部商品"].tap()
+        let row = element("immersive.home.CZCE.SR")
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        row.tap()
+        requireDetailTitle("CZCE.SR")
+        let chart = app.staticTexts["vela.viewport"]
+        let ready = NSPredicate { _, _ in
+            guard chart.exists else { return false }
+            let values = chart.label.split(separator: ",").compactMap { Double($0) }
+            return values.count == 2 && values[1] > values[0]
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 10), .completed)
+        let chartCapture = XCTAttachment(screenshot: app.screenshot())
+        chartCapture.name = "Immersive chart with classic palette"
+        chartCapture.lifetime = .keepAlways
+        add(chartCapture)
+    }
+
     func testRetiredOverviewAndTermEntries() {
         openImmersiveFixture([])
         let tools = app.buttons["图表工具"]

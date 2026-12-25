@@ -2493,5 +2493,24 @@
         "after": "100644 blob ed031a8eff1ffb68d17d79bf512cbc67943bf9cb"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-25 19:47 浅笑：「浅色版，我不要了。因为从来不用。哈哈哈！你把它换成：经典版的配色。就叫：经典版。你别偷懒，经典版的默认的k线配色，你也给我搬过来。」19:51确认经典界面布局留着。 19:51 用户明确同意「深色永远纯黑，经典版永远深炭灰，两个布局主题含义一致」。",
+    "scope": "仅主题选择中以经典版深炭灰替换浅色；深色纯黑、经典深炭灰分别共享于两布局，经典原界面色与默认报价、K线颜色及空心/实心不变。旧浅色选择迁移，旧自定义保持隔离。文华经典、深海蓝、两布局和全部数据逻辑保留。",
+    "basis": "已有 ThemeColorRole、ThemeAppearancePreferences、ImmersivePalette 与 VelaPayload shared theme paths；经典保留历史 dark 第一列全部 RGB，纯黑复用沉浸版原黑白灰调，共享主题颜色，不复制或重写图表引擎。无 SDK 或服务端改动。",
+    "changes": {
+      "App/Models/ThemeAppearancePreferences.swift": {
+        "before": "100644 blob 8e94347dca002a7d64a713149b5929715e7bd3ed",
+        "after": "100644 blob 630659749cdb209a304a6c40598342312b8c6659"
+      },
+      "App/Views/AppearanceSettingsView.swift": {
+        "before": "100644 blob 51661ac46a0354a3fcfcf7aaa07b8d0f9519210e",
+        "after": "100644 blob 00398abc446e2ec7212947ccb4ebd8da6ebff2c8"
+      },
+      "App/Views/ImmersiveInterface.swift": {
+        "before": "100644 blob ec13e098957f5b80bdf6c5498013b79482d78402",
+        "after": "100644 blob 180aec6c649b578b0b77b59596afe4548ee6550f"
+      }
+    }
   }
 ]

@@ -16,22 +16,16 @@ enum QihuiInterfaceStyle: String, CaseIterable {
 }
 
 enum ImmersivePalette {
-    static var surface: Color {
-        ThemePalette.storedMode == "dark" ? .black : MarketPalette.surface
+    // Both layouts share the theme’s actual colors; the layout is independent.
+    static var surface: Color { MarketPalette.surface }
+    static var chart: Color { ThemePalette.color(.chart) }
+    static var ink: Color { MarketPalette.ink }
+    static var muted: Color { MarketPalette.muted }
+    static var selectionAccent: Color {
+        let mode = ThemePalette.storedMode
+        return mode == "navy" || mode == "classic" || mode == "dark" ? MarketPalette.accent : Color.blue
     }
-    static var chart: Color {
-        ThemePalette.storedMode == "dark" ? .black : ThemePalette.color(.chart)
-    }
-    static var ink: Color {
-        ThemePalette.storedMode == "dark" ? Color.white : MarketPalette.ink
-    }
-    static var muted: Color {
-        ThemePalette.storedMode == "dark" ? Color(white: 0.62) : MarketPalette.muted
-    }
-    static var selectionAccent: Color { ThemePalette.storedMode == "navy" ? MarketPalette.accent : Color.blue }
-    static var divider: Color {
-        ThemePalette.storedMode == "dark" ? Color(white: 0.18) : MarketPalette.divider
-    }
+    static var divider: Color { MarketPalette.divider }
     static let exchangeOrder = ["CZCE", "DCE", "SHFE", "GFEX", "CFFEX", "INE"]
     static func exchangeName(_ code: String) -> String {
         switch code.uppercased() {

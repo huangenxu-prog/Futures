@@ -5,23 +5,27 @@ enum ThemeAppearancePreferences {
         case quoteUp, quoteDown, candleUp, candleDown, risingHollow, fallingHollow
         var isColor: Bool { self != .risingHollow && self != .fallingHollow }
     }
-    static let modes = ["dark","light","wenhua","navy"]
+    static let modes = ["dark","classic","wenhua","navy"]
     static let revisionKey = "qihui.theme.revision.v1"
     static let migratedKey = "qihui.theme.market-style.migrated.v2"
     static func resolve(_ raw: String, light: Bool) -> String {
-        if raw == "system" { return light ? "light" : "dark" }
+        // The retired light selection migrates to the classic dark palette.
+        if raw == "light" { return "classic" }
+        if raw == "system" { return "dark" }
         return modes.contains(raw) ? raw : "dark"
     }
     static func migrateSelection(defaults: UserDefaults = .standard) {
         let key = "qihui.appearance.mode.v1"
         if let raw = defaults.string(forKey:key), !modes.contains(raw) {
-            defaults.set("dark",forKey:key)
+            defaults.set(resolve(raw,light:false),forKey:key)
         }
     }
     static func key(_ role: Role, _ mode: String) -> String {
         "qihui.theme.market-style.v2." + mode + "." + role.rawValue
     }
     static func defaultValue(_ role: Role, _ mode: String) -> Int {
+        // Classic layout’s original dark defaults, not any stored light overrides.
+        if mode == "classic" { return defaultValue(role,"dark") }
         if mode == "navy" {
             switch role {
             case .quoteUp, .candleUp: return 0xDF4778
@@ -82,6 +86,7 @@ enum ThemeAppearancePreferences {
         let hadShape=defaults.object(forKey:oldRising) != nil || defaults.object(forKey:oldFalling) != nil
         let rising=defaults.object(forKey:oldRising) as? Bool ?? true
         let falling=defaults.object(forKey:oldFalling) as? Int ?? -1
+        // Keep legacy migration for rollback; classic has independent default storage.
         for mode in ["dark","light"] {
             let prefix=mode == "light" ? "light" : "dark"
             let keys: [(Role,String)] = [
@@ -125,6 +130,21 @@ enum ThemeColorRole: String, CaseIterable, Identifiable {
         }
     }
     func rgb(_ mode: String) -> Int {
+        // The owner approved one palette meaning in both interface layouts:
+        // dark = original immersive black; classic = original classic charcoal
+        // (the first column of the historical palette table below).
+        if mode == "dark" {
+            switch self {
+            case .surface, .chart, .control: return 0x000000
+            case .ink, .contractName, .detailContractName: return 0xFFFFFF
+            case .muted: return 0x9E9E9E
+            case .divider: return 0x2E2E2E
+            case .accent, .periodFill: return 0x0A84FF
+            case .raised: return 0x191F29
+            case .dialog: return 0x242838
+            case .periodInk: return 0xFFFFFF
+            }
+        }
         // Independent Webull-inspired navy preset; existing theme values stay intact.
         if mode == "navy" {
             switch self {
@@ -164,7 +184,7 @@ extension ThemeColorRole {
     func effectiveRGB(_ mode: String, override: (ThemeColorRole) -> Int) -> Int {
         let stored=override(self)
         if (0...0xFFFFFF).contains(stored) {return stored}
-        if self == .chart || (self == .control && mode == "dark") {
+        if self == .chart || (self == .control && (mode == "dark" || mode == "classic")) {
             return ThemeColorRole.surface.effectiveRGB(mode,override:override)
         }
         return rgb(mode)
