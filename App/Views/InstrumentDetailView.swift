@@ -530,6 +530,7 @@ private struct InstrumentDetailPage: View {
     @State private var headerDrawingKey = ""
     @State private var confirmHeaderClear = false
     @AppStorage(ChartEnginePreference.key) private var chartEngine = ChartEnginePreference.defaultValue
+    @AppStorage("qihui.trade.show-options.v1") private var showOptions = true
     @State private var showNoChartIndicators = false
     @State private var showQuickIndicators = false
     @State private var idleIndicatorSettings = ChartDisplaySettings.load()
@@ -1110,7 +1111,7 @@ private struct InstrumentDetailPage: View {
             .accessibilityLabel("切换合约月份")
             .accessibilityIdentifier("detail.contract." + instrument.id)
             Spacer(minLength: 2)
-            headerAction("期权") { openOptions() }
+            if showOptions { headerAction("期权") { openOptions() } }
             headerAction("下单") { openTrade() }
             Button { favorites.toggle(favoriteID) } label: {
                 Image(systemName: favorites.entries.contains(favoriteID) ? "star.fill" : "star")

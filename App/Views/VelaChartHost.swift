@@ -257,6 +257,7 @@ struct VelaDrawingPopover: View {
         "fibretracement": .fibonacci, "polyline": .polyline, "datepricerange": .priceMeasure
     ]
 
+    @AppStorage("qihui.trade.show-options.v1") private var showOptions = true
     @State private var presented = false
     @State private var drawingPage = false
     private let tools: [(String, String, String)] = [
@@ -282,8 +283,10 @@ struct VelaDrawingPopover: View {
         .popover(isPresented: $presented, arrowEdge: controls == nil ? .bottom : .top) {
             if let controls, !drawingPage {
                 VStack(spacing: 0) {
-                    toolEntry("期权", "square.2.layers.3d") { presented = false; controls.onOptions() }
-                        .disabled(!controls.contractReady)
+                    if showOptions {
+                        toolEntry("期权", "square.2.layers.3d") { presented = false; controls.onOptions() }
+                            .disabled(!controls.contractReady)
+                    }
                     toolEntry("行情概览", "chart.line.uptrend.xyaxis") { presented = false; controls.onOverview() }
                     toolEntry("期限结构", "chart.xyaxis.line") { presented = false; controls.onTerm() }
                     toolEntry("龙虎榜", "list.number") { presented = false; controls.onRanking() }

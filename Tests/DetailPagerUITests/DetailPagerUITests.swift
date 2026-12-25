@@ -710,9 +710,9 @@ final class DetailPagerUITests: XCTestCase {
         }
         func setVisibility(_ visible: Bool) {
             menu("设置")
-            let connection = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "交易连接")).firstMatch
-            XCTAssertTrue(connection.waitForExistence(timeout: 5))
-            connection.tap()
+            let general = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "常规设置")).firstMatch
+            XCTAssertTrue(general.waitForExistence(timeout: 5))
+            general.tap()
             let toggle = app.switches["显示期权入口"]
             XCTAssertTrue(toggle.waitForExistence(timeout: 5))
             let expected = visible ? "1" : "0"
@@ -727,9 +727,9 @@ final class DetailPagerUITests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: changed, object: nil)], timeout: 5), .completed)
             XCTAssertEqual(toggle.value as? String, expected)
             // Use native Back buttons; edge-return gestures are not under test here.
-            let connectionBack = app.navigationBars["交易连接"].buttons.firstMatch
-            XCTAssertTrue(connectionBack.waitForExistence(timeout: 5) && connectionBack.isHittable)
-            connectionBack.tap()
+            let generalBack = app.navigationBars["常规设置"].buttons.firstMatch
+            XCTAssertTrue(generalBack.waitForExistence(timeout: 5) && generalBack.isHittable)
+            generalBack.tap()
             let settingsBack = app.navigationBars["设置"].buttons.firstMatch
             XCTAssertTrue(settingsBack.waitForExistence(timeout: 8) && settingsBack.isHittable)
             settingsBack.tap()
@@ -748,13 +748,47 @@ final class DetailPagerUITests: XCTestCase {
             app.swipeFromLeftEdge(y: 0.5)
             XCTAssertTrue(more.waitForExistence(timeout: 8))
         }
+        func verifyImmersiveDetail(_ visible: Bool) {
+            app.buttons["切换行情列表"].tap()
+            app.buttons["全部商品"].tap()
+            let row = element("immersive.home.CZCE.SR")
+            XCTAssertTrue(row.waitForExistence(timeout: 8) && row.isHittable)
+            row.tap()
+            requireDetailTitle("CZCE.SR")
+            let tools = app.buttons["图表工具"]
+            XCTAssertTrue(tools.waitForExistence(timeout: 8) && tools.isHittable)
+            tools.tap()
+            let overview = app.buttons["行情概览"]
+            XCTAssertTrue(overview.waitForExistence(timeout: 5) && overview.isHittable)
+            let option = app.buttons["期权"]
+            if visible { XCTAssertTrue(option.waitForExistence(timeout: 5) && option.isHittable) }
+            else { XCTAssertTrue(option.waitForNonExistence(timeout: 5)) }
+        }
+        func verifyClassicDetail(_ visible: Bool) {
+            app.terminate()
+            launch(light: false)
+            enter(0)
+            requireDetailTitle(ids[0])
+            let order = app.buttons["下单"]
+            XCTAssertTrue(order.waitForExistence(timeout: 8) && order.isHittable)
+            let option = app.buttons["期权"]
+            if visible { XCTAssertTrue(option.waitForExistence(timeout: 5) && option.isHittable) }
+            else { XCTAssertTrue(option.waitForNonExistence(timeout: 5)) }
+        }
+        func launchImmersive() {
+            app.terminate()
+            app.launchArguments = ["-detail-pager-ui-test", "-test-immersive", "-trade-feedback-layout-test"]
+            app.launch()
+        }
         setVisibility(false)
         verifyTrade(false)
-        app.terminate()
-        app.launch()
-        verifyTrade(false) // stored preference survives app restart
+        verifyImmersiveDetail(false)
+        verifyClassicDetail(false) // preference survives restart and style changes
+        launchImmersive()
         setVisibility(true)
         verifyTrade(true)
+        verifyImmersiveDetail(true)
+        verifyClassicDetail(true)
     }
 
     func testHoldingNameLongPressOpensExactChartWithoutSelecting() {

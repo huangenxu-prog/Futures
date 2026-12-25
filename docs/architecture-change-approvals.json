@@ -2455,5 +2455,28 @@
         "after": "100644 blob 4f2b84580d0876d7740a251ae555755c61d51fd6"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-25 10:04 浅笑：「允许，修复并构建」「你干脆不要放在连接设置里」「放在常规里」；真机截图显示关闭开关后详情三点菜单仍有期权。",
+    "scope": "仅沿用现有期权显示偏好，移到常规设置，联动沉浸版详情菜单与经典详情顶部期权入口。保留交易页原条件和全部交易、行情、图表逻辑；专项验收构建。",
+    "basis": "现有 SwiftUI AppStorage 用户偏好；详情入口未读取同一 key，交易设置位置由用户指定。",
+    "changes": {
+      "App/Views/QihuiSettingsView.swift": {
+        "before": "100644 blob 84ee9bbbcf0169ad0f6c2d8ed6af8cc9fd36c37a",
+        "after": "100644 blob e848eacceaf15e2f748647cd3527ebd5afa76da5"
+      },
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob 7e3a6c65aa8217c8f02e32516a77a44c82b99c76",
+        "after": "100644 blob d41345c9f4ecb0eccaf6ce0065991f5e70be269d"
+      },
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob 65b85d3f5cc4207e98d4d172fa305247f72e4b53",
+        "after": "100644 blob 2b48b690832a373a76b5fba01da465e99fc6654a"
+      },
+      "App/Views/VelaChartHost.swift": {
+        "before": "100644 blob bf14026990423967d9d260dda232c7416fccc623",
+        "after": "100644 blob 95bcc111e56331289f1e6e90c50b163c8ca323de"
+      }
+    }
   }
 ]

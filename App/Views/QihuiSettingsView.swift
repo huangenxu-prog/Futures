@@ -6,6 +6,7 @@ struct QihuiSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.qihuiInPageStack) private var inPageStack
     @AppStorage("qihui.change.basis.v1") private var changeBasis = "settlement"
+    @AppStorage("qihui.trade.show-options.v1") private var showOptions = true
     @AppStorage(QihuiInterfaceStyle.key) private var interfaceStyle = QihuiInterfaceStyle.defaultValue
     let instruments: [FuturesInstrument]
     let favoriteIDs: [String]
@@ -62,6 +63,11 @@ struct QihuiSettingsView: View {
                         Text("昨结").tag("settlement")
                         Text("今开").tag("open")
                     }.pickerStyle(.segmented)
+                }.listRowBackground(backgroundStyle.formRow)
+                Section("界面显示") {
+                    Toggle("显示期权入口", isOn: $showOptions)
+                    Text("关闭后隐藏详情与交易页的期权入口；有期权持仓或挂单时仍可管理。")
+                        .font(.caption).foregroundStyle(.secondary)
                 }.listRowBackground(backgroundStyle.formRow)
                 Section("安装版本") {
                     LabeledContent("构建号", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "未知")

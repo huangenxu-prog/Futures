@@ -2297,7 +2297,6 @@ struct TradeConnectionSettingsView: View {
 
 struct TradeConnectionFields: View {
     @ObservedObject private var session = CloudTradeSession.shared
-    @AppStorage("qihui.trade.show-options.v1") private var showOptions = true
     @AppStorage("qihui.trade.endpoint.v1") private var address = "https://43.143.5.184"
     @State private var draftAddress = ""
     @State private var username = ""
@@ -2308,11 +2307,6 @@ struct TradeConnectionFields: View {
     @State private var message: String?
     var body: some View {
         Group {
-                Section("界面显示") {
-                    Toggle("显示期权入口", isOn: $showOptions)
-                    Text("关闭后隐藏期权入口；有期权持仓或挂单时仍可管理。")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
                 Section("账户状态") {
                     LabeledContent("期货公司", value: "银河期货")
                     LabeledContent("登录状态", value: session.signedIn ? "已登录" : "未登录")
