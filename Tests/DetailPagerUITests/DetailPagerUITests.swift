@@ -194,24 +194,6 @@ final class DetailPagerUITests: XCTestCase {
         let title = app.buttons["detail.contract.CZCE.SR"]
         requireDetailTitle("CZCE.SR")
         XCTAssertFalse(app.buttons["展开行情明细"].exists)
-        openDetailTool("行情概览")
-        let overview = app.staticTexts["行情数据"]
-        XCTAssertTrue(overview.waitForExistence(timeout: 8))
-        XCTAssertTrue(overview.isHittable, "Pushed page must be foreground before edge return")
-        // Let the outgoing hosting controller detach before swiping.
-        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
-        app.swipeFromLeftEdge(y: 0.5)
-        let returned = overview.waitForNonExistence(timeout: 8)
-        if !returned {
-            let hierarchy = app.debugDescription
-            print("OVERVIEW_EDGE_FAILURE nav=\(app.navigationBars.allElementsBoundByIndex.map { $0.identifier }) overviewHittable=\(overview.isHittable) detailHittable=\(title.isHittable)")
-            let attachment = XCTAttachment(string: hierarchy)
-            attachment.name = "Overview edge-return failure hierarchy"
-            attachment.lifetime = .keepAlways
-            add(attachment)
-        }
-        XCTAssertTrue(returned, "Overview must dismiss on a physical edge swipe")
-        requireDetailTitle("CZCE.SR")
         let favorite = app.buttons["detail.favorite"]
         let headerPeriod = app.buttons["选择周期"]
         XCTAssertFalse(app.buttons["detail.toolbar.back"].exists)
@@ -234,29 +216,24 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertLessThanOrEqual(viewportFrame.maxY - chartFrame.maxY, 24,
                                  "Only the debug viewport probe may occupy bottom chart space")
         toolsButton.tap()
-        let overviewEntry = app.buttons["行情概览"]
-        XCTAssertTrue(overviewEntry.waitForExistence(timeout: 5))
+        let rankingEntry = app.buttons["龙虎榜"]
+        XCTAssertTrue(rankingEntry.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["行情概览"].exists)
+        XCTAssertFalse(app.buttons["期限结构"].exists)
         let optionEntry = app.buttons["期权"]
         XCTAssertTrue(optionEntry.waitForExistence(timeout: 5) && optionEntry.isHittable)
-        XCTAssertLessThan(optionEntry.frame.midY, overviewEntry.frame.midY)
+        XCTAssertLessThan(optionEntry.frame.midY, rankingEntry.frame.midY)
         for name in ["指标", "期权", "交易"] {
             XCTAssertLessThanOrEqual(app.buttons.matching(NSPredicate(format: "label == %@", name)).count, 1,
                                      "No duplicate entry in the top tools menu")
         }
         point(0.1, 0.8).tap()
-        XCTAssertTrue(overviewEntry.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(rankingEntry.waitForNonExistence(timeout: 5))
         let originalFavorite = favorite.label
         favorite.tap()
         XCTAssertNotEqual(favorite.label, originalFavorite)
         favorite.tap()
         XCTAssertEqual(favorite.label, originalFavorite)
-        openDetailTool("期限结构")
-        let termTab = app.buttons["实时"]
-        XCTAssertTrue(termTab.waitForExistence(timeout: 8))
-        XCTAssertFalse(app.buttons["analysis.ranking"].exists)
-        app.swipeFromLeftEdge(y: 0.5)
-        XCTAssertTrue(termTab.waitForNonExistence(timeout: 8))
-        requireDetailTitle("CZCE.SR")
         openDetailTool("龙虎榜")
         let rankingTab = app.buttons["多头"]
         XCTAssertTrue(rankingTab.waitForExistence(timeout: 8))
@@ -607,7 +584,7 @@ final class DetailPagerUITests: XCTestCase {
         let tools = app.buttons["图表工具"]
         XCTAssertTrue(tools.waitForExistence(timeout: 5) && tools.isHittable)
         tools.tap()
-        let entries = ["期权", "行情概览", "期限结构", "龙虎榜", "画线", "合约切换"].map { app.buttons[$0] }
+        let entries = ["期权", "龙虎榜", "画线", "合约切换"].map { app.buttons[$0] }
         for entry in entries {
             XCTAssertTrue(entry.waitForExistence(timeout: 5) && entry.isHittable)
             XCTAssertLessThanOrEqual(entry.frame.width, 210)
@@ -616,7 +593,34 @@ final class DetailPagerUITests: XCTestCase {
         for index in 1..<entries.count {
             XCTAssertLessThan(entries[index-1].frame.midY, entries[index].frame.midY)
         }
+        XCTAssertFalse(app.buttons["行情概览"].exists)
+        XCTAssertFalse(app.buttons["期限结构"].exists)
         XCTAssertFalse(app.buttons["指标设置"].exists, "No duplicate header indicator entry")
+    }
+
+    func testRetiredOverviewAndTermEntries() {
+        openImmersiveFixture([])
+        let tools = app.buttons["图表工具"]
+        XCTAssertTrue(tools.waitForExistence(timeout: 5) && tools.isHittable)
+        tools.tap()
+        let ranking = app.buttons["龙虎榜"]
+        XCTAssertTrue(ranking.waitForExistence(timeout: 5) && ranking.isHittable)
+        XCTAssertFalse(app.buttons["行情概览"].exists)
+        XCTAssertFalse(app.buttons["期限结构"].exists)
+        ranking.tap()
+        XCTAssertTrue(app.buttons["多头"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["analysis.term"].exists)
+        app.terminate()
+        launch(light: false)
+        enter(0)
+        requireDetailTitle(ids[0])
+        let classicRanking = app.buttons["龙虎榜"]
+        XCTAssertTrue(classicRanking.waitForExistence(timeout: 5) && classicRanking.isHittable)
+        XCTAssertFalse(app.buttons["行情概览"].exists)
+        XCTAssertFalse(app.buttons["期限结构"].exists)
+        classicRanking.tap()
+        XCTAssertTrue(app.buttons["多头"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["analysis.term"].exists)
     }
 
     func testIndicatorPopoverBottomAnchor() {
@@ -758,8 +762,10 @@ final class DetailPagerUITests: XCTestCase {
             let tools = app.buttons["图表工具"]
             XCTAssertTrue(tools.waitForExistence(timeout: 8) && tools.isHittable)
             tools.tap()
-            let overview = app.buttons["行情概览"]
-            XCTAssertTrue(overview.waitForExistence(timeout: 5) && overview.isHittable)
+            let ranking = app.buttons["龙虎榜"]
+            XCTAssertTrue(ranking.waitForExistence(timeout: 5) && ranking.isHittable)
+            XCTAssertFalse(app.buttons["行情概览"].exists)
+            XCTAssertFalse(app.buttons["期限结构"].exists)
             let option = app.buttons["期权"]
             if visible { XCTAssertTrue(option.waitForExistence(timeout: 5) && option.isHittable) }
             else { XCTAssertTrue(option.waitForNonExistence(timeout: 5)) }
@@ -904,9 +910,10 @@ final class DetailPagerUITests: XCTestCase {
         app.swipeFromLeftEdge(y: 0.5)
         XCTAssertTrue(rankingTab.waitForNonExistence(timeout: 8))
         requireDetailTitle("CZCE.SR")
-        openDetailTool("期限结构")
-        XCTAssertTrue(app.buttons["实时"].waitForExistence(timeout: 8))
-        XCTAssertFalse(app.buttons["analysis.ranking"].exists)
+        app.buttons["图表工具"].tap()
+        XCTAssertTrue(app.buttons["龙虎榜"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["期限结构"].exists)
+        XCTAssertFalse(app.buttons["行情概览"].exists)
     }
 
     func testImmersiveDrawingPinch() throws {

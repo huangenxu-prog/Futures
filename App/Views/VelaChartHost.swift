@@ -287,8 +287,7 @@ struct VelaDrawingPopover: View {
                         toolEntry("期权", "square.2.layers.3d") { presented = false; controls.onOptions() }
                             .disabled(!controls.contractReady)
                     }
-                    toolEntry("行情概览", "chart.line.uptrend.xyaxis") { presented = false; controls.onOverview() }
-                    toolEntry("期限结构", "chart.xyaxis.line") { presented = false; controls.onTerm() }
+                    // 2026-12-25 owner removed the overview and term-structure entry points.
                     toolEntry("龙虎榜", "list.number") { presented = false; controls.onRanking() }
                     toolEntry("画线", "pencil") { drawingPage = true }
                         .disabled(!drawingEnabled)

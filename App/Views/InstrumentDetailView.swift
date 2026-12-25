@@ -1164,11 +1164,11 @@ private struct InstrumentDetailPage: View {
             .monospacedDigit()
             .lineLimit(1)
             .minimumScaleFactor(0.7)
-            Button { openAnalysis(.combined) } label: {
-                Image(systemName: "chart.xyaxis.line").font(.system(size: 17, weight: .medium))
+            Button { openAnalysis(.ranking) } label: {
+                Image(systemName: "list.number").font(.system(size: 17, weight: .medium))
                     .foregroundStyle(MarketPalette.muted).frame(width: 30, height: 40)
                     .contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel("期限结构")
+            }.buttonStyle(.plain).accessibilityLabel("龙虎榜")
             Spacer(minLength: 0)
             if showReconnectNotice { reconnectNotice }
             VStack(spacing: 4) {

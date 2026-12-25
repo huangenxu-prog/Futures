@@ -2478,5 +2478,20 @@
         "after": "100644 blob 95bcc111e56331289f1e6e90c50b163c8ca323de"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-25 19:36–19:40 浅笑：「这个页面，我不要了，好像没什么意义」「我也不想要了」「把这2个功能去掉」；图为行情概览，讨论期限结构，明确去掉两入口。",
+    "scope": "只取消行情概览和期限结构入口。沉浸详情移除两菜单项；经典版原合并期限结构/龙虎榜入口改为龙虎榜直达，大小/位置不变。保留底层页面便于恢复，其他菜单、图表、行情与交易服务不动；仅验收入口。",
+    "basis": "现有SwiftUI工具菜单、TermStructureView.Destination.ranking 既有导航目的地。不开页面即不触发分时或期限结构专用Task；保留既有龙虎榜，无新增计算。",
+    "changes": {
+      "App/Views/VelaChartHost.swift": {
+        "before": "100644 blob 95bcc111e56331289f1e6e90c50b163c8ca323de",
+        "after": "100644 blob 186364b52778f4e53a276aca55263891d4a7901c"
+      },
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob 2b48b690832a373a76b5fba01da465e99fc6654a",
+        "after": "100644 blob ed031a8eff1ffb68d17d79bf512cbc67943bf9cb"
+      }
+    }
   }
 ]
