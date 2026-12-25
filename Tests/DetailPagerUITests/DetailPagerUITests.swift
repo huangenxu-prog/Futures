@@ -663,6 +663,24 @@ final class DetailPagerUITests: XCTestCase {
         }
     }
 
+    func testRetiredMarketInsightEntry() {
+        for immersive in [true, false] {
+            app.launchArguments = ["-detail-pager-ui-test"] + (immersive ? ["-test-immersive"] : [])
+            app.launch()
+            let more = app.buttons["更多"]
+            XCTAssertTrue(more.waitForExistence(timeout: 8) && more.isHittable)
+            more.tap()
+            XCTAssertTrue(app.buttons["财经日历"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["财经日历"].isHittable)
+            XCTAssertFalse(app.buttons["市场洞察"].exists)
+            if immersive {
+                XCTAssertTrue(app.buttons["交易"].isHittable)
+                XCTAssertTrue(app.buttons["设置"].isHittable)
+            }
+            app.terminate()
+        }
+    }
+
     func testRetiredOverviewAndTermEntries() {
         openImmersiveFixture([])
         let tools = app.buttons["图表工具"]
@@ -1063,11 +1081,12 @@ final class DetailPagerUITests: XCTestCase {
         more.tap()
         let panel = element("home.more.panel")
         XCTAssertTrue(panel.waitForExistence(timeout: 5))
-        for entry in ["交易", "设置", "市场洞察", "财经日历"] {
+        for entry in ["交易", "设置", "财经日历"] {
             XCTAssertTrue(app.buttons[entry].isHittable)
         }
-        XCTAssertLessThan(app.buttons["市场洞察"].frame.midY, app.buttons["财经日历"].frame.midY)
-        XCTAssertEqual(app.buttons["市场洞察"].frame.maxY, app.buttons["财经日历"].frame.minY, accuracy: 2)
+        XCTAssertFalse(app.buttons["市场洞察"].exists)
+        XCTAssertLessThan(app.buttons["设置"].frame.midY, app.buttons["财经日历"].frame.midY)
+        XCTAssertEqual(app.buttons["设置"].frame.maxY, app.buttons["财经日历"].frame.minY, accuracy: 2)
         for entry in ["行情排行", "默认", "涨幅", "成交量", "日增仓"] {
             XCTAssertFalse(app.buttons[entry].exists, "Global menu must not contain list controls")
         }
@@ -1076,12 +1095,12 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertFalse(app.buttons["detail.toolbar.back"].exists, "Outside dismissal must not open a market row")
         more.tap()
         XCTAssertTrue(panel.waitForExistence(timeout: 5))
-        app.buttons["市场洞察"].tap()
-        let insight = app.navigationBars["市场洞察"]
-        XCTAssertTrue(insight.waitForExistence(timeout: 8))
+        app.buttons["财经日历"].tap()
+        let calendar = app.navigationBars["财经日历"]
+        XCTAssertTrue(calendar.waitForExistence(timeout: 8))
         app.swipeFromLeftEdge(y: 0.5)
         XCTAssertTrue(more.waitForExistence(timeout: 8) && more.isHittable)
-        XCTAssertFalse(insight.exists)
+        XCTAssertFalse(calendar.exists)
         scope.tap()
         app.buttons["行情排行"].tap()
         XCTAssertTrue(scope.waitForExistence(timeout: 8))
@@ -1168,44 +1187,15 @@ final class DetailPagerUITests: XCTestCase {
             let more = app.buttons["更多"]
             XCTAssertTrue(more.waitForExistence(timeout: 8) && more.isHittable)
             more.tap()
-            let insightEntry = app.buttons["市场洞察"]
-            XCTAssertTrue(insightEntry.waitForExistence(timeout: 8) && insightEntry.isHittable)
-            XCTAssertTrue(app.buttons["财经日历"].isHittable)
-            insightEntry.tap()
-            let insight = app.navigationBars["市场洞察"]
-            XCTAssertTrue(insight.waitForExistence(timeout: 8))
-            let intervals = app.staticTexts["insight.period"]
-            if !intervals.isHittable { app.swipeUp() }
-            XCTAssertTrue(intervals.waitForExistence(timeout: 5))
-            XCTAssertEqual(intervals.label, "15分 · 60分")
-            let coverage = app.staticTexts["insight.coverage"]
-            let computed = NSPredicate { _, _ in
-                guard coverage.exists else { return false }
-                let text = coverage.label
-                return text.hasPrefix("BRT ") && !text.hasPrefix("BRT 0/")
-            }
-            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: computed, object: nil)], timeout: 35), .completed,
-                           "Existing PineTS must return a confirmed BRT result from the chart fixture")
-            let insightRow = app.buttons["insight.row." + ids[0]]
-            for _ in 0..<5 where !insightRow.isHittable { app.swipeUp() }
-            XCTAssertTrue(insightRow.waitForExistence(timeout: 5) && insightRow.isHittable)
-            let dualComputed = NSPredicate { _, _ in
-                insightRow.exists && !insightRow.label.contains("未分析") &&
-                insightRow.label.contains("15分") && insightRow.label.contains("60分") &&
-                insightRow.label.components(separatedBy: "结构").count == 3
-            }
-            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: dualComputed, object: nil)], timeout: 35), .completed,
-                           "Both periods must have real PineTS structure outputs")
-            insightRow.tap()
-            requireDetailTitle(ids[0])
-            app.buttons["detail.back"].tap()
-            XCTAssertTrue(insight.waitForExistence(timeout: 8))
-            for _ in 0..<5 where !intervals.isHittable { app.swipeDown() }
-            XCTAssertTrue(intervals.isHittable)
-            XCTAssertEqual(intervals.label, "15分 · 60分")
+            XCTAssertFalse(app.buttons["市场洞察"].exists)
+            let calendarEntry = app.buttons["财经日历"]
+            XCTAssertTrue(calendarEntry.waitForExistence(timeout: 5) && calendarEntry.isHittable)
+            calendarEntry.tap()
+            let calendar = app.navigationBars["财经日历"]
+            XCTAssertTrue(calendar.waitForExistence(timeout: 8))
             app.swipeFromLeftEdge(y: 0.5)
             XCTAssertTrue(header.waitForExistence(timeout: 8) && header.isHittable)
-            XCTAssertFalse(insight.exists)
+            XCTAssertFalse(calendar.exists)
             let openTrade = app.buttons["交易中心"]
             XCTAssertTrue(openTrade.waitForExistence(timeout: 8) && openTrade.isHittable)
             openTrade.tap()
@@ -1213,7 +1203,7 @@ final class DetailPagerUITests: XCTestCase {
             XCTAssertTrue(trade.waitForExistence(timeout: 8))
             drag(0.8, 0.45, to: 0.2, 0.45)
             XCTAssertTrue(trade.exists)
-            XCTAssertFalse(insight.exists)
+            XCTAssertFalse(calendar.exists)
             drag(0.2, 0.45, to: 0.8, 0.45)
             XCTAssertTrue(trade.exists)
             app.swipeFromLeftEdge(y: 0.5)

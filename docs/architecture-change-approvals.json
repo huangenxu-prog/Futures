@@ -2527,5 +2527,20 @@
         "after": "100644 blob d7db431309e975da21ab8f811d3db1d3517a00b9"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-25 20:00 浅笑：「哈哈哈，市场洞察，也删除，不要了」。",
+    "scope": "仅移除经典、沉浸首页更多菜单市场洞察入口及唯一导航目的地、状态和回调。财经日历、设置、交易、行情排行榜及其他操作保持不变；底层页面和已实现分析保留作回滚，不再有正式调用。",
+    "basis": "源码全库唯一正式 MarketInsightView() 由 showingMarketInsight 导航状态触发，移除两个菜单入口和导航后不会挂载该页面或启动其专用行情请求/计算。不修改服务器、图表引擎或交易。",
+    "changes": {
+      "App/Views/LightMarketView.swift": {
+        "before": "100644 blob d7db431309e975da21ab8f811d3db1d3517a00b9",
+        "after": "100644 blob 842434341c5d171b0cfd56e75dabc905b03e5f99"
+      },
+      "App/Views/ImmersiveInterface.swift": {
+        "before": "100644 blob 180aec6c649b578b0b77b59596afe4548ee6550f",
+        "after": "100644 blob 52b6efbfd453410957d187b810777da5f38b904f"
+      }
+    }
   }
 ]
