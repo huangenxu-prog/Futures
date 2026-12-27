@@ -2577,5 +2577,16 @@
         "after": "100644 blob ff199c3c3d96d949e33d10ef928dfb1b86e55a86"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-27 19:48 浅笑：「要么，交易图标，不要了，哈哈哈，感觉图标太多了」；附图圈出经典详情顶部双向箭头交易图标。",
+    "scope": "只移除经典详情顶部交易图标，保留其余收藏、周期、指标、更多以及原价轴滑动进入交易；不改沉浸版、交易功能、交易接口或图表引擎。",
+    "basis": "原 ProfessionalChartHost → VelaChartHost 的 onTradeSwipe 回调已连接 openTrade，完全复用，不加手势。",
+    "changes": {
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob fb9a8c6b68e5ed0dc51b05493d20abff68a541de",
+        "after": "100644 blob b20edafab5c134f3485e094be612433a7e9424da"
+      }
+    }
   }
 ]

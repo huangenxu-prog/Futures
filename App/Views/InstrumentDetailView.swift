@@ -1145,13 +1145,6 @@ private struct InstrumentDetailPage: View {
                 })
                 .presentationCompactAdaptation(.popover)
             }
-            Button { openTrade() } label: {
-                classicIcon("arrow.left.arrow.right")
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("下单")
-            .accessibilityIdentifier("classic.detail.trade")
-            .disabled(selectedContract == nil && quote == nil)
             VelaDrawingPopover(immersive: false, chooseDrawing: chooseHeaderDrawing,
                 confirmClear: { confirmHeaderClear = true }, controls: immersiveControls,
                 drawingEnabled: !rawBars.isEmpty && displayedKey == chartKey,

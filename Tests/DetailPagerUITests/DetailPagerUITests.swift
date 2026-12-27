@@ -906,8 +906,7 @@ final class DetailPagerUITests: XCTestCase {
             launch(light: false)
             enter(0)
             requireDetailTitle(ids[0])
-            let order = app.buttons["下单"]
-            XCTAssertTrue(order.waitForExistence(timeout: 8) && order.isHittable)
+            XCTAssertFalse(app.buttons["classic.detail.trade"].exists)
             let tools = app.buttons["图表工具"]
             XCTAssertTrue(tools.waitForExistence(timeout: 5) && tools.isHittable)
             tools.tap()
@@ -1168,6 +1167,15 @@ final class DetailPagerUITests: XCTestCase {
         app.buttons["自选"].tap()
     }
 
+    private func swipePriceAxisToTrade() {
+        XCTAssertFalse(app.buttons["classic.detail.trade"].exists)
+        let chart = element("vela.chart.surface")
+        XCTAssertTrue(chart.waitForExistence(timeout: 8) && chart.isHittable)
+        let start = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.45))
+        start.press(forDuration: 0.02, thenDragTo: start.withOffset(CGVector(dx: -70, dy: 0)),
+                    withVelocity: .fast, thenHoldForDuration: 0)
+    }
+
     func testHomeEntriesAndImmediateSheet() {
         for light in [false, true] {
             launch(light: light)
@@ -1175,7 +1183,8 @@ final class DetailPagerUITests: XCTestCase {
                 let index = entry % 3
                 enter(index)
                 if entry < 3 {
-                    app.buttons["下单"].tap()
+                    verify(index)
+                    swipePriceAxisToTrade()
                     // Full trading screen only; do not log in or place an order.
                     let title = app.navigationBars["交易"]
                     XCTAssertTrue(title.waitForExistence(timeout: 5), "Full trade header did not appear")
@@ -1246,9 +1255,8 @@ final class DetailPagerUITests: XCTestCase {
             XCTAssertFalse(calendar.exists)
             XCTAssertFalse(app.buttons["交易中心"].exists)
             enter(0)
-            let openTrade = app.buttons["下单"]
-            XCTAssertTrue(openTrade.waitForExistence(timeout: 8) && openTrade.isHittable)
-            openTrade.tap()
+            verify(0)
+            swipePriceAxisToTrade()
             let trade = app.navigationBars["交易"]
             XCTAssertTrue(trade.waitForExistence(timeout: 8))
             drag(0.8, 0.45, to: 0.2, 0.45)
