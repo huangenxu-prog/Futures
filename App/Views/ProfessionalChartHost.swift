@@ -36,6 +36,7 @@ struct ProfessionalChartHost: View {
     var immersiveControls: ImmersiveDetailControls? = nil
     var externalDrawingCommand: VelaDrawingCommand? = nil
     var externalSettings: Binding<ChartDisplaySettings>? = nil
+    var hideClassicToolbar = false
     @AppStorage(ChartEnginePreference.key) private var engine = ChartEnginePreference.defaultValue
     var body:some View {
         if !isReplay && ChartEnginePreference.usesNative(engine) {
@@ -46,7 +47,7 @@ struct ProfessionalChartHost: View {
                 selectedCandleTime: $selectedCandleTime, isInteractive: isInteractive,
                 historyActive: historyActive, immersive: immersiveControls != nil,
                 externalSettings: externalSettings, onVerticalSwipe: onVerticalSwipe,
-                externalDrawingCommand: externalDrawingCommand)
+                externalDrawingCommand: externalDrawingCommand, hideClassicToolbar: hideClassicToolbar)
                 .id(feedKey)
         } else {
             vela.id(isReplay ? "vela" : ChartEnginePreference.selected(engine))
@@ -56,7 +57,7 @@ struct ProfessionalChartHost: View {
         VelaChartHost(backgroundStyle:backgroundStyle,symbol:symbol,period:period,bars:bars,feed:feed,
             feedKey:feedKey,priceTick:priceTick,contractMultiplier:contractMultiplier,
             showingIndicatorSettings:$showingIndicatorSettings,selectedCandleTime:$selectedCandleTime,
-            isReplay:isReplay,onReplayApplied:onReplayApplied,onVerticalSwipe:onVerticalSwipe,onTradeSwipe:onTradeSwipe,isInteractive:isInteractive,immersiveControls: immersiveControls,externalDrawingCommand: externalDrawingCommand, externalSettings: externalSettings, renderer: isReplay ? "vela" : ChartEnginePreference.selected(engine))
+            isReplay:isReplay,onReplayApplied:onReplayApplied,onVerticalSwipe:onVerticalSwipe,onTradeSwipe:onTradeSwipe,isInteractive:isInteractive,immersiveControls: immersiveControls,externalDrawingCommand: externalDrawingCommand, externalSettings: externalSettings, renderer: isReplay ? "vela" : ChartEnginePreference.selected(engine), hideClassicToolbar: hideClassicToolbar)
     }
 }
 

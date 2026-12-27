@@ -2542,5 +2542,40 @@
         "after": "100644 blob 52b6efbfd453410957d187b810777da5f38b904f"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-27 浅笑：「我的想法，我们还是得有自己的灵魂。底部菜单不要。交易，仍旧是右滑进入。顶部：收藏，周期，指标，交易，三个点里（龙虎榜，画线，合约切换），菜单用图标。三个点里，用文字」「这部分和它一样。」「我觉得可以再下沉」「不要安全区也行」「哈哈哈，顺便，把经典版，沉浸版的外盘，都给我删除了。我不要了」「我觉得，这个交易，可以去掉。」「三个点也没必要，直接：金融日历，你觉得如何？三个点也不要」「那就这个也调整一下。」「沉浸版的这个地方，顺便优化一下？右边还是太空。」",
+    "scope": "经典详情五图标及三个文字菜单，移除底栏并紧凑底部行情数据布局；经典首页移除交易快捷入口、金融日历直达；两个布局外盘入口及唯一页面和联网调用删除；沉浸详情工具弹窗仅缩窄宽度。既有主题、国内行情、交易导航与实际交易、Vela/PineTS、服务器不变。",
+    "basis": "以已交付3.659.1精确源码70f0a574aa7293a991ad359f75e8d50722ae82ad及用户参考图为基准，复用既有图表、周期、指标、导航、行情字段、主题及工具菜单。保留外盘纯离线模型供旧验收，不启动任何外盘网络请求。无新增订阅或业务计算。",
+    "changes": {
+      "App/Models/ExternalQuoteData.swift": {
+        "before": "100644 blob ca392aa6d88ffb534906177c4ba75dba9214b714",
+        "after": "100644 blob 0cd0477bbc858e398d3bf69f5c3a871b5f50e6c2"
+      },
+      "App/Views/ExternalQuoteView.swift": {
+        "before": "100644 blob 6d865636621665e6c7010989e7c6650be5ebef3c",
+        "after": null
+      },
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob ed031a8eff1ffb68d17d79bf512cbc67943bf9cb",
+        "after": "100644 blob fb9a8c6b68e5ed0dc51b05493d20abff68a541de"
+      },
+      "App/Views/LightMarketView.swift": {
+        "before": "100644 blob 842434341c5d171b0cfd56e75dabc905b03e5f99",
+        "after": "100644 blob b7669147a7def3615954c1ec14737f53bd2a7438"
+      },
+      "App/Views/ProfessionalChartHost.swift": {
+        "before": "100644 blob 9dd92a16752fd807fd56ec02c38c89bb2810c3c9",
+        "after": "100644 blob 92689bf37405e85504f2d59a7ac48da3cdb1be06"
+      },
+      "App/Views/TradingChartDetailHost.swift": {
+        "before": "100644 blob 3ed074947f77c88513d187855ee0e9f9e5e3128b",
+        "after": "100644 blob a5cc25b585d95227e59b1aae40d4d3f573b74ec5"
+      },
+      "App/Views/VelaChartHost.swift": {
+        "before": "100644 blob 186364b52778f4e53a276aca55263891d4a7901c",
+        "after": "100644 blob ff199c3c3d96d949e33d10ef928dfb1b86e55a86"
+      }
+    }
   }
 ]

@@ -50,23 +50,16 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(title.exists || title.waitForExistence(timeout: 5), "Wrong contract", file: file, line: line)
         XCTAssertTrue(title.isHittable, file: file, line: line)
         let viewport = element("detail.viewport").frame
-        let footer = app.buttons["指标参数设置"]
-        XCTAssertTrue(footer.exists || footer.waitForExistence(timeout: 5), file: file, line: line)
-        XCTAssertTrue(footer.isHittable, file: file, line: line)
+        let indicators = app.buttons["classic.detail.indicators"]
+        XCTAssertTrue(indicators.waitForExistence(timeout: 5) && indicators.isHittable, file: file, line: line)
         XCTAssertGreaterThan(viewport.height, app.frame.height * 0.80, file: file, line: line)
-        // The settings button is centered inside the Vela bottom toolbar.
-        // Its accessibility frame is not the outer toolbar frame. Verify
-        // containment and a bounded bottom gap instead of edge equality.
-        let footerFrame = footer.frame
-        XCTAssertTrue(viewport.insetBy(dx: -1, dy: -1).contains(footerFrame),
-                      "Bottom toolbar button is clipped by the page", file: file, line: line)
-        let toolbar = element("classic.detail.toolbar")
-        XCTAssertTrue(toolbar.exists, file: file, line: line)
-        let toolbarFrame = toolbar.frame
-        XCTAssertTrue(toolbarFrame.insetBy(dx: -1, dy: -1).contains(footerFrame), file: file, line: line)
-        XCTAssertEqual(toolbarFrame.maxY, viewport.maxY, accuracy: 2, file: file, line: line)
-        XCTAssertEqual(footerFrame.midY, toolbarFrame.midY, accuracy: 2, file: file, line: line)
-        XCTAssertEqual(title.frame.minY, viewport.minY, accuracy: 2, file: file, line: line)
+        XCTAssertTrue(viewport.insetBy(dx: -1, dy: -1).contains(indicators.frame), file: file, line: line)
+        XCTAssertEqual(indicators.frame.midY, title.frame.midY, accuracy: 6, file: file, line: line)
+        XCTAssertFalse(element("classic.detail.toolbar").exists, file: file, line: line)
+        let price = app.staticTexts["detail.last"]
+        XCTAssertTrue(price.waitForExistence(timeout: 5), file: file, line: line)
+        XCTAssertGreaterThan(price.frame.midY, viewport.minY + viewport.height * 0.85, file: file, line: line)
+        XCTAssertTrue(viewport.insetBy(dx: -1, dy: -1).contains(price.frame), file: file, line: line)
         // A title/toolbar can appear before a newly activated WebKit chart
         // receives its actual candle window. The next real input belongs to
         // that chart, not a still-initializing surface.
@@ -709,16 +702,22 @@ final class DetailPagerUITests: XCTestCase {
         for immersive in [true, false] {
             app.launchArguments = ["-detail-pager-ui-test"] + (immersive ? ["-test-immersive"] : [])
             app.launch()
-            let more = app.buttons["更多"]
-            XCTAssertTrue(more.waitForExistence(timeout: 8) && more.isHittable)
-            more.tap()
-            XCTAssertTrue(app.buttons["财经日历"].waitForExistence(timeout: 5))
-            XCTAssertTrue(app.buttons["财经日历"].isHittable)
-            XCTAssertFalse(app.buttons["市场洞察"].exists)
             if immersive {
+                let more = app.buttons["更多"]
+                XCTAssertTrue(more.waitForExistence(timeout: 8) && more.isHittable)
+                more.tap()
+                XCTAssertTrue(app.buttons["财经日历"].waitForExistence(timeout: 5) && app.buttons["财经日历"].isHittable)
+                XCTAssertFalse(app.buttons["市场洞察"].exists)
                 XCTAssertTrue(app.buttons["交易"].isHittable)
                 XCTAssertTrue(app.buttons["设置"].isHittable)
+            } else {
+                let calendar = app.buttons["金融日历"]
+                XCTAssertTrue(calendar.waitForExistence(timeout: 8) && calendar.isHittable)
+                XCTAssertFalse(app.buttons["更多"].exists)
+                XCTAssertFalse(app.buttons["交易中心"].exists)
+                XCTAssertFalse(app.buttons["市场洞察"].exists)
             }
+            XCTAssertFalse(app.buttons["外盘"].exists)
             app.terminate()
         }
     }
@@ -732,6 +731,7 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertTrue(ranking.waitForExistence(timeout: 5) && ranking.isHittable)
         XCTAssertFalse(app.buttons["行情概览"].exists)
         XCTAssertFalse(app.buttons["期限结构"].exists)
+        XCTAssertLessThanOrEqual(ranking.frame.width, 150, "Immersive detail menu must not reserve excessive horizontal space")
         ranking.tap()
         XCTAssertTrue(app.buttons["多头"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["analysis.term"].exists)
@@ -739,6 +739,12 @@ final class DetailPagerUITests: XCTestCase {
         launch(light: false)
         enter(0)
         requireDetailTitle(ids[0])
+        let classicTools = app.buttons["图表工具"]
+        XCTAssertTrue(classicTools.waitForExistence(timeout: 5) && classicTools.isHittable)
+        classicTools.tap()
+        XCTAssertTrue(app.buttons["画线"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["合约切换"].isHittable)
+        XCTAssertFalse(app.buttons["期权"].exists)
         let classicRanking = app.buttons["龙虎榜"]
         XCTAssertTrue(classicRanking.waitForExistence(timeout: 5) && classicRanking.isHittable)
         XCTAssertFalse(app.buttons["行情概览"].exists)
@@ -902,9 +908,11 @@ final class DetailPagerUITests: XCTestCase {
             requireDetailTitle(ids[0])
             let order = app.buttons["下单"]
             XCTAssertTrue(order.waitForExistence(timeout: 8) && order.isHittable)
-            let option = app.buttons["期权"]
-            if visible { XCTAssertTrue(option.waitForExistence(timeout: 5) && option.isHittable) }
-            else { XCTAssertTrue(option.waitForNonExistence(timeout: 5)) }
+            let tools = app.buttons["图表工具"]
+            XCTAssertTrue(tools.waitForExistence(timeout: 5) && tools.isHittable)
+            tools.tap()
+            XCTAssertTrue(app.buttons["龙虎榜"].waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["期权"].exists, "Classic detail menu contains only the three owner-approved entries")
         }
         func launchImmersive() {
             app.terminate()
@@ -1226,11 +1234,9 @@ final class DetailPagerUITests: XCTestCase {
             XCTAssertFalse(app.staticTexts["市场洞察"].exists)
             app.swipeFromLeftEdge(y: 0.5)
             XCTAssertTrue(header.waitForExistence(timeout: 8) && header.isHittable)
-            let more = app.buttons["更多"]
-            XCTAssertTrue(more.waitForExistence(timeout: 8) && more.isHittable)
-            more.tap()
+            XCTAssertFalse(app.buttons["更多"].exists)
             XCTAssertFalse(app.buttons["市场洞察"].exists)
-            let calendarEntry = app.buttons["财经日历"]
+            let calendarEntry = app.buttons["金融日历"]
             XCTAssertTrue(calendarEntry.waitForExistence(timeout: 5) && calendarEntry.isHittable)
             calendarEntry.tap()
             let calendar = app.navigationBars["财经日历"]
@@ -1238,7 +1244,9 @@ final class DetailPagerUITests: XCTestCase {
             app.swipeFromLeftEdge(y: 0.5)
             XCTAssertTrue(header.waitForExistence(timeout: 8) && header.isHittable)
             XCTAssertFalse(calendar.exists)
-            let openTrade = app.buttons["交易中心"]
+            XCTAssertFalse(app.buttons["交易中心"].exists)
+            enter(0)
+            let openTrade = app.buttons["下单"]
             XCTAssertTrue(openTrade.waitForExistence(timeout: 8) && openTrade.isHittable)
             openTrade.tap()
             let trade = app.navigationBars["交易"]
@@ -1249,6 +1257,9 @@ final class DetailPagerUITests: XCTestCase {
             drag(0.2, 0.45, to: 0.8, 0.45)
             XCTAssertTrue(trade.exists)
             app.swipeFromLeftEdge(y: 0.5)
+            let detailBack = app.buttons["detail.back"]
+            XCTAssertTrue(detailBack.waitForExistence(timeout: 8) && detailBack.isHittable)
+            detailBack.tap()
             XCTAssertTrue(header.waitForExistence(timeout: 8) && header.isHittable)
             if temporarilyAdded {
                 revealFavoriteAction(removeFavorite)

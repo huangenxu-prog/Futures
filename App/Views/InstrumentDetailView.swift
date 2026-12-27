@@ -62,7 +62,7 @@ struct InstrumentDetailView: View {
         }
         .id(instrument.id)
         .padding(.top, immersive ? layout.detailTop : 0)
-        .ignoresSafeArea(.container, edges: immersive && layout.detailExtendsBottom ? .bottom : [])
+        .ignoresSafeArea(.container, edges: layout.detailExtendsBottom ? .bottom : [])
         .background((immersive ? ImmersivePalette.chart : (ThemePalette.storedMode == "light" ? backgroundStyle.raised : backgroundStyle.surface)).ignoresSafeArea())
         // Keep the existing narrow fallback only when the system interactive
         // edge is unavailable. Never install a competing gesture alongside it.
@@ -530,7 +530,6 @@ private struct InstrumentDetailPage: View {
     @State private var headerDrawingKey = ""
     @State private var confirmHeaderClear = false
     @AppStorage(ChartEnginePreference.key) private var chartEngine = ChartEnginePreference.defaultValue
-    @AppStorage("qihui.trade.show-options.v1") private var showOptions = true
     @State private var showNoChartIndicators = false
     @State private var showQuickIndicators = false
     @State private var idleIndicatorSettings = ChartDisplaySettings.load()
@@ -644,20 +643,17 @@ private struct InstrumentDetailPage: View {
             // root. Clear an old page-local quote on deactivation, so its next
             // activation cannot prefer a stale contract over the fresh board.
             if !active { selectedCandleTime = nil; liveQuote = nil; receivedMainQuote = false }
-            else if immersive { idleIndicatorSettings = ChartDisplaySettings.load() }
+            else { idleIndicatorSettings = ChartDisplaySettings.load() }
         }
     }
 
     // Split only the opaque SwiftUI expression; no layout or task changes.
     private var detailChartContent: some View {
-        VStack(spacing: immersive ? 0 : 2) {
+        VStack(spacing: 0) {
                 if immersive {
                     immersiveHeader
                 } else {
-                    topBar
-                    priceSummary
-                    marketStatistics
-                    periodRow
+                    classicHeader
                 }
                 let chartReady = !rawBars.isEmpty && displayedKey == chartKey
                 ZStack {
@@ -677,8 +673,9 @@ private struct InstrumentDetailPage: View {
                             isInteractive: isActive,
                             historyActive: networkActive,
                             immersiveControls: immersive ? immersiveControls : nil,
-                            externalDrawingCommand: immersive && headerDrawingKey == chartKey ? headerDrawingCommand : nil,
-                            externalSettings: immersive ? $idleIndicatorSettings : nil
+                            externalDrawingCommand: headerDrawingKey == chartKey ? headerDrawingCommand : nil,
+                            externalSettings: $idleIndicatorSettings,
+                            hideClassicToolbar: !immersive
                         )
                         .frame(maxHeight: .infinity)
                         .opacity(chartReady ? 1 : 0)
@@ -723,8 +720,10 @@ private struct InstrumentDetailPage: View {
                             .padding(.bottom, 36)
                     }
                 }
+                if !immersive {
+                    classicQuotePanel
+                }
         }
-        .padding(.horizontal, immersive ? 0 : 3)
         .background(immersive ? ImmersivePalette.chart : (ThemePalette.storedMode == "light" ? backgroundStyle.raised : backgroundStyle.surface))
         .toolbar(.hidden, for: .navigationBar)
     }
@@ -1081,156 +1080,179 @@ private struct InstrumentDetailPage: View {
             board: displayMainQuote, priceTick: currentPriceTick, volumeMultiple: currentVolumeMultiple)))
     }
 
-    private var topBar: some View {
-        HStack(spacing: 6) {
+    // [项目设计·2026-12-27 用户定稿] 经典详情仅移动既有控件与原始行情字段。
+    // Vela、PineTS、交易导航及行情订阅不变；四套主题继续共享。
+    @State private var classicIndicatorMenuPresented = false
+
+    private var classicHeader: some View {
+        HStack(spacing: 2) {
             Button { goBack() } label: {
                 Image(systemName: "chevron.left")
-                    .font(.system(size: 17, weight: .medium))
-                    .frame(width: 28, height: 34)
+                    .font(.system(size: 19, weight: .medium))
+                    .frame(width: 30, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("detail.back")
             Button { openContracts() } label: {
-                HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: 1) {
                     Text(instrument.name + (selectedContract?.month ?? quote?.month ?? ""))
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(MarketPalette.detailContractName)
-                        .lineLimit(1)
-                        .layoutPriority(1)
-                    Text(selectedContract?.code ?? quote?.code ?? (instrument.id + " 主连"))
-                        .font(.system(size: 11))
+                    Text(immersivePeriodLabel(period))
+                        .font(.system(size: 12))
                         .foregroundStyle(MarketPalette.muted)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
                 }
-                .frame(minHeight: 34)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("切换合约月份")
-            .accessibilityIdentifier("detail.contract." + instrument.id)
-            Spacer(minLength: 2)
-            if showOptions { headerAction("期权") { openOptions() } }
-            headerAction("下单") { openTrade() }
-            Button { favorites.toggle(favoriteID) } label: {
-                Image(systemName: favorites.entries.contains(favoriteID) ? "star.fill" : "star")
-                    .font(.system(size: 12))
-                    .foregroundStyle(favorites.entries.contains(favoriteID) ? MarketPalette.accent : MarketPalette.muted)
-                    .frame(width: 23, height: 34)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(favorites.entries.contains(favoriteID) ? "移出自选" : "加入自选")
-        }
-        .foregroundStyle(MarketPalette.ink)
-        .padding(.horizontal, 7)
-        .frame(height: 34)
-    }
-
-    private func headerAction(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(MarketPalette.ink)
-                .fixedSize()
-                .frame(minWidth: 44, minHeight: 25)
-                .overlay {
-                    Capsule().strokeBorder(MarketPalette.muted.opacity(0.65), lineWidth: 1)
-                }
-                .frame(minHeight: 34)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(selectedContract == nil && quote == nil)
-    }
-
-    private var priceSummary: some View {
-        HStack(alignment: .center, spacing: 7) {
-            Text(currentLast?.formatted() ?? "--")
-                .accessibilityIdentifier("detail.last")
-                .font(.system(size: 29, weight: .semibold, design: .rounded))
-                .foregroundStyle(changeColor)
-                .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.65)
-                .layoutPriority(1)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(changeText)
-                Text(displayedChange.map { ($0 > 0 ? "+" : "") + $0.formatted() } ?? "--")
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .font(.system(size: 12, weight: .medium, design: .rounded))
-            .foregroundStyle(changeColor)
-            .monospacedDigit()
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            Button { openAnalysis(.ranking) } label: {
-                Image(systemName: "list.number").font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(MarketPalette.muted).frame(width: 30, height: 40)
-                    .contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel("龙虎榜")
-            Spacer(minLength: 0)
-            if showReconnectNotice { reconnectNotice }
-            VStack(spacing: 4) {
-                bookQuote("卖1", price: contractQuote(quote?.ask, selectedContract?.ask),
-                          quantity: selectedContract == nil ? quote?.askVolume : selectedContract?.askVolume)
-                bookQuote("买1", price: contractQuote(quote?.bid, selectedContract?.bid),
-                          quantity: selectedContract == nil ? quote?.bidVolume : selectedContract?.bidVolume)
-            }
-            .frame(width: 132)
-        }
-        .padding(.horizontal, 10)
-        .frame(minHeight: 45)
-    }
-
-    private var marketStatistics: some View {
-        let exact = statisticsQuote?.code == chartSymbol && statisticsQuote?.month == chartDelivery ? statisticsQuote : nil
-        let main = quote?.code == chartSymbol ? quote : nil
-        let current = selectedContract == nil ? main : nil
-        let change = selectedContract == nil ? current?.interestChange : exact?.interestChange ?? selectedContract?.interestChange
-        return GeometryReader { geometry in
-            HStack(spacing: 0) {
-                    Group {
-                        smallQuote("成交", CompactMarketQuantity.format(selectedContract == nil ? current?.volume : exact?.volume ?? selectedContract?.volume), MarketPalette.ink)
-                        smallQuote("持仓", CompactMarketQuantity.format(selectedContract == nil ? current?.interest : exact?.interest ?? selectedContract?.interest), MarketPalette.ink)
-                        smallQuote("增仓", change?.formatted() ?? "--", MarketPalette.ink)
-                        smallQuote("今开", (selectedContract == nil ? current?.opening : exact?.opening ?? selectedContract?.opening)?.formatted() ?? "--", MarketPalette.ink)
+            .buttonStyle(.plain)
+            .accessibilityLabel("切换合约月份，" + instrument.name + (selectedContract?.month ?? quote?.month ?? ""))
+            .accessibilityIdentifier("detail.contract." + instrument.id)
+            Button { favorites.toggle(favoriteID) } label: {
+                classicIcon(favorites.entries.contains(favoriteID) ? "star.fill" : "star",
+                            tint: favorites.entries.contains(favoriteID) ? MarketPalette.accent : MarketPalette.ink)
+            }.buttonStyle(.plain)
+                .accessibilityLabel(favorites.entries.contains(favoriteID) ? "移出自选" : "加入自选")
+                .accessibilityIdentifier("detail.favorite")
+            Menu {
+                ForEach(periods, id: \.self) { item in
+                    Button {
+                        period = item
+                    } label: {
+                        if item == period { Label(immersivePeriodLabel(item), systemImage: "checkmark") }
+                        else { Text(immersivePeriodLabel(item)) }
                     }
-                    .frame(width: max(0, (geometry.size.width - 20) / 4), alignment: .center)
-                    .clipped()
                 }
-            .frame(width: max(0, geometry.size.width - 20))
-            .clipped()
-            .padding(.horizontal, 10)
+                Button("周期排序") { showPeriodOrder = true }
+            } label: {
+                classicIcon("clock")
+            }
+            .accessibilityLabel("选择周期")
+            .accessibilityValue(immersivePeriodLabel(period))
+            Button { classicIndicatorMenuPresented = true } label: {
+                classicIcon("chart.line.uptrend.xyaxis")
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("指标")
+            .accessibilityIdentifier("classic.detail.indicators")
+            .popover(isPresented: $classicIndicatorMenuPresented, arrowEdge: .top) {
+                ImmersiveIndicatorMenu(settings: $idleIndicatorSettings, openSettings: {
+                    classicIndicatorMenuPresented = false
+                    openIndicatorEditor()
+                })
+                .presentationCompactAdaptation(.popover)
+            }
+            Button { openTrade() } label: {
+                classicIcon("arrow.left.arrow.right")
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("下单")
+            .accessibilityIdentifier("classic.detail.trade")
+            .disabled(selectedContract == nil && quote == nil)
+            VelaDrawingPopover(immersive: false, chooseDrawing: chooseHeaderDrawing,
+                confirmClear: { confirmHeaderClear = true }, controls: immersiveControls,
+                drawingEnabled: !rawBars.isEmpty && displayedKey == chartKey,
+                nativeDrawing: ChartEnginePreference.usesNative(chartEngine), classicDetailMenu: true)
+                .frame(width: 39, height: 44)
         }
-        .frame(height: 24)
+        .foregroundStyle(MarketPalette.ink)
+        .padding(.horizontal, 4)
+        .frame(height: layout.detailHeaderHeight)
+        .overlay(alignment: .bottom) { quoteSeparator }
     }
 
-    private var periodRow: some View {
-        HStack(spacing: 3) {
-            ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 3) {
-            ForEach(periods, id: \.self) { item in
-                Button { period = item } label: {
-                    Text(periodLabel(item))
-                        .font(.system(size: 13, weight: period == item ? .semibold : .medium))
-                        .foregroundStyle(period == item ? MarketPalette.periodInk : MarketPalette.muted)
-                        .frame(minWidth: 44)
-                        .frame(height: 29)
-                        .background(period == item ? MarketPalette.periodFill : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: 7))
+    private func classicIcon(_ symbol: String, tint: Color = MarketPalette.ink) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 19, weight: .regular))
+            .foregroundStyle(tint)
+            .frame(width: 39, height: 44)
+            .contentShape(Rectangle())
+    }
+
+    private var classicQuotePanel: some View {
+        let exact = statisticsQuote?.code == chartSymbol && statisticsQuote?.month == chartDelivery ? statisticsQuote : nil
+        let main = displayMainQuote
+        let interest = selectedContract == nil ? main?.interest : exact?.interest ?? selectedContract?.interest
+        let interestChange = selectedContract == nil ? main?.interestChange : exact?.interestChange ?? selectedContract?.interestChange
+        let volume = selectedContract == nil ? main?.volume : exact?.volume ?? selectedContract?.volume
+        return HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                classicQuoteRow("卖盘", price: contractQuote(quote?.ask, selectedContract?.ask),
+                    quantity: integerQuote(selectedContract == nil ? quote?.askVolume : selectedContract?.askVolume))
+                quoteSeparator
+                classicQuoteRow("买盘", price: contractQuote(quote?.bid, selectedContract?.bid),
+                    quantity: integerQuote(selectedContract == nil ? quote?.bidVolume : selectedContract?.bidVolume))
+                quoteSeparator
+                classicQuoteRow("持仓量", price: integerQuote(interest),
+                    quantity: signedQuote(interestChange), quantityTint: quoteAppearance.movement(interestChange))
+            }
+            .frame(maxWidth: .infinity)
+            Rectangle().fill(backgroundStyle.divider.opacity(0.42)).frame(width: 0.5)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 2) {
+                    Text(currentLast?.formatted() ?? "--")
+                        .font(.system(size: 32, weight: .regular))
+                        .foregroundStyle(changeColor)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.55)
+                        .accessibilityIdentifier("detail.last")
+                    if showReconnectNotice { reconnectNotice }
+                    Spacer(minLength: 0)
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(period == item ? .isSelected : [])
+                .frame(height: 48)
+                HStack(spacing: 4) {
+                    Text(signedQuote(displayedChange) + "/" + changeText)
+                        .foregroundStyle(changeColor)
+                    Spacer(minLength: 0)
+                    Text(integerQuote(volume)).foregroundStyle(MarketPalette.ink)
+                        .accessibilityLabel("成交量 " + integerQuote(volume))
+                }
+                .font(.system(size: 14))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .frame(height: 24)
             }
-            }
-            }
-            actions
+            .padding(.horizontal, 5)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 3)
+        .frame(height: 74)
         .overlay(alignment: .top) { quoteSeparator }
         .overlay(alignment: .bottom) { quoteSeparator }
+        .padding(.bottom, layout.detailExtendsBottom ? 12 : 0)
+        .background(backgroundStyle.surface)
+    }
+
+    private func classicQuoteRow(_ label: String, price: String, quantity: String, quantityTint: Color = MarketPalette.ink) -> some View {
+        HStack(spacing: 3) {
+            Text(label).foregroundStyle(MarketPalette.ink).fixedSize()
+            Spacer(minLength: 0)
+            Text(price).foregroundStyle(MarketPalette.ink)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            Text(quantity).foregroundStyle(quantityTint)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .font(.system(size: 14))
+        .monospacedDigit()
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .padding(.horizontal, 4)
+        .frame(height: 24)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func integerQuote(_ value: Double?) -> String {
+        guard let value, value.isFinite && value >= 0 else { return "--" }
+        return value.formatted(.number.grouping(.never).precision(.fractionLength(0)))
+    }
+
+    private func signedQuote(_ value: Double?) -> String {
+        guard let value, value.isFinite else { return "--" }
+        return (value > 0 ? "+" : "") + value.formatted(.number.grouping(.never))
     }
 
     private func openTrade() {
@@ -1248,19 +1270,6 @@ private struct InstrumentDetailPage: View {
             initialContract: contract, nativeDetailNavigation: true)))
     }
 
-    private var actions: some View {
-        Menu {
-            Button("周期排序") { showPeriodOrder = true }
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(MarketPalette.ink)
-                .frame(width: 32, height: 29)
-                .contentShape(Rectangle())
-        }
-        .accessibilityLabel("合约菜单")
-    }
-
     private func contractQuote(_ mainValue: Double?, _ otherValue: Double?) -> String {
         (selectedContract == nil ? mainValue : otherValue)?.formatted() ?? "--"
     }
@@ -1269,39 +1278,6 @@ private struct InstrumentDetailPage: View {
         Rectangle().fill(backgroundStyle.divider.opacity(0.42)).frame(height: 0.5)
     }
 
-    private func smallQuote(_ label: String, _ value: String, _ tint: Color) -> some View {
-        HStack(spacing: 4) {
-            Text(label).foregroundStyle(MarketPalette.muted)
-            Text(value).foregroundStyle(tint)
-        }
-        .font(.system(size: 11, weight: .medium, design: .rounded))
-        .monospacedDigit()
-        .lineLimit(1)
-        .minimumScaleFactor(0.65)
-    }
-
-    private func bookQuote(_ label: String, price: String, quantity: Double?) -> some View {
-        let size = quantity.flatMap { value in
-            value.isFinite && value >= 0
-                ? value.formatted(.number.precision(.fractionLength(0))) : nil
-        } ?? "--"
-        return HStack(spacing: 4) {
-            Text(label)
-                .foregroundStyle(MarketPalette.muted)
-                .fixedSize()
-            Text(price)
-                .foregroundStyle(MarketPalette.ink)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-            Text(size + (size == "--" ? "" : "手"))
-                .foregroundStyle(MarketPalette.muted)
-                .frame(width: 43, alignment: .trailing)
-        }
-        .font(.system(size: 11, weight: .medium, design: .rounded))
-        .monospacedDigit()
-        .lineLimit(1)
-        .minimumScaleFactor(0.6)
-        .accessibilityElement(children: .combine)
-    }
 
 }
 

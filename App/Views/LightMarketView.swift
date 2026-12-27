@@ -166,7 +166,6 @@ struct LightMarketView: View {
     @State private var showingSettings = false
     @State private var showingTradingCenter = false
     @State private var showingCalendar = false
-    @State private var showingExternalQuotes = false
     @State private var selectedCategory = "全部"
     @State private var sortBy = "默认"
     @State private var homeMorePresented = false
@@ -220,7 +219,7 @@ struct LightMarketView: View {
     }
 
     private var homeVisible: Bool {
-        detailSelection == nil && !showingTradingCenter && !showingSettings && !showingCalendar && !showingExternalQuotes
+        detailSelection == nil && !showingTradingCenter && !showingSettings && !showingCalendar
     }
 
     private var visibleMarketCatalog: [FuturesInstrument] {
@@ -524,11 +523,6 @@ struct LightMarketView: View {
                             homeScopePresented = false
                             selectImmersiveScope(.rankings)
                         }
-                        ImmersiveMenuSelectionRow(title: "外盘", selected: false, rowHeight: scopeMenuRowHeight) {
-                            homeScopePresented = false
-                            IndicatorKeyboard.dismiss()
-                            showingExternalQuotes = true
-                        }
                         ForEach(["涨幅", "成交量", "日增仓"], id: \.self) { option in
                             ImmersiveMenuSelectionRow(title: option, selected: sortBy == option, rowHeight: scopeMenuRowHeight) {
                                 sortBy = option
@@ -575,9 +569,6 @@ struct LightMarketView: View {
             }
             .navigationDestination(isPresented: $showingCalendar) {
                 FinancialCalendarView()
-            }
-            .navigationDestination(isPresented: $showingExternalQuotes) {
-                ExternalQuoteView()
             }
             .navigationDestination(isPresented: $showingSettings) {
                 QihuiSettingsView(instruments: catalog, favoriteIDs: favorites.ids, mainCodes: mainCodes)
@@ -899,32 +890,18 @@ struct LightMarketView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("设置")
-            Button {
-                IndicatorKeyboard.dismiss()
-                showingTradingCenter = true
-            } label: {
-                Text("交易").font(.system(size:13,weight:.medium))
-                    .foregroundStyle(HomeMarketPalette.accent)
-                    .frame(height:36).padding(.horizontal,3)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("交易中心")
 
-            // Retain only the existing financial calendar in this overflow.
-            Menu {
-                Button { showingCalendar = true } label: {
-                    Label("财经日历", systemImage: "calendar")
-                }
+            Button {
+                showingCalendar = true
             } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 17, weight: .medium))
+                Text("金融日历").font(.system(size: 13, weight: .medium))
                     .foregroundStyle(HomeMarketPalette.accent)
                     .frame(height: 36)
                     .padding(.horizontal, 3)
                     .contentShape(Rectangle())
             }
-            .menuOrder(.fixed)
-            .accessibilityLabel("更多")
+            .buttonStyle(.plain)
+            .accessibilityLabel("金融日历")
 
         }
         .padding(.horizontal, 12)
@@ -953,16 +930,6 @@ struct LightMarketView: View {
                 }
                 .buttonStyle(.plain)
             }
-            Button {
-                IndicatorKeyboard.dismiss()
-                showingExternalQuotes = true
-            } label: {
-                VStack(spacing:9) {
-                    Text("外盘").font(.system(size:15)).foregroundStyle(HomeMarketPalette.muted)
-                        .fixedSize(horizontal:true,vertical:false)
-                    Color.clear.frame(height:2)
-                }
-            }.buttonStyle(.plain)
             Spacer(minLength: 4)
 
             Menu {

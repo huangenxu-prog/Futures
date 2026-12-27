@@ -3,7 +3,8 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// Personal read-only overseas observation; independent of TqSdk and trading.
+/// Retained solely for the pre-existing offline acceptance test. External UI
+/// and network loading have been removed at the owner's request (2026-12-27).
 /// Public quote pages https://quote.eastmoney.com/globalfuture/<code>.html and
 /// AKShare futures_hf_em.py market mapping. Only GC/SI/CL/MPM were actually
 /// requested successfully by the owner on 2026-12-18; remaining IDs are candidates.
@@ -82,12 +83,6 @@ enum ExternalQuoteData {
         var request = URLRequest(url:url.url!,cachePolicy:.reloadIgnoringLocalCacheData)
         request.setValue("Mozilla/5.0",forHTTPHeaderField:"User-Agent")
         return request
-    }
-
-    static func load(_ instrument: ExternalQuoteInstrument, _ period: ExternalQuotePeriod) async throws -> ExternalQuoteSnapshot {
-        let (data,response) = try await URLSession.shared.data(for:request(instrument,period))
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { throw Failure.response }
-        return try decode(data,instrument,period)
     }
 
     static func decode(_ data: Data, _ instrument: ExternalQuoteInstrument, _ period: ExternalQuotePeriod) throws -> ExternalQuoteSnapshot {

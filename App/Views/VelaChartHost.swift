@@ -36,6 +36,7 @@ struct VelaChartHost: View {
     @State private var sourceRevision=UUID()
     var externalSettings: Binding<ChartDisplaySettings>? = nil
     var renderer = "vela"
+    var hideClassicToolbar = false
     @State private var localSettings=ChartDisplaySettings.load()
     private var settings: ChartDisplaySettings {
         get { externalSettings?.wrappedValue ?? localSettings }
@@ -122,7 +123,7 @@ struct VelaChartHost: View {
             }
             #endif
             if let error {Text(error).font(.caption2).foregroundStyle(MarketPalette.muted).lineLimit(2)}
-            if immersiveControls == nil {
+            if immersiveControls == nil && !hideClassicToolbar {
                 toolbar.padding(.horizontal,6)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("classic.detail.toolbar")
@@ -250,6 +251,7 @@ struct VelaDrawingPopover: View {
     var controls: ImmersiveDetailControls? = nil
     var drawingEnabled = true
     var nativeDrawing = false
+    var classicDetailMenu = false
 
     static let nativeTools: [String: DrawingKind] = [
         "hline": .horizontalLine, "trendline": .trendLine, "ray": .ray,
@@ -275,6 +277,9 @@ struct VelaDrawingPopover: View {
                 Image(systemName: controls == nil ? "pencil" : "ellipsis").font(.system(size: 19, weight: .regular))
                     .foregroundStyle(ImmersivePalette.ink)
                     .frame(maxWidth: .infinity).frame(height: controls == nil ? 48 : 42).contentShape(Rectangle())
+            } else if classicDetailMenu {
+                Image(systemName: "ellipsis").font(.system(size: 19, weight: .regular))
+                    .foregroundStyle(MarketPalette.ink).frame(width: 39, height: 44).contentShape(Rectangle())
             } else {
                 Image(systemName:"pencil").font(.system(size:16,weight:.medium))
                     .foregroundStyle(MarketPalette.ink).frame(width:30,height:32).contentShape(Rectangle())
@@ -283,7 +288,7 @@ struct VelaDrawingPopover: View {
         .popover(isPresented: $presented, arrowEdge: controls == nil ? .bottom : .top) {
             if let controls, !drawingPage {
                 VStack(spacing: 0) {
-                    if showOptions {
+                    if showOptions && !classicDetailMenu {
                         toolEntry("期权", "square.2.layers.3d") { presented = false; controls.onOptions() }
                             .disabled(!controls.contractReady)
                     }
@@ -294,7 +299,9 @@ struct VelaDrawingPopover: View {
                     toolEntry("合约切换", "calendar") { presented = false; controls.onContracts() }
                 }
                 .padding(.vertical, 6)
-                .frame(width: 190)
+                // Owner 2026-12-27: eliminate the empty right side of the detail menu.
+                // Four Chinese characters and the existing icon fit at this width.
+                .frame(width: classicDetailMenu ? 108 : 132)
                 .presentationCompactAdaptation(.popover)
             } else {
             VStack(alignment: .leading, spacing: 0) {
@@ -344,9 +351,12 @@ struct VelaDrawingPopover: View {
 
     private func toolEntry(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: icon)
+            Group {
+                if classicDetailMenu { Text(title) }
+                else { Label(title, systemImage: icon) }
+            }
                 .font(.system(size: 15))
-                .foregroundStyle(ImmersivePalette.ink)
+                .foregroundStyle(classicDetailMenu ? MarketPalette.ink : ImmersivePalette.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12).frame(minHeight: 44)
                 .contentShape(Rectangle())

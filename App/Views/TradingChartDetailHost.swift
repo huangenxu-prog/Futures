@@ -20,6 +20,7 @@ struct TradingChartDetailHost: View {
     var externalSettings: Binding<ChartDisplaySettings>?
     var onVerticalSwipe: ((Int) -> Void)?
     var externalDrawingCommand: VelaDrawingCommand?
+    var hideClassicToolbar = false
     @Environment(\.scenePhase) private var scene
     @Environment(\.colorScheme) private var scheme
     @AppStorage(ThemePalette.revisionKey) private var themeRevision = 0
@@ -160,7 +161,7 @@ struct TradingChartDetailHost: View {
                 Button("完成折线") { model.finishPolyline() }.disabled(!model.canFinishPolyline)
                     .font(.caption).foregroundStyle(MarketPalette.accent)
             }
-            if !immersive { toolbar }
+            if !immersive && !hideClassicToolbar { toolbar }
         }
         .background(immersive ? ImmersivePalette.chart : backgroundStyle.chart)
         .onAppear { refresh() }
