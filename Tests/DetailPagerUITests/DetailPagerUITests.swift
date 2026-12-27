@@ -1176,6 +1176,121 @@ final class DetailPagerUITests: XCTestCase {
                     withVelocity: .fast, thenHoldForDuration: 0)
     }
 
+    // Owner-approved classic layout and shared theme regression, offline only.
+    func testOwnerClassicDetailThemeAndNavigation() {
+        let palettes: [(String, Int)] = [("dark", 0x000000), ("classic", 0x111318),
+                                           ("wenhua", 0x151515), ("navy", 0x131C2D)]
+        for (mode, rgb) in palettes {
+            app.terminate()
+            app.launchArguments = ["-detail-pager-ui-test", "-qihui.appearance.mode.v1", mode]
+            app.launch()
+            let all = app.buttons["全部品种"]
+            XCTAssertTrue(all.waitForExistence(timeout: 8) && all.isHittable)
+            all.tap()
+            XCTAssertFalse(app.buttons["交易中心"].exists)
+            XCTAssertFalse(app.buttons["更多"].exists)
+            XCTAssertFalse(app.buttons["外盘"].exists)
+            let calendar = app.buttons["金融日历"]
+            XCTAssertTrue(calendar.waitForExistence(timeout: 5) && calendar.isHittable)
+            if mode == "dark" {
+                calendar.tap()
+                XCTAssertTrue(app.navigationBars["财经日历"].waitForExistence(timeout: 8))
+                app.swipeFromLeftEdge(y: 0.5)
+                XCTAssertTrue(all.waitForExistence(timeout: 8))
+            }
+            enter(0)
+            verify(0, requireChartReady: false)
+            let title = app.buttons["detail.contract." + ids[0]]
+            let favorite = app.buttons["detail.favorite"]
+            let period = app.buttons["选择周期"]
+            let indicator = app.buttons["classic.detail.indicators"]
+            let more = app.buttons["图表工具"]
+            for control in [favorite, period, indicator, more] {
+                XCTAssertTrue(control.waitForExistence(timeout: 5) && control.isHittable)
+                XCTAssertEqual(control.frame.midY, title.frame.midY, accuracy: 6)
+            }
+            XCTAssertLessThan(favorite.frame.midX, period.frame.midX)
+            XCTAssertLessThan(period.frame.midX, indicator.frame.midX)
+            XCTAssertLessThan(indicator.frame.midX, more.frame.midX)
+            XCTAssertFalse(app.buttons["classic.detail.trade"].exists)
+            XCTAssertFalse(app.buttons["下单"].exists)
+            // The footer really renders each existing theme's surface; check only
+            // the quote region, not the chart or an arbitrary app screenshot.
+            let price = app.staticTexts["detail.last"]
+            let screenshot = XCUIScreen.main.screenshot()
+            let shot = XCTAttachment(screenshot: screenshot)
+            shot.name = "Classic detail - " + mode
+            shot.lifetime = .keepAlways
+            add(shot)
+            guard let image = screenshot.image.cgImage else { XCTFail("Screenshot"); return }
+            let sy = CGFloat(image.height) / app.frame.height
+            let rect = CGRect(x: 0, y: (price.frame.minY - app.frame.minY) * sy,
+                              width: CGFloat(image.width), height: max(2, price.frame.height * sy))
+                .integral.intersection(CGRect(x: 0, y: 0, width: CGFloat(image.width), height: CGFloat(image.height)))
+            guard let crop = image.cropping(to: rect),
+                  let space = CGColorSpace(name: CGColorSpace.sRGB),
+                  let context = CGContext(data: nil, width: crop.width, height: crop.height,
+                                          bitsPerComponent: 8, bytesPerRow: crop.width * 4, space: space,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue),
+                  let pixels = context.data?.assumingMemoryBound(to: UInt8.self) else { XCTFail("Quote screenshot crop"); return }
+            context.draw(crop, in: CGRect(x: 0, y: 0, width: CGFloat(crop.width), height: CGFloat(crop.height)))
+            var matches = 0
+            var sampled = 0
+            for y in stride(from: 0, to: crop.height, by: 3) {
+                for x in stride(from: 0, to: crop.width, by: 3) {
+                    let i = y * context.bytesPerRow + x * 4
+                    sampled += 1
+                    if abs(Int(pixels[i]) - ((rgb >> 16) & 255)) <= 5 &&
+                       abs(Int(pixels[i+1]) - ((rgb >> 8) & 255)) <= 5 &&
+                       abs(Int(pixels[i+2]) - (rgb & 255)) <= 5 { matches += 1 }
+                }
+            }
+            XCTAssertGreaterThan(matches * 2, sampled, "Quote surface must use the selected theme: " + mode)
+            if mode == "dark" {
+                // Existing price-axis gesture is the sole classic detail trade entry.
+                verify(0)
+                swipePriceAxisToTrade()
+                let trade = app.navigationBars["交易"]
+                XCTAssertTrue(trade.waitForExistence(timeout: 8))
+                app.swipeFromLeftEdge(y: 0.5)
+                XCTAssertTrue(trade.waitForNonExistence(timeout: 8))
+                requireDetailTitle(ids[0])
+            }
+            more.tap()
+            for label in ["龙虎榜", "画线", "合约切换"] {
+                XCTAssertTrue(app.buttons[label].waitForExistence(timeout: 5) && app.buttons[label].isHittable)
+            }
+            XCTAssertFalse(app.buttons["期权"].exists)
+        }
+    }
+
+    func testOwnerImmersiveExternalRemovalAndMenuWidth() {
+        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive"]
+        app.launch()
+        let scope = app.buttons["切换行情列表"]
+        XCTAssertTrue(scope.waitForExistence(timeout: 8))
+        scope.tap()
+        XCTAssertTrue(app.buttons["全部商品"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["外盘"].exists)
+        app.buttons["全部商品"].tap()
+        let row = element("immersive.home.CZCE.SR")
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        row.tap()
+        requireDetailTitle("CZCE.SR")
+        let more = app.buttons["图表工具"]
+        XCTAssertTrue(more.waitForExistence(timeout: 8) && more.isHittable)
+        more.tap()
+        let ranking = app.buttons["龙虎榜"]
+        XCTAssertTrue(ranking.waitForExistence(timeout: 5) && ranking.isHittable)
+        XCTAssertLessThanOrEqual(ranking.frame.width, 150)
+        XCTAssertTrue(app.buttons["画线"].isHittable)
+        XCTAssertTrue(app.buttons["合约切换"].isHittable)
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "Compact immersive detail menu"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     func testHomeEntriesAndImmediateSheet() {
         for light in [false, true] {
             launch(light: light)
