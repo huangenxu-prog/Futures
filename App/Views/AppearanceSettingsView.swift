@@ -468,6 +468,10 @@ struct MarketBackgroundStyle: DynamicProperty {
     var surface: Color { role(.surface) }
     var raised: Color { role(.raised) }
     var divider: Color { role(.divider) }
+    var classicQuoteDivider: Color {
+        _ = revision
+        return CandleAppearance.color(ThemeAppearancePreferences.classicQuoteGridRGB(selected.rawValue), fallback: divider)
+    }
     var control: Color { role(.control) }
     var chart: Color { role(.chart) }
     var formRow: Color? { isCustom ? raised : nil }

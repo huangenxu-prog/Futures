@@ -6,6 +6,22 @@ enum ThemeAppearancePreferences {
         var isColor: Bool { self != .risingHollow && self != .fallingHollow }
     }
     static let modes = ["dark","classic","wenhua","navy"]
+    // Owner 2026-12-27: the classic quote panel's rules use the active
+    // chart grid palette (ChartAssets/Vela/bridge.js quietGridColor).
+    // Keep this display role local to the quote panel: no chart/grid changes.
+    static func classicQuoteGridRGB(_ mode: String) -> Int {
+        switch mode {
+        case "wenhua": return 0x251515
+        case "navy": return 0x182233
+        case "light": return 0xF2F2F2
+        default:
+            let background = ThemeColorRole.chart.rgb(mode)
+            func channel(_ shift: Int) -> Int {
+                Int((Double((background >> shift) & 255) * 0.98 + 255 * 0.02).rounded())
+            }
+            return (channel(16) << 16) | (channel(8) << 8) | channel(0)
+        }
+    }
     static let revisionKey = "qihui.theme.revision.v1"
     static let migratedKey = "qihui.theme.market-style.migrated.v2"
     static func resolve(_ raw: String, light: Bool) -> String {

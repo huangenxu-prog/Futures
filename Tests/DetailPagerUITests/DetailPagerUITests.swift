@@ -1176,21 +1176,66 @@ final class DetailPagerUITests: XCTestCase {
                     withVelocity: .fast, thenHoldForDuration: 0)
     }
 
-    // Only the owner-reported bottom-right volume clipping; no other feature retest.
-    func testOwnerClassicVolumeCornerClearance() {
-        launch(light: false)
-        enter(0)
-        requireDetailTitle(ids[0])
-        let volume = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "成交量 ")).firstMatch
-        XCTAssertTrue(volume.waitForExistence(timeout: 8) && volume.isHittable)
-        let rightGap = app.frame.maxX - volume.frame.maxX
-        XCTAssertGreaterThanOrEqual(rightGap, 15, "成交量必须避开底部右圆角")
-        // Footer stays at its original bottom position rather than moving all rows.
-        XCTAssertGreaterThan(volume.frame.midY, app.frame.minY + app.frame.height * 0.88)
-        let screenshot = XCTAttachment(screenshot: app.screenshot())
-        screenshot.name = "Classic quote bottom-right corner clearance"
-        screenshot.lifetime = .keepAlways
-        add(screenshot)
+    // Only the owner-reported corner clearance and quote separator colors.
+    func testOwnerClassicVolumeCornerClearanceAndGridColors() {
+        // Values match the locked Vela quietGridColor palette, not invented UI colors.
+        let themes: [(String, Int, Int)] = [("dark", 0x000000, 0x050505),
+            ("classic", 0x111318, 0x16181D), ("wenhua", 0x151515, 0x251515),
+            ("navy", 0x131C2D, 0x182233)]
+        for (mode, background, grid) in themes {
+            app.terminate()
+            app.launchArguments = ["-detail-pager-ui-test", "-qihui.appearance.mode.v1", mode]
+            app.launch()
+            app.buttons["全部品种"].tap()
+            enter(0)
+            requireDetailTitle(ids[0])
+            let volume = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "成交量 ")).firstMatch
+            XCTAssertTrue(volume.waitForExistence(timeout: 8) && volume.isHittable)
+            let rightGap = app.frame.maxX - volume.frame.maxX
+            XCTAssertGreaterThanOrEqual(rightGap, 15, "成交量必须避开底部右圆角")
+            XCTAssertGreaterThan(volume.frame.midY, app.frame.minY + app.frame.height * 0.88)
+            let screen = XCUIScreen.main.screenshot()
+            let evidence = XCTAttachment(screenshot: screen)
+            evidence.name = "Classic quote corner and grid - " + mode
+            evidence.lifetime = .keepAlways
+            add(evidence)
+            // Crop the footer only. A long horizontal run of the selected
+            // theme's grid color is evidence of a rendered separator, not text.
+            guard let image = screen.image.cgImage else { XCTFail("Screenshot"); return }
+            let sy = CGFloat(image.height) / app.frame.height
+            let bottom = (volume.frame.midY - app.frame.minY) * sy
+            let rect = CGRect(x: 0, y: max(0, bottom - 72 * sy),
+                              width: CGFloat(image.width), height: 79 * sy)
+                .integral.intersection(CGRect(x: 0, y: 0, width: CGFloat(image.width), height: CGFloat(image.height)))
+            guard let crop = image.cropping(to: rect),
+                  let space = CGColorSpace(name: CGColorSpace.sRGB),
+                  let ctx = CGContext(data: nil, width: crop.width, height: crop.height,
+                                      bitsPerComponent: 8, bytesPerRow: crop.width * 4, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue),
+                  let data = ctx.data?.assumingMemoryBound(to: UInt8.self) else { XCTFail("Footer crop"); return }
+            ctx.draw(crop, in: CGRect(x: 0, y: 0, width: CGFloat(crop.width), height: CGFloat(crop.height)))
+            let shifts = [16, 8, 0]
+            var longest = 0
+            for y in 0..<crop.height {
+                var run = 0
+                for x in 0..<crop.width {
+                    let offset = y * ctx.bytesPerRow + x * 4
+                    var matches = true
+                    for c in 0..<3 {
+                        let bg = (background >> shifts[c]) & 255
+                        let line = (grid >> shifts[c]) & 255
+                        let v = Int(data[offset+c])
+                        let delta = line - bg
+                        if delta == 0 { matches = matches && abs(v-bg) <= 2 }
+                        else if delta > 0 { matches = matches && v >= bg + max(2, delta / 3) && v <= line + 2 }
+                        else { matches = matches && v <= bg - max(2, -delta / 3) && v >= line - 2 }
+                    }
+                    run = matches ? run + 1 : 0
+                    longest = max(longest, run)
+                }
+            }
+            XCTAssertGreaterThan(longest, crop.width / 3, "盘口分隔线必须使用当前主题的网格色: " + mode)
+        }
     }
 
     // Owner-approved classic layout and shared theme regression, offline only.

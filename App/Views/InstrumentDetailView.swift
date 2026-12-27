@@ -1154,7 +1154,9 @@ private struct InstrumentDetailPage: View {
         .foregroundStyle(MarketPalette.ink)
         .padding(.horizontal, 4)
         .frame(height: layout.detailHeaderHeight)
-        .overlay(alignment: .bottom) { quoteSeparator }
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(backgroundStyle.divider.opacity(0.42)).frame(height: 0.5)
+        }
     }
 
     private func classicIcon(_ symbol: String, tint: Color = MarketPalette.ink) -> some View {
@@ -1183,7 +1185,7 @@ private struct InstrumentDetailPage: View {
                     quantity: signedQuote(interestChange), quantityTint: quoteAppearance.movement(interestChange))
             }
             .frame(maxWidth: .infinity)
-            Rectangle().fill(backgroundStyle.divider.opacity(0.42)).frame(width: 0.5)
+            Rectangle().fill(backgroundStyle.classicQuoteDivider).frame(width: 0.5)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 2) {
                     Text(currentLast?.formatted() ?? "--")
@@ -1272,7 +1274,7 @@ private struct InstrumentDetailPage: View {
     }
 
     private var quoteSeparator: some View {
-        Rectangle().fill(backgroundStyle.divider.opacity(0.42)).frame(height: 0.5)
+        Rectangle().fill(backgroundStyle.classicQuoteDivider).frame(height: 0.5)
     }
 
 

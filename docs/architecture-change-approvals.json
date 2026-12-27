@@ -2599,5 +2599,24 @@
         "after": "100644 blob 84b2c90aa560149dcacc1d57703e001feba59901"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-27 20:54–20:56 浅笑：「你的线，也不文华呀」「我换成文华，你的线，你看下」「对啊！我都跟你嘱咐了！」「你说知道的」「结果，你忽悠我」「那就改吧」。用户确认底部盘口分隔线跟随各套主题的图表网格色。",
+    "scope": "仅经典详情底部盘口横竖分隔线，使用四主题已有图表网格色；根据选中主题动态取色而非在布局中固定颜色。顶部线、K线、指标、沉浸版、其余页面与全部数据和交易行为不动。",
+    "basis": "真机文华主题截图底部灰线与图表暗红线不一致；锁定 ChartAssets/Vela/bridge.js quietGridColor 色值和混色规则为依据，中央主题模型新增独立盘口分隔角色，复用 MarketBackgroundStyle。文华 #251515、深海蓝 #182233、深色 #050505、经典 #16181D；不改原图表资源。",
+    "changes": {
+      "App/Models/ThemeAppearancePreferences.swift": {
+        "before": "100644 blob 484e13b14659cf019103c27a1a8b4201768a0919",
+        "after": "100644 blob d52ed5fc498cc394d4dfe0a9efe29466ddcb0583"
+      },
+      "App/Views/AppearanceSettingsView.swift": {
+        "before": "100644 blob 00398abc446e2ec7212947ccb4ebd8da6ebff2c8",
+        "after": "100644 blob 3eab54394c720ef2dcd102aa429f31f72887246d"
+      },
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob 84b2c90aa560149dcacc1d57703e001feba59901",
+        "after": "100644 blob ecde7641ba1383d041b2c60202270eee7f6553a0"
+      }
+    }
   }
 ]
