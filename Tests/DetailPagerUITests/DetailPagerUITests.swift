@@ -1176,6 +1176,23 @@ final class DetailPagerUITests: XCTestCase {
                     withVelocity: .fast, thenHoldForDuration: 0)
     }
 
+    // Only the owner-reported bottom-right volume clipping; no other feature retest.
+    func testOwnerClassicVolumeCornerClearance() {
+        launch(light: false)
+        enter(0)
+        requireDetailTitle(ids[0])
+        let volume = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "成交量 ")).firstMatch
+        XCTAssertTrue(volume.waitForExistence(timeout: 8) && volume.isHittable)
+        let rightGap = app.frame.maxX - volume.frame.maxX
+        XCTAssertGreaterThanOrEqual(rightGap, 15, "成交量必须避开底部右圆角")
+        // Footer stays at its original bottom position rather than moving all rows.
+        XCTAssertGreaterThan(volume.frame.midY, app.frame.minY + app.frame.height * 0.88)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Classic quote bottom-right corner clearance"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
     // Owner-approved classic layout and shared theme regression, offline only.
     func testOwnerClassicDetailThemeAndNavigation() {
         let palettes: [(String, Int)] = [("dark", 0x000000), ("classic", 0x111318),

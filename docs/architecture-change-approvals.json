@@ -2588,5 +2588,16 @@
         "after": "100644 blob b20edafab5c134f3485e094be612433a7e9424da"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-27 20:52 浅笑：「右侧成交量，遮住了。持仓的持，也遮住了」20:53「我觉得，持仓量的持，协助无所谓」20:54 明确「右侧的成交量，左边移一点」。",
+    "scope": "仅经典详情手机竖屏底部右侧成交量增加12pt右边距，避开屏幕圆角；左边盘口、底部高度、数字、配色、其他全部原样。",
+    "basis": "3.660.1真机截图显示底部圆角遮挡：底部成交量HStack距右边缘原5pt，额外12pt即17pt。保留既有detailExtendsBottom布局条件与同一原始报价值，无手势、网络或交易改动。",
+    "changes": {
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob b20edafab5c134f3485e094be612433a7e9424da",
+        "after": "100644 blob 84b2c90aa560149dcacc1d57703e001feba59901"
+      }
+    }
   }
 ]

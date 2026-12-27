@@ -1209,6 +1209,10 @@ private struct InstrumentDetailPage: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .frame(height: 24)
+                // Owner's iPhone screenshot (2026-12-27): only the bottom-right
+                // volume collides with the physical screen corner. Keep the
+                // other rows, vertical position and quote values unchanged.
+                .padding(.trailing, layout.detailExtendsBottom ? 12 : 0)
             }
             .padding(.horizontal, 5)
             .frame(maxWidth: .infinity, alignment: .leading)
