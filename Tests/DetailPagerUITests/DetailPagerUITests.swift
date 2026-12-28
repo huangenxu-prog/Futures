@@ -990,6 +990,35 @@ final class DetailPagerUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 8), .completed)
     }
 
+    func testOwnerTradeLoginStatusSheet() {
+        // Existing explicit offline layout fixture: no broker credentials, no orders.
+        openImmersiveFixture(["-trade-feedback-layout-test"])
+        openDetailTool("交易")
+        XCTAssertTrue(app.buttons["trade.feedback.probe"].waitForExistence(timeout: 8))
+        element("trade.account.summary").tap()
+        XCTAssertTrue(app.staticTexts["账户权益"].waitForExistence(timeout: 8))
+        func row(_ label: String) -> XCUIElement {
+            app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
+        }
+        // New status rows live below the existing account information, not
+        // on the top quote/price control surface. Missing data is not online.
+        for _ in 0..<4 {
+            if row("银河前置最近通知").exists && row("开盘前重登").exists { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(row("天勤认证（本次初始化）").waitForExistence(timeout: 5))
+        XCTAssertTrue(row("银河前置最近通知").exists)
+        XCTAssertTrue(row("无独立确认回执").exists)
+        XCTAssertTrue(row("开盘前重登").exists)
+        XCTAssertTrue(row("尚无结果").exists)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Trade login status sheet: offline, no invented online state"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        app.buttons["关闭"].tap()
+        XCTAssertTrue(app.buttons["trade.feedback.probe"].waitForExistence(timeout: 5))
+    }
+
     func testTradeFeedbackAnchorAndTimeout() {
         openImmersiveFixture(["-trade-feedback-layout-test"])
         openDetailTool("交易")
