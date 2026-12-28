@@ -1,7 +1,7 @@
 import Foundation
 
 // Isolated fixture. A real account, Keychain, or production endpoint is never used.
-struct TradeSavedLogin: Codable {
+struct TradeSavedLogin: Codable, Equatable {
     let key, username, password, brokerAccount, brokerPassword: String
     var manuallyLoggedOut = false
     var complete: Bool { !key.isEmpty && !username.isEmpty && !password.isEmpty && !brokerAccount.isEmpty && !brokerPassword.isEmpty }
@@ -20,6 +20,9 @@ enum MarketAccessKey {
         let key = String(repeating: "a", count: 64)
         let crypto = try PersonalCloudCrypto(code: key)
         let other = try PersonalCloudCrypto(code: String(repeating: "b", count: 64))
+        let existing = try PersonalCloudCrypto(code: "Existing-Trade-Access-Key-CaseSensitive!")
+        let changedCase = try PersonalCloudCrypto(code: "existing-trade-access-key-casesensitive!")
+        precondition(existing.token != changedCase.token)
         let values: [String: Any] = ["favorite-product-order": ["SH", "CF"], "qihui.klc.formulas.v1": Data("PINE".utf8)]
         let plist = try PropertyListSerialization.data(fromPropertyList: values, format: .binary, options: 0)
         let payload = PersonalCloudSnapshot(version: 1, preferences: plist, marketAccess: "market-fixture", trade: TradeSavedLogin(key: "gateway", username: "fixture", password: "password-fixture", brokerAccount: "account-fixture", brokerPassword: "broker-password-fixture"), tradeAddress: "https://example.invalid")
@@ -35,6 +38,8 @@ enum MarketAccessKey {
         do { _ = try crypto.open(corrupt); fatalError("tamper accepted") } catch {}
         let decoded = try JSONDecoder().decode(PersonalCloudSnapshot.self, from: roundTrip)
         precondition(decoded.trade?.brokerPassword == "broker-password-fixture")
+        precondition(payload.sameConfiguration(as: decoded))
+        precondition(payload.hasPersonalData)
         precondition(PersonalCloudSnapshot.includes("favorite-product-order"))
         precondition(PersonalCloudSnapshot.includes("qihui.vela.drawings.v1.SH"))
         precondition(!PersonalCloudSnapshot.includes("qihui.personal-cloud.etag.v1"))

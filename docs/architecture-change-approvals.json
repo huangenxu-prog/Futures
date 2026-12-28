@@ -2691,5 +2691,36 @@
         "after": "100644 blob 21e56ada5c223a3d0401ad4b27be7876d7505ad0"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-28 20:13:05 浅笑「你每次都太复杂」；20:13:14「明明直接同步就好」；20:13:23「非要搞什么密码」；20:15:37「我不要安全！！！！」；20:15:42「我要方便！！！！！」。承接19:26全部配置云端读写、19:34:25原仓库构建授权。",
+    "scope": "取消单独恢复码及独立密码设置。复用期汇已保存的私有银河交易网关访问凭据，端侧自动备份并保留本地配置读取路径；已有云端备份不无条件覆盖；重装仅需原网关凭据即可恢复，不创建新的账户或密码。设置入口简化，独立备份服务复用已装依赖；仅新增可审核的部署脚本、实际 App 备份/恢复状态与凭据保存后的通知，不改交易命令、行情、SDK及真实登录流程。",
+    "basis": "663已构建及安装，但两轮部署HTTPS路由验证失败后回滚，独立源与依赖保留。用户拒绝新增恢复码，现有私有交易网关密钥由TradeKeychain与QIHUI_TRADE_ACCESS_KEY提供；避免行情密钥可能跨版本/账号共享私人交易配置。CryptoKit端侧加密不增加用户步骤；系统偏好变化/前台触发同步，保留服务端已有条件写防意外覆盖。Nginx reload异步，使用实际IP及有限轮询验证。",
+    "changes": {
+      "App/Models/PersonalCloudBackup.swift": {
+        "before": "100644 blob ee5ace49a1830751ea756fc5d800023998230c34",
+        "after": "100644 blob ab96d9048562f686c9456ba535e260ed4944b581"
+      },
+      "App/QihuiappApp.swift": {
+        "before": "100644 blob 3fb7a0fac977f44cfaf81b3a53b17431ac935607",
+        "after": "100644 blob ff266b666dd181673a39208f87930c165de57414"
+      },
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob 6b7f40fd1242ab0897df8391177752ac3430c342",
+        "after": "100644 blob a75c1a411d2ceaaefa8ad0f1ec4095bd6785f9f6"
+      },
+      "App/Views/PersonalCloudBackupView.swift": {
+        "before": "100644 blob d76a02a85df99570929208da86c3a474871761fd",
+        "after": "100644 blob 5bea3576753126c805abda563162a5c4db1138d2"
+      },
+      "App/Views/QihuiSettingsView.swift": {
+        "before": "100644 blob 053ec3a8c92d077843455bada9b84ff3eb153f23",
+        "after": "100644 blob 7ceb89c70fae7d81742fac3cdef496167579c692"
+      },
+      "server/personal_config/deploy_existing.py": {
+        "before": null,
+        "after": "100644 blob fd6bfda7d1904fc80a4e3a5e16924b310e520067"
+      }
+    }
   }
 ]

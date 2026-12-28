@@ -47,10 +47,10 @@ struct QihuiappApp: App {
             } else if ProcessInfo.processInfo.arguments.contains("-detail-pager-ui-test") {
                 DetailPagerFixture().modifier(QihuiLayoutRoot())
             } else {
-                ContentView().modifier(QihuiLayoutRoot())
+                ContentView().modifier(QihuiLayoutRoot()).modifier(PersonalCloudSyncHost())
             }
             #else
-            ContentView().modifier(QihuiLayoutRoot())
+            ContentView().modifier(QihuiLayoutRoot()).modifier(PersonalCloudSyncHost())
             #endif
         }
     }

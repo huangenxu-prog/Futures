@@ -1,6 +1,5 @@
 import Foundation
 import CryptoKit
-import Security
 
 struct PersonalCloudSnapshot: Codable {
     let version: Int
@@ -20,6 +19,21 @@ struct PersonalCloudSnapshot: Codable {
         let plist = try PropertyListSerialization.data(fromPropertyList: values, format: .binary, options: 0)
         let address = defaults.string(forKey: "qihui.trade.endpoint.v1") ?? "https://43.143.5.184"
         return Self(version: 1, preferences: plist, marketAccess: MarketAccessKey.load(), trade: CloudTradeBackupAccess.capture(address), tradeAddress: address)
+    }
+
+    // Ignore only the defaults/migration bookkeeping automatically seeded on a fresh install.
+    var hasPersonalData: Bool {
+        if trade != nil { return true }
+        guard let values = try? PropertyListSerialization.propertyList(from: preferences, options: [], format: nil) as? [String: Any] else { return true }
+        let seed: Set<String> = ["qihui.klc.clean-start.v1", "qihui.theme.market-style.migrated.v2", "qihui.theme.revision.v1"]
+        return values.keys.contains { !seed.contains($0) }
+    }
+    func sameConfiguration(as other: Self) -> Bool {
+        guard version == other.version, marketAccess == other.marketAccess, trade == other.trade,
+              tradeAddress == other.tradeAddress,
+              let a = try? PropertyListSerialization.propertyList(from: preferences, options: [], format: nil) as? NSDictionary,
+              let b = try? PropertyListSerialization.propertyList(from: other.preferences, options: [], format: nil) as? NSDictionary else { return false }
+        return a.isEqual(b)
     }
 
     @MainActor func restore() throws {
@@ -48,14 +62,14 @@ enum PersonalCloudError: LocalizedError {
     case invalid, unauthorized, noBackup, changed, transport, storage, tradeActive, badCode
     var errorDescription: String? {
         switch self {
-        case .invalid: return "备份无效或恢复码不匹配"
-        case .unauthorized: return "恢复码不正确或云端未配置"
+        case .invalid: return "云端配置无法读取"
+        case .unauthorized: return "云端同步尚未连接"
         case .noBackup: return "云端还没有备份"
         case .changed: return "云端已有其他备份，请先恢复，避免覆盖"
         case .transport: return "云端连接失败，请检查服务器配置"
         case .storage: return "本机配置保存失败"
         case .tradeActive: return "请先退出交易账户再恢复配置"
-        case .badCode: return "请输入服务器生成的64位恢复码"
+        case .badCode: return "请先配置原交易网关访问密钥"
         }
     }
 }
@@ -63,11 +77,12 @@ enum PersonalCloudError: LocalizedError {
 struct PersonalCloudCrypto {
     private let key: SymmetricKey
     let token: String
+    let identity: String
     init(code: String) throws {
-        let code = code.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard code.count == 64, code.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { throw PersonalCloudError.badCode }
+        guard code.utf8.count >= 32, code.utf8.allSatisfy({ (33...126).contains($0) }) else { throw PersonalCloudError.badCode }
         let secret = Data(code.utf8)
         key = SymmetricKey(data: SHA256.hash(data: Data("qihui-config-encryption-v1:".utf8) + secret))
+        identity = SHA256.hash(data: Data("qihui-config-local-identity-v1:".utf8) + secret).map { String(format: "%02x", $0) }.joined()
         token = SHA256.hash(data: Data("qihui-config-authorization-v1:".utf8) + secret).map { String(format: "%02x", $0) }.joined()
     }
     func seal(_ plain: Data) throws -> Data {
@@ -86,6 +101,7 @@ private final class PersonalCloudNoRedirect: NSObject, URLSessionTaskDelegate, @
 }
 
 struct PersonalCloudClient {
+    static let identityKey = "qihui.personal-cloud.identity.v2"
     static let etagKey = "qihui.personal-cloud.etag.v1"
     static let session = URLSession(configuration: .ephemeral, delegate: PersonalCloudNoRedirect(), delegateQueue: nil)
     let crypto: PersonalCloudCrypto
@@ -122,24 +138,5 @@ struct PersonalCloudClient {
         let (data, response) = try await Self.session.data(for: request(method: "GET"))
         let tag = try validate(response)
         return (try JSONDecoder().decode(PersonalCloudSnapshot.self, from: crypto.open(data)), tag)
-    }
-}
-
-// The recovery code is stored separately from the backup, never included in the payload.
-enum PersonalCloudCodeStore {
-    private static let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "qihui.personal-cloud", kSecAttrAccount as String: "recovery-code"]
-    static func load() -> String {
-        var q = query; q[kSecReturnData as String] = true; q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return "" }
-        return String(data: data, encoding: .utf8) ?? ""
-    }
-    static func save(_ value: String) -> Bool {
-        let data = Data(value.utf8)
-        let status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
-        if status == errSecSuccess { return true }
-        guard status == errSecItemNotFound else { return false }
-        var q = query; q[kSecValueData as String] = data; q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
     }
 }

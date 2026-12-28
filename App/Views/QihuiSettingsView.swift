@@ -44,7 +44,7 @@ struct QihuiSettingsView: View {
                 groupHeader(.server, "服务器配置", icon: "server.rack", subtitle: "行情服务器与访问密钥")
                 Section {
                     NavigationLink { PersonalCloudBackupView() } label: {
-                        Label("云端备份", systemImage: "icloud")
+                        Label("云端同步", systemImage: "icloud")
                             .foregroundStyle(MarketPalette.ink)
                     }
                 }.listRowBackground(backgroundStyle.formRow)

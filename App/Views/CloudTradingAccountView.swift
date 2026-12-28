@@ -67,6 +67,7 @@ private enum TradeKeychain {
         guard record.complete, let bytes = try? JSONEncoder().encode(record),
               let value = String(data: bytes, encoding: .utf8), save(value, address: address, kind: bundleKind) else { return false }
         for kind in legacyKinds { _ = remove(address, kind: kind) }
+        NotificationCenter.default.post(name: .qihuiPersonalConfigChanged, object: nil)
         return true
     }
     static func clear(_ address: String) -> Bool {
