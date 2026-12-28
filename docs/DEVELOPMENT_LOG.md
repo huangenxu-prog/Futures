@@ -1,5 +1,12 @@
 # 期汇 Futures 开发记录（持续更新）
 
+## 2026-12-28 18:37 期汇 3.662.1 直构建交付（最新）
+- 用户 18:14 明确授权直接构建，不再运行模拟器 UI；只涉及已授权交易连接、交易日开盘前 SDK 重登、原生通知和账户详情状态。准确范围未扩大，服务端32项离线回归、Swift wire 自测与前次 test-build 通过；此前 UI 验收未到达状态区，真机显示/真实银河登录与报撤单均未验证。不将编译成功冒充模拟器或实盘通过。
+- 分支 `delivery/20261227-classic-refinement`，精确构建源码 `35be024a3dfcbc1678622c4b4802363f31ccc360`，触发 `7ec544664970a496dbbeb4d64d4a29941cf12ddc`，Actions [52273825353](https://github.com/huangenxu-prog/Futures/actions/runs/52273825353) job 161657063897 全部成功；复用上版图表资源，未重验不相关功能。
+- 原包 `Futures-35be024a-4-1.ipa`，CFBundleIdentifier `com.huangenxu.futures`，3.662.1 / 662.1，5739415 bytes，SHA-256 `54b06a410804f7c44693313adbbaa406ec43555a9f909756f2112fdc9ce36f1b`。Artifact 18040144637，外层 ZIP SHA-256 `863638d5a59b96c646e902fd06cf654eadabd6426773ec75bcbca2407262b779`，外内 ZIP CRC、源码指纹、验收限制与包标识均核验成功；已在私聊交付原始未签名 IPA。
+- 两个服务器文件已由用户缓存、校验；18:29 已给出绑定本次成功 CI 的独立更新命令，尚无部署成功结果。未代为重启服务器、真实登录、报撤单；部署/真机登录验证独立记录。仅文档更新，不触发新构建。
+
+
 > **2026-12-13：当前开发分支及规则以第66节为准；此前规则仅为历史。**
 
 > **2026-12-02 更新：本文第59节及 [CURRENT_DEVELOPMENT.md](CURRENT_DEVELOPMENT.md) 优先于旧规则。** 现行唯一开发分支为 `rebuild/pinets-pilot`；main/test 等旧分支不得用于新的开发。原第1至58节是历史，不再作为现行分支指令。
