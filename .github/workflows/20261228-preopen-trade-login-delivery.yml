@@ -1,4 +1,4 @@
-name: Owner-approved pre-open trade login delivery
+name: Owner-approved direct pre-open trade login delivery
 on:
   push:
     branches: ['delivery/20261227-classic-refinement']
@@ -8,10 +8,11 @@ permissions:
   actions: read
 jobs:
   verify-then-build:
-    if: github.repository == 'huangenxu-prog/Futures' && github.ref == 'refs/heads/delivery/20261227-classic-refinement' && github.event.head_commit.message == 'Build owner-approved preopen trade login IPA'
+    if: github.repository == 'huangenxu-prog/Futures' && github.ref == 'refs/heads/delivery/20261227-classic-refinement' && github.event.head_commit.message == 'Build owner-approved direct preopen trade login IPA'
     runs-on: macos-26-intel
     timeout-minutes: 120
     env:
+      EXPECTED_PARENT: 'd3dfac2e1691e2d6015dcbef27f39d421dc1327b'
       EXACT_SOURCE: '35be024a3dfcbc1678622c4b4802363f31ccc360'
       APPROVED_BASE: '4c02986e7191cc2fa14ddffd9a5ecc6602d07f96'
       PRIOR_IPA_SOURCE: '2c5a45eae044937167ec44c15a2a1e20a8bc36f3'
@@ -23,8 +24,9 @@ jobs:
       - name: Verify exact approved scope and existing gates
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = "$EXACT_SOURCE"
-          test "$(git diff --name-only "$EXACT_SOURCE" HEAD)" = '.github/workflows/20261228-preopen-trade-login-delivery.yml'
+          test "$(git rev-parse HEAD^)" = "$EXPECTED_PARENT"
+          test "$(git diff --name-only "$EXACT_SOURCE" "$EXPECTED_PARENT")" = '.github/workflows/20261228-preopen-trade-login-delivery.yml'
+          test "$(git diff --name-only "$EXPECTED_PARENT" HEAD)" = '.github/workflows/20261228-preopen-trade-login-delivery.yml'
           git merge-base --is-ancestor "$APPROVED_BASE" "$EXACT_SOURCE"
           git diff --name-only "$APPROVED_BASE" "$EXACT_SOURCE" | LC_ALL=C sort > "$RUNNER_TEMP/actual-scope"
           cat > "$RUNNER_TEMP/approved-scope" <<'SCOPE'
@@ -56,7 +58,7 @@ jobs:
           python3 scripts/check-chart-engines.py
           python3 scripts/check-client-baseline.py
           python3 scripts/check-trade-client-v1.py
-          printf '%s\n' 'Owner 2026-12-28 15:53: trade notification and pre-open connection status only; no unrelated functional retest, server deployment, real broker login, or live orders.' > "$RUNNER_TEMP/acceptance-exclusions.txt"
+          printf '%s\n' 'Owner 2026-12-28 18:14: direct build; no further simulator UI tests, no unrelated functional retest, server deployment, real broker login, or live orders.' > "$RUNNER_TEMP/acceptance-exclusions.txt"
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -113,25 +115,10 @@ jobs:
           git diff --exit-code -- ChartAssets Experiments scripts
           python3 scripts/check-vela-only.py
           xcodegen generate
-      - name: Focused trade status and native feedback acceptance
+      - name: Record direct-build acceptance limits
         run: |
           set -euo pipefail
-          swiftc App/Models/TradeWireV1.swift scripts/TradeWireV1SelfTest.swift -o "$RUNNER_TEMP/trade-wire-v1-test"
-          "$RUNNER_TEMP/trade-wire-v1-test"
-          udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for key, devices in sorted(json.load(sys.stdin)["devices"].items(), reverse=True) if "iOS" in key for d in devices if "iPhone" in d["name"]))')
-          xcrun simctl boot "$udid"
-          xcrun simctl bootstatus "$udid" -b
-          args=(-project Futures.xcodeproj -scheme Futures -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO INFOPLIST_KEY_QIHUI_API_BASE_URL=https://127.0.0.1:1)
-          xcodebuild build-for-testing "${args[@]}"
-          xcodebuild test-without-building "${args[@]}" '-only-testing:DetailPagerUITests/DetailPagerUITests/testOwnerTradeLoginStatusSheet' -resultBundlePath 'preopen-trade-login.xcresult'
-          printf 'status=owner-scope-preopen-trade-login-passed-device-not-tested\ntrade_wire_native_feedback_verified=true\ntrade_status_account_sheet_offline_verified=true\n' > "$RUNNER_TEMP/acceptance-source.txt"
-      - name: Upload focused simulator evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: preopen-trade-login-simulator-evidence
-          path: '*.xcresult'
-          retention-days: 7
+          printf 'status=owner-approved-direct-build-device-not-tested\nserver_isolated_tests=32-passed\nprior_swift_wire_selftest_and_test_build=passed\nprior_account_ui_test=did-not-reach-status-sheet\nui_acceptance=deferred-to-owner-device\nreal_broker_login=not-tested\n' > "$RUNNER_TEMP/acceptance-source.txt"
       - name: Build device archive without signing
         run: |
           xcodebuild \
