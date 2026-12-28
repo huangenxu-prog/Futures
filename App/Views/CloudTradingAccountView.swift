@@ -80,6 +80,23 @@ private enum TradeKeychain {
 }
 
 
+// Personal configuration backup bridge; no session token, order, or trading API is exported.
+@MainActor enum CloudTradeBackupAccess {
+    static func capture(_ address: String) -> TradeSavedLogin? {
+        let value = TradeKeychain.settings(address)
+        return value.complete ? value : nil
+    }
+    static var canRestore: Bool {
+        !CloudTradeSession.shared.signedIn && !CloudTradeSession.shared.busy
+    }
+    static func restore(_ record: TradeSavedLogin?, address: String) -> Bool {
+        guard canRestore else { return false }
+        guard var value = record else { return TradeKeychain.clear(address) }
+        value.manuallyLoggedOut = true
+        return TradeKeychain.remember(value, address: address)
+    }
+}
+
 private enum CloudTradeError: LocalizedError {
     case invalidURL, rejected, unavailable, expired, replaced, preopenLoginFailed, conflict, incompatible, storage
     var isSessionExpiry: Bool {

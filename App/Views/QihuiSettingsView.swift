@@ -42,6 +42,12 @@ struct QihuiSettingsView: View {
                 groupHeader(.appearance, "外观与配色", icon: "paintpalette", subtitle: "主题、界面风格、K线样式")
                 groupHeader(.trade, "交易连接", icon: "wallet.bifold", subtitle: "交易账户与连接配置")
                 groupHeader(.server, "服务器配置", icon: "server.rack", subtitle: "行情服务器与访问密钥")
+                Section {
+                    NavigationLink { PersonalCloudBackupView() } label: {
+                        Label("云端备份", systemImage: "icloud")
+                            .foregroundStyle(MarketPalette.ink)
+                    }
+                }.listRowBackground(backgroundStyle.formRow)
             }
             .scrollContentBackground(backgroundStyle.isCustom ? .hidden : .automatic)
             .background(backgroundStyle.isCustom ? backgroundStyle.surface : Color.clear)

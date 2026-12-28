@@ -2660,5 +2660,36 @@
         "after": "100644 blob 76795d65e2f9f9178cff1e46b79c67eba2dfd1b0"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-28 19:26:04 浅笑「你能不能把配置给我写在腾讯云读取，大哥」；19:26:32「都可以腾讯云！！！！！！」，19:26:40 对账户密码说明回复「全部」；19:28:59「那你构建一个版本，哈哈哈！可以云端备份的」，19:29:57「那你构建吧」。",
+    "scope": "新增设置页个人配置手动云备份与恢复，覆盖本地用户偏好、自选、指标、绘图、账户及市场密钥；客户端 AES-GCM 加密，独立 HTTPS 加密文件读写服务，条件写保护、无实际凭据进入仓库。恢复需退出交易，恢复账户仅预填需手动登录。现有 TqSdk 服务、交易命令、行情、图表引擎不变。授权专项验收和设备 IPA 构建；生产服务部署由用户独立执行。",
+    "basis": "旧版无导出；Favorites 与 ChartDisplaySettings 和主题等保存在 UserDefaults；交易资料与行情密钥保存在 ThisDeviceOnly 钥匙串，旧应用无法被新包直接读取。使用系统 UserDefaults、Keychain、CryptoKit AES-GCM 及 FastAPI 原生 HTTP；服务端只持密文和单独域派生的授权值。仓库既有 SDK 与 Vela 不涉及个人配置备份。",
+    "changes": {
+      "App/Models/PersonalCloudBackup.swift": {
+        "before": null,
+        "after": "100644 blob ee5ace49a1830751ea756fc5d800023998230c34"
+      },
+      "App/Views/PersonalCloudBackupView.swift": {
+        "before": null,
+        "after": "100644 blob d76a02a85df99570929208da86c3a474871761fd"
+      },
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob 0edad213ed0e1547b8fb01cef8750a37f0c5c97a",
+        "after": "100644 blob 6b7f40fd1242ab0897df8391177752ac3430c342"
+      },
+      "App/Views/QihuiSettingsView.swift": {
+        "before": "100644 blob e848eacceaf15e2f748647cd3527ebd5afa76da5",
+        "after": "100644 blob 053ec3a8c92d077843455bada9b84ff3eb153f23"
+      },
+      "server/personal_config/app.py": {
+        "before": null,
+        "after": "100644 blob ba6d78fca2f5359b2685e4111a62c770d4c87188"
+      },
+      "server/personal_config/test_app.py": {
+        "before": null,
+        "after": "100644 blob 21e56ada5c223a3d0401ad4b27be7876d7505ad0"
+      }
+    }
   }
 ]
