@@ -2618,5 +2618,20 @@
         "after": "100644 blob ecde7641ba1383d041b2c60202270eee7f6553a0"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-28 15:24:55 浅笑选择「允许，专项修复通知展示」。明确仅真实天勤交易错误/登录通知展示，不改变报撤单、资金、行情、持仓逻辑，不授权构建或部署。",
+    "scope": "仅 iOS 既有交易提示条展示原生 -20003 与 320 通知；独立 4 秒显示生命周期，避免等待回报覆盖实际拒单；旧重连提示保留。新增对应离线 Swift 断言；服务端、登录/连接恢复业务、报撤单、挂单投影、行情、资金、持仓不变。",
+    "basis": "12-28 两笔烧碱买平4手1471于14:54:43和14:56:33，原生日志分别返回「下单失败,下单连接未登录」(-20003)，14:56:38返回「已经重新连接到交易前置」(320)。现有 TqNotify→snapshot SSE 已传 sdk_notifications；原 iOS 仅在2019112902且有待确认委托时显示重连提示。原生通知无订单ID时不推断终态；不显示其他非本次范围的原始通知。官方 SDK 3.10.6 connect.py 及原生日志为依据。",
+    "changes": {
+      "App/Models/TradeWireV1.swift": {
+        "before": "100644 blob ab39f16cfa4233e9ddc974186e230637ca3e14db",
+        "after": "100644 blob 3c1d4ded5880dc564666933163c7d927619ba0c2"
+      },
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob d41345c9f4ecb0eccaf6ce0065991f5e70be269d",
+        "after": "100644 blob 43ff59eb7b2992216669c45ccea29a0dd7cf97da"
+      }
+    }
   }
 ]

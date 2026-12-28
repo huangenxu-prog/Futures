@@ -267,6 +267,22 @@ import Foundation
         precondition(empty.tradeReconnectNotice == nil)
         let noEvent = try decode(["snapshot":pendingSnapshot])
         precondition(noEvent.tradeReconnectNotice == nil)
+        // Actual 2026-12-28 native notifications carry code/content/level,
+        // without an order ID. Preserve the exact message regardless of level.
+        let reject: [String:Any] = ["code":-20003,"level":"WARNING","content":"下单失败,下单连接未登录"]
+        let restored: [String:Any] = ["code":320,"level":"INFO","content":"已经重新连接到交易前置"]
+        let warning: [String:Any] = ["code":332,"level":"WARNING","content":"无关资金通知"]
+        let rejection = try decode(["sdk_notifications":[reject]])
+        precondition(rejection.tradeSessionNotice == "下单失败,下单连接未登录")
+        let recovery = try decode(["sdk_notifications":[restored]])
+        precondition(recovery.tradeSessionNotice == "已经重新连接到交易前置")
+        let together = try decode(["snapshot":pendingSnapshot,"sdk_notifications":[reject,warning,restored,reconnect]])
+        precondition(together.tradeSessionNotice == "下单失败,下单连接未登录\n已经重新连接到交易前置")
+        precondition(together.tradeReconnectNotice == "交易连接已恢复，仍有待确认委托，请核对快期")
+        precondition(together.snapshot?.working_orders.first?.potentiallyOpen == true)
+        let unrelated = try decode(["sdk_notifications":[warning,["code":-20003,"content":" "]]])
+        precondition(unrelated.tradeSessionNotice == nil)
+        precondition(noEvent.tradeSessionNotice == nil)
         print("TRADE_CLIENT_V1_CONTRACT_OK")
     }
 }

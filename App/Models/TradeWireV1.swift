@@ -179,6 +179,19 @@ struct CloudReply: Decodable {
               snapshot.working_orders.contains(where: { !$0.terminal && $0.potentiallyOpen && $0.state_text == "待确认" }) else { return nil }
         return "交易连接已恢复，仍有待确认委托，请核对快期"
     }
+    // Owner 2026-12-28: show the two native trade-session notices confirmed
+    // by the live SDK log. These are display only, not an order/login state.
+    // -20003 can have no order_id or conn_id; do not infer an order terminal.
+    // 320 can be INFO and must not be suppressed by routine-log filtering.
+    var tradeSessionNotice: String? {
+        let messages = (sdk_notifications ?? []).compactMap { notification -> String? in
+            guard notification.code == -20003 || notification.code == 320,
+                  let content = notification.content,
+                  !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return content
+        }
+        return messages.isEmpty ? nil : messages.joined(separator: "\n")
+    }
 }
 // Store all credentials as one Keychain record. Session tokens are memory-only.
 struct TradeSavedLogin: Codable, Equatable {

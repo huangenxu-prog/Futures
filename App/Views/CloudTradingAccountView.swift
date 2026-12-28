@@ -134,6 +134,23 @@ private final class CloudTradeSession: ObservableObject {
     private var feedbackTracker = TradeFeedbackTracker()
     private let orderChanges = PassthroughSubject<[CloudSnapshot.Order], Never>()
     private var feedbackTask: Task<Void, Never>?
+    @Published private(set) var sdkTradeNotice: String?
+    private var sdkTradeNoticeTask: Task<Void, Never>?
+    // Display-only, so an asynchronous order-waiting banner cannot overwrite
+    // an authoritative SDK rejection. Reuse the existing four-second window.
+    private func showSDKTradeNotice(_ message: String) {
+        sdkTradeNoticeTask?.cancel()
+        sdkTradeNotice = message
+        sdkTradeNoticeTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            guard !Task.isCancelled, let self, self.sdkTradeNotice == message else { return }
+            self.sdkTradeNotice = nil
+        }
+    }
+    private func clearSDKTradeNotice() {
+        sdkTradeNoticeTask?.cancel()
+        sdkTradeNotice = nil
+    }
     private func showFeedback(_ message: String) {
         feedbackTask?.cancel()
         actionMessage = message
@@ -184,6 +201,7 @@ private final class CloudTradeSession: ObservableObject {
     }
     private func install(_ data: CloudSnapshot, token: String, url: URL, address: String, record: TradeSavedLogin) {
         let scope = TradeFeedbackScope(endpoint: url, record: record)
+        clearSDKTradeNotice()
         if feedbackScope != scope {
             feedbackTask?.cancel(); actionMessage = nil
             feedbackTracker = TradeFeedbackTracker()
@@ -436,6 +454,7 @@ private final class CloudTradeSession: ObservableObject {
         throw CloudTradeError.unavailable
     }
     private func expireSession(_ reason: CloudTradeError = .expired) {
+        clearSDKTradeNotice()
         generation = UUID()
         snapshotStreamRun = nil
         token = nil; endpoint = nil; accessKey = ""
@@ -494,9 +513,10 @@ private final class CloudTradeSession: ObservableObject {
                     }
                     retry.delivered()
                     if !separateOrderFeedback { reconcile(data) }
-                    // Keep all raw SDK banners disabled. Owner 2026-12-18
-                    // approved this single actionable reconnect reminder.
+                    // Keep the existing reconnect reminder. Owner 2026-12-28
+                    // additionally approved exact native -20003/320 notices.
                     if let notice = reply.tradeReconnectNotice { showFeedback(notice) }
+                    if let notice = reply.tradeSessionNotice { showSDKTradeNotice(notice) }
                 }
             } catch {
                 guard !Task.isCancelled, generation == current, snapshotStreamRun == run else { return }
@@ -574,6 +594,7 @@ private final class CloudTradeSession: ObservableObject {
         }
         generation = UUID(); snapshotStreamRun = nil; snapshot = nil; signedIn = false; latencyMS = nil
         feedbackTask?.cancel(); actionMessage = nil
+        clearSDKTradeNotice()
         feedbackTracker = TradeFeedbackTracker()
         feedbackScope = nil
         token = nil; endpoint = nil; accessKey = ""; error = nil
@@ -1658,8 +1679,8 @@ struct TradingCenterView: View {
                 // Anchor the banner to a fixed-height divider, not the flexible
                 // GeometryReader or the bottom of the trade screen.
                 .overlay(alignment: .topLeading) {
-                    if let message = session.actionMessage {
-                        Text(message)
+                    if let message = session.actionMessage ?? session.sdkTradeNotice {
+                        Text(session.sdkTradeNotice ?? message)
                             .font(.system(size: 13))
                             .foregroundStyle(MarketPalette.ink)
                             .multilineTextAlignment(.leading)
