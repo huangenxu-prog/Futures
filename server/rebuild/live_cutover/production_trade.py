@@ -14,6 +14,7 @@ import secrets
 import threading
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
@@ -76,6 +77,56 @@ def equal(a, b):
     return hmac.compare_digest(a.encode(), b.encode())
 
 
+# Owner 2026-12-28: one hard SDK login at 08:30 and 20:30 Beijing time.
+# Afternoon is excluded. Use the existing public SDK trading calendar;
+# no inferred weekend/holiday sessions or automatic retries after opening.
+def _preopen_now():
+    return datetime.now(client_v1.TZ)
+
+
+def _next_preopen_slot(now):
+    now = now.astimezone(client_v1.TZ)
+    for hour in (8, 20):
+        slot = now.replace(hour=hour, minute=30, second=0, microsecond=0)
+        if slot > now:
+            return slot
+    return (now + timedelta(days=1)).replace(hour=8, minute=30, second=0, microsecond=0)
+
+
+def _preopen_calendar_dates(slot):
+    dates = [slot.date()]
+    if slot.hour == 20:
+        # A night session starts on the previous trading evening; weekends
+        # are excluded when finding the next weekday. Official calendar data
+        # must confirm both dates (Friday night -> Monday, holiday eve skipped).
+        following = slot.date() + timedelta(days=1)
+        while following.weekday() >= 5:
+            following += timedelta(days=1)
+        dates.append(following)
+    return dates
+
+
+def _preopen_window(slot):
+    return slot <= _preopen_now() < slot + timedelta(minutes=30)
+
+
+def _preopen_remaining(slot):
+    return max(0, (slot + timedelta(minutes=30) - _preopen_now()).total_seconds())
+
+
+def _run_preopen_schedule(stop, callback):
+    while not stop.is_set():
+        now = _preopen_now()
+        slot = _next_preopen_slot(now)
+        if stop.wait(max(0, (slot - now).total_seconds())):
+            return
+        if _preopen_window(slot):
+            try:
+                callback(slot)
+            except Exception as exc:
+                sdk.audit("preopen_relogin_exception", error_type=type(exc).__name__)
+
+
 def create_app(access, state_path, *, audit_path=None, profit_capture=False):
     if not isinstance(access, str) or len(access) < 32 or not access.isascii():
         raise ValueError("private trade access required")
@@ -111,10 +162,16 @@ def create_app(access, state_path, *, audit_path=None, profit_capture=False):
                 args=(capture_stop,profit_path,read_profit_snapshot),
                 name="qihui-profit-capture",daemon=True)
             capture_thread.start()
+        preopen_stop = threading.Event()
+        preopen_thread = threading.Thread(target=_run_preopen_schedule,
+            args=(preopen_stop,lambda slot: preopen_relogin(slot,preopen_stop)),
+            name="qihui-preopen-login",daemon=True)
+        preopen_thread.start()
         try:
             yield
         finally:
             capture_stop.set()
+            preopen_stop.set()
             sdk.MAINTENANCE.set()
             if capture_thread is not None:
                 await asyncio.to_thread(capture_thread.join, 5)
@@ -122,6 +179,7 @@ def create_app(access, state_path, *, audit_path=None, profit_capture=False):
             while not await asyncio.to_thread(sdk.drain_session):
                 sdk.audit("maintenance_drain_pending")
             sdk.audit("maintenance_drained")
+            await asyncio.to_thread(preopen_thread.join)
             if audit_path is not None:
                 await asyncio.to_thread(sdk.close_audit)
 
@@ -169,7 +227,14 @@ def create_app(access, state_path, *, audit_path=None, profit_capture=False):
     def authenticated(bearer):
         # All callers hold the SDK admission lock.
         s = sdk.SESSION
+        if s is not None and getattr(s,"preopen_relogin_pending",False) and equal(bearer,"Bearer "+s.token):
+            # A scheduled intentional SDK lifecycle gap is not an expired
+            # handset token. Do not queue user mutations into a future session.
+            raise HTTPException(503,"preopen_relogin_in_progress")
         if s is None or s.stop.is_set() or getattr(s,"closing",False) or not equal(bearer, "Bearer "+s.token):
+            if (s is not None and equal(bearer,"Bearer "+s.token)
+                    and (getattr(s,"preopen_login",None) or {}).get("state")=="failed"):
+                raise HTTPException(401,"preopen_relogin_failed",headers={"X-Qihui-Session-Reason":"preopen_relogin_failed"})
             if was_replaced(bearer):
                 raise HTTPException(401, "session_replaced", headers={"X-Qihui-Session-Reason": "session_replaced"})
             raise HTTPException(401)
@@ -182,7 +247,14 @@ def create_app(access, state_path, *, audit_path=None, profit_capture=False):
         return data
 
     def current(s):
-        return dict(client_v1.project_snapshot(live_data(s)), direct_open_supported=True, direct_close_supported=True, order_feedback_supported=True)
+        data = dict(client_v1.project_snapshot(live_data(s)), direct_open_supported=True, direct_close_supported=True, order_feedback_supported=True)
+        if getattr(s,"preopen_login",None) is not None:
+            data["preopen_login"] = dict(s.preopen_login)
+        if getattr(s,"sdk_initialized_at",None) is not None:
+            data["sdk_initialized_at"] = s.sdk_initialized_at
+        if getattr(s,"front_last_notice",None) is not None:
+            data["front_last_notice"] = s.front_last_notice
+        return data
 
     @app.post("/v1/trade/login")
     def login(body: Login):
@@ -224,7 +296,9 @@ def create_app(access, state_path, *, audit_path=None, profit_capture=False):
                     # Keep the zero-inflight predicate and token rotation in
                     # the same lock acquisition. No old request can slip in.
                     sdk.IDLE.wait_for(lambda: not s.inflight or s.stop.is_set())
-                return issue_token()
+                reply = issue_token()
+                s.preopen_credentials = (body.password, body.broker_password)
+                return reply
 
     @app.get("/v1/trade/profit-calendar")
     def profit_calendar(year: int, authorization: str = Header(default=""), basis: str = "", day: str | None = None):
@@ -307,6 +381,137 @@ def create_app(access, state_path, *, audit_path=None, profit_capture=False):
         if status != 200:
             raise HTTPException(status)
         return result
+
+    def preopen_relogin(slot, stop):
+        """One owner-approved lifecycle operation; no order/cancel/replay."""
+        with transition:
+            if stop.is_set() or sdk.MAINTENANCE.is_set() or not _preopen_window(slot):
+                return
+            with sdk.LOCK:
+                s = sdk.SESSION
+                if (s is None or s.preopen_credentials is None
+                        or not s.worker.is_alive() or s.stop.is_set() or s.closing):
+                    sdk.audit("preopen_relogin_skipped_no_active_login")
+                    return
+            def record(target, state):
+                # Gateway lifecycle evidence, never an inferred exchange login.
+                # Only the selected account's current session receives it.
+                with sdk.LOCK:
+                    if target is not sdk.SESSION:
+                        return
+                    target.preopen_login = {"scheduled_at": slot.strftime("%Y-%m-%d %H:%M"), "state": state}
+                    target.preopen_relogin_pending = False
+                target.notify_updates()
+                sdk.audit("preopen_relogin_result", state=state, scheduled_at=slot.strftime("%Y-%m-%d %H:%M"))
+
+            dates = _preopen_calendar_dates(slot)
+            calendar = {}
+            for year in sorted({day.year for day in dates}):
+                if stop.is_set() or sdk.MAINTENANCE.is_set() or not _preopen_window(slot):
+                    return
+                try:
+                    with sdk.LOCK:
+                        if s is not sdk.SESSION or s.stop.is_set() or s.closing:
+                            return
+                        attempt = enqueue(s,"trading_calendar",year)
+                    if not attempt[0].wait(_preopen_remaining(slot)):
+                        record(s,"calendar_unavailable")
+                        return
+                    result = wait(attempt)["reply"]["trading_days"]
+                    if result is None:
+                        record(s,"calendar_unavailable")
+                        return
+                    calendar.update({row["date"]: row["trading"] for row in result})
+                except Exception:
+                    record(s,"calendar_unavailable")
+                    return
+            if not all(day.isoformat() in calendar for day in dates):
+                record(s,"calendar_unavailable")
+                return
+            if not all(calendar[day.isoformat()] is True for day in dates):
+                return  # holiday/weekend is not a failed login
+
+            try:
+                # Close admission atomically for this explicitly scheduled lifecycle
+                # operation, finish already-admitted commands, and ask the actual SDK
+                # owner for order terminal state before closing any connection.
+                with sdk.IDLE:
+                    if (stop.is_set() or sdk.MAINTENANCE.is_set() or not _preopen_window(slot)
+                            or s is not sdk.SESSION or s.closing or s.stop.is_set()):
+                        return
+                    s.preopen_relogin_pending = True
+                    drained = sdk.IDLE.wait_for(lambda: not s.inflight or s.stop.is_set(),timeout=_preopen_remaining(slot))
+                    probe = None if not drained or s.stop.is_set() else enqueue(s,"preopen_order_probe",None)
+                if probe is None or not probe[0].wait(_preopen_remaining(slot)):
+                    record(s,"orders_unavailable")
+                    return
+                try:
+                    result = wait(probe)["reply"]
+                except HTTPException:
+                    record(s,"orders_unavailable")
+                    return
+                if not result["orders_known"]:
+                    record(s,"orders_unavailable")
+                    return
+                if result["unfinished"]:
+                    record(s,"skipped_unfinished")
+                    return
+                # The official TqApi initializer has a 60-second data deadline
+                # (SDK 3.10.6 api.py:311); do not start an overdue renewal.
+                if stop.is_set() or sdk.MAINTENANCE.is_set() or _preopen_remaining(slot) < 60:
+                    record(s,"skipped_late")
+                    return
+                with sdk.LOCK:
+                    credentials = s.preopen_credentials if not s.stop.is_set() else None
+                    if credentials is not None:
+                        tq_password, broker_password = credentials
+                        token = s.token
+                        s.closing = True
+                if credentials is None:
+                    record(s,"failed")
+                    return
+                s.notify_updates()
+                if not sdk.close_session(s,timeout=_preopen_remaining(slot)):
+                    record(s,"failed")
+                    return  # never open a second live SDK while old owner survives
+                # Do not begin a new scheduled login after the opening window.
+                if not _preopen_window(slot):
+                    record(s,"failed")
+                    return
+                with sdk.LOCK:
+                    if stop.is_set() or sdk.MAINTENANCE.is_set():
+                        return
+                    try:
+                        fresh = sdk.Session(s.username,tq_password.get_secret_value(),s.broker_account,broker_password.get_secret_value())
+                    except Exception:
+                        fresh = None
+                    if fresh is not None:
+                        fresh.token = token
+                        fresh.preopen_relogin_pending = True
+                        sdk.SESSION = fresh
+                        fresh.preopen_credentials = (tq_password,broker_password)
+                if fresh is None:
+                    record(s,"failed")
+                    return
+                # Do not hold the scheduled lifecycle barrier into trading time.
+                # Existing close_session stops admission; never start a second SDK
+                # if the first owner is still exiting.
+                if not fresh.ready.wait(_preopen_remaining(slot)):
+                    sdk.close_session(fresh,timeout=0)
+                    record(fresh,"failed")
+                    return
+                with sdk.LOCK:
+                    initialized = not fresh.stop.is_set() and fresh.read() is not None
+                    if not initialized:
+                        fresh.preopen_credentials = None
+                record(fresh,"sdk_initialized" if initialized else "failed")
+            finally:
+                # Unexpected exceptions must not leave a still-live, unclosed
+                # session behind the temporary lifecycle barrier.
+                with sdk.LOCK:
+                    dangling = s is sdk.SESSION and s.preopen_relogin_pending
+                if dangling:
+                    record(s,"failed")
 
     def read_event(action, fields, authorization):
         if not fields["symbol"].partition(".")[0] or not fields["symbol"].partition(".")[2]:
@@ -521,7 +726,8 @@ def create_app(access, state_path, *, audit_path=None, profit_capture=False):
                     "fills":len(data["fills"]) if data else None,
                     "account_fields_available":sorted(k for k,v in data["account"].items()
                         if v is not None and v != "--") if data else [],
-                    "broker_connection_verified":False}
+                    "broker_connection_verified":False,
+                    "preopen_login":getattr(s,"preopen_login",None) if s is not None else None}
     return app
 
 

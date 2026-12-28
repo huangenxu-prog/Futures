@@ -2633,5 +2633,32 @@
         "after": "100644 blob 43ff59eb7b2992216669c45ccea29a0dd7cf97da"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-28 浅笑15:29「开盘前半个小时，肯定要硬登录的」，15:30「下午不用」，15:37:43明确选择「允许，按这个范围研发」；授权当前服务进程内存保留会话凭据、8:30/20:30重建官方SDK，不持久化、不自动操作委托、不部署；15:38询问「你有没有状态显示」，本轮账户入口仅显示已查证的初始化和原生通知及重登结果。",
+    "scope": "交易日8:30、20:30一次性重建现有官方交易SDK会话；复用官方交易日历、既有TqApi/TqAccount/TqAuth初始化和会话关闭流程；当前显式登录的SecretStr只留进程内存，停止/退出/替换清除。生命周期窗口暂停准入并完成已接收指令；官方SDK委托状态未知或未结束则跳过，绝不自动重报、撤单、不推断终态。保留手机原令牌，明确返回暂不可用、失败提示；账户入口展示本次认证时间、最近原生前置通知、重登实际结果（不伪造独立银河在线状态）。新增隔离假SDK专项及Swift解码断言；不改行情、资金、持仓、报撤单原样透传，无实际交易、IPA、部署。",
+    "basis": "3.10.6官方安装包核查：TqAuth.login、expire_datetime；TqApi初始化调用认证并等数据截止60秒，TqAccount没有实时前置登录状态或公开单独重登方法，原生TdReconnectHandler重发登录不重发委托。12-28原始通知-20003（下单连接未登录）及320（已重新连接交易前置）。既有登录接口相同凭据复用旧SDK，故需在指定窗口按官方生命周期重建，不调用私有SDK函数。交易日历无法独立确认临时交易所夜盘调整，使用当天及下一工作日官方交易日标志，日历未知时跳过。",
+    "changes": {
+      "App/Models/TradeWireV1.swift": {
+        "before": "100644 blob 3c1d4ded5880dc564666933163c7d927619ba0c2",
+        "after": "100644 blob 5e4bd19f971da958c5a346c8d9546a2d57aeaa16"
+      },
+      "App/Views/CloudTradingAccountView.swift": {
+        "before": "100644 blob 43ff59eb7b2992216669c45ccea29a0dd7cf97da",
+        "after": "100644 blob 0edad213ed0e1547b8fb01cef8750a37f0c5c97a"
+      },
+      "server/rebuild/live_cutover/production_trade.py": {
+        "before": "100644 blob 41be71e0a724a582d81315da7f50df6970470638",
+        "after": "100644 blob 3dad94ac6d7c002f13e09afa8082bbd11cd632da"
+      },
+      "server/rebuild/live_cutover/trade_gateway.py": {
+        "before": "100644 blob f2a334be455199142e56a572802f038c15bb297c",
+        "after": "100644 blob 80b31acee03576ca60218b360d464e7024007a48"
+      },
+      "server/rebuild/test_preopen_relogin.py": {
+        "before": null,
+        "after": "100644 blob 76795d65e2f9f9178cff1e46b79c67eba2dfd1b0"
+      }
+    }
   }
 ]

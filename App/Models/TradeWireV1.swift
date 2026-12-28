@@ -113,6 +113,26 @@ struct CloudSnapshot: Decodable {
     let direct_close_supported: Bool?
     let order_feedback_supported: Bool?
     let snapshot_age_ms: Int?
+    // Gateway lifecycle evidence only. Never used to authorize an order.
+    struct PreopenLogin: Decodable, Equatable {
+        let scheduled_at: String
+        let state: String
+        var displayText: String {
+            switch state {
+            case "sdk_initialized": return "SDK已重新初始化"
+            case "skipped_unfinished": return "未重登：仍有未结束或待确认委托，请核对快期"
+            case "orders_unavailable": return "未重登：委托状态未确认，请核对快期"
+            case "calendar_unavailable": return "未重登：交易日历未确认"
+            case "skipped_late": return "未重登：已错过开盘前窗口"
+            case "failed": return "重登失败，请手动重新登录"
+            default: return "重登结果待确认"
+            }
+        }
+        var needsAttention: Bool { state != "sdk_initialized" }
+    }
+    let preopen_login: PreopenLogin?
+    let sdk_initialized_at: String?
+    let front_last_notice: String?
     var supportsV1: Bool {
         protocol_version == TradeWireV1.version && trade_mode == "live" && simulation_orders == false && order_submission_enabled != nil
     }

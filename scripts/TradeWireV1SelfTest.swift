@@ -283,6 +283,16 @@ import Foundation
         let unrelated = try decode(["sdk_notifications":[warning,["code":-20003,"content":" "]]])
         precondition(unrelated.tradeSessionNotice == nil)
         precondition(noEvent.tradeSessionNotice == nil)
+        var preopenSnapshot = snapshot
+        preopenSnapshot["preopen_login"] = ["scheduled_at":"2026-12-28 08:30","state":"skipped_unfinished"]
+        preopenSnapshot["sdk_initialized_at"] = "12-28 08:00:00"
+        preopenSnapshot["front_last_notice"] = "下单失败,下单连接未登录"
+        let gatewayLifecycle = try decode(["snapshot":preopenSnapshot]).snapshot
+        precondition(gatewayLifecycle?.preopen_login?.needsAttention == true)
+        precondition(gatewayLifecycle?.preopen_login?.displayText == "未重登：仍有未结束或待确认委托，请核对快期")
+        precondition(gatewayLifecycle?.sdk_initialized_at == "12-28 08:00:00")
+        precondition(gatewayLifecycle?.front_last_notice == "下单失败,下单连接未登录")
+        precondition(pending.snapshot?.preopen_login == nil)
         print("TRADE_CLIENT_V1_CONTRACT_OK")
     }
 }

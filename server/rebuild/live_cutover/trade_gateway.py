@@ -356,6 +356,14 @@ class Session:
         self.broker_verifier = self.password_digest(broker_password)
         self.inflight = 0
         self.closing = False
+        # Owner 2026-12-28: lifecycle barrier only during the authorized
+        # pre-open SDK rebuild; never an exchange-login or order-state guess.
+        self.preopen_relogin_pending = False
+        self.preopen_login = None
+        # SecretStr values supplied by an explicit successful login; RAM only.
+        self.preopen_credentials = None
+        self.sdk_initialized_at = None
+        self.front_last_notice = None
         self.stop = threading.Event()
         self.ready = threading.Event()
         self.data_lock = threading.Lock()
@@ -457,6 +465,11 @@ class Session:
             phase = progress("create_api")
             sdk_loop = asyncio.new_event_loop()
             api = TqApi(sdk_account, auth=auth, loop=sdk_loop)
+            # TqApi constructor invokes public TqAuth.login and waits for
+            # initial data. Timestamp is evidence of that initialization only,
+            # not a continuously verified exchange order-login state.
+            with LOCK:
+                self.sdk_initialized_at = datetime.now(client_v1.TZ).strftime("%m-%d %H:%M:%S")
             self.margin_preview.configure(api,sdk_account)
             # [SDK原生/官方] TqNotify owns the unread collection.
             # No additional app queue, retention or classification.
@@ -547,11 +560,26 @@ class Session:
                             audit("trading_calendar_unavailable",error_type=type(exc).__name__)
                             result["reply"] = {"trading_days":None}
                         result["status"] = 200
+                    elif action == "preopen_order_probe":
+                        # Owner 2026-12-28: do not quietly lose an unresolved
+                        # official order when rebuilding the SDK session.
+                        # Read actual SDK objects on their owner, not a cached snapshot.
+                        rows = order_records(orders)
+                        result["reply"] = {"orders_known": rows is not None,
+                                           "unfinished": (sum(not client_v1.project_order(r)["terminal"] for r in rows)
+                                                          if rows is not None else None)}
+                        result["status"] = 200
                     elif action == "sdk_notifications":
                         # Existing owner command, SDK's own unread collection.
-                        result["reply"] = {"sdk_notifications":(
-                            [dict(item) for item in notifier.get_notifies() if item]
-                            if notifier is not None else [])}
+                        notices = ([dict(item) for item in notifier.get_notifies() if item]
+                                   if notifier is not None else [])
+                        # Preserve only the last evidenced trade-front notice for
+                        # account display; do not derive order admission or online state.
+                        for notice in notices:
+                            if notice.get("code") in (-20003, 320) and isinstance(notice.get("content"),str):
+                                with LOCK:
+                                    self.front_last_notice = notice["content"]
+                        result["reply"] = {"sdk_notifications":notices}
                         result["status"] = 200
                     elif action == "bank_transfer_capability":
                         result["reply"] = bank_transfer_capability(api, sdk_account)
@@ -692,6 +720,7 @@ class Session:
             audit("session_end")
             with LOCK:
                 self.command_dispatch = None
+                self.preopen_credentials = None
                 self.stop.set()
                 for _,_,done,result in active.values():
                     if not done.is_set():
@@ -776,6 +805,7 @@ def close_session(s, timeout=None):
     deadline = None if timeout is None else time.monotonic() + timeout
     with IDLE:
         s.closing = True
+        s.preopen_credentials = None
         IDLE.notify_all()  # publish the lifecycle transition, not just command completion
         s.notify_updates()
         if not IDLE.wait_for(lambda: not s.inflight,timeout=timeout):

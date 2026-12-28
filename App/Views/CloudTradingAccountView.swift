@@ -81,12 +81,16 @@ private enum TradeKeychain {
 
 
 private enum CloudTradeError: LocalizedError {
-    case invalidURL, rejected, unavailable, expired, replaced, conflict, incompatible, storage
+    case invalidURL, rejected, unavailable, expired, replaced, preopenLoginFailed, conflict, incompatible, storage
     var isSessionExpiry: Bool {
-        switch self { case .expired, .replaced: return true; default: return false }
+        switch self { case .expired, .replaced: return true; case .preopenLoginFailed: return true; default: return false }
     }
     static func authenticationFailure(_ response: HTTPURLResponse) -> Self {
-        response.value(forHTTPHeaderField: "X-Qihui-Session-Reason") == "session_replaced" ? .replaced : .expired
+        switch response.value(forHTTPHeaderField: "X-Qihui-Session-Reason") {
+        case "session_replaced": return .replaced
+        case "preopen_relogin_failed": return .preopenLoginFailed
+        default: return .expired
+        }
     }
     var errorDescription: String? {
         switch self {
@@ -95,6 +99,7 @@ private enum CloudTradeError: LocalizedError {
         case .unavailable: return "交易网关或快期服务暂不可用"
         case .expired: return "交易会话已失效，请重新登录。"
         case .replaced: return "交易账户已在其他终端登录，请重新登录。"
+        case .preopenLoginFailed: return "开盘前重新登录失败，请重新登录。"
         case .conflict: return "交易会话正在处理或关闭，请稍后重试"
         case .incompatible: return "交易服务协议不匹配，请更新服务端"
         case .storage: return "登录信息未能安全保存，请检查设备钥匙串"
@@ -505,7 +510,11 @@ private final class CloudTradeSession: ObservableObject {
                     guard let data = reply.snapshot, data.supportsV1 else { throw CloudTradeError.incompatible }
                     directOpenSupported = data.direct_open_supported == true
                     directCloseSupported = data.direct_close_supported == true
+                    let previousPreopen = snapshot?.preopen_login
                     snapshot = data; error = nil
+                    if let login = data.preopen_login, login != previousPreopen, login.needsAttention {
+                        showFeedback(login.displayText)
+                    }
                     if data.snapshot_ready { automaticRecoveryAttempted = false }
                     if first {
                         latencyMS = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
@@ -839,6 +848,18 @@ struct TradingCenterView: View {
                         if !session.snapshotUsable {
                             Text("账户快照待更新，未收到的数据以 -- 显示。")
                         }
+                    }
+                    Section("交易连接") {
+                        LabeledContent("天勤认证（本次初始化）", value: (session.snapshot?.sdk_initialized_at).map { "已认证 · " + $0 } ?? "待确认")
+                        LabeledContent("银河前置最近通知", value: session.snapshot?.front_last_notice ?? "无独立确认回执")
+                        if let login = session.snapshot?.preopen_login {
+                            LabeledContent("开盘前重登时间", value: login.scheduled_at)
+                            Text(login.displayText).font(.caption).foregroundStyle(.secondary)
+                        } else {
+                            LabeledContent("开盘前重登", value: "尚无结果")
+                        }
+                        Text("这里只显示本次SDK初始化与最近原生通知，不表示报单连接持续在线。")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                     Button("退出账户", role: .destructive) {
                         Task { await session.logout(); showAccount = false }
