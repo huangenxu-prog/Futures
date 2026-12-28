@@ -991,32 +991,43 @@ final class DetailPagerUITests: XCTestCase {
     }
 
     func testOwnerTradeLoginStatusSheet() {
-        // Existing explicit offline layout fixture: no broker credentials, no orders.
-        openImmersiveFixture(["-trade-feedback-layout-test"])
-        openDetailTool("交易")
-        XCTAssertTrue(app.buttons["trade.feedback.probe"].waitForExistence(timeout: 8))
-        element("trade.account.summary").tap()
+        // Enter the same real trade/account sheet via the existing home menu.
+        // Price-axis swipe is not part of this status-only acceptance.
+        app.launchArguments = ["-detail-pager-ui-test", "-test-immersive", "-trade-feedback-layout-test"]
+        app.launch()
+        let more = app.buttons["更多"]
+        XCTAssertTrue(more.waitForExistence(timeout: 8) && more.isHittable)
+        more.tap()
+        let entry = app.buttons["交易"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 5) && entry.isHittable)
+        entry.tap()
+        let probe = app.buttons["trade.feedback.probe"]
+        XCTAssertTrue(probe.waitForExistence(timeout: 15))
+        let account = app.buttons["账户明细与设置"]
+        XCTAssertTrue(account.waitForExistence(timeout: 8) && account.isHittable)
+        account.tap()
         XCTAssertTrue(app.staticTexts["账户权益"].waitForExistence(timeout: 8))
         func row(_ label: String) -> XCUIElement {
             app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
         }
-        // New status rows live below the existing account information, not
-        // on the top quote/price control surface. Missing data is not online.
-        for _ in 0..<4 {
-            if row("银河前置最近通知").exists && row("开盘前重登").exists { break }
-            app.swipeUp()
+        // New status rows live below the existing account information. Verify
+        // each displayed native field and offline placeholder; a missing value
+        // must never appear as a confirmed login.
+        for label in ["交易连接", "天勤认证（本次初始化）", "待确认", "银河前置最近通知",
+                      "无独立确认回执", "开盘前重登", "尚无结果"] {
+            let field = row(label)
+            for _ in 0..<4 {
+                if field.exists { break }
+                app.swipeUp()
+            }
+            XCTAssertTrue(field.waitForExistence(timeout: 5), "Missing account status field: \(label)")
         }
-        XCTAssertTrue(row("天勤认证（本次初始化）").waitForExistence(timeout: 5))
-        XCTAssertTrue(row("银河前置最近通知").exists)
-        XCTAssertTrue(row("无独立确认回执").exists)
-        XCTAssertTrue(row("开盘前重登").exists)
-        XCTAssertTrue(row("尚无结果").exists)
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Trade login status sheet: offline, no invented online state"
         screenshot.lifetime = .keepAlways
         add(screenshot)
         app.buttons["关闭"].tap()
-        XCTAssertTrue(app.buttons["trade.feedback.probe"].waitForExistence(timeout: 5))
+        XCTAssertTrue(probe.waitForExistence(timeout: 8))
     }
 
     func testTradeFeedbackAnchorAndTimeout() {
