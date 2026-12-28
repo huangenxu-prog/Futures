@@ -12,7 +12,7 @@ jobs:
     runs-on: macos-26-intel
     timeout-minutes: 120
     env:
-      EXACT_SOURCE: '5850210c56a13b200839d52e6ef8fcf461f6f4cc'
+      EXACT_SOURCE: '35be024a3dfcbc1678622c4b4802363f31ccc360'
       APPROVED_BASE: '4c02986e7191cc2fa14ddffd9a5ecc6602d07f96'
       PRIOR_IPA_SOURCE: '2c5a45eae044937167ec44c15a2a1e20a8bc36f3'
     steps:
@@ -43,8 +43,9 @@ jobs:
           SCOPE
           diff -u "$RUNNER_TEMP/approved-scope" "$RUNNER_TEMP/actual-scope"
           git diff --exit-code "$APPROVED_BASE" "$EXACT_SOURCE" -- Vendor Experiments project.yml ChartAssets
-          git diff --exit-code 2bad5aa7920cfe10c0265e856beb2e3f1e041be8 "$EXACT_SOURCE" -- .github/workflows
-          git diff --exit-code 887595eb276c1e226ebbecfb4697525d773be955 "$EXACT_SOURCE" -- App server Vendor ChartAssets Experiments project.yml Tests
+          git diff --exit-code 2555038768079b51c72034b5b7c8c87d4480cfc6 "$EXACT_SOURCE" -- .github/workflows
+          git diff --exit-code 887595eb276c1e226ebbecfb4697525d773be955 "$EXACT_SOURCE" -- App server Vendor ChartAssets Experiments project.yml
+          test "$(git diff --name-only 5850210c56a13b200839d52e6ef8fcf461f6f4cc "$EXACT_SOURCE" -- App server Vendor ChartAssets Experiments project.yml scripts Tests)" = "Tests/DetailPagerUITests/DetailPagerUITests.swift"
           git diff --exit-code "$PRIOR_IPA_SOURCE" "$APPROVED_BASE" -- App Vendor server ChartAssets Experiments project.yml scripts Tests
           git switch --detach "$EXACT_SOURCE"
           python3 scripts/check-owner-change-scope.py --self-test
