@@ -17,6 +17,7 @@ function harness(enabled = true, immersiveIndicators = false) {
         resetPaneSize: vi.fn(), resetView: vi.fn(),
         qihuiDetailGestures: () => enabled,
         qihuiPage: vi.fn(),
+        qihuiPlotContact: vi.fn(),
         qihuiTradeEntry: vi.fn(),
         qihuiIndicatorMenu: vi.fn((x: number, y: number) => enabled && immersiveIndicators && x > cs.width && y >= 0 && y <= cs.height),
     } satisfies InputControllerDeps;
@@ -41,36 +42,44 @@ function harness(enabled = true, immersiveIndicators = false) {
 }
 afterEach(() => vi.useRealTimers());
 describe('Qihui right-axis touch-zone ownership', () => {
-    it('right price axis pages both directions throughout main and study heights, never rescales', () => {
+    it('right price axis scales both directions throughout main and study heights, never pages', () => {
         const {deps, swipe} = harness();
         swipe(320, 80, 0, -60);
         swipe(320, 80, 0, 60);
         swipe(320, 250, 0, -60);
         swipe(320, 210, 0, 60);
-        expect(deps.qihuiPage.mock.calls).toEqual([[1], [-1], [1], [-1]]);
-        expect(deps.beginPriceScale).not.toHaveBeenCalled();
-        expect(deps.priceScaleBy).not.toHaveBeenCalled();
+        expect(deps.qihuiPage).not.toHaveBeenCalled();
+        expect(deps.beginPriceScale).toHaveBeenCalledTimes(4);
+        expect(deps.priceScaleBy).toHaveBeenCalledWith(-60);
+        expect(deps.priceScaleBy).toHaveBeenCalledWith(60);
         expect(deps.fling).not.toHaveBeenCalled();
     });
-    it('plots restore native horizontal pan; vertical drags never page', () => {
+    it('plots preserve horizontal pan and hand vertical paging to UIKit without changing viewport', () => {
         const {deps, swipe} = harness();
         swipe(100, 80, 100, 0);
         swipe(100, 250, 100, 0);
         expect(deps.apply.mock.calls.length).toBeGreaterThan(2);
+        deps.apply.mockClear();
+        deps.fling.mockClear();
         swipe(100, 250, 0, -70);
         swipe(100, 80, 0, 70);
+        expect(deps.qihuiPlotContact).toHaveBeenCalledWith(100,250);
+        expect(deps.qihuiPlotContact).toHaveBeenCalledWith(100,80);
         expect(deps.qihuiPage).not.toHaveBeenCalled();
+        expect(deps.apply.mock.calls).toHaveLength(2);
+        expect(deps.fling).not.toHaveBeenCalled();
     });
-    it('axis accepts diagonal swipes, rejects short and horizontal paging, works across divider', () => {
+    it('axis scales vertical diagonal swipes, retains horizontal action and takes priority at divider', () => {
         const {deps, swipe} = harness();
         swipe(320, 180, -50, -40);
         swipe(320, 180, -50, 40);
         swipe(320, 180, -51, 40);
         swipe(320, 100, -100, 0);
         swipe(320, 100, 0, 39);
-        expect(deps.qihuiPage.mock.calls).toEqual([[1], [-1]]);
+        expect(deps.qihuiPage).not.toHaveBeenCalled();
         expect(deps.beginPaneResize).not.toHaveBeenCalled();
-        expect(deps.priceScaleBy).not.toHaveBeenCalled();
+        expect(deps.priceScaleBy).toHaveBeenCalledWith(-40);
+        expect(deps.priceScaleBy).toHaveBeenCalledWith(40);
     });
     it('only deliberate leftward touch beginning on the right axis opens trade', () => {
         const {deps, swipe, fire} = harness();
@@ -83,7 +92,7 @@ describe('Qihui right-axis touch-zone ownership', () => {
         swipe(100, 80, -60, 0);
         swipe(100, 250, -60, 0);
         swipe(320, 80, -45, -50);
-        expect(deps.qihuiPage.mock.calls).toEqual([[1]]);
+        expect(deps.qihuiPage).not.toHaveBeenCalled();
         fire('pointerdown', 320, 80, 1000);
         fire('pointermove', 260, 80, 1020);
         fire('pointercancel', 260, 80, 1040);
@@ -147,7 +156,7 @@ describe('Qihui right-axis touch-zone ownership', () => {
         fire('pointerup', 280, 80, 1160, 2);
         fire('pointerup', 320, 150, 1180);
         expect(deps.qihuiPage).not.toHaveBeenCalled();
-        expect(deps.priceScaleBy).not.toHaveBeenCalled();
+        expect(deps.priceScaleBy).toHaveBeenCalled();
     });
     it('disabled detail mode keeps native axis scale; disabled resize never grabs separator', () => {
         const normal = harness(false);

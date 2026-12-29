@@ -2745,5 +2745,32 @@
         "after": "100644 blob b440b8652aa4575745c8cc6db04144fb97d2d6d7"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-29 23:14:09 浅笑「上下滑，仍旧从价格签回到全屏」；23:15:41「右滑价格签，不变，双击也不变。」；23:18:57「你的价格签仍旧恢复缩放」；23:19:49「但是，我想上下滑，跟手。」；23:25:32「你试，然后，如果不行，就回退到现在这个版本。就见666.8」；23:26:16「允许构建。」；23:26:25「你不用测试」；23:26:31「直接让我测试。」",
+    "scope": "独立666.8候选，以666.6原始交付为基线，仅Vela绘图区单指纵向UIKit原生跟手分页、价签纵向缩放、手势互斥；原横滑交易、双击、返回、双指和图表操作不变。禁止市场和交易业务改动、服务器部署。",
+    "basis": "UIKit UIPageViewController scroll + dataSource 官方交互式分页，原生失败依赖只接受Vela实际未认领绘图区接触，Vela方向锁不再发送第二次翻页；iOS真机仅由用户验收，按用户要求不运行测试套件。",
+    "changes": {
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob 0605e0ad128899609d8864b563785efa6e90d7e4",
+        "after": "100644 blob 04324f51609f733d676af6359d3451dbd7e8c34a"
+      },
+      "App/Views/VelaChartHost.swift": {
+        "before": "100644 blob ca39ec8793bb6dea5379045810cb83ba4c00f83b",
+        "after": "100644 blob 2fa42ab08cb14ea4e9d8e141891ada401fd5e9c4"
+      },
+      "ChartAssets/Vela/bridge.js": {
+        "before": "100644 blob b440b8652aa4575745c8cc6db04144fb97d2d6d7",
+        "after": "100644 blob 66b3df91c4a2e3a1675f112872074c0fdeb8624c"
+      },
+      "Experiments/VelaDemo/detail-touch-zones.test.ts": {
+        "before": "100644 blob 69f5011fd7077bbc74a43bb3cb4db6cf1cb6a2ca",
+        "after": "100644 blob f7d9fbcfc380890f0eee28d9abfcc567e9dc4063"
+      },
+      "scripts/patch-vela-detail-touch-zones.py": {
+        "before": "100644 blob b687e60549fe11159331411f367fd0f2b2f1b446",
+        "after": "100644 blob 6721d7a530a52f7d553440e34024ba58341ccbe6"
+      }
+    }
   }
 ]

@@ -43,6 +43,34 @@ edits["src/renderers/native/NativeRenderer.ts"].append([
     "                return true;\n"
     "            },",
 ])
+# Owner 2026-12-29: extend ONLY the existing contract paging to the chart plot.
+# Let Vela claim the gesture once; no UIKit recognizer, no chart movement while
+# a vertical page gesture is pending/locked. Drawings and dividers retain priority.
+edits["src/renderers/native/core/InputController.ts"].extend([
+    ["    private verticalPan = false;", "    private qihuiPlotSwipe: 'none' | 'pending' | 'page' | 'pan' = 'none';\n    private verticalPan = false;"],
+    ["        this.deps.drawingsClearTransient?.(); // a finished ruler vanishes on the next press", "        this.qihuiPlotSwipe = 'none';\n        this.deps.drawingsClearTransient?.(); // a finished ruler vanishes on the next press"],
+    ["        else if (this.region === 'data') {\n            this.verticalPan = this.deps.beginPricePan(y);", "        else if (this.region === 'data') {\n            if (qihuiDetail && x >= 0 && x <= coords.width && y >= 0 && y <= coords.height) {\n                this.qihuiPlotSwipe = 'pending';\n                this.deps.qihuiPlotContact?.(e.clientX, e.clientY);\n            }\n            this.verticalPan = this.deps.beginPricePan(y);"],
+    ["        this.region = 'pinch';\n        this.dragging = true;", "        this.qihuiPlotSwipe = 'none';\n        this.region = 'pinch';\n        this.dragging = true;"],
+    ["        // Once a touch travels past the wobble slop", "        if (this.dragging && e.pointerType === 'touch' && this.region === 'data') {\n            if (this.qihuiPlotSwipe === 'page') return;\n            if (this.qihuiPlotSwipe === 'pending') {\n                const dx = x - this.startX, dy = y - this.startY;\n                if (Math.hypot(dx, dy) <= TOUCH_SLOP) return;\n                this.cancelLongPress();\n                if (Math.abs(dy) >= 1.6 * Math.abs(dx)) {\n                    this.qihuiPlotSwipe = 'page';\n                    this.moved = true;\n                    return;\n                }\n                this.qihuiPlotSwipe = 'pan';\n            }\n        }\n        // Once a touch travels past the wobble slop"],
+    ["        // Click/tap-hood of this release.", "        if (this.dragging && wasTouch && this.region === 'data' && (this.qihuiPlotSwipe === 'page' || this.qihuiPlotSwipe === 'pending')) {\n            const dx = x - this.startX, dy = y - this.startY;\n            const accepted = Math.abs(dy) >= 40 && Math.abs(dy) >= 1.6 * Math.abs(dx);\n            if (this.qihuiPlotSwipe === 'page' || accepted) {\n                this.endGesture(e);\n                this.lastTapT = 0;\n                // UIKit owns native vertical paging; never send a second page request.\n                return;\n            }\n        }\n        // Click/tap-hood of this release."],
+    ["        this.dragging = false;\n        this.freePending = false;", "        this.qihuiPlotSwipe = 'none';\n        this.dragging = false;\n        this.freePending = false;"],
+])
+# Owner clarification 23:18:57: the axis now scales vertically, while the chart
+# plot pages vertically; axis horizontal trade entry and double tap are unchanged.
+edits["src/renderers/native/core/InputController.ts"].extend([
+    ["                this.moved = true;\n                this.region = 'page';\n                return;", "                this.moved = true;\n                const dx = x - this.startX, dy = y - this.startY;\n                if (Math.abs(dy) >= 0.8 * Math.abs(dx)) {\n                    this.region = 'price';\n                    this.deps.beginPriceScale(this.startX, this.startY);\n                    this.deps.priceScaleBy(dy);\n                } else {\n                    this.region = 'page'; // axis horizontal action, never contract paging\n                }\n                return;"],
+    ["            // Classify by total release travel, even when WebKit coalesces move events.\n            const accepted = Math.abs(dy) >= 40 && Math.abs(dy) >= 0.8 * Math.abs(dx);\n            if (this.region === 'page' || Math.hypot(dx, dy) > TOUCH_SLOP) {\n                this.endGesture(e);\n                this.lastTapT = 0;\n                if (this.deps.qihuiDetailGestures?.()) {\n                    if (accepted) this.deps.qihuiPage?.(dy < 0 ? 1 : -1);\n                    // Owner 2026-12-22: a deliberate leftward axis swipe opens the existing trade page.\n                    else if (dx <= -40 && -dx >= 1.6 * Math.abs(dy)) this.deps.qihuiTradeEntry?.();\n                }\n                return;\n            }\n            this.region = 'price'; // native clean-tap/double-tap reset; never a scale drag", "            // A coalesced release can be the first move. Restore the native axis-scale path.\n            if (this.region === 'page-pending' && Math.hypot(dx, dy) > TOUCH_SLOP && Math.abs(dy) >= 0.8 * Math.abs(dx)) {\n                this.deps.beginPriceScale(this.startX, this.startY);\n                this.deps.priceScaleBy(dy);\n                this.endGesture(e);\n                this.lastTapT = 0;\n                return;\n            }\n            if (this.region === 'page' || Math.hypot(dx, dy) > TOUCH_SLOP) {\n                this.endGesture(e);\n                this.lastTapT = 0;\n                if (this.deps.qihuiDetailGestures?.() && dx <= -40 && -dx >= 1.6 * Math.abs(dy)) this.deps.qihuiTradeEntry?.();\n                return;\n            }\n            this.region = 'price'; // native clean-tap/double-tap route"],
+])
+# Native UIKit is the only pager. WebKit reports plot ownership on touch-down,
+# not per-frame progress, and leaves a locked vertical drag completely still.
+edits["src/renderers/native/core/InputController.ts"].append([
+    "    qihuiIndicatorMenu?(x: number, y: number): boolean;",
+    "    qihuiIndicatorMenu?(x: number, y: number): boolean;\n    qihuiPlotContact?(clientX: number, clientY: number): void;",
+])
+edits["src/renderers/native/NativeRenderer.ts"].append([
+    "            qihuiTradeEntry: () => container.dispatchEvent(new CustomEvent('qihui:trade-entry', { bubbles: true })),",
+    "            qihuiTradeEntry: () => container.dispatchEvent(new CustomEvent('qihui:trade-entry', { bubbles: true })),\n            qihuiPlotContact: (clientX, clientY) => container.dispatchEvent(new CustomEvent('qihui:plot-contact', { detail: { clientX, clientY }, bubbles: true })),",
+])
 for rel, pairs in edits.items():
     path = root / rel
     source = path.read_text()

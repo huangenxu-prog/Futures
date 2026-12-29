@@ -597,6 +597,13 @@ element.addEventListener('qihui:page',e=>{
   if(current?.detailGesturePaging===true&&(e.detail===1||e.detail===-1))
     post('contractPage',{symbol:current.symbol,timeframe:current.timeframe,direction:e.detail});
 });
+// Authorize native paging ONLY for an actual unclaimed plot touch. This is one
+// message per contact, not an animation stream; the native pager owns progress.
+element.addEventListener('qihui:plot-contact',e=>{
+  const {clientX, clientY}=e.detail||{};
+  if(current?.detailGesturePaging===true&&current.sourceKey!=null&&Number.isFinite(clientX)&&Number.isFinite(clientY))
+    post('plotPagingContact',{symbol:current.symbol,timeframe:current.timeframe,sourceKey:current.sourceKey,x:clientX,y:clientY});
+});
 // Owner-approved price-axis left swipe: navigation intent, never an order.
 element.addEventListener('qihui:trade-entry',()=>{
   if(current?.detailGesturePaging===true&&current.sourceKey!=null)

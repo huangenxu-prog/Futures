@@ -792,6 +792,14 @@ struct VelaSurface:UIViewRepresentable {
                 }
             #endif
             case "error":parent.onError(event["message"] as? String)
+            case "plotPagingContact":
+                guard ready, parent.interactive, parent.contractPaging, parent.payload.detailGesturePaging,
+                      let key=parent.payload.sourceKey, key==sent?.sourceKey,
+                      event["sourceKey"] as? String == key,
+                      event["symbol"] as? String == parent.payload.symbol,
+                      event["timeframe"] as? String == parent.payload.timeframe,
+                      let web, let x=event["x"] as? NSNumber, let y=event["y"] as? NSNumber else { return }
+                DetailPlotPagingGate.approve(webView: web, x: CGFloat(x.doubleValue), y: CGFloat(y.doubleValue))
             case "contractPage":
                 guard ready, parent.interactive, parent.contractPaging, parent.payload.detailGesturePaging,
                       event["symbol"] as? String == parent.payload.symbol,

@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 import WebKit
 import Combine
 import Charts
@@ -346,6 +347,86 @@ private final class DetailNativeReturnPager: UIPageViewController, UIGestureReco
 }
 // END OWNER-APPROVED DETAIL NATIVE RETURN 2026-12-23
 
+// Owner 2026-12-29: keep the existing UIKit page scroll, but never admit a
+// chart touch until Vela itself has said that the contact began on an unclaimed
+// plot (not an axis, divider, drawing, control or other overlay). The gate has
+// no animation/action and never cancels WebKit's touches. Its only dependent
+// recognizer is the existing native page pan.
+@MainActor
+final class DetailPlotPagingGate: UIGestureRecognizer {
+    private weak var touch: UITouch?
+    private weak var web: WKWebView?
+    private var start = CGPoint.zero
+    private var webStart = CGPoint.zero
+    private var startTime: TimeInterval = 0
+    private var plotApproved = false
+    private var vertical = false
+    private let slop: CGFloat = 8
+
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+
+    private func block() { if state == .possible { state = .recognized } }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard state == .possible, touch == nil, touches.count == 1,
+              let contact = touches.first, let view else { block(); return }
+        var candidate = contact.view
+        while candidate != nil && !(candidate is WKWebView) { candidate = candidate?.superview }
+        guard let chart = candidate as? WKWebView else { block(); return }
+        touch = contact
+        web = chart
+        start = contact.location(in: view)
+        webStart = contact.location(in: chart)
+        startTime = contact.timestamp
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard state == .possible, let contact = touch, touches.contains(contact), let view else { return }
+        if vertical { return }
+        let point = contact.location(in: view)
+        let dx = point.x - start.x, dy = point.y - start.y
+        guard hypot(dx, dy) > slop else { return }
+        // A resting finger belongs to Vela's long-press crosshair, even if it
+        // subsequently moves vertically. Direction cannot change owners mid-pan.
+        guard contact.timestamp - startTime < 0.30, abs(dy) >= 1.6 * abs(dx) else { block(); return }
+        vertical = true
+        admitIfReady()
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { block() }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { block() }
+    override func reset() {
+        super.reset()
+        touch = nil
+        web = nil
+        plotApproved = false
+        vertical = false
+        startTime = 0
+    }
+
+    private func admitIfReady() {
+        // Failing this gating recognizer releases exactly the UIKit page pan.
+        if state == .possible, plotApproved, vertical { state = .failed }
+    }
+
+    static func approve(webView: WKWebView, x: CGFloat, y: CGFloat) {
+        guard x.isFinite, y.isFinite else { return }
+        var ancestor: UIView? = webView
+        while let current = ancestor {
+            if let gate = current.gestureRecognizers?.compactMap({ $0 as? DetailPlotPagingGate }).first {
+                guard gate.state == .possible, gate.web === webView, gate.touch != nil,
+                      hypot(x - gate.webStart.x, y - gate.webStart.y) <= 16,
+                      ProcessInfo.processInfo.systemUptime - gate.startTime < 0.30 else { return }
+                gate.plotApproved = true
+                gate.admitIfReady()
+                return
+            }
+            ancestor = current.superview
+        }
+    }
+}
+
 private struct DetailPager: UIViewControllerRepresentable {
     // Root controllers depend on structure and contract identities, not every market tick.
     // Quotes continue through the existing native Combine notification publisher.
@@ -377,14 +458,24 @@ private struct DetailPager: UIViewControllerRepresentable {
             scroll.contentInsetAdjustmentBehavior = .never
         }
         let coordinator = context.coordinator
-        // No competing pager pan: UIKit's chart swipe requests the existing animated page turn.
         coordinator.pager = pager
-        // nil dataSource disables UIKit's uncontrolled interactive paging.
-        // The coordinator still owns adjacent pages and animated turns.
-        pager.dataSource = nil
         pager.delegate = coordinator
         pager.setViewControllers([coordinator.host(for: initial)], direction: .forward, animated: false)
         coordinator.keepNeighbors()
+        if pages.count > 1 {
+            // UIKit drives the actual interactive scroll and snap/cancel. The
+            // gate is installed once, before enabling the gesture data source.
+            if let scroll = pager.view.subviews.compactMap({ $0 as? UIScrollView }).first {
+                let gate = DetailPlotPagingGate(target: nil, action: nil)
+                gate.cancelsTouchesInView = false
+                gate.delaysTouchesBegan = false
+                gate.delaysTouchesEnded = false
+                pager.view.addGestureRecognizer(gate)
+                scroll.panGestureRecognizer.maximumNumberOfTouches = 1
+                scroll.panGestureRecognizer.require(toFail: gate)
+                pager.dataSource = coordinator
+            }
+        }
         #if DEBUG
         pager.view.accessibilityValue = "pages=" + String(pages.count)
         #endif
@@ -406,7 +497,7 @@ private struct DetailPager: UIViewControllerRepresentable {
         pager.detachReturnPolicy()
     }
 
-    @MainActor final class Coordinator: NSObject, UIPageViewControllerDelegate {
+    @MainActor final class Coordinator: NSObject, UIPageViewControllerDelegate, UIPageViewControllerDataSource {
         var parent: DetailPager
         weak var pager: UIPageViewController?
         private var transitioning = false
@@ -509,6 +600,16 @@ private struct DetailPager: UIViewControllerRepresentable {
             return host(for: parent.pages[wrappedIndex(index, offset: offset)])
         }
 
+        func pageViewController(_ pageViewController: UIPageViewController,
+                                viewControllerBefore viewController: UIViewController) -> UIViewController? {
+            neighbor(of: viewController, offset: -1)
+        }
+
+        func pageViewController(_ pageViewController: UIPageViewController,
+                                viewControllerAfter viewController: UIViewController) -> UIViewController? {
+            neighbor(of: viewController, offset: 1)
+        }
+
         func pageViewController(_ pager: UIPageViewController, willTransitionTo pendingViewControllers: [UIViewController]) {
             transitioning = true
             DevicePerformanceCapture.shared.beginSwipe(diagnosticTransition, kind: "native")
@@ -516,7 +617,14 @@ private struct DetailPager: UIViewControllerRepresentable {
 
         func pageViewController(_ pager: UIPageViewController, didFinishAnimating finished: Bool,
                                 previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
-            finishTransition()
+            if completed {
+                finishTransition()
+            } else {
+                // A cancelled native gesture must not refresh/rebuild the active
+                // chart or its viewport. UIKit has already returned to the page.
+                transitioning = false
+                DevicePerformanceCapture.shared.endSwipe(diagnosticTransition, kind: "native_cancelled")
+            }
         }
     }
 }
