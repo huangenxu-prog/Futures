@@ -12,7 +12,7 @@ jobs:
     runs-on: macos-26-intel
     timeout-minutes: 120
     env:
-      EXPECTED_PARENT: 'f00cc8dec1249389845e2e857aa639e998179609'
+      EXPECTED_PARENT: 'bc25816ba36c6e451e5a69e938c404f4e6e8c167'
       EXACT_SOURCE: 'f00cc8dec1249389845e2e857aa639e998179609'
       APPROVED_BASE: 'ebe0da3e0c979be387d7a62b78c1a8232336b16b'
       PRIOR_IPA_SOURCE: 'c98b58cadc53a7d84f16709bb2baa31fbee82a8b'
