@@ -37,6 +37,7 @@ struct ProfessionalChartHost: View {
     var externalDrawingCommand: VelaDrawingCommand? = nil
     var externalSettings: Binding<ChartDisplaySettings>? = nil
     var hideClassicToolbar = false
+    var pineLiveQuote: VelaPineLiveQuote? = nil
     @AppStorage(ChartEnginePreference.key) private var engine = ChartEnginePreference.defaultValue
     var body:some View {
         if !isReplay && ChartEnginePreference.usesNative(engine) {
@@ -57,7 +58,7 @@ struct ProfessionalChartHost: View {
         VelaChartHost(backgroundStyle:backgroundStyle,symbol:symbol,period:period,bars:bars,feed:feed,
             feedKey:feedKey,priceTick:priceTick,contractMultiplier:contractMultiplier,
             showingIndicatorSettings:$showingIndicatorSettings,selectedCandleTime:$selectedCandleTime,
-            isReplay:isReplay,onReplayApplied:onReplayApplied,onVerticalSwipe:onVerticalSwipe,onTradeSwipe:onTradeSwipe,isInteractive:isInteractive,immersiveControls: immersiveControls,externalDrawingCommand: externalDrawingCommand, externalSettings: externalSettings, renderer: isReplay ? "vela" : ChartEnginePreference.selected(engine), hideClassicToolbar: hideClassicToolbar)
+            isReplay:isReplay,onReplayApplied:onReplayApplied,onVerticalSwipe:onVerticalSwipe,onTradeSwipe:onTradeSwipe,isInteractive:isInteractive,immersiveControls: immersiveControls,externalDrawingCommand: externalDrawingCommand, externalSettings: externalSettings, renderer: isReplay ? "vela" : ChartEnginePreference.selected(engine), hideClassicToolbar: hideClassicToolbar, pineLiveQuote: pineLiveQuote)
     }
 }
 

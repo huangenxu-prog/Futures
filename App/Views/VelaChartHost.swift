@@ -37,6 +37,7 @@ struct VelaChartHost: View {
     var externalSettings: Binding<ChartDisplaySettings>? = nil
     var renderer = "vela"
     var hideClassicToolbar = false
+    var pineLiveQuote: VelaPineLiveQuote? = nil
     @State private var localSettings=ChartDisplaySettings.load()
     private var settings: ChartDisplaySettings {
         get { externalSettings?.wrappedValue ?? localSettings }
@@ -90,7 +91,7 @@ struct VelaChartHost: View {
                 },onTradeEntry:{if isInteractive && !isReplay {onTradeSwipe?()}},
                 onIndicatorMenu:{if isInteractive && !isReplay {immersiveControls?.onIndicators?()}},onViewport:{from,to in testViewport="\(from),\(to)"},
                 onInputProbe:{testInputProbe=$0},contractPaging:onVerticalSwipe != nil && !isReplay,
-                sourceFeed:directLive ? feed : nil, sourceActive:directLive && isInteractive && scene == .active, renderer:renderer)
+                sourceFeed:directLive ? feed : nil, sourceActive:directLive && isInteractive && scene == .active, renderer:renderer, pineLiveQuote:pineLiveQuote)
                 .frame(maxHeight:.infinity)
                 .opacity(appliedKey==feedKey ? 1 : 0)
                 .allowsHitTesting(appliedKey==feedKey)
@@ -477,6 +478,19 @@ struct VelaPayload:Encodable,Equatable {
     }
 }
 
+// Separate from VelaPayload: real current-quote fields, not historical
+// series and not chart data. No additional market requests or bar rebuild.
+struct VelaPineLiveQuote: Encodable, Equatable {
+    let sourceKey: String
+    let volume, interest, interestChange: Double?
+    init(sourceKey: String, volume: Double?, interest: Double?, interestChange: Double?) {
+        self.sourceKey = sourceKey
+        self.volume = volume.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+        self.interest = interest.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+        self.interestChange = interestChange.flatMap { $0.isFinite ? $0 : nil }
+    }
+}
+
 struct VelaSurface:UIViewRepresentable {
     let payload:VelaPayload
     let interactive:Bool
@@ -493,6 +507,7 @@ struct VelaSurface:UIViewRepresentable {
     var sourceFeed:DirectChartFeed<[MarketBar]>? = nil
     var sourceActive:Bool = false
     var renderer = "vela"
+    var pineLiveQuote: VelaPineLiveQuote? = nil
     func makeCoordinator()->Coordinator{Coordinator(self)}
     func makeUIView(context:Context)->WKWebView{
         let creationStarted=DevicePerformanceCapture.shared.beginTiming()
@@ -609,6 +624,7 @@ struct VelaSurface:UIViewRepresentable {
         context.coordinator.updateSource()
         context.coordinator.flush()
         context.coordinator.updateLinkedCrosshair()
+        context.coordinator.updatePineLiveQuote()
     }
     static func dismantleUIView(_ view:WKWebView,coordinator:Coordinator){
         coordinator.closed=true
@@ -627,6 +643,7 @@ struct VelaSurface:UIViewRepresentable {
         private var pageEpoch=UUID()
         private var retried=false
         private var linkedCrosshairSent:Int64? = nil
+        private var pineLiveQuoteSent: VelaPineLiveQuote? = nil
         // Keep only the existing authoritative transport window for initial
         // install/recovery. Vela owns the chart history and live-bar merging.
         private let sourceOwner=UUID()
@@ -681,6 +698,15 @@ struct VelaSurface:UIViewRepresentable {
             linkedCrosshairSent=parent.externalCrosshairTime
             let time:Any=parent.externalCrosshairTime.map { NSNumber(value:$0*1000) as Any } ?? NSNull()
             web.callAsyncJavaScript("return await window.qihuiExternalCrosshair(time);",arguments:["time":time],in:nil,in:.page,completionHandler:nil)
+        }
+        // Official Vela input updates only for subscribed third-party formulas.
+        // This separate channel cannot alter the authoritative candle payload.
+        func updatePineLiveQuote(force: Bool = false) {
+            guard ready, !closed, let web, force || pineLiveQuoteSent != parent.pineLiveQuote else { return }
+            guard let data = try? JSONEncoder().encode(parent.pineLiveQuote) else { return }
+            pineLiveQuoteSent = parent.pineLiveQuote
+            web.callAsyncJavaScript("return window.qihuiPineLiveQuote(JSON.parse(json));",
+                arguments: ["json": String(decoding: data, as: UTF8.self)], in: nil, in: .page, completionHandler: nil)
         }
         func flush(){
             guard ready,!closed,let web else{return}
@@ -738,7 +764,7 @@ struct VelaSurface:UIViewRepresentable {
         func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!){
             DevicePerformanceCapture.shared.endTiming("vela_initial_document_load",documentLoadStarted,detail:"symbol=\(parent.payload.symbol) timeframe=\(parent.payload.timeframe)")
             documentLoadStarted=nil
-            ready=true;flush()
+            ready=true;flush();updatePineLiveQuote(force:true)
         }
         func webView(_ webView:WKWebView,didFail navigation:WKNavigation!,withError error:Error){documentLoadStarted=nil;parent.onError(error.localizedDescription)}
         func webView(_ webView:WKWebView,didFailProvisionalNavigation navigation:WKNavigation!,withError error:Error){documentLoadStarted=nil;parent.onError(error.localizedDescription)}

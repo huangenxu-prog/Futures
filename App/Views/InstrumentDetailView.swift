@@ -675,7 +675,8 @@ private struct InstrumentDetailPage: View {
                             immersiveControls: immersive ? immersiveControls : nil,
                             externalDrawingCommand: headerDrawingKey == chartKey ? headerDrawingCommand : nil,
                             externalSettings: $idleIndicatorSettings,
-                            hideClassicToolbar: !immersive
+                            hideClassicToolbar: !immersive,
+                            pineLiveQuote: chartReady ? pineLiveQuote : nil
                         )
                         .frame(maxHeight: .infinity)
                         .opacity(chartReady ? 1 : 0)
@@ -1165,6 +1166,21 @@ private struct InstrumentDetailPage: View {
             .foregroundStyle(tint)
             .frame(width: 39, height: 44)
             .contentShape(Rectangle())
+    }
+
+    // Owner 2026-12-29: opt-in third-party Pine live quote inputs only.
+    // Reuse the same current-contract quote values as the existing classic footer.
+    private var pineLiveQuote: VelaPineLiveQuote? {
+        guard idleIndicatorSettings.formulas.contains(where: {
+            $0.enabled && $0.pine == true && idleIndicatorSettings.toolbarFormulas.contains($0.id) &&
+            $0.source.contains("QIHUI_LIVE_")
+        }) else { return nil }
+        let exact = statisticsQuote?.code == chartSymbol && statisticsQuote?.month == chartDelivery ? statisticsQuote : nil
+        let main = displayMainQuote
+        let interest = selectedContract == nil ? main?.interest : exact?.interest ?? selectedContract?.interest
+        let change = selectedContract == nil ? main?.interestChange : exact?.interestChange ?? selectedContract?.interestChange
+        let volume = selectedContract == nil ? main?.volume : exact?.volume ?? selectedContract?.volume
+        return VelaPineLiveQuote(sourceKey: chartKey, volume: volume, interest: interest, interestChange: change)
     }
 
     private var classicQuotePanel: some View {

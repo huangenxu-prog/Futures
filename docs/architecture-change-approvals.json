@@ -2722,5 +2722,28 @@
         "after": "100644 blob fd6bfda7d1904fc80a4e3a5e16924b310e520067"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-29 14:35:23 浅笑「你帮我做一个指标，就是显示：增仓，成交…这种基本的信息，位置可以左上，左下，右上，右下……就是一个面板」；14:37:40去合约及最新价，14:38:18去涨跌幅；14:39:42「那就改吧，版本仍旧666.6」；14:44:29「做成第三方指标 更合适」；14:44:53「对。 内置我不喜欢。」；14:45:19「对啊 这样能定制啊」。",
+    "scope": "仅客户端向主动声明 QIHUI_LIVE_VOLUME、QIHUI_LIVE_INTEREST、QIHUI_LIVE_INTEREST_CHANGE 的已启用第三方Pine公式提供当前合约真实报价字符串。使用Vela公开setInputs，独立显示通道不进入行情K线payload；面板为单独可复制Pine源码，所有位置字号颜色可编辑，非内置，未安装时无新增订阅/计算。无行情服务、交易、现有指标、PineTS与Vela引擎修改及部署。",
+    "basis": "锁定 Vela 0.11.4 IndicatorHandle.ts 公开inputs/inputValues/setInputs；Vela-PineTS 0.3.6 runtime.ts 仅传OHLCV；PineEngine.ts 官方输入更新重新启动该公式会话，源声明calc_bars_count=1，明确仅最后一根表格使用；不把快照当历史数据，不合成OHLCV。成交量、持仓及日增仓直接复用已有经典底栏同源字段。以已交付666.1包内真实 Vela/PineTS 运行面板四角及更新测试，非iOS真机。",
+    "changes": {
+      "App/Views/InstrumentDetailView.swift": {
+        "before": "100644 blob ecde7641ba1383d041b2c60202270eee7f6553a0",
+        "after": "100644 blob 0605e0ad128899609d8864b563785efa6e90d7e4"
+      },
+      "App/Views/ProfessionalChartHost.swift": {
+        "before": "100644 blob 92689bf37405e85504f2d59a7ac48da3cdb1be06",
+        "after": "100644 blob c6547d21d1e2d743269b46396c65ae29ba86cdbc"
+      },
+      "App/Views/VelaChartHost.swift": {
+        "before": "100644 blob ff199c3c3d96d949e33d10ef928dfb1b86e55a86",
+        "after": "100644 blob ca39ec8793bb6dea5379045810cb83ba4c00f83b"
+      },
+      "ChartAssets/Vela/bridge.js": {
+        "before": "100644 blob d8070b21a61b0cc1133aab83f3e0fda36037d439",
+        "after": "100644 blob b440b8652aa4575745c8cc6db04144fb97d2d6d7"
+      }
+    }
   }
 ]

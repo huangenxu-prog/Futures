@@ -1331,3 +1331,8 @@ The approved local changes were published through the authenticated GitHub Git-o
 - 按用户命名要求仅将已验未签名IPA Info.plist中 CFBundleShortVersionString 与 CFBundleVersion 改为3.666.1 / 666.1；全部其他ZIP entry、Mach-O、资源、路径、模式、压缩类型逐项一致，CRC通过，bundle `com.huangenxu.futures` 和源码commit均不变。交付 `Futures-666.1-c98b58ca.ipa`，5774993 bytes，SHA256 `43640a8b8fbc108911c00cbc3869d1366ffcff102af385121f00645129e84478`。明确不是原始CI包哈希，未重编译。20:45已交付原样重新打包的未签名IPA。
 - 自动同步复用原私人交易网关密钥，无额外恢复码。本地数据读写不依赖云同步。已给出一键部署命令，精确源 `server/personal_config/deploy_existing.py` blob `fd6bfda7d1904fc80a4e3a5e16924b310e520067`、SHA256 `3e179ea3f64c6de81f0d7a33172a8d842dd3d332f468c465d7b4c5f0a2c55396`；复用上轮已装独立依赖，用户亲自部署，待实际首同步和恢复验证。
 - 20:30重登日志：旧会话20:06:36正常结束，用户证实当时安装/退出；20:30:00无活动登录，任务跳过，20:30:09客户端自动初始化，20:30:10账户快照就绪。银河没有独立确认回执，不声称已接受真实订单；交易逻辑暂无改动，计划12/29 08:30正常状态复验。用户不愿再使用快期。
+
+## 2026-12-29 14:45 — 第三方Pine行情数据面板（666.6源码候选）
+- 基准/回滚：已交付3.666.1记录 ebe0da3e0c979be387d7a62b78c1a8232336b16b。接管方 ChatGPT Dot；用户14:35、14:37、14:38限定三项及四角，14:39:42授权修改、指定666.6，14:44:29明确改第三方指标、14:44:53拒绝内置。此前未推送本地内置候选弃用，本次从已交付远端基准独立重做。
+- 仅把现有报价成交量、持仓量、日增仓通过Vela官方inputValues/setInputs提供给主动声明保留标题的第三方Pine公式；独立显示通道不纳入K线payload、不新增行情请求、缓存、交易、页面或内置指标，原始图表和SDK不动。公式 docs/indicators/live-quote-panel.pine 仅末根table，字号/位置/颜色可编辑。官方输入更新重新启动该公式会话，不影响其他公式；现价快照不是历史序列，禁止用于历史回测。用户关闭或删除指标即不传输该报价。
+- Node 专项以已交付666.1的固定引擎实测四角及流式会话输入更新，未改变用户参数；桥接模拟隔离、缺失值检查通过。Swift/iPhone真机待CI及安装验证。只验新增内容及原架构门禁，未部署服务器或实盘。运行代码提交SHA由独立交付记录明确。

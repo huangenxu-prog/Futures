@@ -61,6 +61,35 @@ const provider={
     subscribers.add(onBar);return ()=>subscribers.delete(onBar);
   }
 };
+// Owner 2026-12-29: expose read-only live quote fields to opt-in user Pine
+// scripts via Vela's official IndicatorHandle.inputs/inputValues/setInputs.
+// https://github.com/LuxAlgo/Vela/blob/7486fe6bc1c99915ac10620d491eab029b211fbc/src/core/IndicatorHandle.ts
+// These are current quote snapshots (string inputs), never historical series.
+// PineTS owns all rendering; no intrinsic panel, no synthetic OHLCV,
+// no extra data source. Only a formula declaring the reserved title receives values.
+let pineLiveQuote=null;
+const LIVE_QUOTE_TITLES={QIHUI_LIVE_VOLUME:'volume',QIHUI_LIVE_INTEREST:'interest',QIHUI_LIVE_INTEREST_CHANGE:'interestChange'};
+function liveQuoteInputValue(key){
+  const q=pineLiveQuote?.sourceKey===current?.sourceKey?pineLiveQuote:null;
+  const v=q?.[key];
+  return Number.isFinite(v)&&(key==='interestChange'||v>=0)?String(v):'--';
+}
+function applyPineLiveQuote(handle){
+  if(handle.language!=='pine'||!Array.isArray(handle.inputs)||typeof handle.setInputs!=='function')return;
+  const declared=handle.inputs.filter(i=>i.type==='string'&&Object.prototype.hasOwnProperty.call(LIVE_QUOTE_TITLES,i.title));
+  if(!declared.length)return;
+  const previous=handle.inputValues(),next={};
+  for(const i of declared){
+    const value=liveQuoteInputValue(LIVE_QUOTE_TITLES[i.title]);
+    if(previous[i.key]!==value)next[i.key]=value;
+  }
+  if(Object.keys(next).length)handle.setInputs(next);
+}
+function syncPineLiveQuote(){
+  if(!chart||!current?.compactDetail||!current.studies?.some(s=>!s.nativeType&&s.source.includes('QIHUI_LIVE_')))return;
+  for(const {handle} of studies.values())applyPineLiveQuote(handle);
+}
+window.qihuiPineLiveQuote=q=>{pineLiveQuote=q;syncPineLiveQuote();return true;};
 // Visual-only detail theme: the host's exact surface also drives native canvas
 // chrome, not just the surrounding HTML. Keep the pinned Vela renderer.
 function mixSurface(hex, toward, amount){
@@ -232,6 +261,11 @@ function syncStudies(list){
           ...(s.placement==='pane'?{pane:'new'}:{}),...(s.inputJSON?{inputs:JSON.parse(s.inputJSON)}:{})});
       studies.set(s.id,{key:studyKey(s),handle});
       handle.on('error',({error})=>post('error',{message:s.title+'：'+String(error?.message||error)}));
+      if(!s.nativeType&&s.source.includes('QIHUI_LIVE_')){
+        handle.on('ready',()=>{
+          if(chart===owner&&studies.get(s.id)?.handle===handle)applyPineLiveQuote(handle);
+        });
+      }
     }catch(e){post('error',{message:s.title+'：'+String(e)})}
   }
 }
@@ -523,6 +557,7 @@ window.qihuiUpdate=async p=>{
       try{await pending}finally{marketTransition=null}
     }
     if(p.bars.length)applyDrawingCommand(p);
+    syncPineLiveQuote();
     return true;
   }catch(e){
     hideDetailOHLC();
