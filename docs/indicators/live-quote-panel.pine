@@ -3,23 +3,22 @@ indicator("行情数据", overlay=true, calc_bars_count=1)
 qv = input.string("--", title="QIHUI_LIVE_VOLUME", group="系统行情")
 qi = input.string("--", title="QIHUI_LIVE_INTEREST", group="系统行情")
 qd = input.string("--", title="QIHUI_LIVE_INTEREST_CHANGE", group="系统行情")
-pos = input.string("右上", "位置", options=["左上","右上","左下","右下"], group="面板")
+pos = input.string("左下", "位置", options=["左下","右下","右上","左上"], group="面板")
 fs = input.string("小", "字号", options=["极小","小","中","大"], group="面板")
-fg = input.color(color.white, "数字颜色", group="面板")
-lc = input.color(color.new(color.white, 45), "文字颜色", group="面板")
-bg = input.color(#000000, "背景颜色", group="面板")
-uc = input.color(#00FFE5, "增仓颜色", group="面板")
-dc = input.color(#FF00B5, "减仓颜色", group="面板")
+uc = input.color(#FF4D4F, "增仓颜色", group="面板")
+dc = input.color(#00C087, "减仓颜色", group="面板")
+nc = input.color(#80828B, "中性颜色", group="面板")
+fg = input.color(#FFFFFF, "文字颜色", group="面板")
 loc = pos=="左上"?position.top_left:pos=="右上"?position.top_right:pos=="左下"?position.bottom_left:position.bottom_right
 sz = fs=="极小"?size.tiny:fs=="小"?size.small:fs=="中"?size.normal:size.large
 d = str.tonumber(qd)
 dt = na(d)?"--":d>0?"+"+qd:qd
-cc = na(d)?fg:d>0?uc:d<0?dc:fg
-var t = table.new(loc, 2, 3, bgcolor=bg, frame_color=color.new(fg, 75), frame_width=1, border_width=0)
+cc = na(d)?nc:d>0?uc:d<0?dc:nc
+var t = table.new(loc, 2, 3, bgcolor=color.new(color.black, 100), frame_width=0, border_width=0)
+f_row(int row, string name, string value) =>
+    table.cell(t, 0, row, name, bgcolor=row==0?fg:cc, text_color=row==0?#222222:fg, text_size=sz, text_halign=text.align_left)
+    table.cell(t, 1, row, value, bgcolor=color.new(cc, 18), text_color=fg, text_size=sz, text_halign=text.align_right)
 if barstate.islast
-    table.cell(t, 0, 0, "成交量", text_color=lc, text_size=sz, bgcolor=bg, text_halign=text.align_left)
-    table.cell(t, 1, 0, qv, text_color=fg, text_size=sz, bgcolor=bg, text_halign=text.align_right)
-    table.cell(t, 0, 1, "持仓量", text_color=lc, text_size=sz, bgcolor=bg, text_halign=text.align_left)
-    table.cell(t, 1, 1, qi, text_color=fg, text_size=sz, bgcolor=bg, text_halign=text.align_right)
-    table.cell(t, 0, 2, "日增仓", text_color=lc, text_size=sz, bgcolor=bg, text_halign=text.align_left)
-    table.cell(t, 1, 2, dt, text_color=cc, text_size=sz, bgcolor=bg, text_halign=text.align_right)
+    f_row(0, "成交量", qv)
+    f_row(1, "持仓量", qi)
+    f_row(2, "日增仓", dt)
