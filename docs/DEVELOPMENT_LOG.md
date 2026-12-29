@@ -1336,3 +1336,8 @@ The approved local changes were published through the authenticated GitHub Git-o
 - 基准/回滚：已交付3.666.1记录 ebe0da3e0c979be387d7a62b78c1a8232336b16b。接管方 ChatGPT Dot；用户14:35、14:37、14:38限定三项及四角，14:39:42授权修改、指定666.6，14:44:29明确改第三方指标、14:44:53拒绝内置。此前未推送本地内置候选弃用，本次从已交付远端基准独立重做。
 - 仅把现有报价成交量、持仓量、日增仓通过Vela官方inputValues/setInputs提供给主动声明保留标题的第三方Pine公式；独立显示通道不纳入K线payload、不新增行情请求、缓存、交易、页面或内置指标，原始图表和SDK不动。公式 docs/indicators/live-quote-panel.pine 仅末根table，字号/位置/颜色可编辑。官方输入更新重新启动该公式会话，不影响其他公式；现价快照不是历史序列，禁止用于历史回测。用户关闭或删除指标即不传输该报价。
 - Node 专项以已交付666.1的固定引擎实测四角及流式会话输入更新，未改变用户参数；桥接模拟隔离、缺失值检查通过。Swift/iPhone真机待CI及安装验证。只验新增内容及原架构门禁，未部署服务器或实盘。运行代码提交SHA由独立交付记录明确。
+
+## 2026-12-29 16:01 — 第三方Pine行情数据面板 3.666.6 交付
+- 分支 `delivery/20261227-classic-refinement`，精确源码 `f00cc8dec1249389845e2e857aa639e998179609`；初次 Actions 52468297880 失败、日志未生成，原因未确认。用户15:40要求重触发；仅工作流父提交校验更新，触发 `13fe8581f5af5d29cc8856060df47e4b86563636`，Actions [52474866807](https://github.com/huangenxu-prog/Futures/actions/runs/52474866807) / job 162335048449，全部成功；准确范围门禁、新报价接口专项、设备archive、IPA打包均通过。
+- Artifact 18124549762 外层ZIP SHA256 `3fc8eb7290b9d51dd06ced305e2af3f9363d98b6d21c52812d9e64c0b4fa72ea`；内层原始未签名IPA同字节改名交付 `Futures-666.6-f00cc8de.ipa`，5776982 bytes，SHA256 `076b2bf558daa4c9a886650e1f560f45de7af7355ecc45ed72bcc9eaea97e717`，bundle `com.huangenxu.futures`，3.666.6 / 666.6，源码字段、外内CRC、资源及未内置Pine确认。16:01已通过私聊交付。
+- 仅新增可自定义第三方指标实时成交量、持仓量、日增仓输入，不改原指标、交易、行情服务、图表引擎、不增加服务器部署。真机显示/真实银河登录/实盘交易未测试，用户自行安装验证。回滚基准为前一版已交付3.666.1。不合并生产分支。本条仅文档，不触发构建。
