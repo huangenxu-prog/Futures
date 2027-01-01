@@ -61,6 +61,8 @@ enum MACDColorRole: String, CaseIterable {
 struct ChartDisplaySettings: Codable, Equatable {
     // Toolbar availability and chart drawing are independent.
     var paneResizeEnabled: Bool = true
+    // Owner 2027-01-01: per-stable-study legend numbers only; absent means visible.
+    var hiddenLegendValueIDs: Set<String> = []
     var enabled: Set<ChartIndicatorKind> = [.macd]
     var toolbarKinds: Set<ChartIndicatorKind> = [.boll,.macd,.volume]
     var toolbarAverages: Set<MovingAverageType> = [.sma,.ema,.wma]
@@ -110,6 +112,7 @@ struct ChartDisplaySettings: Codable, Equatable {
         self.init()
         let c = try decoder.container(keyedBy: CodingKeys.self)
         paneResizeEnabled = try c.decodeIfPresent(Bool.self, forKey: .paneResizeEnabled) ?? true
+        hiddenLegendValueIDs = try c.decodeIfPresent(Set<String>.self, forKey: .hiddenLegendValueIDs) ?? []
         enabled = try c.decodeIfPresent(Set<String>.self, forKey: .enabled).map { Set($0.compactMap(ChartIndicatorKind.init(rawValue:))) } ?? enabled
         toolbarKinds = try c.decodeIfPresent(Set<String>.self, forKey: .toolbarKinds).map { Set($0.compactMap(ChartIndicatorKind.init(rawValue:))) } ?? toolbarKinds
         toolbarAverages = try c.decodeIfPresent(Set<MovingAverageType>.self,forKey:.toolbarAverages) ?? toolbarAverages

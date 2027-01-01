@@ -1,0 +1,297 @@
+diff --git a/src/core/IndicatorHandle.ts b/src/core/IndicatorHandle.ts
+--- a/src/core/IndicatorHandle.ts
++++ b/src/core/IndicatorHandle.ts
+@@ -45,6 +45,11 @@ export interface IndicatorHandle {
+     readonly props: readonly InputSchema[];
+     /** Whether the indicator is currently shown (vs hidden). Hidden indicators stop computing. */
+     readonly visible: boolean;
++    /** This instance's legend value override. `null` follows the chart-wide Values setting. */
++    readonly legendValuesVisible: boolean | null;
++    /** Show or hide only the numbers beside this indicator's title. Pass `null` to follow the
++     *  chart again. Changing Values chart-wide clears all overrides. */
++    setLegendValuesVisible(visible: boolean | null): void;
+     /** The CURRENT stored input values (declaration defaults merged with every edit so
+      *  far) — what state persistence diffs against the schema's `defval`s. */
+     inputValues(): Record<string, InputValue>;
+diff --git a/src/core/engine/EngineOrchestrator.ts b/src/core/engine/EngineOrchestrator.ts
+--- a/src/core/engine/EngineOrchestrator.ts
++++ b/src/core/engine/EngineOrchestrator.ts
+@@ -154,6 +154,7 @@ export class EngineOrchestrator implements IndicatorController, PaneController,
+     /** The maximized pane (mirror), or null when the split is normal. */
+     private maximizedPaneId: string | null = null;
+     private paneActionUnsub: Unsubscribe | null = null;
++    private readonly legendValuesUnsub?: Unsubscribe;
+     /** The chart's translator: native indicators' names read in its language. */
+     private i18n: Translator = englishTranslator();
+     private readonly handles = new Map<string, IndicatorHandleImpl>();
+@@ -308,6 +309,11 @@ export class EngineOrchestrator implements IndicatorController, PaneController,
+         this.renderer.onRemoveIndicator((id) => this.removeIndicator(id));
+         // The renderer's in-chart legend eye reports a hide/show here → suspend/resume the indicator.
+         this.renderer.onToggleIndicatorVisible?.((id, visible) => this.setVisible(id, visible));
++        this.legendValuesUnsub = this.renderer.onLegendValuesChange?.((change) => {
++            if (change) this.handles.get(change.id)?.setLegendValuesVisible(change.visible);
++            // A chart-wide change also applies to rows still waiting for their first model.
++            else for (const handle of this.handles.values()) handle.setLegendValuesVisible(null);
++        });
+         // Pane hover buttons + double-clicks report layout intents here (delete tears down the
+         // pane's indicators; the rest are already applied by the renderer — this keeps the
+         // `chart.panes` view + collapse/maximize mirror in sync).
+@@ -1925,7 +1931,7 @@ export class EngineOrchestrator implements IndicatorController, PaneController,
+         for (const record of this.registry.all()) {
+             if (record.hidden || !record.renderHandle || !record.model) continue;
+             record.model = blankedModel(record.model);
+-            record.renderHandle = this.renderer.mountIndicator(record.model);
++            record.renderHandle = this.mountIndicator(record.model);
+             record.pendingStructural = true; // the next model remounts; never a patch over the blank
+             this.setLoading(record, true);
+         }
+@@ -2596,6 +2602,23 @@ export class EngineOrchestrator implements IndicatorController, PaneController,
+         this.events.emit('indicator:visibility', { id, visible });
+     }
+ 
++    setLegendValuesVisible(handle: IndicatorHandleImpl, visible: boolean | null): void {
++        const { id } = handle;
++        if (this.handles.get(id) !== handle || handle.legendValuesVisible === visible) return;
++        handle.setLegendValuesState(visible);
++        const mounted = this.registry.get(id)?.renderHandle;
++        if (mounted) this.renderer.setLegendValuesVisible?.(mounted, visible);
++        this.events.emit('indicator:legendValues', { id, visible });
++    }
++
++    /** An override can be restored before a row exists and outlive any individual mount. */
++    private mountIndicator(model: IndicatorModel) {
++        const mounted = this.renderer.mountIndicator(model);
++        const override = this.handles.get(model.id)?.legendValuesVisible;
++        if (override != null) this.renderer.setLegendValuesVisible?.(mounted, override);
++        return mounted;
++    }
++
+     ready(): Promise<void> {
+         return this.readyPromise;
+     }
+@@ -2707,6 +2730,7 @@ export class EngineOrchestrator implements IndicatorController, PaneController,
+         if (this.viewportTimer != null) clearTimeout(this.viewportTimer);
+         this.viewportUnsub?.();
+         this.paneActionUnsub?.();
++        this.legendValuesUnsub?.();
+         this.priceStyleWillChangeUnsub?.();
+         this.priceStyleWillChangeUnsub = null;
+         // native instances free their own caches/timers in stop()
+@@ -3053,7 +3077,7 @@ export class EngineOrchestrator implements IndicatorController, PaneController,
+         this.placeModel(model, id, paneId);
+         record.model = model; // keeps pane routing + remove-time pane cleanup consistent
+         const paneCreated = this.ensurePaneFor(paneId);
+-        record.renderHandle = this.renderer.mountIndicator(model);
++        record.renderHandle = this.mountIndicator(model);
+         if (paneCreated) this.events.emit('pane:changed', undefined);
+         record.pendingStructural = true; // the first computed model remounts over the placeholder
+         if (record.hidden) {
+@@ -3080,7 +3104,7 @@ export class EngineOrchestrator implements IndicatorController, PaneController,
+         this.placeModel(model, id, paneId);
+         record.model = model;
+         const paneCreated = this.ensurePaneFor(paneId);
+-        record.renderHandle = this.renderer.mountIndicator(model);
++        record.renderHandle = this.mountIndicator(model);
+         if (paneCreated) this.events.emit('pane:changed', undefined);
+         record.pendingStructural = true; // the first emit after show remounts over this row
+         this.renderer.setIndicatorVisible?.(record.renderHandle, false);
+@@ -3102,7 +3126,7 @@ export class EngineOrchestrator implements IndicatorController, PaneController,
+             this.placeModel(model, id, paneId);
+             record.model = model;
+             const paneCreated = this.ensurePaneFor(paneId);
+-            record.renderHandle = this.renderer.mountIndicator(model);
++            record.renderHandle = this.mountIndicator(model);
+             if (paneCreated) this.events.emit('pane:changed', undefined);
+         }
+         this.setLoading(record, true);
+@@ -3446,7 +3469,7 @@ export class EngineOrchestrator implements IndicatorController, PaneController,
+             this.placeModel(model, id, paneId);
+             record.model = model;
+             const paneCreated = this.ensurePaneFor(paneId);
+-            record.renderHandle = this.renderer.mountIndicator(model);
++            record.renderHandle = this.mountIndicator(model);
+             record.pendingStructural = false;
+             if (paneCreated) this.events.emit('pane:changed', undefined);
+             this.announce(record, handle);
+@@ -3483,7 +3506,7 @@ export class EngineOrchestrator implements IndicatorController, PaneController,
+         if (record.pendingStructural) {
+             // Idempotent-by-id remount: refresh visuals while keeping the legend + open
+             // settings dialog intact (an input change can restructure series/drawings).
+-            record.renderHandle = this.renderer.mountIndicator(model);
++            record.renderHandle = this.mountIndicator(model);
+             this.renderer.setIndicatorInputs(record.renderHandle, record.inputValues, record.propValues);
+             record.pendingStructural = false;
+         } else {
+diff --git a/src/core/engine/IndicatorHandleImpl.ts b/src/core/engine/IndicatorHandleImpl.ts
+--- a/src/core/engine/IndicatorHandleImpl.ts
++++ b/src/core/engine/IndicatorHandleImpl.ts
+@@ -14,6 +14,7 @@ export interface IndicatorController {
+     updateCode(id: string, source: string): Promise<CodeUpdateResult>;
+     removeIndicator(id: string): void;
+     setVisible(id: string, visible: boolean): void;
++    setLegendValuesVisible(handle: IndicatorHandleImpl, visible: boolean | null): void;
+     moveIndicator(id: string, target: MoveTarget): void;
+ }
+ 
+@@ -31,6 +32,7 @@ export class IndicatorHandleImpl implements IndicatorHandle {
+     private schema: InputSchema[] = [];
+     private propsSchema: InputSchema[] = [];
+     private visibleState = true;
++    private legendValuesState: boolean | null = null;
+     private readonly bus = new TypedEventBus<IndicatorEventMap>();
+ 
+     constructor(
+@@ -60,6 +62,14 @@ export class IndicatorHandleImpl implements IndicatorHandle {
+         return this.visibleState;
+     }
+ 
++    get legendValuesVisible(): boolean | null {
++        return this.legendValuesState;
++    }
++
++    setLegendValuesVisible(visible: boolean | null): void {
++        this.controller.setLegendValuesVisible(this, visible);
++    }
++
+     inputValues(): Record<string, InputValue> {
+         return this.controller.inputValuesOf(this.id);
+     }
+@@ -127,6 +137,10 @@ export class IndicatorHandleImpl implements IndicatorHandle {
+         this.visibleState = visible;
+     }
+ 
++    setLegendValuesState(visible: boolean | null): void {
++        this.legendValuesState = visible;
++    }
++
+     emit<K extends keyof IndicatorEventMap>(event: K, payload: IndicatorEventMap[K]): void {
+         this.bus.emit(event, payload);
+     }
+diff --git a/src/core/events/types.ts b/src/core/events/types.ts
+--- a/src/core/events/types.ts
++++ b/src/core/events/types.ts
+@@ -82,6 +82,8 @@ export interface VelaEventMap extends Record<string, unknown> {
+   "indicator:moved": { id: string; paneId: string };
+   /** An indicator was shown/hidden (legend eye, `handle.setVisible`, or object tree). */
+   "indicator:visibility": { id: string; visible: boolean };
++  /** One indicator's legend value override changed. Null follows the chart-wide setting. */
++  "indicator:legendValues": { id: string; visible: boolean | null };
+   /** A pane's layout changed: order, collapse/maximize, creation or removal. */
+   "pane:changed": undefined;
+   /**
+diff --git a/src/core/ports/IChartRenderer.ts b/src/core/ports/IChartRenderer.ts
+--- a/src/core/ports/IChartRenderer.ts
++++ b/src/core/ports/IChartRenderer.ts
+@@ -489,6 +489,10 @@ export interface IChartRenderer {
+      */
+     setIndicatorVisible?(handle: IndicatorRenderHandle, visible: boolean): void;
+ 
++    /** Override the numbers beside a mounted indicator's legend title. Null restores the
++     *  chart-wide preference. Applying this must not emit a user edit. */
++    setLegendValuesVisible?(handle: IndicatorRenderHandle, visible: boolean | null): void;
++
+     /**
+      * The renderer tells core when the base price style it DRAWS changes — from ANY source
+      * (the `priceStyle` feature, the in-chart settings dialog, an applied config template,
+@@ -515,6 +519,8 @@ export interface IChartRenderer {
+     onRemoveIndicator(cb: (id: string) => void): Unsubscribe;
+     /** The renderer tells core when the user toggles an indicator's visibility in-chart (the legend eye). */
+     onToggleIndicatorVisible?(cb: (id: string, visible: boolean) => void): Unsubscribe;
++    /** A legend row's values toggle changed, or a chart-wide change reset every override (null). */
++    onLegendValuesChange?(cb: (change: { id: string; visible: boolean } | null) => void): Unsubscribe;
+     onCrosshairMove(cb: (e: CrosshairEvent) => void): Unsubscribe;
+     onClick(cb: (e: ClickEvent) => void): Unsubscribe;
+     /** Touch long-press on a price or time axis strip. Optional — a renderer without
+diff --git a/src/renderers/native/NativeRenderer.ts b/src/renderers/native/NativeRenderer.ts
+--- a/src/renderers/native/NativeRenderer.ts
++++ b/src/renderers/native/NativeRenderer.ts
+@@ -477,6 +477,7 @@ export class NativeRenderer implements IChartRenderer {
+     private readonly inputChangeCbs = new Set<(e: InputChangeEvent) => void>();
+     private readonly removeIndicatorCbs = new Set<(id: string) => void>();
+     private readonly toggleVisibleCbs = new Set<(id: string, visible: boolean) => void>();
++    private readonly legendValuesCbs = new Set<(change: { id: string; visible: boolean } | null) => void>();
+     private readonly moveIndicatorCbs = new Set<(id: string, target: MoveTarget) => void>();
+     private readonly priceStyleCbs = new Set<(style: PriceStyle) => void>();
+     private readonly priceStyleWillChangeCbs = new Set<(from: PriceStyle, to: PriceStyle) => void>();
+@@ -726,6 +727,7 @@ export class NativeRenderer implements IChartRenderer {
+                 // Indicators → Values toggle); clears any per-row context-menu overrides.
+                 this.indicatorValuesOn = value !== false;
+                 this.inputsUI?.setValuesVisible(this.indicatorValuesOn);
++                for (const cb of this.legendValuesCbs) cb(null);
+                 return; // own DOM, no repaint needed
+             case 'attribution':
+                 // `false` hides it, `true` restores the built-in mark, a non-empty STRING
+@@ -2016,6 +2018,9 @@ export class NativeRenderer implements IChartRenderer {
+         this.inputsUI.setOnToggleVisible((id, visible) => {
+             for (const cb of this.toggleVisibleCbs) cb(id, visible);
+         });
++        this.inputsUI.setOnToggleValues((id, visible) => {
++            for (const cb of this.legendValuesCbs) cb({ id, visible });
++        });
+         this.inputsUI.setMoveApi({
+             panes: () =>
+                 this.scene.orderedPanes().map((p, i) => ({
+@@ -2960,6 +2965,15 @@ export class NativeRenderer implements IChartRenderer {
+         return () => this.toggleVisibleCbs.delete(cb);
+     }
+ 
++    setLegendValuesVisible(handle: IndicatorRenderHandle, visible: boolean | null): void {
++        this.inputsUI.setRowValuesVisible(handle.id, visible);
++    }
++
++    onLegendValuesChange(cb: (change: { id: string; visible: boolean } | null) => void): Unsubscribe {
++        this.legendValuesCbs.add(cb);
++        return () => this.legendValuesCbs.delete(cb);
++    }
++
+     onPriceStyleChange(cb: (style: PriceStyle) => void): Unsubscribe {
+         this.priceStyleCbs.add(cb);
+         return () => this.priceStyleCbs.delete(cb);
+diff --git a/src/renderers/shared/InputsUI.ts b/src/renderers/shared/InputsUI.ts
+--- a/src/renderers/shared/InputsUI.ts
++++ b/src/renderers/shared/InputsUI.ts
+@@ -210,6 +210,7 @@ export class InputsUI {
+     private onChange: ((c: InputsUIChange) => void) | null = null;
+     private onRemove: ((id: string) => void) | null = null;
+     private onToggleVisible: ((id: string, visible: boolean) => void) | null = null;
++    private onToggleValues: ((id: string, visible: boolean) => void) | null = null;
+     /** Host symbol picker for `input.symbol`; when set the control opens the host's ticker UI. */
+     private symbolPicker: SymbolPickerFn | null = null;
+     /** Mobile chrome: the inputs dialog opens fullscreen and the legends render compact. */
+@@ -411,6 +412,10 @@ export class InputsUI {
+         this.onToggleVisible = cb;
+     }
+ 
++    setOnToggleValues(cb: (id: string, visible: boolean) => void): void {
++        this.onToggleValues = cb;
++    }
++
+     setTheme(theme: VelaTheme): void {
+         this.theme = theme;
+         // Legend containers carry the CHART theme tokens (not the wrapper's stable chrome
+@@ -536,6 +541,13 @@ export class InputsUI {
+         }
+     }
+ 
++    setRowValuesVisible(id: string, visible: boolean | null): void {
++        const row = this.rows.get(id);
++        if (!row || row.showValues === visible) return;
++        row.showValues = visible;
++        this.renderRowValues(row);
++    }
++
+     /**
+      * Push the current plot values of every indicator at once (the renderer calls this per
+      * paint). Rows absent from the map (e.g. a hidden indicator) show no values. Cheap on
+@@ -663,8 +675,9 @@ export class InputsUI {
+                 if (this.runStackItem(itemId, id) || itemId !== 'values') return;
+                 const row = this.rows.get(id);
+                 if (!row) return;
+-                row.showValues = !this.rowValuesShown(row);
+-                this.renderRowValues(row);
++                const visible = !this.rowValuesShown(row);
++                this.setRowValuesVisible(id, visible);
++                this.onToggleValues?.(id, visible);
+             },
+         });
+     }

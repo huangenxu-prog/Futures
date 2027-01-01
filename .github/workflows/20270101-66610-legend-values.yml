@@ -1,0 +1,128 @@
+name: Owner-approved 666.10 indicator legend candidate
+on:
+  push:
+    branches: ['experiment/66610-legend-values']
+    paths: ['.github/workflows/20270101-66610-legend-values.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build-unsigned:
+    if: github.repository == 'huangenxu-prog/Futures' && github.ref == 'refs/heads/experiment/66610-legend-values' && github.event.head_commit.message == 'Build owner-approved 666.10 indicator legend candidate'
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    env:
+      BASE: '8faa980de0eaa0718641d437fc400ce7ffba9585'
+      VELA_COMMIT: '7486fe6bc1c99915ac10620d491eab029b211fbc'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Confirm candidate scope and restore unchanged engine assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$BASE"
+          git diff --name-only "$BASE" HEAD | LC_ALL=C sort > "$RUNNER_TEMP/actual-scope"
+          cat > "$RUNNER_TEMP/approved-scope" <<'SCOPE'
+          .github/workflows/20270101-66610-legend-values.yml
+          App/Models/ChartDisplaySettings.swift
+          App/Models/VelaStudy.swift
+          App/Views/IndicatorSettingsView.swift
+          ChartAssets/Vela/bridge.js
+          docs/CURRENT_DEVELOPMENT.md
+          docs/DEVELOPMENT_LOG.md
+          docs/architecture-change-approvals.json
+          scripts/check-architecture-boundaries.py
+          scripts/patch-vela-legend-values.diff
+          scripts/patch-vela-min-bar-spacing.py
+          scripts/patch-vela-price-axis-viewport-zoom.py
+          scripts/prepare-vela.sh
+          SCOPE
+          diff -u "$RUNNER_TEMP/approved-scope" "$RUNNER_TEMP/actual-scope"
+          mkdir -p "$RUNNER_TEMP/prior"
+          gh api repos/huangenxu-prog/Futures/actions/artifacts/18160832020/zip > "$RUNNER_TEMP/prior/artifact.zip"
+          python3 - "$RUNNER_TEMP/prior" <<'PY'
+          import hashlib, pathlib, plistlib, sys, zipfile
+          root=pathlib.Path(sys.argv[1]); z=root/'artifact.zip'
+          assert hashlib.sha256(z.read_bytes()).hexdigest()=='ef94dfb9f304bfe08cee9a894e3b6cd40b2e4e10df8f69af40a56b1eb680bda1'
+          with zipfile.ZipFile(z) as a:
+              assert a.testzip() is None
+              names=[n for n in a.namelist() if n.endswith('.ipa')]
+              assert len(names)==1
+              ipa=root/'prior.ipa'; ipa.write_bytes(a.read(names[0]))
+          assert hashlib.sha256(ipa.read_bytes()).hexdigest()=='46ec78393c2c74c75c6d32b585c071b938af765c5415099704c211e56126a06b'
+          with zipfile.ZipFile(ipa) as a:
+              assert a.testzip() is None
+              prefix='Payload/Futures.app/'
+              info=plistlib.loads(a.read(prefix+'Info.plist'))
+              assert info['CFBundleIdentifier']=='com.huangenxu.futures' and info['CFBundleVersion']=='666.8'
+              assert info['QIHUI_SOURCE_COMMIT']=='8faa980de0eaa0718641d437fc400ce7ffba9585'
+              (root/'prior-info.plist').write_bytes(plistlib.dumps(info))
+              for name in a.namelist():
+                  if name.endswith('/') or not name.startswith((prefix+'ChartAssets/Vela/',prefix+'ChartAssets/PineRuntime/')): continue
+                  rel=pathlib.PurePosixPath(name[len(prefix):]); assert not rel.is_absolute() and '..' not in rel.parts
+                  out=pathlib.Path(rel); data=a.read(name)
+                  if rel.as_posix()=='ChartAssets/Vela/bridge.js': continue
+                  if out.exists(): assert out.read_bytes()==data,str(out)
+                  out.parent.mkdir(parents=True,exist_ok=True); out.write_bytes(data)
+          PY
+      - name: Compile pinned Vela with approved legend and existing 666.9 patches, no test suite
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/vela"
+          git -C "$RUNNER_TEMP/vela" init -q
+          git -C "$RUNNER_TEMP/vela" fetch --depth=1 https://github.com/LuxAlgo/Vela.git "$VELA_COMMIT"
+          git -C "$RUNNER_TEMP/vela" checkout --detach -q FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/vela" rev-parse HEAD)" = "$VELA_COMMIT"
+          for patch in directional-candles adaptive-axis touch-series-anchor crosshair-readout native-average-style native-indicator-review detail-touch-zones price-axis-viewport-zoom min-bar-spacing; do
+            python3 "scripts/patch-vela-$patch.py" "$RUNNER_TEMP/vela"
+          done
+          test "$(git hash-object scripts/patch-vela-price-axis-viewport-zoom.py)" = b1cd127a9b8e1bc5f9bcf9f6dcf3d393e2cdd924
+          test "$(git hash-object scripts/patch-vela-min-bar-spacing.py)" = 7d27774ca74e06ee88062caaa35635ddda69ca30
+          test "$(git hash-object scripts/patch-vela-legend-values.diff)" = e92771c6bc4217ddd1355a8c389a4b51861fce03
+          git -C "$RUNNER_TEMP/vela" apply "$GITHUB_WORKSPACE/scripts/patch-vela-legend-values.diff"
+          (cd "$RUNNER_TEMP/vela" && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
+          cp "$RUNNER_TEMP/vela/dist/vela.global.min.js" ChartAssets/Vela/
+          printf '%s\n' '666.10 personal candidate: Vela 0.11.13 ea44b90 legend-values-only backport; preserve 666.9 price-axis viewport zoom and 0.2 minimum bar spacing; PineTS 0.3.6 unchanged.' >> ChartAssets/Vela/licenses/Vela-Qihui-modifications.txt
+          shasum -a 256 ChartAssets/Vela/*.js > ChartAssets/Vela/licenses/asset-sha256.txt
+      - name: Compile unsigned iPhone archive (no simulator or regression suite)
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          brew install xcodegen
+          swift scripts/generate-app-icon.swift
+          xcodegen generate
+          xcodebuild -project Futures.xcodeproj -scheme Futures -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Futures.xcarchive" CODE_SIGNING_ALLOWED=NO archive
+      - name: Package and identify candidate IPA
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/Futures.xcarchive/Products/Applications/Futures.app"
+          test -d "$APP"
+          for file in ChartAssets/Vela/vela.global.min.js ChartAssets/Vela/bridge.js ChartAssets/Vela/vela-pinets.global.min.js ChartAssets/PineRuntime/pinets.js; do cmp "$file" "$APP/$file"; done
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/Futures.app"
+          python3 - "$RUNNER_TEMP/ipa/Payload/Futures.app/Info.plist" "$RUNNER_TEMP/prior/prior-info.plist" <<'PY'
+          import os,pathlib,plistlib,sys
+          p=pathlib.Path(sys.argv[1]); d=plistlib.loads(p.read_bytes()); prior=plistlib.loads(pathlib.Path(sys.argv[2]).read_bytes()); assert d['CFBundleIdentifier']==prior['CFBundleIdentifier']=='com.huangenxu.futures'
+          d['QIHUI_API_BASE_URL']=prior['QIHUI_API_BASE_URL']; d['CFBundleShortVersionString']='3.666.10'; d['CFBundleVersion']='666.10'; d['QIHUI_SOURCE_COMMIT']=os.environ['GITHUB_SHA']; p.write_bytes(plistlib.dumps(d,fmt=plistlib.FMT_BINARY))
+          PY
+          cd "$RUNNER_TEMP/ipa"
+          zip -qr "$RUNNER_TEMP/Futures-666.10-${GITHUB_SHA:0:8}.ipa" Payload
+          shasum -a 256 "$RUNNER_TEMP"/Futures-666.10-*.ipa > "$RUNNER_TEMP/ipa-sha256.txt"
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/source-commit.txt"
+          printf 'build=666.10\nbase=666.9\nreal_device=owner_only\ntest_suite=not_run_by_owner_request\nproduction_deployment=not_performed\n' > "$RUNNER_TEMP/acceptance-source.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Futures-66610-legend-values
+          path: |
+            ${{ runner.temp }}/Futures-666.10-*.ipa
+            ${{ runner.temp }}/ipa-sha256.txt
+            ${{ runner.temp }}/source-commit.txt
+            ${{ runner.temp }}/acceptance-source.txt
+          retention-days: 14

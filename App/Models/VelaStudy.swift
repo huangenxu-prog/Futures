@@ -8,6 +8,7 @@ struct VelaStudy: Codable, Equatable {
     var placement:String
     var inputJSON:String? = nil
     var nativeType:String? = nil
+    var legendValuesVisible:Bool? = nil
 }
 extension ChartDisplaySettings {
     // Use the same effective candle colors for default histogram/volume colors.
@@ -118,6 +119,9 @@ extension ChartDisplaySettings {
         }
         for f in formulas where f.pine==true && f.enabled && toolbarFormulas.contains(f.id) {
             output.append(.init(id:f.id.uuidString,title:f.name,source:f.source,placement:f.resolvedPlacement.rawValue,inputJSON:f.parameters))
+        }
+        for index in output.indices where hiddenLegendValueIDs.contains(output[index].id) {
+            output[index].legendValuesVisible = false
         }
         return output
     }

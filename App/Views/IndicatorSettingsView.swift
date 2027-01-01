@@ -36,6 +36,17 @@ struct IndicatorSettingsView: View {
                 if !nativeOnly {
                     Section {
                         Toggle("允许调整副图高度", isOn: $draft.paneResizeEnabled)
+                        DisclosureGroup("指标数值") {
+                            ForEach(draft.velaStudies, id: \.id) { study in
+                                Toggle(study.title, isOn: Binding(
+                                    get: { !draft.hiddenLegendValueIDs.contains(study.id) },
+                                    set: { shown in
+                                        if shown { draft.hiddenLegendValueIDs.remove(study.id) }
+                                        else { draft.hiddenLegendValueIDs.insert(study.id) }
+                                    }
+                                ))
+                            }
+                        }
                     } footer: {
                         Text("关闭后锁定副图高度，不重置当前比例。")
                     }

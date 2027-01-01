@@ -218,7 +218,7 @@ function settings(p){
 // Swift JSONEncoder does not promise object key order. Compare only the
 // study's actual transport fields so identical studies survive every tick.
 const studyKey=s=>JSON.stringify([s.id,s.title,s.source,s.placement,s.inputJSON??null,s.nativeType??null]);
-// VelaStudy transports four required strings and two optional strings.
+// VelaStudy transports optional presentation preferences separately from its calculation identity.
 // Compare in list order without serializing either full list on every frame.
 function sameStudyList(a,b){
   return a.length===b.length&&a.every((s,i)=>{
@@ -226,6 +226,13 @@ function sameStudyList(a,b){
     return s.id===t.id&&s.title===t.title&&s.source===t.source&&s.placement===t.placement&&
       (s.inputJSON??null)===(t.inputJSON??null)&&(s.nativeType??null)===(t.nativeType??null);
   });
+}
+// Legend controls are presentation-only, not a change to a study's calculation identity.
+function syncLegendValues(list){
+  for(const s of list){
+    const entry=studies.get(s.id);
+    if(entry)entry.handle.setLegendValuesVisible(s.legendValuesVisible??null);
+  }
 }
 function removeStaleStudies(list){
   const next=new Map(list.map(s=>[s.id,s]));
@@ -260,6 +267,7 @@ function syncStudies(list){
         :chart.addIndicator(s.source,{id:s.id,title:s.title,overlay:s.placement!=='pane',
           ...(s.placement==='pane'?{pane:'new'}:{}),...(s.inputJSON?{inputs:JSON.parse(s.inputJSON)}:{})});
       studies.set(s.id,{key:studyKey(s),handle});
+      handle.setLegendValuesVisible(s.legendValuesVisible??null);
       handle.on('error',({error})=>post('error',{message:s.title+'：'+String(error?.message||error)}));
       if(!s.nativeType&&s.source.includes('QIHUI_LIVE_')){
         handle.on('ready',()=>{
@@ -268,6 +276,7 @@ function syncStudies(list){
       }
     }catch(e){post('error',{message:s.title+'：'+String(e)})}
   }
+  syncLegendValues(list);
 }
 function browseDrawings(owner){
   if(owner!==chart)return;
@@ -543,7 +552,10 @@ function apply(p){
   if(old.dark!==p.dark||old.hollow!==p.hollow||old.downHollow!==p.downHollow||old.up!==p.up||old.down!==p.down||old.background!==p.background||old.appearanceMode!==p.appearanceMode||old.compactDetail!==p.compactDetail)settings(p);
   if(initialStudyOwner!==chart&&!sameStudyList(old.studies,p.studies)){
     syncStudies(p.studies);afterStudyLayout(chart);
-  }else if(initialStudyOwner!==chart&&JSON.stringify(old.paneWeights)!==JSON.stringify(p.paneWeights))afterStudyLayout(chart);
+  }else if(initialStudyOwner!==chart){
+    if(p.studies.some((study,i)=>(study.legendValuesVisible??null)!==(old.studies[i]?.legendValuesVisible??null)))syncLegendValues(p.studies);
+    if(JSON.stringify(old.paneWeights)!==JSON.stringify(p.paneWeights))afterStudyLayout(chart);
+  }
 }
 // Only the official ready()/setMarket() transition must finish before
 // using its subscription. No application queue on an established market.

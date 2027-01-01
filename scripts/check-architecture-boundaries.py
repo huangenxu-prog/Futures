@@ -66,6 +66,9 @@ APPROVED_PATCHES = {
     "scripts/patch-vela-native-average-style.py",
     "scripts/patch-vela-native-indicator-review.py",
     "scripts/patch-vela-detail-touch-zones.py",
+    "scripts/patch-vela-price-axis-viewport-zoom.py",
+    "scripts/patch-vela-min-bar-spacing.py",
+    "scripts/patch-vela-legend-values.diff",
 }
 # Owner 2026-12-21: migrate the existing seven authorized Vela patches to 0.11.4.
 # Pin every migrated patch's exact Git blob; all other edits still fail closed.
@@ -78,6 +81,10 @@ APPROVED_EXACT_PATCH = {
     "scripts/patch-vela-native-average-style.py": "b428573eaf466ee7690dc21aa8b701afffb0a281",
     "scripts/patch-vela-native-indicator-review.py": "2def61012de68d2fd73181018f6b40915713b4ef",
     "scripts/patch-vela-detail-touch-zones.py": "b687e60549fe11159331411f367fd0f2b2f1b446",
+    # Owner 2027-01-01 09:25:27: only these three exact patches.
+    "scripts/patch-vela-price-axis-viewport-zoom.py": "b1cd127a9b8e1bc5f9bcf9f6dcf3d393e2cdd924",
+    "scripts/patch-vela-min-bar-spacing.py": "7d27774ca74e06ee88062caaa35635ddda69ca30",
+    "scripts/patch-vela-legend-values.diff": "e92771c6bc4217ddd1355a8c389a4b51861fce03",
 }
 
 # Owner 2026-12-23 21:05: only the exact detail-local native edge policy below.

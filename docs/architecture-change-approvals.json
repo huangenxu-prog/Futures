@@ -2772,5 +2772,44 @@
         "after": "100644 blob 6721d7a530a52f7d553440e34024ba58341ccbe6"
       }
     }
+  },
+  {
+    "owner_request": "2026-12-31 19:54:50「对的，那你改，还是叫666.9」；20:30:16「那就搞，还是666.9」；2027-01-01 09:17:46「哇，这个你能不能移植？」；09:19:53「那就只2」；09:25:27选择「允许，构建给我体验」（问题明确仅登记这次图例及以前两个已验收缩放补丁并构建）；09:25:39「不用自动化测试」；09:25:43「我人肉测试」。",
+    "scope": "基于个人已验收的666.9 483ca652；此次远端以666.8 8faa980为父提交，沿用原有缩放两个精确补丁，移植每指标独立标题旁数值开关仅限显示并保存。新增一个仅构建的个人体验工作流、现有脚本登记三个精确补丁（不修改其他检测项）。不改变行情交易、PineTS、价格轴或手势、绘制/计算、服务器、生产分支。仅未签名IPA个人体验，不跑自动化功能测试。",
+    "basis": "局部上游 Vela 0.11.13 ea44b90 图例 hunks，锁定0.11.4 7486fe6；两项旧补丁来自已经本人验收666.9 0307807/483ca652，内容精确不变。原生指标管理设置通过现有偏好及稳定ID传递，Vela handle.setLegendValuesVisible 独立于计算/绘制。git apply --check成功、Vela npm run build成功。旧666.8官方门禁定稿前的历史例外未再改；本次属于个人体验构建，不能声称正式架构CI或真机验收。保留原远端ledger前缀；本记录是完整远端运行改动的精确授权。",
+    "changes": {
+      "App/Models/ChartDisplaySettings.swift": {
+        "before": "100644 blob 3bfa1f451a8b9db40cde09db37b41805512b59fb",
+        "after": "100644 blob 63ac447d6838586ffd18d8e80bc9df0a0aa72159"
+      },
+      "App/Models/VelaStudy.swift": {
+        "before": "100644 blob c869c93a995febac58406290ff1d2132152b96dc",
+        "after": "100644 blob 19fcb90895f0e1ee00081b0ecb774a66c8bfe331"
+      },
+      "App/Views/IndicatorSettingsView.swift": {
+        "before": "100644 blob 567d1c099300a36f1701860e363ad7d6a421a184",
+        "after": "100644 blob d10c66b4eea59f106f8168c958188cb4213e95f6"
+      },
+      "ChartAssets/Vela/bridge.js": {
+        "before": "100644 blob 66b3df91c4a2e3a1675f112872074c0fdeb8624c",
+        "after": "100644 blob cbe077f5d34d306d33e4f28dbe24e92e92706a87"
+      },
+      "scripts/patch-vela-legend-values.diff": {
+        "before": null,
+        "after": "100644 blob e92771c6bc4217ddd1355a8c389a4b51861fce03"
+      },
+      "scripts/patch-vela-min-bar-spacing.py": {
+        "before": null,
+        "after": "100644 blob 7d27774ca74e06ee88062caaa35635ddda69ca30"
+      },
+      "scripts/patch-vela-price-axis-viewport-zoom.py": {
+        "before": null,
+        "after": "100644 blob b1cd127a9b8e1bc5f9bcf9f6dcf3d393e2cdd924"
+      },
+      "scripts/prepare-vela.sh": {
+        "before": "100644 blob ff72105cb70dc84b53dd863a3d96d81e10807bf4",
+        "after": "100644 blob 650de412d058824c2c221eac525fedb10b464918"
+      }
+    }
   }
 ]
